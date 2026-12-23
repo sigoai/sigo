@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:d423465c282fa207`
+- Source hash: `sha256:4cf2610331013b2c`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -15,170 +15,91 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `scene` | enum | terminal / bots | "terminal" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | needsYou / question / bots / working | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| scene=terminal | ios | implemented | 1 |
-| scene=bots | ios | implemented | 1 |
+| platform=ios, state=needsYou / question / working | ios | partial | 1 |
+| platform=ios, state=bots | ios | partial | 1 |
+| platform=android, state=needsYou / question / bots / working | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSLockScreen` into `docs/design/export/IOSLockScreen/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| scene=terminal | fixed | `IOSLockScreen/scene-terminal.fixed.png` |
-| scene=bots | fixed | `IOSLockScreen/scene-bots.fixed.png` |
+| platform=ios, state=needsYou | fixed | `IOSLockScreen/platform-ios__state-needsYou.fixed.png` |
+| platform=ios, state=question | fixed | `IOSLockScreen/platform-ios__state-question.fixed.png` |
+| platform=ios, state=working | fixed | `IOSLockScreen/platform-ios__state-working.fixed.png` |
+| platform=ios, state=bots | fixed | `IOSLockScreen/platform-ios__state-bots.fixed.png` |
+| platform=android, state=needsYou | fixed | `IOSLockScreen/platform-android__state-needsYou.fixed.png` |
+| platform=android, state=question | fixed | `IOSLockScreen/platform-android__state-question.fixed.png` |
+| platform=android, state=bots | fixed | `IOSLockScreen/platform-android__state-bots.fixed.png` |
+| platform=android, state=working | fixed | `IOSLockScreen/platform-android__state-working.fixed.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme=dark, platform={{platform}}, who={{n.who}}, size=32)
 
 ## Token
 
-`--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-active`, `--status-attention`, `--status-done`, `--surface-glass`, `--surface-terminal`
-
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-glass`, `--surface-terminal`
+`--accent`, `--fg`, `--fg-bot-2`, `--fg-muted`, `--fg-subtle`, `--fill-key-active`, `--line`, `--line-glass-highlight`, `--surface-canvas`, `--surface-glass`, `--surface-ground`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- if `{{isTerminal}}`
-  - “Tue, Nov 24”
-  - “9:41”
-  - section aria-label=“Live activity: Sigo”
+- “Wednesday, December 23”
+- “9:41”
+- section aria-label=“Sigo, live”
+  - svg
+  - “{{live.title}}”
+  - “{{live.text}}”
+  - if `{{live.busy}}`
     - svg
-    - “Sigo · 2 computers”
-    - “Live”
-    - “2”
-    - “Needs you”
-    - “3”
-    - “In progress”
-    - “4”
-    - “Done today”
-  - section aria-label=“Notification: SIGO-13 wrap-up needs you”
-    - svg
-    - “SIGO-13 wrap-up needs you”
-    - “4 min ago”
-    - “sigo · MacBook Pro”
-    - pre
-      - “?”
-      - “Mark them as “unverified” and move to done? ❯ 1 Mark as unverified, move to done 2 Wait until I finish testing on Android 3 Other reply…”
-    - div role=“group” aria-label=“Notification actions”
-      - button type=“button”
-        - “1”
-        - “Mark as unverified, move to done”
-      - button type=“button”
-        - “2”
-        - “Wait until I finish testing on Android”
-      - button type=“button” “Reply…”
-    - “Replies need Face ID unlock before they are delivered.”
-  - section aria-label=“Notification: MR 769 review done”
-    - “MR 769 review done · 3 suggestions”
-    - “12 min ago”
-- if `{{isBots}}`
-  - “Thu, Dec 3”
-  - “9:41”
-  - section aria-label=“Live activity: Bots”
-    - each `{{laAvatars}}` as `a`
-      - svg
-    - “Bots”
-    - “3”
-    - “tasks running ·”
-    - “2”
-    - “need you”
-    - “Live”
-  - section aria-label=“Time-sensitive notification: Iris awaiting approval”
-    - svg
-    - “Iris”
-    - “2 min ago”
-    - “#43 Add index to orders table · Guardrail”
-    - “An index migration needs to run on production and is awaiting your approval. Open Sigo to review, then approve.”
-    - svg
-    - “Time-sensitive notification · cannot approve from lock screen”
-  - section aria-label=“Notification: Iris asked you a question”
-    - svg
-    - “Iris”
-    - “Just now”
-    - “#41 Safari payment button · question”
-    - “Also fix the occasional Chrome payment failure?”
-    - div role=“group” aria-label=“Quick replies”
-      - button type=“button” “Fix together”
-      - button type=“button” “Ignore for now”
-      - button type=“button” “Reply…”
-  - section aria-label=“Notification: Iris delivery awaiting review”
-    - svg
-    - “Iris”
-    - “6 min ago”
-    - “#41 Safari payment button unresponsive · delivery”
-    - “Fixed, all tests pass, ready for your review.”
-  - section aria-label=“Notification: Sentry on-call task failed”
-    - svg
-    - “Sentry on-call”
-    - “18 min ago”
-    - “#44 investigate Sentry #88190 · failed”
-    - “Cannot reach the staging database, stopped. Change direction or cancel?”
+- each `{{news}}` as `n`
+  - section aria-label=“{{n.name}}”
+    - component **MarkIcon**
+    - “{{n.name}}”
+    - “{{n.time}}”
+    - “{{n.text}}”
+    - if `{{n.about}}` “{{n.about}}”
+    - if `{{n.options}}`
+      - div role=“group” aria-label=“Options”
+        - each `{{n.options}}` as `o`
+          - button type=“button” “{{o}}”
 
 ## Copy
 
 ### Template
 
-- “Tue, Nov 24”
+- “Wednesday, December 23”
 - “9:41”
-- “Live activity: Sigo”
-- “Sigo · 2 computers”
-- “Live”
-- “2”
-- “Needs you”
-- “3”
-- “In progress”
-- “4”
-- “Done today”
-- “Notification: SIGO-13 wrap-up needs you”
-- “SIGO-13 wrap-up needs you”
-- “4 min ago”
-- “sigo · MacBook Pro”
-- “?”
-- “Mark them as “unverified” and move to done? ❯ 1 Mark as unverified, move to done 2 Wait until I finish testing on Android 3 Other reply…”
-- “Notification actions”
-- “1”
-- “Mark as unverified, move to done”
-- “Wait until I finish testing on Android”
-- “Reply…”
-- “Replies need Face ID unlock before they are delivered.”
-- “Notification: MR 769 review done”
-- “MR 769 review done · 3 suggestions”
-- “12 min ago”
-- “Thu, Dec 3”
-- “Live activity: Bots”
-- “Bots”
-- “tasks running ·”
-- “need you”
-- “Time-sensitive notification: Iris awaiting approval”
-- “Iris”
-- “2 min ago”
-- “#43 Add index to orders table · Guardrail”
-- “An index migration needs to run on production and is awaiting your approval. Open Sigo to review, then approve.”
-- “Time-sensitive notification · cannot approve from lock screen”
-- “Notification: Iris asked you a question”
-- “Just now”
-- “#41 Safari payment button · question”
-- “Also fix the occasional Chrome payment failure?”
-- “Quick replies”
-- “Fix together”
-- “Ignore for now”
-- “Notification: Iris delivery awaiting review”
-- “6 min ago”
-- “#41 Safari payment button unresponsive · delivery”
-- “Fixed, all tests pass, ready for your review.”
-- “Notification: Sentry on-call task failed”
-- “Sentry on-call”
-- “18 min ago”
-- “#44 investigate Sentry #88190 · failed”
-- “Cannot reach the staging database, stopped. Change direction or cancel?”
+- “Sigo, live”
+- “Options”
 
 ### Script (default data and state-switched copy)
 
+- “Computer slowdown check”
+- “Reading powermetrics needs sudo.”
+- “Iris”
+- “Add an index to the orders table?”
+- “Production writes need your approval.”
+- “SIGO-13 wrap-up”
+- “Mark the Android items as unverified and move on to done?”
+- “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
+- “Mark as unverified”
+- “Wait for Android”
+- “Other reply…”
+- “Sentry on-call”
+- “Could not reach the staging database.”
+- “It stopped and waits for you.”
+- “The Safari pay click is fixed”
+- “Audit terminal shortcuts”
+- “Two wrong shortcuts are fixed”
+- “Review MR 769 is reading src/routes/orders.ts”
+- “Iris has waited 18 minutes”
+- “SIGO-13 wrap-up has waited 12 minutes”
 - “M”

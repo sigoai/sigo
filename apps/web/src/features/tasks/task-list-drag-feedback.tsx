@@ -161,7 +161,7 @@ export function ListGroupDragNote({
         Sorted by {TASK_ORDERING_LABELS[ordering]}
         <button
           type="button"
-          className="cursor-pointer border-0 bg-transparent p-0 text-accent"
+          className="cursor-pointer border-0 bg-transparent p-0 text-accent underline underline-offset-2"
           onClick={onSwitchToManual}
         >
           Switch to Manual

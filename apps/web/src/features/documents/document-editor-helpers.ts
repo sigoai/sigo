@@ -8,6 +8,7 @@ import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 
+import { getPendingDocumentCreate } from "./document-create-tracker.ts";
 import { upsertWorkspaceDocumentSearchBody } from "./document-search-registry.ts";
 
 // Pure session-lifecycle, optimistic title overlay, and search-index sync helpers for `DocumentEditor`.
@@ -36,6 +37,22 @@ export const INITIAL_DOCUMENT_SYNC_STATE: CollabSyncState = {
     status: "ok",
   },
 };
+
+/**
+ * Changes of the open Document the Workspace bar reports as pending. Opening a new Document writes its
+ * first empty paragraph; until someone types, creating it is the only change they made, and the
+ * Workspace outbox already counts that one.
+ */
+export function countPendingDocumentChanges(
+  session: Pick<CollabDocumentSession, "getPlainText" | "getSyncState" | "getTitle">,
+  documentId: string,
+): number {
+  const isUntouched =
+    getPendingDocumentCreate(documentId) !== undefined &&
+    session.getPlainText().trim() === "" &&
+    session.getTitle().trim() === "";
+  return isUntouched ? 0 : session.getSyncState().pendingChangesCount;
+}
 
 export interface LocalTitleOverlay {
   readonly title: string;

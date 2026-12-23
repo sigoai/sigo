@@ -25,12 +25,15 @@ export interface BotDecisionCardProps {
   readonly timeLabel?: string | undefined;
   /** Disable actions while a CAS mutation is in flight. */
   readonly pending?: boolean | undefined;
-  /** Submit a CAS decision answer (`question`, `guardrail`, `delivery`, `error`, `setting`). */
-  readonly onAnswer?: ((answer: BotDecisionAnswer) => void) | undefined;
+  /**
+   * Submit a CAS decision answer (`question`, `guardrail`, `delivery`, `error`, `setting`). Resolves to whether it was
+   * delivered; the card gives typed text back when it was not, and the caller says why.
+   */
+  readonly onAnswer?: ((answer: BotDecisionAnswer) => Promise<boolean>) | undefined;
   /** Open the underlying coding terminal (`"Open terminal"`). */
   readonly onOpenTerminal?: (() => void) | undefined;
-  /** Send a quoted reply routed to the task's active coding terminal. */
-  readonly onReply?: ((text: string) => void) | undefined;
+  /** Send a quoted reply routed to the task's active coding terminal. Resolves like `onAnswer`. */
+  readonly onReply?: ((text: string) => Promise<boolean>) | undefined;
   /** Open authenticated in-app Live Preview (`ready` state). */
   readonly onOpenPreview?: (() => void) | undefined;
   /** Wake an asleep environment and open Live Preview (`asleep` state). */
@@ -148,24 +151,34 @@ export function BotDecisionCard({
     );
   }
 
-  function submitCompose() {
+  function deliverCompose(text: string): Promise<boolean> | undefined {
+    switch (composeMode) {
+      case "reply":
+        return card.kind === "question" && onAnswer && !onReply
+          ? onAnswer({ kind: "text", text })
+          : onReply?.(text);
+      case "decline":
+        return onAnswer?.({ decision: "reject", note: text });
+      case "retry_direction":
+        return onAnswer?.({ decision: "retry_direction", instruction: text });
+      case "request_changes":
+        return onAnswer?.({ decision: "request_changes", note: text });
+      case null:
+        return undefined;
+    }
+  }
+
+  async function submitCompose() {
     const trimmed = draft.trim();
     if (!trimmed || disabled) return;
-    if (composeMode === "reply") {
-      if (card.kind === "question" && onAnswer && !onReply) {
-        onAnswer({ kind: "text", text: trimmed });
-      } else {
-        onReply?.(trimmed);
-      }
-    } else if (composeMode === "decline") {
-      onAnswer?.({ decision: "reject", note: trimmed });
-    } else if (composeMode === "retry_direction") {
-      onAnswer?.({ decision: "retry_direction", instruction: trimmed });
-    } else if (composeMode === "request_changes") {
-      onAnswer?.({ decision: "request_changes", note: trimmed });
-    }
+    const mode = composeMode;
+    const delivery = deliverCompose(trimmed);
     setDraft("");
     setComposeMode(null);
+    if ((await delivery) !== false) return;
+    // Not delivered: the text comes back unless something newer is being typed.
+    setDraft((current) => current || trimmed);
+    setComposeMode((current) => current ?? mode);
   }
 
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
@@ -266,7 +279,7 @@ export function BotDecisionCard({
         setComposeMode={setComposeMode}
         draft={draft}
         setDraft={setDraft}
-        submitCompose={submitCompose}
+        submitCompose={() => void submitCompose()}
         onAnswer={onAnswer}
         onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}

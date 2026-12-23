@@ -8,7 +8,8 @@ use sigo_host_core::{LocalClientError, ServiceError as DaemonServiceError, Socke
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_service_client::ServiceError;
-use sigo_types::error::{DomainError, ErrorKind};
+use sigo_service_client::error::DETAIL_REQUIRED_VERSION;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 
 use crate::api::API_HELP;
 use crate::codes::ErrorCode;
@@ -110,6 +111,10 @@ impl CliError {
     /// Maps a failure to its user-visible text and, through [`ErrorCode`], to the exit code.
     pub fn from_domain(error: DomainError, context: FailureContext<'_>) -> Self {
         use FailureContext as Context;
+        // Every command that reads or writes a Workspace needs the same next step.
+        if error.code == codes::SYNC_CONTRACT_MISMATCH {
+            return sync_contract_mismatch(&error);
+        }
         match context {
             Context::LocalDaemon
             | Context::LocalStatus
@@ -166,13 +171,21 @@ pub fn local_client_failure(error: LocalClientError) -> DomainError {
     let message = error.to_string();
     let (kind, code) = match error {
         LocalClientError::Domain {
-            code, request_id, ..
+            code,
+            request_id,
+            required_version,
+            ..
         } => {
-            let failure = DomainError::new(ErrorKind::FailedPrecondition, code, message);
-            return match request_id {
-                Some(id) => failure.with_detail(DETAIL_REQUEST_ID, id),
-                None => failure,
-            };
+            let mut failure = DomainError::new(ErrorKind::FailedPrecondition, code, message);
+            for (key, value) in [
+                (DETAIL_REQUEST_ID, request_id),
+                (DETAIL_REQUIRED_VERSION, required_version),
+            ] {
+                if let Some(value) = value {
+                    failure = failure.with_detail(key, value);
+                }
+            }
+            return failure;
         }
         LocalClientError::Permissions(SocketPermissionError::Missing) => {
             (ErrorKind::Unavailable, LOCAL_SOCKET_MISSING)
@@ -305,6 +318,19 @@ fn sign_in() -> CliError {
         "Sign in to your Sigo account.",
         "sigo login",
     )
+}
+
+fn sync_contract_mismatch(error: &DomainError) -> CliError {
+    let mut mapped = CliError::new(
+        ErrorCode::SyncContractMismatch,
+        "This Sigo build is out of date. Run `sigo update`.",
+        "sigo update",
+    );
+    mapped.required_version = error
+        .details
+        .get(DETAIL_REQUIRED_VERSION)
+        .and_then(|version| version.parse().ok());
+    mapped
 }
 
 fn remote_writes_disabled() -> CliError {

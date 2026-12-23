@@ -13,182 +13,83 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.ws-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Overlay board: the Projects list sits underneath, ignores the pointer, with a fill-scrim layer on top -->
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
     <dc-import name="DeskProjectList" theme="{{theme}}" platform="{{platform}}" state="list" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <!-- New Project dialog (decision 0123), same capture pattern as New Task: Workspace breadcrumb, icon and borderless name, summary, brief folded until clicked, property chips, Repositories, one footer row -->
-  <div role="dialog" aria-label="New Project" style="position: absolute; left: 50%; top: 120px; width: min(640px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
-    <div style="display: flex; align-items: center; gap: 8px; padding: 14px 14px 0 16px">
-      <span style="height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-size: 12px">
-        <span aria-hidden="true" style="width: 10px; height: 10px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
-        <span style="color: var(--fg); font-weight: 500">Payments</span>
-      </span>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 3l5 5-5 5"></path></svg>
-      <span style="font-size: 13px; color: var(--fg-muted)">New Project</span>
-      <span style="flex: 1"></span>
-      <button type="button" aria-label="Close" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); display: grid; place-items: center">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-      </button>
-    </div>
-
-    <div style="padding: 16px 20px 14px; display: flex; flex-direction: column; gap: 10px">
-      <div style="position: relative; display: flex; align-items: center; gap: 12px">
-        <button type="button" aria-haspopup="dialog" aria-expanded="{{appearanceExpanded}}" aria-label="Project icon and color" style="{{iconBtn}}">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{iconPath}}"></path></svg>
-        </button>
-        <input type="text" aria-label="Project name" value="{{nameValue}}" placeholder="Project name" style="{{nameInput}}">
-        <sc-if value="{{appearanceOpen}}" hint-placeholder-val="{{ false }}">
-          <div role="dialog" aria-label="Project appearance" style="position: absolute; z-index: 1; top: 38px; left: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--radius-inner); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay)">
-            <div role="group" aria-label="Icon" style="display: flex; flex-direction: column; gap: 6px">
-              <span style="font-size: 12px; color: var(--fg-muted)">Icon</span>
-              <span style="display: flex; gap: 6px">
-                <sc-for list="{{icons}}" as="icon" hint-placeholder-count="3">
-                  <button type="button" aria-label="{{icon.label}}" aria-pressed="{{icon.selected}}" style="{{icon.style}}">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icon.path}}"></path></svg>
-                  </button>
-                </sc-for>
-              </span>
-            </div>
-            <div role="group" aria-label="Color" style="display: flex; flex-direction: column; gap: 6px">
-              <span style="font-size: 12px; color: var(--fg-muted)">Color</span>
-              <span style="display: flex; gap: 6px">
-                <sc-for list="{{colors}}" as="color" hint-placeholder-count="4">
-                  <button type="button" aria-label="{{color.label}}" aria-pressed="{{color.selected}}" style="{{color.style}}">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="5"></circle></svg>
-                  </button>
-                </sc-for>
-              </span>
-            </div>
-          </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 11; background: var(--fill-scrim)"></div>
+  <!-- The same dialog as New Task: one place to write, one line of facts, and where the work happens. Only the name is needed -->
+  <div role="dialog" aria-modal="true" aria-label="New Project" style="position: absolute; left: 50%; top: 132px; width: min(640px, calc(100% - 32px)); box-sizing: border-box; padding: 24px; transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line); z-index: 12">
+    <header style="display: flex; align-items: center; gap: 4px; margin: -2px 0 14px"><h1 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">New Project</h1><button type="button" class="ws-quiet" aria-haspopup="menu" aria-label="Workspace: Payments" style="height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; color: var(--fg-muted)">in Payments<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button></header>
+    <div style="{{boxStyle}}">
+      <div style="position: relative; display: flex; align-items: center; gap: 10px">
+        <button type="button" aria-haspopup="dialog" aria-expanded="{{lookOpen}}" aria-label="Icon and color" style="flex: none; display: grid; padding: 0; border: 0; background: transparent"><span aria-hidden="true" style="width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); {{look.tile}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="{{look.icon}}"></path></svg></span></button>
+        <span role="textbox" aria-label="Name" style="flex: 1; min-height: 24px; display: flex; align-items: center; font-size: 16px; line-height: 24px; font-weight: 500">{{name}}<sc-if value="{{blank}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 1.5px; height: 19px; background: var(--accent)"></span><span style="font-weight: 400; color: var(--fg-subtle)">Name</span></sc-if></span>
+        <sc-if value="{{looks}}" hint-placeholder-val="{{ false }}">
+        <div role="dialog" aria-label="Icon and color" style="position: absolute; z-index: 3; top: 34px; left: -4px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); padding: 10px">
+          <sc-for list="{{looks}}" as="k" hint-placeholder-count="2"><div role="radiogroup" aria-label="{{k.name}}" style="display: flex; gap: 2px"><sc-for list="{{k.items}}" as="i" hint-placeholder-count="6"><button type="button" role="radio" aria-checked="{{i.on}}" aria-label="{{i.name}}" style="{{i.style}}"><sc-if value="{{i.icon}}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="{{i.icon}}"></path></svg></sc-if><sc-if value="{{i.dot}}" hint-placeholder-val="{{ false }}"><span style="{{i.dot}}"></span></sc-if></button></sc-for></div></sc-for>
+        </div>
         </sc-if>
       </div>
-      <input type="text" aria-label="Summary" value="{{summaryValue}}" placeholder="Add a short summary…" style="{{summaryInput}}">
-
-      <!-- Brief: folded to one line until clicked; Bots working the Project's Tasks read it (ADR-0058) -->
-      <sc-if value="{{briefFolded}}" hint-placeholder-val="{{ true }}">
-        <button type="button" style="height: 30px; display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 13px">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.75h5l3 3v9.5H4z"></path><path d="M9 1.75v3h3M6 8h4M6 10.5h4"></path></svg>
-          Write a brief: the goal, context, and what is out of scope
-        </button>
-      </sc-if>
-      <sc-if value="{{briefOpen}}" hint-placeholder-val="{{ false }}">
-        <div role="textbox" aria-label="Brief" aria-multiline="true" style="min-height: 96px; padding: 10px 12px; border-radius: var(--radius-inner); background: var(--fill-faint); font-size: 13px; line-height: 20px; display: flex; flex-direction: column; gap: 6px">
-          <span style="font-weight: 600">Goal</span>
-          <span>Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect.</span>
-          <span style="font-size: 11.5px; color: var(--fg-subtle)">Bots working this Project's Tasks read this brief.</span>
-        </div>
-      </sc-if>
-
-      <div role="group" aria-label="Properties" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px">
-        <button type="button" aria-haspopup="menu" aria-label="Status: Planned" style="{{chip}}">
-          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--fg-subtle)"></circle></svg>
-          Planned
-        </button>
-        <button type="button" aria-haspopup="menu" aria-label="Lead: zio-314" style="{{chip}}">
-          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 9px; font-weight: 600; background: var(--fill-strong)">Z</span>
-          zio-314
-        </button>
-        <button type="button" aria-haspopup="dialog" aria-label="Target date" style="{{chip}}">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><rect x="2.25" y="3.25" width="11.5" height="10.5" rx="2"></rect><path d="M2.25 6.75h11.5M5.5 1.75v3M10.5 1.75v3"></path></svg>
-          {{dateText}}
-        </button>
-      </div>
-
-      <!-- Repositories (ADR-0058): remotes, never paths; the first one is the default; suggestions are repositories other Projects in this Workspace use -->
-      <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 6px">
-        <div style="display: flex; align-items: baseline; gap: 8px">
-          <span style="font-size: 12px; font-weight: 500; color: var(--fg-muted)">Repositories</span>
-          <span style="font-size: 11.5px; color: var(--fg-subtle)">Where Bots work on this Project's Tasks</span>
-        </div>
-        <div style="{{repoField}}">
-          <sc-for list="{{repos}}" as="r" hint-placeholder-count="2">
-            <span style="height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-mono); font-size: 11.5px">
-              {{r.name}}
-              <sc-if value="{{r.isDefault}}" hint-placeholder-val="{{ false }}">
-                <span style="font-family: var(--font-sans); font-size: 10.5px; color: var(--fg-subtle)">Default</span>
-              </sc-if>
-              <button type="button" aria-label="{{r.removeLabel}}" style="width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-                <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-              </button>
-            </span>
-          </sc-for>
-          <span style="{{repoTyping}}">{{repoInput}}</span>
-        </div>
-        <sc-if value="{{suggestOpen}}" hint-placeholder-val="{{ false }}">
-          <div role="listbox" aria-label="Repository suggestions" style="display: flex; flex-direction: column; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
-            <sc-for list="{{suggestions}}" as="s" hint-placeholder-count="3">
-              <div role="option" aria-selected="{{s.selected}}" style="{{s.style}}">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><circle cx="4.5" cy="3.75" r="1.75"></circle><circle cx="4.5" cy="12.25" r="1.75"></circle><circle cx="11.5" cy="5.75" r="1.75"></circle><path d="M4.5 5.5v5M11.5 7.5c0 2.5-3 2.5-7 3.25"></path></svg>
-                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{s.name}}</span>
-                <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{s.meta}}</span>
-              </div>
-            </sc-for>
-          </div>
-        </sc-if>
-      </div>
+      <div role="textbox" aria-label="Goal in one line" style="{{aboutStyle}}">{{about}}</div>
+      <div role="textbox" aria-label="Brief" aria-multiline="true" style="min-height: 104px; margin-top: 10px; font-size: 14px; line-height: 22px; color: {{briefColor}}">{{brief}}</div>
     </div>
-
-    <div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px 14px 16px; box-shadow: inset 0 .5px 0 var(--line-hair)">
-      <span style="flex: 1"></span>
-      <button type="button" disabled="{{createDisabled}}" style="{{createBtn}}">Create Project <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
+    <div role="group" aria-label="Facts" style="display: flex; align-items: center; gap: 2px; margin: 10px -9px 0"><sc-for list="{{facts}}" as="f" hint-placeholder-count="3"><button type="button" class="ws-quiet" aria-haspopup="menu" aria-label="{{f.label}}" style="{{f.style}}"><sc-if value="{{f.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{f.who.who}}" letter="{{f.who.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if><sc-if value="{{f.s}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{f.s.dash}}" style="{{f.s.ring}}"></circle><path d="{{f.s.pie}}" style="{{f.s.fill}}"></path><path d="{{f.s.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-pane)"></path></svg></sc-if><sc-if value="{{f.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="{{f.icon}}"></path></svg></sc-if>{{f.name}}</button></sc-for></div>
+    <div style="position: relative; margin-top: 16px">
+      <div id="repo-label" style="margin-bottom: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Repositories</div>
+      <div role="combobox" aria-labelledby="repo-label" aria-expanded="{{reposOpen}}" style="{{repoStyle}}"><sc-for list="{{repos}}" as="r" hint-placeholder-count="0"><span style="flex: none; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 3px 0 9px; border-radius: var(--radius-inner); background: var(--fill-regular)">{{r}}<button type="button" aria-label="Remove {{r}}" style="width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></span></sc-for><span style="color: {{typedColor}}">{{typed}}</span><sc-if value="{{suggested}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 1.5px; height: 16px; margin-left: -6px; background: var(--accent)"></span></sc-if></div>
+      <sc-if value="{{suggested}}" hint-placeholder-val="{{ false }}"><div role="listbox" aria-label="Repositories" style="position: absolute; z-index: 3; top: 64px; left: 0; width: 320px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay)"><sc-for list="{{suggested}}" as="m" hint-placeholder-count="3"><button type="button" role="option" aria-selected="{{m.on}}" style="{{m.style}}"><span style="flex: 1">{{m.name}}</span><span style="font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span></button></sc-for></div></sc-if>
+      <p style="margin: 6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Bots work in the first one unless a Task names another.</p>
     </div>
+    <footer style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 24px"><button type="button" style="height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-weight: 500">Cancel</button><button type="button" aria-disabled="{{waits}}" aria-keyshortcuts="Meta+Enter" style="{{submitStyle}}">{{submit}}<sc-if value="{{submitKey}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">⌘⏎</span></sc-if></button></footer>
   </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["default","filled","appearance-picker","repository-suggestions"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const theme = this.props.theme ?? 'light';
-    const state = this.props.state ?? 'default';
-    const blank = state === 'default';
-    const appearanceOpen = state === 'appearance-picker';
-    const suggestOpen = state === 'repository-suggestions';
-    const iconPath = 'M2.5 4.5h11v7h-11zM2.5 7h11';
-    const pickerButton = 'width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-tile);';
-    const selectedRing = 'box-shadow: inset 0 0 0 1px var(--accent);';
-    const icons = [
-      ['Card', iconPath], ['Bolt', 'M9 1.75L4 9h4l-1 5.25L12 7H8z'], ['Flag', 'M3.5 14.25V2.25M3.5 2.75h8l-1.75 3 1.75 3h-8']
-    ].map(([label, path], index) => ({
-      label, path, selected: String(index === 0),
-      style: pickerButton + 'color: var(--fg); background: var(--fill-regular);' + (index === 0 ? selectedRing : '')
-    }));
-    const colors = ['Forest', 'Lagoon', 'Rose', 'Amber'].map((label, index) => ({
-      label, selected: String(index === 0),
-      style: pickerButton + 'background: var(--tile-' + (index + 1) + '); color: var(--fg-on-tile-' + (index + 1) + ');' + (index === 0 ? selectedRing : '')
-    }));
-    const field = 'border: 0; box-sizing: border-box; background: transparent; font: inherit; outline: none;';
-    const repos = blank ? [] : [{ name: 'github.com/acme/pay', isDefault: true }].concat(suggestOpen ? [] : [{ name: 'github.com/acme/ledger', isDefault: false }])
-      .map((r) => ({ ...r, removeLabel: 'Remove ' + r.name }));
-    // Menu row (decision 0166); the first suggestion is the keyboard cursor
-    const option = (on) => 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400; background: ' + (on ? 'var(--fill-strong)' : 'transparent') + ';';
-    const suggestions = [
-      ['github.com/acme/ledger', 'Used by Instant payouts'],
-      ['github.com/acme/ledger-sdk', 'Used by Fraud rules engine'],
-      ['github.com/acme/web', 'Used by 2 Projects']
-    ].map(([name, meta], i) => ({ name, meta, selected: String(i === 0), style: option(i === 0) }));
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'default';
+    // default waits for a name; appearance-picker = icon and color; repository-suggestions = typing a repository
+    const blank = state === 'default', picking = state === 'appearance-picker', typing = state === 'repository-suggestions', waits = blank;
+    // Status circle (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the Workspace sets the color
+    const pie = (frac, r) => {
+      if (frac <= 0) return '';
+      if (frac >= 1) return 'M' + (8 - r) + ' 8a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z';
+      const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
+      return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
+    };
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+      ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
+      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+    const STARTED = STATUSES.filter((s) => s[2] === 'started').map((s) => s[0]);
+    const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => { const color = 'var(--' + tone + ')', over = cat === 'completed' || cat === 'canceled';
+      return [key, { name, cat, ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none', fill: 'fill: ' + color + ';',
+        pie: cat === 'started' ? pie(0.25 + 0.5 * STARTED.indexOf(key) / (STARTED.length - 1), 3.5) : over ? pie(1, 7) : '', mark: cat === 'completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '' }]; }));
+    // Who: a person's letter or a Bot's dots, both drawn by MarkIcon
+    const person = (name) => ({ who: 'person', letter: name === 'You' ? 'Z' : name.charAt(0), name });
+    const BOTS = { Iris: 'iris', 'Sentry on-call': 'sentry', 'PR acceptance': 'acceptance' };
+    const bot = (name) => ({ who: BOTS[name], letter: '', name });
+    // The Projects of Payments. Counts are those of DeskTaskList: 14 Tasks in Payments v2, 4 in Instant payouts, 2 in Webhook queue
+    const ICONS = { card: 'M2.500 4.500h11v7h-11zM2.500 7h11', bolt: 'M9 1.750L4 9h4l-1 5.250L12 7H8z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', page: 'M4 1.750h5l3 3v9.500H4zM9 1.750v3h3', flag: 'M4 14V2.500M4 3h8l-2 2.750L12 8.500H4', list: 'M3 4h10M3 8h10M3 12h10' };
+    const P = (icon, tone) => ({ icon: ICONS[icon], tile: 'background: var(--tile-' + tone + '); color: var(--fg-on-tile-' + tone + ');' });
+    const fact = (label, name, set, o) => ({ label: label + ': ' + name, name, who: null, s: null, icon: '', ...(o ?? {}), style: 'height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; color: ' + (set ? 'var(--fg);' : 'var(--fg-subtle);') });
+    const cell = (on) => 'width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); color: var(--fg); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';';
+    const FOCUS = '0 0 0 2px var(--line-focus)', WELL = 'inset 0 0 0 1px var(--line-well)';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      nameValue: blank ? '' : 'Payments v2',
-      summaryValue: blank ? '' : 'Move card checkout to the new ledger and 3DS2',
-      briefFolded: blank, briefOpen: !blank,
-      dateText: blank ? 'Target date' : 'Dec 19',
-      iconPath, icons, colors, appearanceOpen, appearanceExpanded: String(appearanceOpen),
-      iconBtn: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (blank ? 'background: var(--fill-regular); color: var(--fg-subtle);' : 'background: var(--tile-1); color: var(--fg-on-tile-1);'),
-      nameInput: field + 'flex: 1; min-width: 0; height: 30px; padding: 0; color: var(--fg); font-size: 18px; line-height: 26px; font-weight: 500;',
-      summaryInput: field + 'height: 22px; padding: 0; color: var(--fg-muted); font-size: 13px;',
-      chip: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; box-shadow: inset 0 0 0 .5px var(--line-control); color: var(--fg); font: inherit; font-size: 12px;',
-      repos, suggestions, suggestOpen,
-      repoInput: blank ? 'Paste a repository, like github.com/acme/pay' : suggestOpen ? 'acme/led' : '',
-      repoTyping: 'flex: 1; min-width: 120px; font-family: ' + (blank ? 'var(--font-sans)' : 'var(--font-mono)') + '; font-size: 12px; color: ' + (suggestOpen ? 'var(--fg)' : 'var(--fg-subtle)') + ';',
-      repoField: 'min-height: 36px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--radius-inner); box-shadow: inset 0 0 0 ' + (suggestOpen ? '1.5px var(--accent)' : '.5px var(--line-control)') + ';',
-      createDisabled: blank,
-      createBtn: 'height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; ' + (blank ? 'background: var(--fill-regular); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);')
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', blank, waits: String(waits),
+      boxStyle: 'padding: 12px 14px 14px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: ' + (typing || picking ? WELL : FOCUS) + ';',
+      look: P(...(blank ? ['card', 1] : ['flag', 2])), lookOpen: String(picking), name: blank ? '' : 'Tap to Pay',
+      aboutStyle: 'margin-top: 6px; font-size: 14px; line-height: 22px; color: ' + (blank ? 'var(--fg-subtle);' : 'var(--fg-muted);'), about: blank ? 'What is it for, in one line' : 'Shops take cards on an iPhone, without a reader',
+      brief: blank ? 'The goal, what to know, and what is left out. Bots read this before every Task.' : 'A shop with an iPhone XS or later takes a card payment in the app. It uses the ledger of Payments v2. Refunds stay on the web for now.', briefColor: blank ? 'var(--fg-subtle)' : 'var(--fg)',
+      facts: [fact('Status', 'Planned', true, { s: S.planned }), fact('Lead', 'zio-314', true, { who: person('You') }), fact('Target date', blank ? 'Target date' : 'Mar 31', !blank, { icon: 'M3.500 3.500h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.500 7h11M5.500 2v3M10.500 2v3' })],
+      looks: picking ? [{ name: 'Icon', items: Object.entries(ICONS).map(([name, icon]) => ({ name, icon, dot: '', on: String(name === 'flag'), style: cell(name === 'flag') })) }, { name: 'Color', items: ['Color 1', 'Color 2', 'Color 3', 'Color 4'].map((name, i) => ({ name, icon: '', dot: 'width: 14px; height: 14px; border-radius: var(--radius-capsule); background: var(--fg-on-tile-' + (i + 1) + ');', on: String(i === 1), style: cell(i === 1) })) }] : null,
+      repos: blank ? [] : ['acme/pay'], reposOpen: String(typing), typed: typing ? 'acme/' : blank ? 'Paste a link, or type a name' : '', typedColor: typing ? 'var(--fg)' : 'var(--fg-subtle)',
+      repoStyle: 'height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 ' + (blank ? 12 : 6) + 'px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: ' + (typing ? FOCUS : WELL) + ';',
+      suggested: typing ? [['acme/app', ''], ['acme/ledger', 'in Payments v2'], ['acme/web', '']].map(([name, note], i) => ({ name, note, on: String(!i), style: 'width: 100%; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left' + (i ? '' : '; background: var(--fill-strong)') })) : null,
+      submit: 'Create Project', submitKey: state !== 'create-more', submitStyle: 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; white-space: nowrap; ' + (waits ? 'background: var(--fill-regular); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);')
     };
   }
 }

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Insert file (MainInsertFile)
 
 - Source: [MainInsertFile.dc.html](../MainInsertFile.dc.html)
-- Source hash: `sha256:998c6f227ba9c1de`
+- Source hash: `sha256:ffa8ba539001c48a`
 - Page title: Sigo Workbench · Insert file
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -73,16 +73,22 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Upload to target and insert path”
-- “Won't press Enter”
-- “Insert path into zsh”
-- “Take control to insert”
-- “Sending crash report.log”
-- “Path inserted”
-- “Could not insert paths”
-- “large.log exceeds the 8 MiB limit.”
-- “Path may have been inserted”
-- “Check the terminal command line before trying again.”
-- “git:(feat/sigo-13) gst”
-- “nothing to commit, working tree clean”
-- “git:(feat/sigo-13) tail -n 200 ~/.local/state/herdr/files/t7/'crash report.log'”
+- “Send to vps-tokyo and insert the path”
+- “Nothing runs until you press ⏎.”
+- “Insert the path”
+- “Continue here and insert the path”
+- “iPhone typed here last.”
+- “Sending crash report.log to vps-tokyo”
+- “The path is inserted”
+- “It is a folder. Folders can only be inserted on this computer.”
+- “large.log was not sent”
+- “It is larger than 8 MB.”
+- “The path may be in the line already”
+- “The connection dropped. Look at the line before you insert it again.”
+- “'/tmp/sigo/crash report.log'”
+- “/tmp/sigo/api.log /tmp/sigo/web.log”
+- “service-api · vps-tokyo”
+- “zsh · service-api · vps-tokyo”
+- “git:(main) ls”
+- “Cargo.toml README.md api migrations scripts”
+- “git:(main) tail -n 200”

@@ -6,6 +6,7 @@
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
@@ -14,463 +15,262 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.bdc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
 </style>
 </helmet>
+<!-- What a Bot asks for, in its conversation, which only its owner sees; a Task shows its result by itself (DeskTaskDetail). The same card as on Home (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
 <section aria-label="{{ariaLabel}}" data-kind="{{kind}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
 
-  <sc-if value="{{isLine}}" hint-placeholder-val="{{ false }}">
-    <div style="{{s.line}}">
-      <sc-if value="{{isElsewhere}}" hint-placeholder-val="{{ false }}">
-        <svg width="{{s.lineIcon}}" height="{{s.lineIcon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" aria-hidden="true" style="flex: none"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg>
-      </sc-if>
-      <sc-if value="{{isResolved}}" hint-placeholder-val="{{ true }}">
-        <svg width="{{s.lineIcon}}" height="{{s.lineIcon}}" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.5" fill="var(--status-done)"></circle><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-      </sc-if>
-      <span style="{{s.lineText}}">{{lineText}}</span>
-      <span style="{{s.lineTask}}">{{task}}</span>
-      <span style="{{s.lineTime}}">{{lineTime}}</span>
-    </div>
+  <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
+  <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" class="bdc-quiet" style="{{s.line}}">
+      <span style="{{s.lineBody}}"><span style="{{s.lineResult}}">{{line.result}}</span>
+      <span style="{{s.lineTitle}}">{{line.title}}</span>
+      <span style="{{s.lineNote}}">{{line.note}}</span></span>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg>
+    </button>
   </sc-if>
 
-  <sc-if value="{{isFull}}" hint-placeholder-val="{{ true }}">
+  <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
     <header style="{{s.head}}">
-      <span style="{{s.kindTag}}">
-        <sc-if value="{{isQuestion}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7l-3 2.5v-2.5h0a1.5 1.5 0 0 1-1.5-1.5z"></path><path d="M6.6 5.6a1.5 1.5 0 1 1 2 1.4c-.4.2-.6.5-.6.9M8 9.6v.1"></path></svg>
-        </sc-if>
-        <sc-if value="{{isGuardrail}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5l5 2v4c0 3.2-2.1 5.6-5 7-2.9-1.4-5-3.8-5-7v-4z"></path><path d="M8 5v3.5M8 10.8v.1"></path></svg>
-        </sc-if>
-        <sc-if value="{{isDelivery}}" hint-placeholder-val="{{ true }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"></path><path d="M2 5l6 3 6-3M8 8v6"></path></svg>
-        </sc-if>
-        <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg>
-        </sc-if>
-        <sc-if value="{{isSetting}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"></path><circle cx="10" cy="4.5" r="1.5"></circle><circle cx="6" cy="11.5" r="1.5"></circle></svg>
-        </sc-if>
-        {{kindLabel}}
-      </span>
-      <span style="{{s.task}}">{{task}}</span>
-      <h3 style="{{s.title}}">{{title}}</h3>
-      <span style="flex: 1"></span>
-      <sc-if value="{{hasDiff}}" hint-placeholder-val="{{ true }}">
-        <span style="{{s.diff}}"><span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
-      </sc-if>
-      <span style="{{s.meta}}">{{meta}}</span>
-      <sc-if value="{{hasTerminal}}" hint-placeholder-val="{{ true }}">
-        <button type="button" disabled="{{isStale}}" style="{{s.terminal}}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
-          Open terminal
-        </button>
-      </sc-if>
+      <sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="{{s.guardrail}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM12 8v4M12 15.500h.01"></path></svg>Guardrail</span></sc-if>
+      <sc-if value="{{card.error}}" hint-placeholder-val="{{ false }}"><span style="{{s.error}}">Error</span></sc-if>
+      <span style="{{s.what}}">{{card.what}}</span>
+      <time style="{{s.time}}">{{card.time}}</time>
     </header>
+    <h3 style="{{s.title}}">{{card.title}}</h3>
+    <p style="{{s.about}}">{{card.about}}</p>
 
-    <sc-if value="{{isStale}}" hint-placeholder-val="{{ false }}">
-      <p style="{{s.staleNote}}">
-        <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M4 12L12 4"></path></svg>
-        {{staleNote}}
-      </p>
+    <!-- The action, or the program's last words, exactly as they are -->
+    <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
+      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}</pre>
     </sc-if>
+    <sc-if value="{{card.facts}}" hint-placeholder-val="{{ false }}"><p style="{{s.facts}}">{{card.facts}}</p></sc-if>
+    <sc-if value="{{card.message}}" hint-placeholder-val="{{ false }}"><p aria-label="Your message" style="{{s.message}}">{{card.message}}</p></sc-if>
 
-    <sc-if value="{{isQuestion}}" hint-placeholder-val="{{ false }}">
-      <p style="{{s.lead}}">Chrome also fails intermittently on repro. Fix only Safari this time, or both?</p>
-      <div role="group" aria-label="Quick options" style="display: flex; flex-direction: column; gap: 6px">
-        <sc-for list="{{options}}" as="o" hint-placeholder-count="3">
-          <button type="button" disabled="{{isStale}}" style="{{s.option}}"><span style="{{s.optionKey}}">{{o.key}}</span>{{o.text}}</button>
-        </sc-for>
-      </div>
-    </sc-if>
-
-    <sc-if value="{{isGuardrail}}" hint-placeholder-val="{{ false }}">
-      <div style="{{s.ruleBox}}">
-        <span style="{{s.small}}">Trigger rule</span>
-        <span style="{{s.body}}">Production writes need your approval</span>
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span style="{{s.small}}">Will run</span>
-        <pre style="{{s.code}}">psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql</pre>
-        <span style="{{s.small}}">On cloud-1 · lock under 2 s expected · passed on staging</span>
-      </div>
-    </sc-if>
-
-    <sc-if value="{{isDelivery}}" hint-placeholder-val="{{ true }}">
-      <ul style="{{s.summary}}">
-        <sc-for list="{{summary}}" as="m" hint-placeholder-count="3">
-          <li style="display: flex; gap: 8px"><span aria-hidden="true" style="{{s.bullet}}"></span><span>{{m}}</span></li>
+    <!-- A delivery, in the order someone judges it: what was asked and whether it is proven, the pictures, the changes. What nobody has checked comes first and says how to check it -->
+    <sc-if value="{{delivery}}" hint-placeholder-val="{{ true }}">
+      <h4 style="{{s.label}}">What you asked for</h4>
+      <ul style="{{s.checks}}">
+        <sc-for list="{{delivery.checks}}" as="c" hint-placeholder-count="3">
+          <li style="{{s.check}}">
+            <sc-if value="{{c.proven}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--status-done)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Checked" style="{{s.checkMark}}"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
+            <sc-if value="{{c.open}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="2.200" stroke-dasharray="3.500 3.200" role="img" aria-label="Not checked" style="{{s.checkMark}}"><circle cx="12" cy="12" r="8.500"></circle></svg></sc-if>
+            <span style="{{s.checkBody}}">
+              <span style="{{c.style}}">{{c.text}}</span>
+              <sc-if value="{{c.how}}" hint-placeholder-val="{{ false }}"><span style="{{s.how}}">{{c.how}}</span></sc-if>
+              <sc-if value="{{c.below}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">{{c.below}}</button></sc-if>
+            </span>
+            <sc-if value="{{c.note}}" hint-placeholder-val="{{ true }}"><span style="{{s.checkNote}}">{{c.note}}</span></sc-if>
+            <sc-if value="{{c.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}}">{{c.button}}</button></sc-if>
+          </li>
         </sc-for>
       </ul>
 
-      <section aria-label="Acceptance criteria" style="{{s.block}}">
-        <h4 style="{{s.blockTitle}}">Acceptance criteria <span style="font-weight: 400; color: var(--fg-subtle)">2 / 3 verified</span></h4>
-        <sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
-          <div style="{{s.criterion}}">
-            <sc-if value="{{c.pass}}" hint-placeholder-val="{{ true }}">
-              <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" aria-label="Met" role="img" style="flex: none; margin-top: 2px"><circle cx="8" cy="8" r="6.5" fill="var(--status-done)"></circle><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-            </sc-if>
-            <sc-if value="{{c.open}}" hint-placeholder-val="{{ false }}">
-              <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" aria-label="Unverified" role="img" style="flex: none; margin-top: 2px"><circle cx="8" cy="8" r="5.8" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-dasharray="2.4 2"></circle></svg>
-            </sc-if>
-            <span style="flex: 1; min-width: 0">{{c.text}}</span>
-            <span style="{{s.criterionNote}}">{{c.note}}</span>
-          </div>
-        </sc-for>
-      </section>
-
-      <section aria-label="Checks" style="display: flex; flex-wrap: wrap; gap: 6px">
-        <sc-for list="{{checks}}" as="k" hint-placeholder-count="3">
-          <span style="{{s.chip}}"><span aria-hidden="true" style="{{s.doneDot}}"></span>{{k}}</span>
-        </sc-for>
-      </section>
-
-      <section aria-label="QA screenshots and recordings" style="{{s.shots}}">
-        <sc-for list="{{shots}}" as="q" hint-placeholder-count="3">
-          <button type="button" aria-label="{{q.label}}" style="{{s.shotBtn}}">
+      <div role="group" aria-label="Pictures" style="{{s.shots}}">
+        <sc-for list="{{delivery.shots}}" as="q" hint-placeholder-count="3">
+          <button type="button" aria-label="Open {{q.label}}" style="{{s.shotButton}}">
             <span aria-hidden="true" style="{{s.shot}}">
-              <span style="{{s.shotBar}}"></span>
-              <span style="{{s.shotLine}}"></span>
-              <span style="{{s.shotLine2}}"></span>
-              <span style="{{s.shotCta}}"></span>
-              <sc-if value="{{q.video}}" hint-placeholder-val="{{ false }}">
-                <span style="{{s.play}}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z" fill="var(--fg)"></path></svg></span>
-              </sc-if>
+              <span style="{{s.shotPage}}">
+                <span style="{{s.shotHead}}"></span>
+                <span style="{{s.shotRow}}"><span style="{{s.shotText}}"></span><span style="{{s.shotPrice}}"></span></span>
+                <span style="{{s.shotRow}}"><span style="{{s.shotText}}"></span><span style="{{s.shotPrice}}"></span></span>
+                <span style="{{s.shotPay}}"></span>
+              </span>
+              <sc-if value="{{q.sheet}}" hint-placeholder-val="{{ true }}"><span style="{{s.shotSheet}}"><span style="{{s.shotHead}}"></span><span style="{{s.shotField}}"></span><span style="{{s.shotPay}}"></span></span></sc-if>
+              <sc-if value="{{q.video}}" hint-placeholder-val="{{ false }}"><span style="{{s.play}}"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="var(--fg-on-primary)"></path></svg></span></sc-if>
             </span>
             <span style="{{s.shotLabel}}">{{q.label}}</span>
           </button>
         </sc-for>
-      </section>
-
-      <section aria-label="Live preview" style="{{s.preview}}">
-        <sc-if value="{{previewReady}}" hint-placeholder-val="{{ true }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" aria-hidden="true" style="flex: none"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="{{s.previewTitle}}">Live preview · pay-41</span>
-            <span style="{{s.small}}">End-to-end encrypted, opens only on your trusted devices</span>
-          </span>
-          <button type="button" disabled="{{isStale}}" style="{{s.secondary}}">Open preview</button>
-        </sc-if>
-        <sc-if value="{{previewPrivate}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="{{s.previewTitle}}">Live preview private to Leen's MacBook</span>
-            <span style="{{s.small}}">Review the published screenshots, recording, and PR instead</span>
-          </span>
-        </sc-if>
-        <sc-if value="{{previewUnavailable}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"></rect><path d="M5.5 14h5M3 4l10 6"></path></svg>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="{{s.previewTitle}}">Not previewable</span>
-            <span style="{{s.small}}">This change only touches build scripts; no runnable web service</span>
-          </span>
-        </sc-if>
-        <sc-if value="{{previewAsleep}}" hint-placeholder-val="{{ false }}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z"></path></svg>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="{{s.previewTitle}}">Preview asleep</span>
-            <span style="{{s.small}}">Cloud computer idle for 30 min; wakes in about 5 s</span>
-          </span>
-          <button type="button" disabled="{{isStale}}" style="{{s.secondary}}">Wake and preview</button>
-        </sc-if>
-      </section>
-
-      <section aria-label="Changes" style="{{s.block}}">
-        <h4 style="{{s.blockTitle}}">Changes <span style="font-weight: 400; color: var(--fg-subtle)">6 files</span></h4>
-        <sc-for list="{{changes}}" as="f" hint-placeholder-count="3">
-          <a href="MainChanges.dc.html" style="{{s.file}}">
-            <span style="{{s.filePath}}">{{f.path}}</span>
-            <span style="color: var(--fg-diff-added)">+{{f.add}}</span>
-            <span style="color: var(--fg-diff-removed)">−{{f.del}}</span>
-          </a>
-        </sc-for>
-        <a href="MainChanges.dc.html" style="{{s.more}}">3 more files</a>
-      </section>
-    </sc-if>
-
-    <!-- Bot model failures (ADR-0057, decision 0122): the turn already ended; the card states the cause in plain words, shows the agent's last output or the unanswered message, and offers Retry. Never retried automatically -->
-    <sc-if value="{{isModelFailure}}" hint-placeholder-val="{{ false }}">
-      <p style="{{s.lead}}">Codex exited with code 1 before its first reply. Nothing was changed.</p>
-      <section aria-label="Last output" style="{{s.block}}">
-        <h4 style="{{s.blockTitle}}">Last output from codex</h4>
-        <pre style="{{s.code}}">{{causeOutput}}</pre>
-      </section>
-      <p style="{{s.small}}">Retry sends your last message again. If it keeps failing, switch Iris to another model.</p>
-    </sc-if>
-
-    <sc-if value="{{isInterrupted}}" hint-placeholder-val="{{ false }}">
-      <p style="{{s.lead}}">Sigo restarted on MacBook Pro while Iris was answering, so this message was not finished.</p>
-      <blockquote style="{{s.quote}}">Linear ENG-215: checkout total rounds wrong for JPY; take a look</blockquote>
-      <p style="{{s.small}}">Iris does not rerun it on its own, because it may have already run tools. Retry sends it again.</p>
-    </sc-if>
-
-    <sc-if value="{{isTaskFailed}}" hint-placeholder-val="{{ false }}">
-      <p style="{{s.lead}}">Build fails in SSR with <code style="{{s.inlineCode}}">ERR_REQUIRE_ESM</code>, from vite-plugin-pwa 0.19.</p>
-      <section aria-label="Tried so far" style="{{s.block}}">
-        <h4 style="{{s.blockTitle}}">Tried so far</h4>
-        <sc-for list="{{tried}}" as="t" hint-placeholder-count="3">
-          <div style="{{s.criterion}}"><span aria-hidden="true" style="{{s.bullet}}"></span><span style="flex: 1">{{t}}</span></div>
-        </sc-for>
-      </section>
-      <a href="#" style="{{s.logLink}}">
-        <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>
-        <span style="{{s.filePath}}">runs/44/build.log · line 218</span>
-      </a>
-    </sc-if>
-
-    <sc-if value="{{isSetting}}" hint-placeholder-val="{{ false }}">
-      <sc-if value="{{isRepo}}" hint-placeholder-val="{{ true }}">
-        <p style="{{s.lead}}">Bind a repo first; branches and PRs are opened only here. Recommended: the repo of the current Space.</p>
-        <div style="{{s.pick}}">
-          <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="{{s.previewTitle}}">zio-314/sigo</span>
-            <span style="{{s.small}}">Current Space · MacBook Pro</span>
-          </span>
-          <button type="button" disabled="{{isStale}}" style="{{s.ghost}}">Change…</button>
-        </div>
-      </sc-if>
-      <sc-if value="{{isConnect}}" hint-placeholder-val="{{ false }}">
-        <p style="{{s.lead}}">Issues → PRs need to know where to pick up work. Connect one now; add more in chat anytime.</p>
-        <div style="{{s.pickList}}">
-          <sc-for list="{{services}}" as="v" hint-placeholder-count="2">
-            <div style="{{v.rowStyle}}">
-              <span style="{{s.svcTile}}">{{v.letter}}</span>
-              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                <span style="{{s.previewTitle}}">{{v.name}}</span>
-                <span style="{{s.small}}">{{v.note}}</span>
-              </span>
-              <sc-if value="{{v.connected}}" hint-placeholder-val="{{ false }}">
-                <span style="{{s.connected}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>Connected</span>
-              </sc-if>
-              <sc-if value="{{v.canConnect}}" hint-placeholder-val="{{ true }}">
-                <button type="button" disabled="{{isStale}}" style="{{s.secondary}}">Connect</button>
-              </sc-if>
-            </div>
-          </sc-for>
-        </div>
-      </sc-if>
-    </sc-if>
-
-    <footer style="{{s.foot}}">
-      <button type="button" disabled="{{isStale}}" style="{{s.reply}}">
-        <svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4L2.5 8l4 4M3 8h6.5a4 4 0 0 1 4 4v.5"></path></svg>
-        Reply
-      </button>
-      <span style="flex: 1"></span>
-      <sc-if value="{{isTeammate}}" hint-placeholder-val="{{ false }}">
-        <span style="{{s.small}}">{{waitingNote}}</span>
-      </sc-if>
-      <div style="{{s.actions}}">
-        <sc-for list="{{actions}}" as="b" hint-placeholder-count="2">
-          <button type="button" disabled="{{isStale}}" aria-keyshortcuts="{{b.keys}}" style="{{b.style}}">{{b.label}}<sc-if value="{{b.hasKbd}}" hint-placeholder-val="{{ false }}"><kbd style="{{s.kbd}}">⌘⏎</kbd></sc-if></button>
-        </sc-for>
       </div>
-    </footer>
+
+      <button type="button" class="bdc-quiet" aria-label="View changes" style="{{s.changes}}">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span>6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
+          <span style="{{s.files}}">pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg>
+      </button>
+    </sc-if>
+
+    <!-- Services a Bot can take work from; each connects on its own row -->
+    <sc-if value="{{services}}" hint-placeholder-val="{{ false }}">
+      <ul style="{{s.checks}}">
+        <sc-for list="{{services}}" as="v" hint-placeholder-count="2">
+          <li style="{{s.service}}">
+            <span style="{{s.checkBody}}"><span style="font-weight: 500">{{v.name}}</span><span style="{{s.how}}">{{v.note}}</span></span>
+            <button type="button" aria-label="Connect {{v.name}}" style="{{s.small}}">Connect</button>
+          </li>
+        </sc-for>
+      </ul>
+    </sc-if>
+
+    <!-- Options are the agent's words: whole, in its order, all alike (rules A2, A5). Long ones are rows on the desk; on the phone all are -->
+    <sc-if value="{{rows}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Options" style="{{s.rows}}">
+        <sc-for list="{{rows}}" as="o" hint-placeholder-count="2"><button type="button" style="{{s.row}}"><sc-if value="{{o.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for>
+      </div>
+    </sc-if>
+
+    <!-- Decline with note, or Request changes: the words go in the card itself, next to what they are about -->
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
+      <label style="{{s.noteLabel}}">{{note.label}}
+        <textarea rows="2" style="{{s.noteField}}">{{note.text}}</textarea>
+      </label>
+    </sc-if>
+
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+    <sc-if value="{{effect}}" hint-placeholder-val="{{ false }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
+
+    <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
+      <footer style="{{s.foot}}">
+        <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
+          <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
+        </sc-if>
+        <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="flex: 1"></span><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{quiet}}</button></sc-if>
+      </footer>
+    </sc-if>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable","asleep"],"default":"ready"},"viewer":{"editor":"enum","options":["owner","reviewer","teammate"],"default":"owner"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"taskId":{"editor":null},"$preview":{"width":640,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const ios = (this.props.platform ?? 'desk') === 'ios';
+    const platform = this.props.platform ?? 'desk';
+    // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
+    const phone = platform !== 'desk', ios = platform === 'ios';
+    const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     const kind = this.props.kind ?? 'delivery';
+    // longOptions: a question whose options do not fit on buttons. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     const preview = this.props.preview ?? 'ready';
-    // Delivery viewer (decision 0067): owner = owns the bound computer and is the reviewer (solo); reviewer = named reviewer on another computer; teammate = neither. Only the owner gets Open terminal and the live preview; only the owner and reviewer decide
-    const viewer = this.props.viewer ?? 'owner';
-    const isOwner = viewer === 'owner';
-    // Setting card content: repo (bind repo) / connect (connect services); not a state axis, set by the first guide message
+    // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
     const item = this.props.item ?? 'repo';
-    // Failed card cause (decision 0122): task = a task Run gave up; model = the Bot model failed mid-turn (exit, first-event or idle timeout); interrupted = the turn was cut off by a Host daemon or computer restart
+    // task: a task the Bot gave up; model: the Bot's model gave no answer; interrupted: the computer restarted while it worked
     const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
-    const modelCause = cause !== 'task';
-    const stale = state === 'stale';
-    // Decision 0173: Command-Return answers the card that has the keyboard focus, so only that card shows the keys
-    const focused = !!this.props.focused && !ios && state === 'open';
-    const line = state === 'resolved' || state === 'resolvedElsewhere';
-    // Font tokens exist only in the Desk stylesheet; iOS still writes the font stack
-    const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
+    const settled = ['resolved', 'resolvedElsewhere', 'stale'].includes(state);
+    // The card with the keyboard focus shows its keys, and only that card (rules A6, A7)
+    const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && !settled && state !== 'note';
+    const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
 
-    // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards with a hairline (decision 0148 on Desk). Stale cards drop the amber and mute the text
-    const ring = focused ? '0 0 0 2px var(--line-focus)' : kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : '0 0 0 .5px var(--line-hair)');
-    const tone = stale ? 'var(--fg-subtle)'
-      : kind === 'failed' ? 'var(--danger)'
-      : kind === 'setting' ? 'var(--fg-muted)'
-      : 'var(--status-attention)';
-    const fs = ios ? { body: 15, lh: 21, small: 13, slh: 18, title: 17, tlh: 22, btn: 15, ctl: 44, r: '12px', card: '22px', pad: 16, icon: 16 }
-      : { body: 13, lh: 20, small: 12, slh: 16, title: 13, tlh: 20, btn: 12, ctl: 28, r: 'var(--radius-inner)', card: 'var(--radius-card)', pad: 14, icon: 14 };
-    // Decisions 0055 / 0056: desktop buttons, options and Open terminal are capsules; whole card uses card 12, block content uses inner 6 (card − 6, concentric)
-    const pill = ios ? fs.r : 'var(--radius-capsule)';
-    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'var(--font-sans)';
-    const textTone = stale ? 'var(--fg-muted)' : 'var(--fg)';
-    const btnBase = 'height: ' + fs.ctl + 'px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (ios ? 16 : 14) + 'px; border: 0; border-radius: ' + pill + '; font: inherit; font-size: ' + fs.btn + 'px; font-weight: 600; white-space: nowrap;';
-    const primary = btnBase + (stale ? ' background: var(--fill-faint); color: var(--fg-disabled);' : ' background: var(--fill-primary); color: var(--fg-on-primary);');
-    const secondary = btnBase + ' background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-regular)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font-weight: 500;';
-    const ghost = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--accent)') + '; font-weight: 500; padding: 0 ' + (ios ? 8 : 6) + 'px;';
-    const dangerText = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--danger)') + '; font-weight: 500;';
-
+    // The phone has its own sizes; everything else is the same card
+    const z = phone
+      ? { body: 'font-size: 16px; line-height: 22px;', small: 'font-size: 13px; line-height: 18px;', mid: 'font-size: 15px; line-height: 20px;', gap: 16, icon: 15, row: 'var(--fill-strong)' }
+      : { body: 'font-size: 14px; line-height: 21px;', small: 'font-size: 12px; line-height: 16px;', mid: 'font-size: 13px; line-height: 20px;', gap: 14, icon: 14, row: 'transparent' };
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    // Small text on the phone keeps 4.5:1 (rule T13)
+    const quietText = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
     const s = {
-      root: 'box-sizing: border-box; width: 100%; max-width: ' + (ios ? 390 : 640) + 'px; display: flex; flex-direction: column; gap: ' + (ios ? 14 : 12) + 'px; padding: ' + (line ? (ios ? '12px 16px' : '8px 12px') : fs.pad + 'px') + '; border-radius: ' + (line ? (ios ? '16px' : 'var(--radius-card)') : fs.card) + '; background: ' + (line ? 'transparent' : (stale ? 'var(--surface-card-dim)' : 'var(--surface-card)')) + '; box-shadow: ' + (line ? (ios ? 'none' : '0 0 0 1px var(--line-hair)') : ring) + '; color: ' + textTone + '; font-family: ' + font + '; font-size: ' + fs.body + 'px; line-height: ' + fs.lh + 'px; -webkit-font-smoothing: antialiased;' + (ios && line ? ' background: var(--surface-card);' : ''),
-      line: 'display: flex; align-items: center; gap: 8px; min-width: 0; font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-muted);',
-      lineIcon: ios ? 16 : 14,
-      lineText: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted);',
-      lineTask: 'flex: none; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-subtle);',
-      lineTime: 'flex: none; margin-left: auto; color: var(--fg-subtle);',
-      head: 'display: flex; align-items: center; gap: 8px; flex-wrap: ' + (ios ? 'wrap' : 'nowrap') + '; min-width: 0;',
-      icon: fs.icon,
-      kindTag: 'flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; font-weight: 600; color: ' + tone + ';',
-      task: 'flex: none; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-subtle);',
-      title: 'margin: 0; min-width: 0; ' + (ios ? 'flex-basis: 100%; order: 9;' : '') + ' font-size: ' + fs.title + 'px; line-height: ' + fs.tlh + 'px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + textTone + ';',
-      diff: 'flex: none; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px;' + (stale ? ' opacity: .7;' : ''),
-      meta: 'flex: none; font-size: ' + fs.small + 'px; color: var(--fg-subtle);',
-      terminal: ios ? 'display: none;' : 'flex: none; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: 12px; font-weight: 500;',
-      staleNote: 'margin: 0; display: flex; align-items: center; gap: 6px; padding: ' + (ios ? '8px 12px' : '6px 10px') + '; border-radius: ' + fs.r + '; background: var(--fill-faint); font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-muted);',
-      lead: 'margin: 0; color: ' + textTone + ';',
-      small: 'font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-subtle);',
-      body: 'color: ' + textTone + '; font-weight: 500;',
-      option: 'min-height: ' + (ios ? 44 : 32) + 'px; box-sizing: border-box; display: flex; align-items: baseline; gap: ' + (ios ? 12 : 10) + 'px; padding: ' + (ios ? '11px 14px' : '6px 12px') + '; border: 0; border-radius: ' + (ios ? pill : 'var(--radius-row)') + '; background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-faint)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + fs.body + 'px; line-height: ' + fs.lh + 'px; text-align: left;',
-      optionKey: 'font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-subtle);',
-      ruleBox: 'display: flex; flex-direction: column; gap: 2px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: ' + (ios && !stale ? 'var(--status-attention-dim)' : 'var(--fill-faint)') + ';',
-      code: 'margin: 0; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-terminal); color: ' + (stale ? 'var(--fg-terminal-dim)' : 'var(--fg-terminal)') + '; font-family: ' + mono + '; font-size: ' + (ios ? 13 : 12) + 'px; line-height: ' + (ios ? 19 : 18) + 'px; white-space: pre-wrap; word-break: break-all;',
-      inlineCode: 'font-family: ' + mono + '; font-size: ' + (fs.body - 1) + 'px; padding: 1px 6px; border-radius: ' + (ios ? '4px' : 'var(--radius-inner)') + '; background: ' + (ios ? 'var(--fill-segment)' : 'var(--fill-regular)') + ';',
-      summary: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;',
-      bullet: 'width: 4px; height: 4px; flex: none; margin-top: ' + Math.round(fs.lh / 2 - 2) + 'px; border-radius: var(--radius-capsule); background: var(--fg-subtle);',
-      block: 'display: flex; flex-direction: column; gap: ' + (ios ? 8 : 6) + 'px;',
-      blockTitle: 'margin: 0; font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; font-weight: 600; color: var(--fg-muted);',
-      criterion: 'display: flex; align-items: flex-start; gap: 8px;',
-      criterionNote: 'flex: none; font-size: ' + fs.small + 'px; line-height: ' + fs.lh + 'px; color: var(--fg-subtle);',
-      chip: 'height: ' + (ios ? 28 : 22) + 'px; display: inline-flex; align-items: center; gap: 6px; padding: 0 ' + (ios ? 10 : 8) + 'px; border-radius: var(--radius-capsule); background: var(--fill-chip); font-size: ' + fs.small + 'px; color: var(--fg-muted);',
-      doneDot: 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: ' + (stale ? 'var(--fg-subtle)' : 'var(--status-done)') + ';',
-      shots: 'display: flex; gap: ' + (ios ? 10 : 8) + 'px; ' + (ios ? 'overflow: hidden; margin-right: -16px;' : ''),
-      shotBtn: 'flex: ' + (ios ? '0 0 132px' : '1 1 0') + '; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: transparent; font: inherit; text-align: left; color: inherit;',
-      shot: 'position: relative; height: ' + (ios ? 88 : 84) + 'px; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px; padding: 8px; border-radius: ' + fs.r + '; background: var(--surface-card-dim); box-shadow: inset 0 0 0 1px var(--line-hair); overflow: hidden;' + (stale ? ' filter: saturate(0);' : ''),
-      shotBar: 'height: 6px; width: 40%; border-radius: var(--radius-capsule); background: var(--fill-strong);',
-      shotLine: 'height: 5px; width: 80%; border-radius: var(--radius-capsule); background: var(--fill-regular);',
-      shotLine2: 'height: 5px; width: 60%; border-radius: var(--radius-capsule); background: var(--fill-regular);',
-      shotCta: 'margin-top: auto; height: 14px; width: 46%; border-radius: var(--radius-inner); background: var(--accent-dim);',
-      play: 'position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; border-radius: var(--radius-capsule); background: var(--fill-strong); display: grid; place-items: center;',
-      shotLabel: 'font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      preview: 'display: flex; align-items: center; gap: 10px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-card-dim); box-shadow: inset 0 0 0 1px var(--line-hair);',
-      previewTitle: 'font-weight: 500; color: ' + textTone + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      file: 'min-height: ' + (ios ? 36 : 24) + 'px; display: flex; align-items: center; gap: 8px; padding: 0 ' + (ios ? 4 : 2) + 'px; text-decoration: none; color: inherit; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px;' + (ios ? ' border-top: 0.5px solid var(--line-hair);' : ''),
-      filePath: 'flex: 1; min-width: 0; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      more: 'font-size: ' + fs.small + 'px; color: ' + (stale ? 'var(--fg-subtle)' : 'var(--accent)') + '; text-decoration: none; padding: 0 2px;',
-      logLink: 'display: flex; align-items: center; gap: 8px; padding: ' + (ios ? '10px 12px' : '6px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-card-dim); box-shadow: inset 0 0 0 1px var(--line-hair); text-decoration: none; color: var(--fg-muted);',
-      pick: 'display: flex; align-items: center; gap: 10px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-card-dim); box-shadow: inset 0 0 0 ' + (stale ? '1px var(--line-hair)' : '2px var(--accent)') + ';',
-      pickList: 'display: flex; flex-direction: column; border-radius: ' + fs.r + '; background: var(--surface-card-dim); box-shadow: inset 0 0 0 1px var(--line-hair); overflow: hidden;',
-      svcTile: 'width: ' + (ios ? 30 : 24) + 'px; height: ' + (ios ? 30 : 24) + 'px; flex: none; border-radius: ' + (ios ? '8px' : 'var(--radius-tile)') + '; display: grid; place-items: center; background: var(--fill-segment); color: var(--fg-muted); font-size: ' + fs.small + 'px; font-weight: 600;',
-      connected: 'display: inline-flex; align-items: center; gap: 4px; font-size: ' + fs.small + 'px; color: var(--fg-muted);',
-      secondary,
-      ghost,
-      foot: 'display: flex; align-items: center; gap: 8px; ' + (ios ? 'flex-direction: column-reverse; align-items: stretch;' : '') + ' padding-top: ' + (ios ? 2 : 4) + 'px;',
-      reply: btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg-muted)') + '; font-weight: 500; padding: 0 ' + (ios ? 8 : 6) + 'px;' + (ios ? ' align-self: center;' : ' margin-left: -6px;'),
-      actions: 'display: flex; gap: 8px; ' + (ios ? 'flex-direction: column-reverse; align-items: stretch;' : 'align-items: center;'),
-      quote: 'margin: 0; padding: 2px 0 2px ' + (ios ? 12 : 10) + 'px; border-left: 2px solid var(--line-control); color: var(--fg-muted);',
-      kbd: 'margin-left: 2px; font-family: inherit; font-size: 11px; font-weight: 400; opacity: .75;'
+      icon: z.icon,
+      root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
+        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
+          + (phone ? '' : ' box-shadow: ' + (focused ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-composer);')),
+      line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
+      lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
+      lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);',
+      lineTitle: 'flex: 1; ' + one,
+      lineNote: (phone && state !== 'resolved' ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
+      head: 'display: flex; align-items: center; gap: 9px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
+      guardrail: 'flex: none; display: flex; align-items: center; gap: 5px; ' + z.small + ' font-weight: ' + strong + '; color: var(--status-attention);',
+      error: 'flex: none; ' + z.small + ' font-weight: ' + strong + '; color: var(--danger);',
+      what: 'flex: 1; ' + one,
+      time: 'flex: none; ' + z.small + ' font-variant-numeric: tabular-nums;',
+      title: 'margin: ' + (ios ? '12px 0 0; font-size: 20px;' : phone ? '12px 0 0; font-size: 22px;' : '12px 0 4px; font-size: 18px;') + ' line-height: ' + (phone && !ios ? 28 : 26) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
+      about: 'margin: ' + (phone ? 6 : 0) + 'px 0 0; max-width: 62ch; ' + z.body + ' color: var(--fg-muted); text-wrap: pretty;',
+      code: 'margin: 12px 0 0; padding: ' + (phone ? '11px 14px' : '9px 12px') + '; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line-hair); color: var(--fg-terminal); font-family: ' + mono + '; font-size: ' + (phone ? '13px; line-height: 19px' : '12px; line-height: 18px') + '; white-space: pre-wrap; overflow-wrap: anywhere;',
+      facts: 'margin: 8px 0 0; ' + z.small + ' color: ' + quietText + ';',
+      message: 'align-self: flex-start; margin: 12px 0 0; padding: ' + (phone ? '10px 16px' : '8px 14px') + '; border-radius: 18px; background: var(--fill-regular); ' + z.body,
+      label: 'margin: 18px 0 ' + (phone ? 4 : 2) + 'px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
+      checks: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;',
+      check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 8 : 6) + 'px 0; ' + z.body,
+      checkMark: 'flex: none; margin-top: ' + (phone ? 3 : 2) + 'px;',
+      checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
+      how: z.mid + ' color: var(--fg-muted);',
+      checkNote: 'flex: none; ' + z.small + ' margin-top: 2px; color: ' + quietText + ';',
+      service: 'display: flex; align-items: center; gap: 12px; padding: 8px 0; ' + z.body,
+      small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
+      shots: 'display: flex; gap: ' + (phone ? 10 : 12) + 'px; margin: 14px ' + (phone ? '-18px 0 0' : '0 0') + ';' + (phone ? ' overflow: hidden;' : ''),
+      shotButton: 'flex: ' + (phone ? '0 0 190px' : '1 1 0') + '; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
+      shot: 'position: relative; height: ' + (phone ? 124 : 126) + 'px; box-sizing: border-box; display: flex; justify-content: center; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--fill-regular); overflow: hidden;',
+      shotPage: 'width: 66%; box-sizing: border-box; margin-top: 14px; display: flex; flex-direction: column; gap: 9px; padding: 13px 12px; border-radius: 6px 6px 0 0; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';',
+      shotHead: 'width: 44%; height: 6px; flex: none; border-radius: 3px; background: var(--fg-subtle);',
+      shotRow: 'display: flex; justify-content: space-between;',
+      shotText: 'width: 52%; height: 5px; border-radius: 3px; background: var(--fill-strong);',
+      shotPrice: 'width: 18%; height: 5px; border-radius: 3px; background: var(--fill-strong);',
+      shotPay: 'width: 100%; height: 14px; flex: none; margin-top: 3px; border-radius: 7px; background: var(--fill-primary);',
+      shotField: 'width: 100%; height: 12px; flex: none; border-radius: 4px; background: var(--fill-regular);',
+      shotSheet: 'position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 74%; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 14px; border-radius: 10px 10px 0 0; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + '; box-shadow: var(--elevation-overlay);',
+      play: 'position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-primary);',
+      shotLabel: one + ' ' + z.small + ' color: var(--fg-muted);',
+      changes: 'width: ' + (phone ? '100%' : 'calc(100% + 20px)') + '; min-height: ' + (phone ? 60 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 10px ' + (phone ? '0 0' : '-10px 0') + '; padding: 6px ' + (phone ? 0 : 10) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg); font: inherit; ' + z.body + ' font-variant-numeric: tabular-nums; text-align: left;',
+      files: one + ' ' + z.mid + ' color: var(--fg-muted);',
+      rows: 'display: flex; flex-direction: column; gap: ' + (phone ? 8 : 2) + 'px; margin: ' + (phone ? '16px 0 0' : '12px -10px 0') + ';',
+      row: 'width: 100%; box-sizing: border-box; min-height: ' + (phone ? tap : 34) + 'px; display: flex; align-items: flex-start; gap: 10px; padding: ' + (phone ? '13px 16px' : '7px 10px') + '; border: 0; border-radius: ' + (phone ? '16px' : 'var(--radius-row)') + '; background: ' + z.row + '; color: var(--fg); font: inherit; ' + (phone ? 'font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500;' : 'font-size: 14px; line-height: 20px;') + ' text-align: left; overflow-wrap: anywhere;',
+      key: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner, 6px); background: var(--fill-faint); font-size: 12px; color: var(--fg-subtle);',
+      noteLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 16px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
+      noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
+      problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
+      effect: 'margin: 12px 0 0; ' + z.small + ' color: ' + quietText + ';',
+      foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
+      buttons: 'display: flex; gap: 8px;' + (phone ? ' flex-direction: column;' : ''),
+      quiet: (phone ? 'height: ' + (ios ? 44 : 48) + 'px; margin-bottom: -10px; font-size: 16px; font-weight: 500; color: var(--fg-muted);' : 'height: 30px; margin-right: -10px; color: var(--fg-subtle);') + ' flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; white-space: nowrap;' + (phone ? '' : ' font: inherit;')
     };
+    const button = (filled) => (phone
+      ? 'width: 100%; min-height: ' + tap + 'px; padding: 0 18px; justify-content: center; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + '; background: ' + (filled ? 'var(--fill-primary)' : 'var(--fill-strong)') + ';'
+      : 'height: 32px; flex: none; gap: 8px; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; background: ' + (filled ? 'var(--fill-primary)' : 'var(--fill-regular)') + ';')
+      + ' display: flex; align-items: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; color: ' + (filled ? 'var(--fg-on-primary)' : 'var(--fg)') + ';';
 
-    const act = (label, style, kbd) => ({ label, style: style + (ios ? ' width: 100%;' : ''), hasKbd: !!kbd && focused, keys: kbd ? 'Meta+Enter' : '' });
-    const actionsByKind = {
-      question: [],
-      guardrail: [act('Open terminal', ghost), act('Decline with note…', secondary), act('Approve', primary, true)],
-      delivery: viewer === 'teammate' ? [] : [act('Request changes…', secondary), act('Accept', primary, true)],
-      failed: cause === 'model' ? [act('Open model settings', secondary), act('Retry', primary)]
-        : cause === 'interrupted' ? [act('Dismiss', secondary), act('Retry', primary)]
-        : [act('Cancel task', dangerText), act('Try another approach…', secondary), act('Open terminal', primary)],
-      setting: [act('Later', secondary), act(item === 'connect' ? 'Done' : 'Bind', primary)]
+    // Words shared with Home and the phone (rules/sample-data.md)
+    const long = state === 'longOptions';
+    const cards = {
+      question: { what: 'Waiting for reply', time: '3m', title: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', options: long ? ['Fix only Safari now, and make a separate task for Chrome with what was found so far', 'Fix both together, even if it takes until tomorrow'] : ['Only Safari', 'Both'] },
+      guardrail: { guardrail: true, time: '9m', title: 'Add an index to the orders table?', about: 'Production writes need your approval.', code: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', codeLabel: 'Will run', facts: 'Lock under 2 s expected · passed on staging', actions: ['Approve', 'Decline with note…'], quiet: 'Open terminal', note: ['Decline', 'What should Iris do instead?', 'Wait until the sale is over on Friday, then ask again.'] },
+      delivery: { what: 'PAY-41 · Fix Safari pay click', time: '18m', title: 'The Safari pay click is fixed', about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.', actions: ['Accept', 'Request changes…'], quiet: 'Open terminal', effect: 'Accept marks PAY-41 as done. It does not merge the pull request.', note: ['Request changes', 'What should change?', 'Show the total on the button too, so VoiceOver reads it.'] },
+      failed: cause === 'model' ? { error: true, time: '2m', title: 'DeepSeek did not answer', about: 'Nothing was changed. Retry sends your message again.', code: '503 Service unavailable: the server is overloaded', codeLabel: 'What DeepSeek said', actions: ['Retry', 'Use another model'] }
+        : cause === 'interrupted' ? { error: true, time: '2m', title: 'Your message was not finished', about: 'The Cloud computer restarted while Iris was working on it. Part of it may be done already.', message: 'Checkout totals round wrong for JPY. Take a look.', actions: ['Retry', 'Dismiss'] }
+        : { error: true, what: 'SIDE-10 · Upgrade Vite to 7.2', time: '6m', title: 'The Vite upgrade does not build', about: 'One plugin does not work with it yet. Iris reinstalled everything and tried the plugin’s beta: the same error.', code: 'vite-plugin-pwa 0.19\nError [ERR_REQUIRE_ESM]: require() of ES Module not supported', codeLabel: 'Last output', actions: ['Try another way…', 'Stop the task'], quiet: 'Open terminal' },
+      setting: item === 'connect' ? { what: 'Set up Iris', title: 'Where does Iris pick up work?', about: 'Connect one now. You can add more later: just ask Iris.', quiet: 'Later' }
+        : { what: 'Set up Iris', title: 'Let Iris work in zio-314/sigo?', about: 'It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.', actions: ['Use this one', 'Choose another…'], quiet: 'Later' }
     };
-    // Phone: Open terminal sits in the guardrail / failed button group; delivery card puts it top-right in the header (desktop) or above the button group (phone)
-    if (ios && isOwner) actionsByKind.delivery = [act('Open terminal', ghost)].concat(actionsByKind.delivery);
+    const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
 
-    // Task ids carry the Workspace key (ADR-0033); taskId overrides the delivery and question ids so the card matches its host (PAY-41 in DeskTaskDetail, a Personal Workspace id in a Bot conversation)
-    const taskId = this.props.taskId;
-    const kinds = {
-      question: { label: 'Question', task: taskId ?? 'PAY-41', title: 'Fix Safari pay click', meta: 'waiting 3 min' },
-      guardrail: { label: 'Guardrail · needs approval', task: 'ZIO-43', title: 'Add index to orders table', meta: 'waiting 1 min' },
-      delivery: { label: 'To review', task: taskId ?? 'PAY-41', title: 'Fix Safari pay click', meta: 'Revision r2 · 18m elapsed' },
-      failed: cause === 'model' ? { label: 'Error', task: '', title: 'Codex stopped before answering', meta: 'Turn ended' }
-        : cause === 'interrupted' ? { label: 'Error', task: '', title: 'Your message was interrupted', meta: 'Not answered' }
-        : { label: 'Failed', task: 'ZIO-44', title: 'Upgrade vite to 7.2', meta: 'Stopped after 2 retries' },
-      setting: { label: 'Setting', task: '', title: item === 'connect' ? 'Connect services' : 'Bind repo', meta: '' }
-    };
-    const k = kinds[kind];
-    const resolvedText = {
-      question: 'You replied: fix Safari only, Chrome in a separate task',
-      guardrail: 'You approved migration 0312',
-      delivery: 'You accepted revision r2 · merge PR #10812 on GitHub',
-      failed: modelCause ? 'You retried the message' : 'You cancelled the task',
-      setting: item === 'connect' ? 'Connected GitHub Issues' : 'Bound zio-314/sigo'
-    };
-    const elsewhereText = {
-      question: 'Replied on iPhone: fix Safari only',
-      guardrail: 'Approved migration 0312 on iPhone',
-      delivery: 'Accepted revision r2 on iPhone',
-      failed: modelCause ? 'Retried on iPhone' : 'Cancelled the task in Inbox',
-      setting: item === 'connect' ? 'Connected GitHub Issues on iPhone' : 'Bound zio-314/sigo on iPhone'
-    };
-    const staleText = {
-      question: 'Stale request · task PAY-41 was cancelled by you',
-      guardrail: 'Stale request · migration 0312 was run manually by someone else',
-      delivery: 'Superseded by r3 · review the new revision',
-      failed: modelCause ? 'Stale request · a newer message already went through' : 'Stale request · Iris changed dependency versions; task resumed',
-      setting: 'Stale request · already changed in Bot settings'
-    };
-    const service = (letter, name, note, connected) => ({ letter, name, note, connected, canConnect: !connected,
-      rowStyle: 'display: flex; align-items: center; gap: 10px; padding: ' + (ios ? '10px 12px' : '8px 10px') + ';' });
-    const services = [
-      service('G', 'GitHub Issues', 'Issues assigned to this Bot are picked up automatically', state !== 'open'),
-      service('L', 'Linear', 'Tasks with the bot label are picked up automatically', false)
-    ];
-    services[1].rowStyle += ' border-top: 1px solid var(--line-hair);';
+    // One line each: what was chosen, about what, and when or where (rule A13)
+    const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
+    const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings' }[kind];
+    const when = this.props.when ?? '2m';
+    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
 
+    const noting = state === 'note' && c.note;
+    const rows = c.options && (phone || long) ? c.options.map((text, i) => ({ text, key: focused ? i + 1 : '' })) : null;
+    const names = noting ? [c.note[0], 'Cancel'] : c.options && !rows ? c.options : c.actions;
+    const buttons = names && names.map((text, i) => {
+      const main = !i && !c.options;
+      const command = main && (kind === 'guardrail' || kind === 'delivery');
+      return { text, style: button(main) + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
+    });
+    const open = { proven: false, open: true, text: 'VoiceOver reads the button label and the price', style: 'font-weight: 500;', note: '', below: '' };
+    const ran = (text) => ({ proven: true, open: false, text, style: '', how: '', note: 'Tested', button: '', below: '' });
+    const quiet = noting ? '' : c.quiet;
     return {
-      s, kind, state,
-      themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
-      ariaLabel: k.label + (k.task ? ' ' + k.task : '') + ' ' + k.title,
-      isLine: line, isFull: !line, isStale: stale,
-      isResolved: state === 'resolved', isElsewhere: state === 'resolvedElsewhere',
-      lineText: state === 'resolved' ? resolvedText[kind] : elsewhereText[kind],
-      lineTime: '2 min ago',
-      isQuestion: kind === 'question', isGuardrail: kind === 'guardrail', isDelivery: kind === 'delivery', isFailed: kind === 'failed', isSetting: kind === 'setting',
-      isTaskFailed: kind === 'failed' && !modelCause, isModelFailure: kind === 'failed' && cause === 'model', isInterrupted: kind === 'failed' && cause === 'interrupted',
-      causeOutput: 'error: stream disconnected\nretrying in 2s (1/1)\nerror: Codex exited (code 1)',
-      isRepo: item !== 'connect', isConnect: item === 'connect',
-      kindLabel: stale ? (kind === 'delivery' ? 'Superseded' : 'Stale request') : k.label, task: k.task, title: k.title, meta: stale ? '' : k.meta,
-      hasDiff: kind === 'delivery',
-      hasTerminal: !ios && kind === 'delivery' && isOwner,
-      isTeammate: kind === 'delivery' && viewer === 'teammate', waitingNote: "Waiting for Mei's review",
-      staleNote: staleText[kind],
-      options: [
-        { key: '1', text: 'Fix Safari only, Chrome in a separate task' },
-        { key: '2', text: 'Fix both together' },
-        { key: '3', text: 'Hold off until I check the logs' }
-      ],
-      summary: [
-        'Trigger on pointerup instead of click, bypassing the Safari click delay',
-        'Make the pay button keyboard-reachable (Enter / Space)',
-        'Add two e2e tests: one for Safari, one for Chrome'
-      ],
-      criteria: [
-        { text: 'Safari 17: the pay window opens within 300 ms of a click', note: 'e2e', pass: true, open: false },
-        { text: 'Chrome and Firefox behavior unchanged', note: 'e2e', pass: true, open: false },
-        { text: 'VoiceOver reads the button label and price', note: 'needs your check', pass: false, open: true }
-      ],
-      checks: ['Unit tests 412 passed', 'e2e 18 passed', 'CI passed'],
-      shots: [
-        { label: 'Safari · pay page', video: false },
-        { label: 'Chrome · pay page', video: false },
-        { label: 'Recording 0:42', video: true }
-      ],
-      previewReady: preview === 'ready' && isOwner, previewPrivate: preview === 'ready' && !isOwner, previewUnavailable: preview === 'unavailable', previewAsleep: preview === 'asleep',
-      changes: [
-        { path: 'src/pay/pay-button.tsx', add: 38, del: 12 },
-        { path: 'src/pay/use-pay-click.ts', add: 64, del: 0 },
-        { path: 'tests/e2e/pay-safari.spec.ts', add: 40, del: 0 }
-      ],
-      tried: ['Retried 2 times, same error', 'Cleared node_modules and reinstalled, same error', 'Pinned the plugin to 0.20-beta; type check fails'],
-      services,
-      actions: actionsByKind[kind]
+      s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Error: ' : '') + c.title,
+      line, card: settled ? null : c, rows, buttons, group: c.options && !noting ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
+      note: noting ? { label: c.note[1], text: c.note[2] } : null,
+      problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
+      effect: noting ? '' : c.effect,
+      services: kind === 'setting' && item === 'connect' ? [{ name: 'GitHub Issues', note: 'Issues assigned to Iris' }, { name: 'Linear', note: 'Issues with the label bot' }] : null,
+      delivery: kind !== 'delivery' ? null : {
+        // The preview is where the open point can be checked, so its button is there. A sleeping cloud computer wakes when it is pressed
+        checks: [
+          preview === 'unavailable' ? { ...open, how: 'Nobody has checked this. There is no preview for this change.', button: '' }
+            : { ...open, how: 'Nobody has checked this. Turn on VoiceOver in the preview.', button: phone ? '' : 'Open preview', below: phone ? 'Open preview' : '' },
+          ran('The pay window opens within 300 ms in Safari 17'), ran('Chrome and Firefox behave as before')
+        ],
+        shots: [{ label: 'Safari', sheet: true, video: false }, { label: 'Chrome', sheet: true, video: false }, { label: 'Recording, 0:42', sheet: false, video: true }]
+      }
     };
   }
 }

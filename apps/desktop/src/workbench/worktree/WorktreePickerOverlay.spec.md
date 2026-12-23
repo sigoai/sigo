@@ -21,7 +21,7 @@ Centered 525px native NSH modal `Dialog` for opening existing Git worktree check
 
 ## States
 
-- `mode`: new / open
+- `mode`: new / blank / taken / creating / open / noMatch / none
 
 Also surfaces inline `role="alert"` errors when checkout or branch creation fails.
 

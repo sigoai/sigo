@@ -42,6 +42,7 @@ export {
   type WorkspaceDocument,
   type WorkspaceDocumentListItem,
 } from "./document-contract.ts";
+export { DOCUMENTS_SYNC_CONTRACT } from "./document-sync-contract.ts";
 
 export {
   createDocumentId,

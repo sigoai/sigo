@@ -13,7 +13,7 @@ date: 2026-12-10
 
 [0030](./0030-chat-tool-calls-and-thinking.md) and [0088](./0088-chat-tool-row-states.md) give every tool call and thinking block its own line. Real turns run dozens of calls between two messages. One exploration (`ls`, `grep`, four Python scripts) filled the pane with twenty-odd lines, half of them `Thinking` with nothing to open, because Claude Code writes thinking blocks whose text is omitted. The messages the user reads got pushed apart.
 
-Other agent apps fold these runs. Claude Code folds consecutive reads and searches into one line ("Reading…" while live, "Read 3 files, searched for 2 patterns" when done, "· 1 failed" on failures) and, in fullscreen, a whole tool group into a line headed by the running call. Its desktop app folds a batch into "Ran 7 commands" with a chevron. The Codex CLI shows consecutive reads, listings and searches as one "Exploring" / "Explored" entry, and its transcript view folds tool groups into "Ran 4 commands" or "Explored files · ran 2 commands". Board [ChatToolGroup](../ChatToolGroup.dc.html).
+Other agent apps fold these runs. Claude Code folds consecutive reads and searches into one line ("Reading…" while live, "Read 3 files, searched for 2 patterns" when done, "· 1 failed" on failures) and, in fullscreen, a whole tool group into a line headed by the running call. Its desktop app folds a batch into "Ran 7 commands" with a chevron. The Codex CLI shows consecutive reads, listings and searches as one "Exploring" / "Explored" entry, and its transcript view folds tool groups into "Ran 4 commands" or "Explored files · ran 2 commands". Board ChatToolGroup.
 
 ## Decision
 

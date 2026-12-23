@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Component · Chat tool row</title>
+<title>Component · Chat work line</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,209 +13,121 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.ctr-line:hover{color:var(--fg)!important}
 </style>
 </helmet>
-<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098, 0119). Collapsed: one quiet line, words first with no chevron or kind icon before them (decision 0148), 14/20 in fg-subtle; a spinner after the words while it runs, the chevron last. A call reads in the past tense once it settles (Ran, Read, Edited, Searched) and in the -ing form while it runs, a command naming itself in mono after its verb; a failed call keeps its words quiet and shows only its outcome in danger (decision 0151); a running row carries the shimmer, and a closed edit keeps a six-line diff under it. Expanded: the body starts under the words -->
-<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
-  <div style="display: flex; flex-direction: column; gap: 4px">
-    <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
-      <span style="{{s.label}}">{{label}}</span>
-      <sc-if value="{{hasWhat}}" hint-placeholder-val="{{ false }}"><span style="{{s.what}}">{{what}}</span></sc-if>
-      <sc-if value="{{hasSummary}}" hint-placeholder-val="{{ true }}"><span style="{{s.summary}}">{{summary}}</span></sc-if>
-      <sc-if value="{{hasFail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--danger)">{{fail}}</span></sc-if>
-      <sc-if value="{{hasTail}}" hint-placeholder-val="{{ false }}"><span style="{{s.summary}}">{{tail}}</span></sc-if>
-      <sc-if value="{{hasCounts}}" hint-placeholder-val="{{ false }}">
-        <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
-      </sc-if>
-      <!-- Decision 0148: status follows the words, a spinner while it runs; then the chevron -->
-      <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
-      <span style="{{s.srOnly}}">{{statusText}}</span>
-    </button>
+<!-- What the agent did between two pieces of text: one quiet line that reads as a sentence, and opens to what is behind it. A run of calls is one line (kind group); open, it lists its calls as the same lines -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <button type="button" class="ctr-line" aria-expanded="{{expandedAttr}}" aria-label="{{line.label}}" style="{{line.style}}">
+    <span style="flex: none">{{line.verb}}</span>
+    <sc-if value="{{line.what}}" hint-placeholder-val="{{ true }}"><span style="{{line.whatStyle}}">{{line.what}}</span></sc-if>
+    <sc-if value="{{line.diff}}" hint-placeholder-val="{{ false }}"><span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+4</span> <span style="color: var(--fg-diff-removed)">−2</span></span></sc-if>
+    <sc-if value="{{line.after}}" hint-placeholder-val="{{ false }}"><span style="{{line.afterStyle}}">{{line.after}}</span></sc-if>
+    <sc-if value="{{line.running}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span></sc-if>
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="m9 6 6 6-6 6"></path></svg>
+  </button>
 
-    <!-- A closed edit shows its diff's first six lines from the first change, without the hunk header; the rest opens in place (decision 0119) -->
-    <sc-if value="{{hasPreview}}" hint-placeholder-val="{{ false }}">
-      <div role="region" aria-label="Changes, first 6 lines" style="{{s.block}}">
-        <div style="padding: 6px 0 0">
-          <sc-for list="{{preview}}" as="l" hint-placeholder-count="6"><div style="{{l.style}}"><span aria-hidden="true" style="{{l.numStyle}}">{{l.num}}</span><span aria-hidden="true" style="{{l.signStyle}}">{{l.sign}}</span><sc-for list="{{l.toks}}" as="k" hint-placeholder-count="1"><span style="{{k.st}}">{{k.t}}</span></sc-for></div></sc-for>
-        </div>
-        <button type="button" style="{{s.more}}">Show 4 more lines</button>
-      </div>
-    </sc-if>
+  <!-- A run of calls, open: each call is this same line, 16px in -->
+  <sc-if value="{{calls}}" hint-placeholder-val="{{ false }}">
+    <div role="group" aria-label="{{line.label}}" style="display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0 16px">
+      <sc-for list="{{calls}}" as="c" hint-placeholder-count="4">
+        <button type="button" class="ctr-line" aria-expanded="false" style="{{c.style}}">
+          <span style="flex: none">{{c.verb}}</span>
+          <span style="{{c.whatStyle}}">{{c.what}}</span>
+          <sc-if value="{{c.after}}" hint-placeholder-val="{{ false }}"><span style="{{c.afterStyle}}">{{c.after}}</span></sc-if>
+          <sc-if value="{{c.running}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span></sc-if>
+        </button>
+      </sc-for>
+    </div>
+  </sc-if>
 
-    <sc-if value="{{expanded}}" hint-placeholder-val="{{ false }}">
-      <!-- Thinking: quiet prose with a hairline on the left, no code surface -->
-      <sc-if value="{{isThinking}}" hint-placeholder-val="{{ false }}">
-        <div style="padding: 2px 0 2px 12px; box-shadow: inset 1px 0 0 var(--line-hair); display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">
-          <sc-for list="{{thoughts}}" as="p" hint-placeholder-count="2"><p style="margin: 0">{{p}}</p></sc-for>
-        </div>
-      </sc-if>
-      <!-- Command, file, edit, search and other tools: one code surface of numbered or plain lines; long output is cut with a footer action -->
-      <sc-if value="{{hasBlock}}" hint-placeholder-val="{{ true }}">
-        <div role="region" aria-label="{{blockLabel}}" style="{{s.block}}">
-          <div style="padding: 6px 0">
-            <sc-for list="{{lines}}" as="l" hint-placeholder-count="6"><div style="{{l.style}}"><sc-if value="{{l.hasNum}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{l.numStyle}}">{{l.num}}</span></sc-if><sc-if value="{{l.hasSign}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{l.signStyle}}">{{l.sign}}</span></sc-if><sc-for list="{{l.toks}}" as="k" hint-placeholder-count="3"><span style="{{k.st}}">{{k.t}}</span></sc-for></div></sc-for>
-          </div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">
-          <span style="flex: 1; min-width: 0">
-            <sc-if value="{{footFailed}}" hint-placeholder-val="{{ false }}"><span style="color: var(--danger)">{{footLead}}</span></sc-if>
-            <sc-if value="{{footPlain}}" hint-placeholder-val="{{ true }}"><span>{{footLead}}</span></sc-if>
-            <span>{{footRest}}</span>
-          </span>
-          <sc-if value="{{hasAction}}" hint-placeholder-val="{{ true }}">
-            <button type="button" style="height: 22px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 11px; font-weight: 500">{{action}}</button>
-          </sc-if>
-        </div>
-      </sc-if>
-    </sc-if>
-  </div>
+  <sc-if value="{{thought}}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0 0 16px; max-width: 62ch; font-size: 14px; line-height: 21px; color: var(--fg-muted)"><sc-for list="{{thought}}" as="t" hint-placeholder-count="2"><p style="margin: 0">{{t}}</p></sc-for></div>
+  </sc-if>
+
+  <!-- What the program printed, or what it read or changed: at most twelve lines, then one way to see all of it in its own place -->
+  <sc-if value="{{body}}" hint-placeholder-val="{{ true }}">
+    <div role="region" aria-label="{{body.label}}" style="{{s.code}}">
+      <sc-for list="{{body.lines}}" as="l" hint-placeholder-count="8">
+        <div style="{{l.row}}"><sc-if value="{{l.no}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.no}}">{{l.no}}</span></sc-if><sc-if value="{{body.signs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{l.sign}}">{{l.mark}}</span></sc-if><span style="flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere"><sc-for list="{{l.segs}}" as="g" hint-placeholder-count="1"><span style="{{g.style}}">{{g.t}}</span></sc-for></span></div>
+      </sc-for>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px; padding-top: 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">
+      <span style="flex: 1">{{body.foot}}</span>
+      <sc-if value="{{body.more}}" hint-placeholder-val="{{ true }}"><button type="button" class="ctr-line" style="{{s.more}}">{{body.more}}</button></sc-if>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["command","file","edit","search","thinking","other"],"default":"command"},"status":{"editor":"enum","options":["running","done","failed","interrupted"],"default":"done"},"expanded":{"editor":"boolean","default":false},"$preview":{"width":640,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["group","command","file","edit","search","thinking","other"],"default":"command"},"status":{"editor":"enum","options":["running","done","failed","interrupted"],"default":"done"},"expanded":{"editor":"boolean","default":false},"words":{"editor":null},"bare":{"editor":null},"textSize":{"editor":null},"$preview":{"width":640,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    // group: several calls in a row. The others are one call: a command, a file read, an edit, a search, thinking, or a tool with a name of its own
     const kind = this.props.kind ?? 'command';
     const status = this.props.status ?? 'done';
-    const expanded = this.props.expanded ?? false;
-    const mono = 'var(--font-mono)';
-    const syn = (c) => 'color: var(--syntax-' + c + ');';
-    const T = (t, c) => ({ t, st: c ? syn(c) : '' });
-    // A code line: optional number and sign columns, tinted background for diff lines
-    const line = (toks, o) => {
-      o = o || {};
-      const bg = o.sign === '+' ? 'var(--fill-diff-added)' : o.sign === '-' ? 'var(--fill-diff-removed)' : o.hunk ? 'var(--fill-segment)' : 'transparent';
-      return {
-        toks,
-        num: o.num ?? '', hasNum: o.num !== undefined,
-        sign: o.sign ?? ' ', hasSign: o.sign !== undefined,
-        style: 'display: flex; min-height: 18px; padding: 0 12px 0 ' + (o.num !== undefined ? '0' : '12px') + '; white-space: pre; background: ' + bg + ';',
-        numStyle: 'flex: none; width: 44px; box-sizing: border-box; padding-right: 10px; text-align: right; color: var(--fg-subtle);',
-        signStyle: 'flex: none; width: 14px; color: ' + (o.sign === '+' ? 'var(--fg-diff-added)' : o.sign === '-' ? 'var(--fg-diff-removed)' : 'transparent') + ';'
-      };
+    // Mounted in a conversation: bare has no ground and no padding, words replaces the counts of a group
+    const expanded = this.props.expanded === true || this.props.expanded === 'true';
+    const running = status === 'running', failed = status === 'failed', stopped = status === 'interrupted';
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const fs = Number(this.props.textSize ?? 14), lh = Math.round(fs * 1.43);
+    const mono = ' font-family: var(--font-mono); font-size: ' + (fs - 1) + 'px;';
+    // The outcome is said only when it is not simply done; what failed is in danger, the words around it stay quiet
+    const lineOf = (verb, what, o = {}) => ({
+      verb, what, diff: !!o.diff, after: o.after ?? '', running: !!o.running, label: [verb, what, o.after].filter(Boolean).join(' ') + (o.running ? ', running' : ''),
+      style: 'max-width: 100%; box-sizing: border-box; min-height: 20px; display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: transparent; color: ' + (o.open ? 'var(--fg-muted)' : 'var(--fg-subtle)') + '; font: inherit; font-size: ' + fs + 'px; line-height: ' + lh + 'px; text-align: left;',
+      whatStyle: one + (o.mono ? mono : ''), afterStyle: 'flex: none; color: ' + (o.bad ? 'var(--danger)' : 'inherit') + ';'
+    });
+    const cut = stopped ? { after: '· stopped' } : {};
+    const lines = {
+      group: running ? lineOf('Read 2 files, edited 2 files. Now running', 'pnpm check', { mono: true, running: true })
+        : lineOf(this.props.words ?? 'Read 2 files, edited 2 files, ran 1 command', '', failed ? { after: '1 failed', bad: true } : cut),
+      command: running ? lineOf('Running', 'pnpm check', { mono: true, running: true, after: '14s' }) : lineOf('Ran', 'pnpm check', { mono: true, ...(failed ? { after: '3 tests failed', bad: true } : cut) }),
+      file: failed ? lineOf('Read', 'packages/keymap/src/keymap.ts', { after: 'File not found', bad: true }) : lineOf(running ? 'Reading' : 'Read', 'packages/keymap/src/keymap.ts', { running, ...cut }),
+      edit: lineOf(running ? 'Editing' : 'Edited', 'packages/keymap/src/keymap.ts', { running, diff: status === 'done', ...(failed ? { after: 'Not changed', bad: true } : cut) }),
+      search: lineOf(running ? 'Searching for' : 'Searched for', '“closeTab”', { running, ...(status === 'done' ? { after: '· 4 places in 2 files' } : cut) }),
+      thinking: lineOf(running ? 'Thinking' : 'Thought for 12s', '', { running, ...cut }),
+      other: lineOf(running ? 'Opening' : 'Opened', 'developer.apple.com/design', { running, ...(failed ? { after: 'No reply', bad: true } : cut) })
     };
-    const P = (t) => [T(t, 'plain')];
+    const line = lines[kind];
+    if (expanded) line.style = line.style.replace('var(--fg-subtle)', 'var(--fg-muted)');
 
-    // Past tense once the call settles, the -ing form while it runs (decision 0151); other tools keep their own name
-    const verb = (doing, done) => (status === 'running' ? doing : done);
-    const labels = { command: verb('Running', 'Ran'), file: verb('Reading', 'Read'), edit: verb('Editing', 'Edited'), search: verb('Searching', 'Searched'), thinking: verb('Thinking…', 'Thought for 12s'), other: 'WebFetch' };
-    const summaries = {
-      command: { done: 'lint ✓ · types ✓ · boundaries ✓ · 412 passed', running: '14 s', failed: '', interrupted: 'Interrupted' },
-      file: { done: 'apps/web/src/ui/chat-thread.tsx · 212 lines', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-tool.tsx ·', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
-      edit: { done: 'apps/web/src/ui/chat-thread.tsx', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-thread.tsx ·', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
-      search: { done: '"ChatTool" in apps/web · 7 matches in 3 files', running: '"ChatTool" in apps/web', failed: '"ChatTool(" ·', interrupted: '"ChatTool" in apps/web · Interrupted' },
-      thinking: { done: '', running: '', failed: '', interrupted: '' },
-      other: { done: 'code.claude.com/docs/en/hooks · 200 · 18 KB', running: 'code.claude.com/docs/en/hooks', failed: 'code.claude.com/docs/en/hooks ·', interrupted: 'code.claude.com/docs/en/hooks · Interrupted' }
+    const seg = (t, tone) => ({ t, style: tone ? 'color: var(--' + tone + ');' : '' });
+    const row = (segs, o = {}) => ({ segs: (typeof segs === 'string' ? [seg(segs)] : segs), no: o.no ?? '', mark: o.mark ?? '',
+      row: 'min-height: 19px; display: flex; padding: 0 14px;' + (o.mark === '+' ? ' background: var(--fill-diff-added);' : o.mark === '−' ? ' background: var(--fill-diff-removed);' : ''),
+      sign: 'width: 16px; flex: none; color: ' + (o.mark === '+' ? 'var(--fg-diff-added)' : 'var(--fg-diff-removed)') + ';' });
+    const hit = (t) => ({ t, style: 'border-radius: var(--radius-inner); background: var(--fill-strong);' });
+    const bodies = {
+      command: failed ? { label: 'Output', foot: '21s', more: 'Show all 64 lines', lines: [
+        row([seg('keymap.test.ts', 'danger'), seg(' › splits left with ⌘D')]), row([seg('keymap.test.ts', 'danger'), seg(' › opens the closed tab again with ⇧⌘T')]), row([seg('keymap.test.ts', 'danger'), seg(' › lists every shortcut once')]), row(''), row('Tests  3 failed | 409 passed (412)')] }
+        : running ? { label: 'Output', foot: '', more: '', lines: [row([seg('Nothing printed yet', 'fg-subtle')])] }
+        : { label: 'Output', foot: '38s', more: 'Show all 412 lines', lines: [row('lint        0 problems'), row('types       0 errors'), row('boundaries  0 violations'), row(''), row('Test files  96 passed (96)'), row('Tests       412 passed (412)')] },
+      file: { label: 'Part of the file', foot: 'Lines 12 to 17 of 212', more: 'Open file', lines: [
+        row([seg('export const ', 'syntax-keyword'), seg('keymap = {', 'syntax-plain')], { no: 12 }), row([seg('  splitLeft: ', 'syntax-variable'), seg('"cmd+d"', 'syntax-string'), seg(',')], { no: 13 }), row([seg('  splitDown: ', 'syntax-variable'), seg('"cmd+shift+d"', 'syntax-string'), seg(',')], { no: 14 }), row([seg('  closeTab: ', 'syntax-variable'), seg('"cmd+w"', 'syntax-string'), seg(',')], { no: 15 }), row([seg('  reopenTab: ', 'syntax-variable'), seg('"cmd+shift+t"', 'syntax-string'), seg(',')], { no: 16 }), row([seg('} ', 'syntax-plain'), seg('as const', 'syntax-keyword'), seg(';')], { no: 17 })] },
+      edit: { label: 'Changes', signs: true, foot: '', more: 'Open changes', lines: [
+        row('export const keymap = {', { no: 12 }), row('  splitLeft: "cmd+shift+left",', { no: 13, mark: '−' }), row('  splitLeft: "cmd+d",', { no: 13, mark: '+' }), row('  splitDown: "cmd+shift+d",', { no: 14 }), row('  reopenTab: "cmd+z",', { no: 15, mark: '−' }), row('  closeTab: "cmd+w",', { no: 15, mark: '+' }), row('  // Undo belongs to the text field', { no: 16, mark: '+' }), row('  reopenTab: "cmd+shift+t",', { no: 17, mark: '+' })] },
+      search: { label: 'Places found', foot: '', more: '', lines: [
+        row([seg('packages/keymap/src/keymap.ts', 'fg-muted')]), row([seg('  '), hit('closeTab'), seg(': "cmd+w",')], { no: 15 }), row([seg('  label('), hit('closeTab'), seg('): "Close tab",')], { no: 41 }),
+        row([seg('apps/desktop/src/menus.ts', 'fg-muted')]), row([seg('  item(keymap.'), hit('closeTab'), seg(', actions.close),')], { no: 88 }), row([seg('  enabled('), hit('closeTab'), seg(', tabs.length > 1),')], { no: 92 })] },
+      other: { label: 'What it found', foot: '1.2s', more: 'Open page', lines: [row('Undo and redo keep ⌘Z and ⇧⌘Z in every app. Do not use them for anything else.')] }
     };
-    // Only the outcome of a failed call is danger, then what it adds (decision 0151)
-    const fails = { command: ['Exit 1', '· 3 tests failed'], file: ['File not found', ''], edit: ['Text to replace not found', ''], search: ['Invalid pattern', ''], thinking: ['', ''], other: ['Timed out after 30 s', ''] };
-    const running = status === 'running';
-    const shimmer = ' background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%); -webkit-background-clip: text; background-clip: text; color: transparent;';
-
-    let lines = [];
-    let blockLabel = 'Tool output';
-    let footLead = '';
-    let footRest = '';
-    let action = '';
-    if (kind === 'command') {
-      blockLabel = 'Command output';
-      const prompt = line([T('$ ', 'comment'), T('pnpm check', 'plain')]);
-      if (status === 'failed') {
-        const fail = (t) => line([{ t: ' FAIL ', st: 'color: var(--danger);' }, T(' apps/web/src/ui/chat-thread.test.tsx › ' + t, 'comment')]);
-        lines = [prompt, line(P('> vitest run')), fail('shows failed status'), fail('keeps interrupted rows collapsed'), fail('reads status to screen readers'), line(P(' Tests  3 failed | 409 passed (412)'))];
-        footLead = 'Exit 1'; footRest = ' · 21 s'; action = 'Show all 64 lines';
-      } else if (status === 'done') {
-        lines = [prompt, line(P('> eslint . && tsc -b && pnpm boundaries')), line(P('  lint        ✓ 0 problems')), line(P('  types       ✓ 0 errors')), line(P('  boundaries  ✓ 0 violations')), line(P('> vitest run')), line(P(' Test Files  96 passed (96)')), line(P('      Tests  412 passed (412)'))];
-        footLead = 'Exit 0'; footRest = ' · 38 s'; action = 'Show all 412 lines';
-      } else {
-        lines = [prompt, line([T(status === 'running' ? 'No output yet' : 'Stopped before it finished', 'comment')])];
-        footLead = status === 'running' ? 'Running' : 'Interrupted'; footRest = ' · 14 s';
-      }
-    } else if (kind === 'file') {
-      blockLabel = 'File excerpt';
-      lines = [
-        line([T('import', 'keyword'), T(' { ', 'operator'), T('ChevronRight', 'variable'), T(' } ', 'operator'), T('from', 'keyword'), T(' "lucide-react"', 'string'), T(';', 'operator')], { num: '12' }),
-        line([], { num: '13' }),
-        line([T('export', 'keyword'), T(' type ', 'keyword'), T('ChatToolStatus', 'type'), T(' = ', 'operator'), T('"running"', 'string'), T(' | ', 'operator'), T('"done"', 'string'), T(';', 'operator')], { num: '14' }),
-        line([], { num: '15' }),
-        line([T('export', 'keyword'), T(' interface ', 'keyword'), T('ChatTool', 'type'), T(' {', 'operator')], { num: '16' }),
-        line([T('  kind', 'variable'), T(': ', 'operator'), T('"command"', 'string'), T(' | ', 'operator'), T('"file"', 'string'), T(' | ', 'operator'), T('"thinking"', 'string'), T(';', 'operator')], { num: '17' }),
-        line([T('  label', 'variable'), T(': ', 'operator'), T('string', 'type'), T(';', 'operator')], { num: '18' }),
-        line([T('  summary', 'variable'), T(': ', 'operator'), T('string', 'type'), T(';', 'operator')], { num: '19' }),
-        line([T('}', 'operator')], { num: '20' })
-      ];
-      footRest = 'Lines 12–20 of 212'; action = 'Open file';
-    } else if (kind === 'edit') {
-      blockLabel = 'Changes';
-      lines = [
-        line([T('@@ -14,7 +14,9 @@', 'comment')], { num: '', sign: ' ', hunk: true }),
-        line(P('export type ChatToolStatus = "running" | "done";'), { num: '14', sign: '-' }),
-        line(P('export type ChatToolStatus = "running" | "done" | "failed";'), { num: '14', sign: '+' }),
-        line([], { num: '15', sign: ' ' }),
-        line(P('export interface ChatTool {'), { num: '16', sign: ' ' }),
-        line(P('  kind: "command" | "file" | "thinking";'), { num: '17', sign: '-' }),
-        line(P('  kind: "command" | "file" | "edit" | "search" | "thinking" | "other";'), { num: '17', sign: '+' }),
-        line(P('  label: string;'), { num: '18', sign: ' ' }),
-        line(P('  status: ChatToolStatus;'), { num: '19', sign: '+' }),
-        line(P('  detail?: string;'), { num: '20', sign: '+' }),
-        line(P('}'), { num: '21', sign: ' ' })
-      ];
-      footRest = '1 hunk'; action = 'Open diff';
-    } else if (kind === 'search') {
-      blockLabel = 'Search results';
-      const hit = (num, before, match, after) => line([T(before, 'plain'), { t: match, st: 'color: var(--fg); font-weight: 500; box-shadow: inset 0 -1.5px 0 var(--accent);' }, T(after, 'plain')], { num });
-      const file = (t) => line([{ t, st: 'color: var(--fg-muted); font-family: var(--font-sans); font-size: 11px;' }]);
-      lines = [
-        file('apps/web/src/ui/chat-thread.tsx · 4'),
-        hit('14', 'export interface ', 'ChatTool', ' {'), hit('31', '  | { kind: "tools"; tools: readonly ', 'ChatTool', '[] }'), hit('162', 'function ToolRow({ tool }: { tool: ', 'ChatTool', ' }) {'),
-        file('apps/web/src/ui/chat-thread.test.tsx · 2'),
-        hit('8', 'const tool: ', 'ChatTool', ' = { kind: "command", … };')
-      ];
-      footRest = '7 matches in 3 files · showing 4'; action = 'Show all';
-    } else if (kind === 'other') {
-      blockLabel = 'Tool input and output';
-      const key = (k, v) => line([T(k, 'attribute'), T(': ', 'operator'), T(v, 'string')]);
-      lines = [
-        line([{ t: 'Input', st: 'color: var(--fg-subtle); font-family: var(--font-sans); font-size: 11px;' }]),
-        key('url', '"https://code.claude.com/docs/en/hooks"'),
-        key('prompt', '"Which hook events receive session_id?"'),
-        line([{ t: 'Output', st: 'color: var(--fg-subtle); font-family: var(--font-sans); font-size: 11px;' }]),
-        line(P('Every hook event receives session_id and transcript_path in its JSON input…'))
-      ];
-      footRest = '200 · 18 KB · 1.2 s';
-    }
-    if (status === 'failed' && kind !== 'command') { footLead = 'Failed'; footRest = ' · ' + fails[kind][0]; action = ''; }
-    if (status === 'interrupted' && kind !== 'command') { footLead = 'Interrupted'; footRest = ''; action = ''; }
-
-    const statusText = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted' }[status];
+    const body = expanded && bodies[kind] ? { signs: false, ...bodies[kind] } : null;
+    const call = (verb, what, o = {}) => lineOf(verb, what, o);
+    const calls = expanded && kind === 'group' ? [
+      call('Read', 'packages/keymap/src/keymap.ts'), call('Read', 'docs/keymap.md'), call('Edited', 'packages/keymap/src/keymap.ts', { after: '+4 −2' }), call('Edited', 'packages/keymap/src/keymap.test.ts', { after: '+34 −10' }),
+      running ? call('Running', 'pnpm check', { mono: true, running: true }) : call('Ran', 'pnpm check', { mono: true, ...(failed ? { after: '3 tests failed', bad: true } : stopped ? { after: '· stopped' } : {}) })
+    ] : null;
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      expanded, expandedAttr: expanded ? 'true' : 'false',
-      isCommand: !running && kind === 'command', isFile: !running && kind === 'file', isEdit: !running && kind === 'edit', isSearch: !running && kind === 'search', isThinking: !running && kind === 'thinking', isOther: !running && kind === 'other',
-      isRunning: running, label: labels[kind], summary: summaries[kind][status], hasSummary: summaries[kind][status] !== '', statusText,
-      what: 'pnpm check', hasWhat: kind === 'command',
-      hasFail: status === 'failed' && kind !== 'thinking', fail: fails[kind][0], tail: fails[kind][1], hasTail: status === 'failed' && fails[kind][1] !== '',
-      hasCounts: kind === 'edit' && status === 'done',
-      hasPreview: kind === 'edit' && status === 'done' && !expanded,
-      preview: lines.slice(1, 7),
-      hasBlock: kind !== 'thinking', blockLabel, lines,
-      footLead, footRest, footFailed: status === 'failed' && footLead !== '', footPlain: status !== 'failed' && footLead !== '',
-      action, hasAction: action !== '',
-      thoughts: [
-        'The failing tests expect a status on every tool row, but the transcript adapter only sets it when a tool result arrives. A tool cut off by an interrupted turn never gets one.',
-        'Default to interrupted when the turn ends without a result, then rerun the three tests.'
-      ],
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', line, body, calls, expandedAttr: String(expanded),
+      thought: expanded && kind === 'thinking' ? ['The app and the keymap disagree in two places. The docs describe the keymap, and people learned the shortcuts from the docs, so the app should follow.', 'Undo must stay with the text field. That rules out ⌘Z for opening a closed tab.'] : null,
       s: {
-        row: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
-        chevron: 'flex: none;' + (expanded ? ' transform: rotate(90deg);' : ''),
-        // Running: label and summary carry the shimmer; boards draw its still frame, the band on the middle of the text (decision 0119)
-        label: 'flex: none;' + (running ? shimmer : ''),
-        what: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-family: ' + mono + ';' + (running ? shimmer : ''),
-        summary: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (running ? shimmer : ''),
-        more: 'width: 100%; height: 26px; margin-top: 6px; padding: 0 12px 0 58px; border: 0; box-shadow: inset 0 1px 0 var(--line-hair); background: transparent; color: var(--fg-subtle); font: inherit; font-family: var(--font-sans); font-size: 11px; text-align: left;',
-        srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);',
-        block: 'border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden; font-family: ' + mono + '; font-size: 12px; line-height: 18px; color: var(--fg-muted);'
+        root: (this.props.bare ? '' : 'min-height: 100vh; box-sizing: border-box; padding: 20px; background: var(--surface-pane); ') + 'color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased;',
+        chevron: 'flex: none; align-self: center;' + (expanded ? ' transform: rotate(90deg);' : ''),
+        spin: 'flex: none; font-family: var(--font-mono); font-size: 13px; line-height: 16px;',
+        counts: 'flex: none; font-variant-numeric: tabular-nums;',
+        code: 'margin-top: 8px; padding: 10px 0; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg);',
+        no: 'width: 34px; flex: none; color: var(--fg-muted);',
+        more: 'flex: none; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-weight: 500;'
       }
     };
   }

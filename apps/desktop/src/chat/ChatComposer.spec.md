@@ -24,13 +24,21 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 
 ## States
 
-- `state`: idle / plus / typing / mention / image / command / skill / usage
+- `agent`: claude / codex
+- `state`: idle / typing / working / queue / notSent / image / plus / mention / command / skill / model / effort / permissions / usage
 
 ## Props mapping
 
-| Board   | Code                                                | Notes                                                      |
-| ------- | --------------------------------------------------- | ---------------------------------------------------------- |
-| `state` | `draft`, `plusOpen`, `attachments`, `activeTrigger` | Controls `+` menu, completions, image strip, and Send fill |
+| Board         | Code                                                               | Notes                                                                     |
+| ------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them |
+| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent` and the words of `usage` have no code yet              |
+| `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                           |
+| `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row               |
+| `placeholder` | placeholder                                                        | `Or answer in your own words` while a question waits                      |
+| `off`         | —                                                                  | Sending would fail now: the text stays, Send is quiet                     |
+| `text`        | `draft`                                                            | What is written already                                                   |
+| `textSize`    | —                                                                  | Pending: the pane font size                                               |
 
 ## Tokens
 

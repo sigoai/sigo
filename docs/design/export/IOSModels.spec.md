@@ -3,7 +3,7 @@
 # iOS · Models (IOSModels)
 
 - Source: [IOSModels.dc.html](../IOSModels.dc.html)
-- Source hash: `sha256:86f949af285abc64`
+- Source hash: `sha256:e7c8cf50ff4c679d`
 - Page title: iOS · Models
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,13 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / connected / attention | "connected" |
+| `view` | enum | connected / empty / attention / loading / slow / error | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / connected / attention | ios | implemented | 0 |
+| view=empty / connected / attention | ios | partial | 0 |
+| view=loading / slow / error | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/IOSModels/`, 2×, not committed):
 
@@ -34,68 +35,67 @@ State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/I
 | view=connected | light | `IOSModels/view-connected.light.png` |
 | view=attention | dark | `IOSModels/view-attention.dark.png` |
 | view=attention | light | `IOSModels/view-attention.light.png` |
+| view=loading | dark | `IOSModels/view-loading.dark.png` |
+| view=loading | light | `IOSModels/view-loading.light.png` |
+| view=slow | dark | `IOSModels/view-slow.dark.png` |
+| view=slow | light | `IOSModels/view-slow.light.png` |
+| view=error | dark | `IOSModels/view-error.dark.png` |
+| view=error | light | `IOSModels/view-error.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- header aria-label=“Models navigation bar”
-  - a aria-label=“Back to Settings” → IOSSettings
-    - svg
+- main aria-label=“Models”
+  - header aria-label=“Navigation”
+    - button aria-label=“Back to Settings” type=“button”
+      - svg
+    - h1 “Models”
     - “Settings”
-- h1 “Models”
-- p “Bots think with a coding plan or your own API key. Keys stay encrypted on the computer you add them to. Sigo doesn’t sell model usage.”
-- if `{{isEmpty}}`
-  - section aria-label=“Get started”
-    - h2 “Connect a model so your Bots can answer”
-    - p “Sign in to Claude Code or Codex if you have a plan, or paste an API key. It takes under a minute.”
-    - each `{{quick}}` as `q`
-      - button type=“button”
-        - svg
-        - “{{q.name}}”
+  - if `{{hasList}}`
+    - each `{{computers}}` as `c`
+      - section aria-label=“{{c.name}}”
+        - h2 “{{c.name}}”
+        - each `{{c.rows}}` as `r`
+          - if `{{r.who}}`
+            - component **MarkIcon**
+          - if `{{r.d}}`
+            - svg
+          - “{{r.name}}”
+          - “{{r.line}}”
+          - if `{{r.fix}}`
+            - button type=“button” “{{r.fix}}”
+          - if `{{r.opens}}`
+            - svg
+        - if `{{c.bare}}`
+          - p “{{c.bare}}”
     - button type=“button” “Add provider”
-- each `{{computers}}` as `c`
-  - section aria-label=“{{c.name}}”
-    - header
-      - h2 “{{c.name}}”
-    - each `{{c.rows}}` as `r`
-      - a → IOSAddProvider
-        - span role=“img” aria-label=“{{r.name}}”
-          - svg
-        - “{{r.name}}”
-        - “{{r.kind}}”
-        - “{{r.status}}”
-        - if `{{r.hasAction}}`
-          - button type=“button” “{{r.action}}”
-        - svg
-    - if `{{c.isBare}}`
-      - p “{{c.bare}}”
-    - if `{{c.online}}`
-      - button type=“button”
-        - svg
-        - “Add provider”
+  - if `{{loading}}`
+    - div role=“status” aria-label=“Loading”
+      - each `{{bars}}` as `b`
+  - if `{{message}}`
+    - h2 “{{message.title}}”
+    - p “{{message.text}}”
+    - button type=“button” “{{message.action}}”
 
 ## Copy
 
 ### Template
 
-- “Models navigation bar”
+- “Models”
+- “Navigation”
 - “Back to Settings”
 - “Settings”
-- “Models”
-- “Bots think with a coding plan or your own API key. Keys stay encrypted on the computer you add them to. Sigo doesn’t sell model usage.”
-- “Get started”
-- “Connect a model so your Bots can answer”
-- “Sign in to Claude Code or Codex if you have a plan, or paste an API key. It takes under a minute.”
 - “Add provider”
+- “Loading”
 
 ### Script (default data and state-switched copy)
 
@@ -107,28 +107,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z”
 - “M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z”
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
-- “Codex”
-- “Plan”
-- “Ready · used by Juno”
-- “Claude Code”
-- “Sign in required”
-- “Sign in”
+- “MacBook Pro”
 - “Anthropic”
-- “Key”
-- “Key rejected · ••••4f2a”
-- “Replace”
-- “Working · ••••4f2a · Iris, Atlas”
+- “Key rejected. PR acceptance can’t answer.”
+- “Replace key”
+- “Used by PR acceptance”
+- “Codex”
+- “Your ChatGPT plan”
+- “Claude Code”
+- “Sign in to use your Claude plan”
+- “Mac mini”
 - “OpenRouter”
-- “Out of credit · ••••91d0”
+- “No credit left. Sentry on-call can’t answer.”
 - “Add credit”
-- “Working · $12.40 left · Nova”
-- “DeepSeek”
-- “Working · ¥86.20 left · Scout”
-- “This computer · leendeMacBook-Pro”
-- “Nothing connected yet.”
+- “Used by Sentry on-call”
 - “Cloud computer”
-- “Nothing connected yet. Bots here need their own key.”
-- “ziyideMacBook-Pro · offline”
-- “Offline. Its providers show when it reconnects.”
-- “Anthropic key”
-- “OpenRouter key”
+- “DeepSeek”
+- “Used by Iris”
+- “Offline”
+- “Your Bots have nothing to think with yet”
+- “Use a plan you already pay for, or paste a key.”
+- “Add provider”
+- “Still waiting for MacBook Pro”
+- “Models are kept on your computers, so Sigo has to ask it.”
+- “Try again”
+- “The models could not be loaded”
+- “Check your network. Your Bots are not affected.”

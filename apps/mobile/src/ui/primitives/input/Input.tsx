@@ -7,6 +7,8 @@
 import type { Ref } from "react";
 import { TextInput, type TextInputInstance, type TextInputProps } from "react-native";
 
+import { textSelectionColors } from "../../../platform/theme/palette.ts";
+import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { numericDoneLabel } from "./numericKeyboardAccessory.ts";
 
@@ -22,14 +24,15 @@ export interface InputProps extends Omit<
 
 export function Input({ accessibilityLabel, inputRef, ...rest }: InputProps) {
   const colors = useThemeColors();
+  const platform = useMobilePlatform();
   const doneLabel = numericDoneLabel(rest.inputMode, rest.keyboardType);
   return (
     <TextInput
       ref={inputRef}
       accessibilityLabel={accessibilityLabel}
       placeholderTextColor={colors.fgSubtle}
-      // Caret and selection use `--fill-primary` (neutral) so brand color does not bleed into inputs.
-      selectionColor={colors.fillPrimary}
+      // Caret and selection stay neutral; Android gets a separate dim highlight so selected text stays readable.
+      {...textSelectionColors(colors, platform)}
       {...(doneLabel === undefined ? {} : { inputAccessoryViewButtonLabel: doneLabel })}
       {...rest}
     />

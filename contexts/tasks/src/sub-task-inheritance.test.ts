@@ -7,7 +7,11 @@ import { createTasksWorkspaceModule } from "./server.ts";
 
 it("inherits only eligible sub-task defaults and preserves explicit values", async () => {
   const store = openNodeSqliteStore(":memory:");
-  const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+  const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
+    store,
+    modules: [createTasksWorkspaceModule()],
+  });
   try {
     await kernel.applyRosterSnapshot(
       {

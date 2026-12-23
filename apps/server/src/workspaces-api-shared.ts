@@ -1,6 +1,7 @@
 import { WebCors, type AccountServiceConfig, type RateLimitRule } from "@sigo/accounts/server";
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
 import { sendAccountPush } from "@sigo/notifications/gateway";
+import { WORKSPACE_SYNC_CONTRACT_HEADER } from "@sigo/workspaces/contract";
 import type {
   SendInvitationEmail,
   SendWorkspaceInvitationPush,
@@ -19,7 +20,7 @@ export const WORKSPACES_RATE_LIMIT: RateLimitRule = {
 
 export const PREFLIGHT = {
   methods: "GET, POST, PUT, DELETE",
-  headers: "Authorization, Content-Type, X-Filename",
+  headers: `Authorization, Content-Type, X-Filename, ${WORKSPACE_SYNC_CONTRACT_HEADER}`,
 };
 
 /** Builds the `429` response shared by every rate-limited Workspace route. */

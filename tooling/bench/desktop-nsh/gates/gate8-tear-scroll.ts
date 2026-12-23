@@ -220,6 +220,7 @@ export async function runInertialScroll(
         ruleMode: "strict",
         initialLoadBefore: preRunLoadBefore,
       });
+      runDriver(["activate", String(app.pid)]);
       runDriver([
         "inertial-scroll",
         String(center.x),
@@ -234,6 +235,11 @@ export async function runInertialScroll(
       const quiet = await quietSampler.stop();
 
       const afterFrames = app.client ? (await app.client.paneMetrics("pane-0")).renderCount : 0;
+      if (app.client && afterFrames === beforeFrames) {
+        throw new Error(
+          "Inertial scroll rendered no frames: the scroll did not reach the pane. Keep other apps in the background and rerun.",
+        );
+      }
       await new Promise((r) => setTimeout(r, 1_000));
       const idleStart = app.client ? (await app.client.paneMetrics("pane-0")).renderCount : 0;
       await new Promise((r) => setTimeout(r, 2_000));

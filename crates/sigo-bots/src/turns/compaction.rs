@@ -1,6 +1,5 @@
 //! Context compaction, verbatim ConstraintLedger verification, token budgeting, and
-//! UTF-8-safe tool output truncation matching `packages/pi-brain-adapter/src/compaction.ts`
-//! and `packages/bot-tooling/src/budgets.ts`.
+//! UTF-8-safe tool output truncation.
 
 use std::collections::BTreeMap;
 

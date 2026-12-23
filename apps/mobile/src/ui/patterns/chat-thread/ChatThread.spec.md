@@ -28,28 +28,24 @@ None. Desktop chat is Web [ChatThread](../../../../../web/src/ui/chat-thread.spe
 
 ## States
 
-- `requestMode`: options / terminal
-- `status`: open / loading / notStarted / unavailable / error
-- `scene`: turn / tools / subagents / blocks
-- `composer`: idle / short / typing / mention / image / attachmentMenu
-- `activity`: none / agents / collapsed
-- `loadingOlder`: true / false
-- `jumpToLatest`: true / false
-- `moreMenu`: true / false
+- `platform`: ios / android
+- `state`: question / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / image / attach / menu / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
+
+The names are those of Desktop [ChatThread](../../../../../../docs/design/ChatThread.dc.html) where the state is the same. The code still has separate values; the Props mapping says which one draws a state. What follows describes today's code.
 
 `requestMode` forwards to `RequestCard`: `options` when `request.options` is provided, otherwise `terminal`; omitting `request` hides the request card.
 
 The other axes are the desktop Chat states at phone size (decision [0094](../../../../../../docs/design/decisions/0094-ios-chat-states.md)). The board draws the request card only on the plain turn, so each state shows what it changes:
 
-- Status follows decision [0091](../../../../../../docs/design/decisions/0091-chat-view-states.md): skeleton while loading; a centered notice (52px icon, 17px title, 15px body, 44px capsule buttons) for not started, unavailable and error. `Open in terminal` switches to the Terminal segment.
+- Status follows decision [0091](../../../../../../docs/design/decisions/0091-chat-view-states.md): skeleton while loading; a centered notice (52px icon, 17px title, 15px body, 44px capsule buttons) for not started, unavailable and error. `Open terminal` switches to the Terminal segment.
 - Scenes:
-  - Tools: command output expands inline in a `fill-faint` box (mono 12 / 17, scrolls sideways, `Show all N lines`). Edit rows show `+N −N` and open the file's diff in Changes instead of expanding.
+  - Tools: command output expands inline in a `fill-faint` box (mono 12 / 17, scrolls sideways, underlined `Show all N lines`). Edit rows show `+N −N` and open the file's diff in Changes instead of expanding.
   - Subagents: groups on `fill-faint` at 15px with 13px meta lines. The background finish notice previews the result in two lines.
   - Blocks: chat-size headings at 17px, code blocks and tables that scroll sideways, file chips and pasted images in the user message, and the `Context compacted` divider.
 - Composer:
   - Short: the focused single-line draft stays between the attach control and Send.
   - Typing: the text lifts above a toolbar row (attach left, Send right) inside the same 27px-radius pill, the system keyboard up, and a waiting request folded to one `Waiting for reply` line.
-  - Mention: an `@` suggestion list above the composer, with 44px rows and matching text highlighted. Tapping a row inserts it using the native text field.
+  - Mention: an `@` suggestion list above the composer, with 44px rows and matching text in underlined semibold. Tapping a row inserts it using the native text field.
   - Image: 64px thumbnails inside the composer, each with a remove button. Pending thumbnails show a progress indicator. Send becomes available after the uploads finish.
   - Attachment menu: the native iOS action sheet offers `Photo Library` and `Paste Image`.
 - Background work (decision [0136](../../../../../../docs/design/decisions/0136-chat-background-strip.md)): a flat strip above the composer with one row per item. Three or more running items collapse, and the keyboard hides the strip while keeping work tracked.
@@ -57,18 +53,12 @@ The other axes are the desktop Chat states at phone size (decision [0094](../../
 
 ## Props mapping
 
-| Board          | Code                    | Notes                                                                                                                                             |
-| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | `request.options`       | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                                                              |
-| `status`       | `status`                | `statusDetail` replaces the notice text; `onRetry` shows `Try again` on `error`                                                                   |
-| `scene`        | `entries`               | Board content sets; gallery fixtures `CHAT_THREAD_TOOLS`, `CHAT_THREAD_SUBAGENTS`, `CHAT_THREAD_BLOCKS`                                           |
-| `composer`     | `searchFiles`, `attach` | `@` suggestions above the composer from `searchFiles`; `onAttach` opens the iOS photo and paste menu; `images` supplies previews and upload state |
-| `activity`     | `entries`               | Background work, including items nested in finished turns                                                                                         |
-| `loadingOlder` | `loadingOlder`          | `onLoadOlder` is called when the reader scrolls near the top                                                                                      |
-| `jumpToLatest` | —                       | Shown once the reader leaves the end (after the first landing); tap plays a selection haptic and scrolls to the end                               |
-| `moreMenu`     | —                       | Screen shell, not this component: `More` opens with the `Terminal` / `Chat` choice, then `Changes` and `Panes` (decision 0139)                    |
+| Board      | Code                                                                    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | the device                                                              | One component. Android has its own bar, menu and keyboard, 48dp targets, Roboto and `sigo-android.css` values                                                                                                                                                                                                                                                                                                                                                                                       |
+| `state`    | `status`, `request`, `entries`, `searchFiles`, `attach`, `loadingOlder` | `request` for the waiting states; `status` with `statusDetail` and `onRetry` for loading, notStarted, unavailable and error; `entries` for working, plan, agents, steps, blocks and result; `searchFiles` and `onAttach` for mention, image and attach; `loadingOlder` with `onLoadOlder` for older; `menu` is the screen's, not this component's; `next`, `home`, `queued`, `notSent`, `answeredElsewhere`, `loadingLong` and `offline` have no code yet; `largeText` follows the system text size |
 
-Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), optional `draft` with `onDraftChange` (when omitted, the composer manages draft text locally; the screen keeps it per pane on the device as `sigo.chat-draft.v1.*`), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onStop` (the agent works: with a blank draft the composer's Stop circle takes Send's place, labelled `Stopping` until it resolves, decision 0108), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), `listCommands` (the agent's commands for `/` at the start of the draft, in the `@` picker's shell, at most 6: a tap puts `/name ` in the draft, one that opens a dialog sends and switches to the terminal), and `agentName` for the placeholder.
+Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), optional `draft` with `onDraftChange` (when omitted, the composer manages draft text locally; the screen keeps it per pane on the device as `sigo.chat-draft.v1.*`), `onKey`, `onTerminal` (`Open terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onStop` (the agent works: with a blank draft the composer's Stop circle takes Send's place, labelled `Stopping` until it resolves, decision 0108), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), `listCommands` (the agent's commands for `/` at the start of the draft, in the `@` picker's shell, at most 6: a tap puts `/name ` in the draft, one that opens a dialog sends and switches to the terminal), and `agentName` for the placeholder.
 
 ## Tokens
 

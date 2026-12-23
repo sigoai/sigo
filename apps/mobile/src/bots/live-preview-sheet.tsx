@@ -10,7 +10,7 @@ import type {
 import { environmentPreviewPath } from "@sigo/cloud-environments/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { readServiceRelay } from "../account/service-relay.ts";
@@ -215,6 +215,13 @@ export function ProofDiffModal({
           </View>
         ) : (
           <ScrollView contentContainerClassName="gap-3 p-4 pb-10">
+            {files.length === 0 && (
+              <Text testID="proof-diff-empty" className="p-2 text-center text-body text-fg-muted">
+                {initialFilePath
+                  ? `No change to show for ${initialFilePath}.`
+                  : "No changes to show."}
+              </Text>
+            )}
             {files.map((file) => (
               <View
                 key={file.path}
@@ -294,11 +301,21 @@ export function ProofMediaModal({
                 />
                 <Text className="text-body font-semibold text-fg">{item.label}</Text>
               </View>
-              <Text className="text-label text-fg-subtle">
-                {item.kind === "recording"
-                  ? "QA recording captured during verification."
-                  : "QA screenshot captured during verification."}
-              </Text>
+              {item.kind === "screenshot" && item.dataUrl ? (
+                <Image
+                  source={{ uri: item.dataUrl }}
+                  accessibilityLabel={item.label}
+                  resizeMode="contain"
+                  style={[
+                    styles.screenshot,
+                    item.width && item.height ? { aspectRatio: item.width / item.height } : null,
+                  ]}
+                />
+              ) : (
+                <Text testID={`proof-media-note-${item.id}`} className="text-label text-fg-subtle">
+                  {`Open this delivery in Sigo on your computer to ${item.kind === "recording" ? "watch the recording" : "see the screenshot"}.`}
+                </Text>
+              )}
             </View>
           ))}
         </ScrollView>
@@ -319,5 +336,9 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
+  },
+  screenshot: {
+    width: "100%",
+    aspectRatio: 1.6,
   },
 });

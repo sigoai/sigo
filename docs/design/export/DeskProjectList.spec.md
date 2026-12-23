@@ -3,8 +3,8 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:1b1d9c1954dd68e6`
-- Page title: Desktop · Workspace · Projects
+- Source hash: `sha256:a000f61e8d0d083c`
+- Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -18,26 +18,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `state` | enum | list / closed / empty / guest | "list" |
+| `width` | enum | wide / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=list / closed / empty / guest, platform=desktop | desktop | partial | 0 |
+| state=list / closed / empty / guest, platform=desktop, width=wide | desktop | partial | 0 |
 | state=list / closed / empty / guest, platform=web | web | partial | 0 |
+| state=list, platform=desktop, width=small | desktop | not-started | 0 |
+| state=list, platform=web, width=small | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/export/DeskProjectList/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, state=list | dark | `DeskProjectList/platform-desktop__state-list.dark.png` |
-| platform=desktop, state=list | light | `DeskProjectList/platform-desktop__state-list.light.png` |
-| platform=desktop, state=closed | dark | `DeskProjectList/platform-desktop__state-closed.dark.png` |
-| platform=desktop, state=closed | light | `DeskProjectList/platform-desktop__state-closed.light.png` |
-| platform=desktop, state=empty | dark | `DeskProjectList/platform-desktop__state-empty.dark.png` |
-| platform=desktop, state=empty | light | `DeskProjectList/platform-desktop__state-empty.light.png` |
-| platform=desktop, state=guest | dark | `DeskProjectList/platform-desktop__state-guest.dark.png` |
-| platform=desktop, state=guest | light | `DeskProjectList/platform-desktop__state-guest.light.png` |
+| platform=desktop, state=list, width=wide | dark | `DeskProjectList/platform-desktop__state-list__width-wide.dark.png` |
+| platform=desktop, state=list, width=wide | light | `DeskProjectList/platform-desktop__state-list__width-wide.light.png` |
+| platform=desktop, state=closed, width=wide | dark | `DeskProjectList/platform-desktop__state-closed__width-wide.dark.png` |
+| platform=desktop, state=closed, width=wide | light | `DeskProjectList/platform-desktop__state-closed__width-wide.light.png` |
+| platform=desktop, state=empty, width=wide | dark | `DeskProjectList/platform-desktop__state-empty__width-wide.dark.png` |
+| platform=desktop, state=empty, width=wide | light | `DeskProjectList/platform-desktop__state-empty__width-wide.light.png` |
+| platform=desktop, state=guest, width=wide | dark | `DeskProjectList/platform-desktop__state-guest__width-wide.dark.png` |
+| platform=desktop, state=guest, width=wide | light | `DeskProjectList/platform-desktop__state-guest__width-wide.light.png` |
 | platform=web, state=list | dark | `DeskProjectList/platform-web__state-list.dark.png` |
 | platform=web, state=list | light | `DeskProjectList/platform-web__state-list.light.png` |
 | platform=web, state=closed | dark | `DeskProjectList/platform-web__state-closed.dark.png` |
@@ -46,15 +49,20 @@ State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/ex
 | platform=web, state=empty | light | `DeskProjectList/platform-web__state-empty.light.png` |
 | platform=web, state=guest | dark | `DeskProjectList/platform-web__state-guest.dark.png` |
 | platform=web, state=guest | light | `DeskProjectList/platform-web__state-guest.light.png` |
+| platform=desktop, state=list, width=small | dark | `DeskProjectList/platform-desktop__state-list__width-small.dark.png` |
+| platform=desktop, state=list, width=small | light | `DeskProjectList/platform-desktop__state-list__width-small.light.png` |
+| platform=web, state=list, width=small | dark | `DeskProjectList/platform-web__state-list__width-small.dark.png` |
+| platform=web, state=list, width=small | light | `DeskProjectList/platform-web__state-list__width-small.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=projects, menu=closed, workspace=payments, guest={{guest}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=projects, menu=closed, workspace={{workspace}}, primary={{primary}}, guest={{guest}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lead.who}}, letter={{r.lead.letter}}, size=20)
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--tile-`
+`--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--radius-tile`, `--surface-ground`, `--surface-pane`, `--tile-`
 
 ## Structure
 
@@ -62,62 +70,43 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - component **DeskWorkspaceBar**
-- main aria-label=“Payments Projects”
-  - if `{{isEmpty}}`
-    - svg
-    - h2 “No Projects in Payments yet”
-    - p “Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both.”
-    - if `{{canCreate}}`
-      - button type=“button”
-        - svg
-        - “New Project”
-  - if `{{hasRows}}`
-    - header
-      - h1 “Projects”
-      - “{{openCount}} open”
-      - “Lead”
-      - “Target”
-      - “Progress”
-      - “Tasks”
-    - div role=“list” aria-label=“Projects”
+- main aria-label=“Projects”
+  - if `{{groups}}`
+    - section aria-label=“Projects”
       - each `{{groups}}` as `g`
-        - section aria-label=“{{g.aria}}”
-          - if `{{g.foldable}}`
-            - button aria-expanded=“{{g.expanded}}” type=“button”
-              - svg
-              - svg
-              - “{{g.name}}”
-              - “{{g.count}}”
-          - if `{{g.openGroup}}`
-            - h2
-              - svg
-              - “{{g.name}}”
-              - “{{g.count}}”
-          - each `{{g.rows}}` as `r`
-            - a role=“listitem” aria-label=“{{r.aria}}”
-              - svg
-              - “{{r.name}}”
-              - “{{r.summary}}”
-              - “{{r.lead}}”
-              - “{{r.date}}”
-              - svg
-              - “{{r.pct}}”
-              - “{{r.tasks}}”
+        - section aria-label=“{{g.name}}”
+          - h2
+            - svg
+            - “{{g.name}}”
+            - “{{g.count}}”
+          - ul
+            - each `{{g.rows}}` as `r`
+              - li
+                - a aria-label=“{{r.name}}” → DeskProjectDetail
+                - svg
+                - “{{r.name}}”
+                - “{{r.about}}”
+                - “{{r.done}}”
+                - “{{r.due}}”
+                - component **MarkIcon**
+      - button aria-expanded=“{{closedOpen}}” type=“button”
+        - “{{closedLabel}}”
+        - svg
+  - if `{{empty}}`
+    - section aria-label=“No Projects yet”
+      - h2 “No Projects yet”
+      - p “A Project gathers the Tasks for one goal. Bots read its brief before they start on one.”
+      - button type=“button” “New Project”
 
 ## Copy
 
 ### Template
 
-- “Payments Projects”
-- “No Projects in Payments yet”
-- “Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both.”
-- “New Project”
 - “Projects”
-- “{{openCount}} open”
-- “Lead”
-- “Target”
-- “Progress”
-- “Tasks”
+- “Lead: {{r.lead.name}}”
+- “No Projects yet”
+- “A Project gathers the Tasks for one goal. Bots read its brief before they start on one.”
+- “New Project”
 
 ### Script (default data and state-switched copy)
 
@@ -126,44 +115,50 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M8 8L8”
 - “A”
 - “Z”
-- “M6.6 5.8v4.4M9.4 5.8v4.4”
-- “M2.5 4.5h11v7h-11zM2.5 7h11”
-- “M9 1.75L4 9h4l-1 5.25L12 7H8z”
-- “M8 1.75l5 2v4c0 3-2.2 5.2-5 6.5-2.8-1.3-5-3.5-5-6.5v-4z”
-- “M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5zM1.75 8h12.5M8 1.75c1.8 1.9 2.6 4 2.6 6.25S9.8 12.35 8 14.25C6.2 12.35 5.4 10.25 5.4 8S6.2 3.65 8 1.75z”
-- “M4 1.75h8v12.5l-2-1.25-2 1.25-2-1.25-2 1.25zM6 5.5h4M6 8h4”
-- “M3.5 14.25V2.25M3.5 2.75h8l-1.75 3 1.75 3h-8”
-- “Instant payouts”
-- “Same-day payouts for verified merchants”
-- “Dec 5”
-- “Payments v2”
-- “Move card checkout to the new ledger and 3DS2”
-- “Dec 19”
-- “Fraud rules engine”
-- “Let risk analysts write rules without a deploy”
-- “L”
-- “Jan 16”
-- “Multi-currency wallets”
-- “Hold balances in EUR, GBP and JPY”
-- “Feb 27”
-- “Invoice PDFs”
-- “Receipt attachments”
-- “Attach itemized receipts to payouts”
-- “Merchant onboarding revamp”
-- “Waiting on the new KYC vendor contract”
-- “Mar 13”
-- “Apple Pay”
-- “Completed Nov 28”
-- “Nov 28”
-- “Legacy ledger export”
-- “Canceled Nov 3”
-- “In progress”
-- “Planned”
 - “Backlog”
+- “Planned”
+- “Next up”
+- “In progress”
+- “In review”
+- “Changes requested”
+- “Staging”
+- “Accepted”
+- “Canceled”
+- “Duplicate”
+- “M5.2 8.3l1.9 1.9 3.7-4.1”
+- “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
+- “You”
+- “Sentry on-call”
+- “PR acceptance”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “M9 1.750L4 9h4l-1 5.250L12 7H8z”
+- “M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z”
+- “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
+- “M4 14V2.500M4 3h8l-2 2.750L12 8.500H4”
+- “M3 4h10M3 8h10M3 12h10”
+- “M5.800 5.500h1.500v5H5.800zM8.700 5.500h1.500v5H8.700z”
+- “Overdue”
+- “Instant payouts”
+- “Merchants get their money the same day”
+- “Mei”
+- “Dec 18”
+- “Payments v2”
+- “All card payments run on the new ledger”
+- “Jan 16”
+- “Fraud rules”
+- “Risk analysts change a rule without a release”
+- “Leen”
+- “Feb 27”
+- “No Tasks”
+- “Invoice archive”
 - “Paused”
-- “Closed”
-- “Projects”
-- “, collapsed”
-- “No date”
-- “, target”
-- “, overdue”
+- “Merchant onboarding”
+- “Waits for the contract with the identity check”
+- “Ken”
+- “Mar 13”
+- “Completed”
+- “Webhook queue”
+- “No webhook is lost when a server restarts”
+- “Dec 11”
+- “Hide finished”
+- “Show 1 finished”
