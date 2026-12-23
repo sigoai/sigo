@@ -1,4 +1,10 @@
-import { type LayoutShellSnapshot, type ShellSnapshot, SigoFiles, SigoLayout } from "sigo-native";
+import {
+  type LayoutShellSnapshot,
+  type ShellSnapshot,
+  SigoFiles,
+  SigoLayout,
+  SigoWebSurface,
+} from "sigo-native";
 
 import { toast } from "../ui/index.ts";
 
@@ -23,8 +29,22 @@ export function insertTargetName(
   if (!layout || layout.coreId !== file.coreId || shell.environmentId !== file.environmentId) {
     return null;
   }
+  const pane = focusedTerminal(layout);
+  return pane ? pane.title || "terminal" : null;
+}
+
+function focusedTerminal(layout: LayoutShellSnapshot) {
   const pane = layout.panes.find((entry) => entry.paneId === layout.focusedPaneId);
-  return pane && pane.terminalId.length > 0 ? pane.title || "terminal" : null;
+  return pane && pane.terminalId.length > 0 ? pane : undefined;
+}
+
+/** Gives the keyboard to the focused pane when it is a terminal. Any other pane takes no keys. */
+export function focusTerminal(layout: LayoutShellSnapshot | undefined): void {
+  const pane = layout && focusedTerminal(layout);
+  if (!pane) return;
+  void SigoWebSurface.focusPane(pane.paneId).catch(() => {
+    // Non-fatal in standalone fixtures.
+  });
 }
 
 /** Copy for each code of `TerminalInsertError` in `sigo-native/src/files/terminal_insert.rs`. */

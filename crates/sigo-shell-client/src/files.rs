@@ -35,7 +35,9 @@ const DEFAULT_READ_MAX_BYTES: u64 = 512 * 1024;
 const LIVE: &str = "live";
 const DELETED: &str = "deleted";
 const OFFLINE: &str = "offline";
-const DEFAULT_SEARCH_LIMIT: u32 = 120;
+const CHANGES_LOADING: &str = "loading";
+/// The most hits Host sends for one search (`FILES_SEARCH_MAX_RESULTS` in `sigo-files`).
+const SEARCH_LIMIT: u32 = 2_000;
 
 /// One flattened row in the lazy-loaded `Files` right rail tree (`DeskFiles.dc.html`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,9 +105,15 @@ pub struct FilesRailSlice {
     pub loading: bool,
     pub filter_open: bool,
     pub filter_query: String,
+    /// Every file that matches the filter, `None` without an answer to a query.
+    pub filter_total_matches: Option<u64>,
+    /// `entries` holds only the first of those matches.
+    pub filter_truncated: bool,
     pub selected_path: Option<String>,
     pub entries: Vec<FilesRailEntrySlice>,
     pub changes: Vec<FilesChangeEntrySlice>,
+    /// `"loading"` | `"notGit"` | `"unavailable"` | `"ready"`: what an empty `changes` means.
+    pub changes_state: String,
     pub changes_file_count: u64,
     pub changes_added: u64,
     pub changes_removed: u64,
@@ -132,9 +140,12 @@ impl Default for FilesRailSlice {
             loading: false,
             filter_open: false,
             filter_query: String::new(),
+            filter_total_matches: None,
+            filter_truncated: false,
             selected_path: None,
             entries: Vec::new(),
             changes: Vec::new(),
+            changes_state: String::from(CHANGES_LOADING),
             changes_file_count: 0,
             changes_added: 0,
             changes_removed: 0,
@@ -482,7 +493,8 @@ struct FilesState {
     dir_cache: BTreeMap<String, CachedDir>,
     expanded_dirs: BTreeSet<String>,
     loading_dirs: BTreeSet<String>,
-    search_entries: Option<Vec<FilesSearchEntryInfo>>,
+    /// The answer to the filter query, `None` until there is one.
+    search: Option<SearchResult>,
     changes: Option<FilesChangesSnapshotInfo>,
     error: Option<String>,
     /// Ends the rail's own background work when the rail closes or opens another root.
@@ -501,7 +513,7 @@ impl FilesState {
         self.expanded_dirs.clear();
         self.loading_dirs.clear();
         self.changes = None;
-        self.search_entries = None;
+        self.search = None;
     }
 
     /// Keeps a listing unless a later one already answered.
@@ -520,6 +532,13 @@ impl FilesState {
         let root = self.roots.get(&self.rail_root?)?;
         Some(&root.live_agents)
     }
+}
+
+struct SearchResult {
+    entries: Vec<FilesSearchEntryInfo>,
+    /// Every match, also those past `SEARCH_LIMIT`.
+    total_matches: u64,
+    truncated: bool,
 }
 
 struct CachedDir {
@@ -774,7 +793,7 @@ impl FilesProjection {
         guard.filter_open = open;
         if !open {
             guard.filter_query.clear();
-            guard.search_entries = None;
+            guard.search = None;
         }
         self.publish_rail(&guard);
     }
@@ -799,7 +818,7 @@ impl FilesProjection {
             let mut guard = self.lock_state();
             query.clone_into(&mut guard.filter_query);
             if trimmed.is_empty() {
-                guard.search_entries = None;
+                guard.search = None;
             }
             self.publish_rail(&guard);
         }
@@ -811,18 +830,24 @@ impl FilesProjection {
         let op_id = self.next_operation_id("search");
         let mut stream = connection
             .port
-            .search_files(&root_handle, trimmed, Some(DEFAULT_SEARCH_LIMIT), &op_id)
+            .search_files(&root_handle, trimmed, Some(SEARCH_LIMIT), &op_id)
             .await?;
-        let mut collected = Vec::new();
+        let mut result = SearchResult {
+            entries: Vec::new(),
+            total_matches: 0,
+            truncated: false,
+        };
         while let Some(batch) = stream.recv().await? {
-            collected.extend(batch.entries);
+            result.entries.extend(batch.entries);
+            result.total_matches = batch.total_matches;
+            result.truncated = batch.truncated;
             if batch.done {
                 break;
             }
         }
         let mut guard = self.lock_state();
         if guard.filter_query.trim() == trimmed {
-            guard.search_entries = Some(collected);
+            guard.search = Some(result);
             self.publish_rail(&guard);
         }
         Ok(())
@@ -929,8 +954,9 @@ fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
         }
     }
 
-    let entries = if let Some(search_hits) = &state.search_entries {
-        search_hits
+    let entries = if let Some(search) = &state.search {
+        search
+            .entries
             .iter()
             .map(|hit| {
                 let (name, _) = split_name_and_dir(&hit.path);
@@ -993,13 +1019,27 @@ fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
         loading: state.loading,
         filter_open: state.filter_open,
         filter_query: state.filter_query.clone(),
+        filter_total_matches: state.search.as_ref().map(|search| search.total_matches),
+        filter_truncated: state.search.as_ref().is_some_and(|search| search.truncated),
         selected_path: state.selected_path.clone(),
         entries,
         changes,
+        changes_state: changes_state(state).to_owned(),
         changes_file_count,
         changes_added,
         changes_removed,
         error: state.error.clone(),
+    }
+}
+
+/// A folder outside Git never has changes, so its answer needs no `WatchChanges` snapshot.
+fn changes_state(state: &FilesState) -> &'static str {
+    match (&state.root, &state.changes) {
+        (Some(root), _) if root.kind != FilesRootKindInfo::Git => "notGit",
+        (_, Some(changes)) if !changes.is_git_repo => "notGit",
+        (_, Some(changes)) if changes.unavailable => "unavailable",
+        (_, Some(_)) => "ready",
+        (_, None) => CHANGES_LOADING,
     }
 }
 

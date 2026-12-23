@@ -7975,7 +7975,7 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "filter",
+        "files": "filter|truncated",
         "titlebar": "mac"
       },
       "platform": "desktop",
@@ -8035,13 +8035,16 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "clean",
+        "files": "clean|nogit",
         "titlebar": "mac",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
