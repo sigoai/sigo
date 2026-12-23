@@ -25,6 +25,7 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "reopen-closed": ["workbench", "Meta+Shift+t", "Ctrl+Shift+z", "Ctrl+Shift+z"],
     "end-terminal": ["pane", "", "", ""],
     "rename-pane": ["pane", "", "", ""],
+    "insert-file": ["pane", "Meta+Shift+o", "", ""],
     "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
     "previous-tab": [
       "space",

@@ -10,6 +10,7 @@ export interface PaneMenuActions {
   readonly openWorktree: (spaceId: string) => void;
   readonly pickWorktree: (mode: "new" | "open") => void;
   readonly showChanges: () => void;
+  readonly insertFile: () => void;
   readonly copyTerminalId: () => void;
   readonly setChatView: (view: ChatDetailMode) => void;
   readonly resize: () => void;
@@ -195,7 +196,15 @@ export function buildPaneTitleMenu(
           onSelect: actions.showChanges,
         }
       : null,
-    ctx.space.worktrees.length > 0 ? { type: "separator" } : null,
+    {
+      id: "insert-file",
+      label: "Insert file…",
+      icon: "paperclip",
+      shortcut: "mod+shift+o",
+      disabled: noTerminal,
+      onSelect: actions.insertFile,
+    },
+    { type: "separator" },
     {
       id: "copy-terminal-id",
       // The name is for people, the ID is for agents (decision 0144).

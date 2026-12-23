@@ -834,8 +834,11 @@ impl SigoLayout {
     /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
     pub async fn dispatch(intent_json: String) -> Result<LayoutShellSnapshot, ShellError> {
         let active = root()?;
-        let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let intent: LayoutShellIntent = serde_json::from_str(&intent_json).map_err(|err| {
+            // Callers ignore a failed dispatch, so an intent nobody handles shows up here.
+            tracing::error!(error = %err, "rejected a layout intent");
+            ShellError::InvalidIntent(err.to_string())
+        })?;
         let layout = active.layout.clone();
         let web_surface = active.web_surface.clone();
         let updated = active
@@ -3150,11 +3153,45 @@ impl SigoFiles {
         Ok(())
     }
 
-    /// Opens the currently peeked local file in the default macOS application (`DP-083`).
-    /// Resolves to a failure code, or `null` once macOS accepted the file.
-    pub async fn open_file_peek_externally() -> Result<Option<String>, ShellError> {
+    /// Puts `text` as one line into the focused terminal of the given computer, without Enter.
+    /// Returns a `TerminalInsertError` code, or `null` once it was sent.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn insert_into_focused_terminal(
+        environment_id: String,
+        core_id: String,
+        text: String,
+    ) -> Result<Option<String>, ShellError> {
+        let inserted = root()?
+            .files
+            .insert_into_focused_terminal(&environment_id, &core_id, &text);
+        Ok(inserted.err().map(|err| err.code().to_owned()))
+    }
+
+    /// Puts the shell-escaped absolute `path` into the focused terminal, as
+    /// `insertIntoFocusedTerminal` does.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn insert_path_into_focused_terminal(
+        environment_id: String,
+        core_id: String,
+        path: String,
+    ) -> Result<Option<String>, ShellError> {
+        let inserted = root()?.files.insert_path(&environment_id, &core_id, &path);
+        Ok(inserted.err().map(|err| err.code().to_owned()))
+    }
+
+    /// Opens a local file in its default app (`DP-083`). Resolves to a failure code, or `null`
+    /// once macOS accepted the file.
+    pub async fn open_externally(path: String) -> Result<Option<String>, ShellError> {
         let files = root()?.files.clone();
-        Ok(local_file_failure(files.open_file_peek_externally().await))
+        Ok(local_file_failure(
+            files.run_local_file(LocalFileAction::OpenFile, path).await,
+        ))
     }
 
     /// Selects a local file or folder in Finder. Resolves to a failure code or `null`.

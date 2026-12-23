@@ -47,7 +47,7 @@ mount(() => (
         peek={peekSlice}
         windowWidth={() => FIXTURE_SIZE.width}
         wide
-        targetTerminalName={() => "SIGO-13 wrap-up"}
+        insertTarget={() => "SIGO-13 wrap-up"}
         initialSelectedRange={initialSelection}
         onClose={() => peekSlice.set({ ...peekSlice(), open: false })}
         onSetViewMode={(mode) => peekSlice.set({ ...peekSlice(), viewMode: mode })}

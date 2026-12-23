@@ -92,6 +92,7 @@ impl OpenFile {
         {
             self.slice = FilePeekSlice {
                 environment_id: self.slice.environment_id.clone(),
+                core_id: self.slice.core_id.clone(),
                 ..build_direct_chat_patch_peek(path, patch, self.slice.is_local)
             };
             retry = false;
@@ -206,6 +207,7 @@ impl FilesProjection {
             let path = file.slice.path.clone();
             file.slice = FilePeekSlice {
                 environment_id: request.target().environment_id().to_owned(),
+                core_id: request.target().core_id().to_owned(),
                 origin_label: file.slice.origin_label.clone(),
                 highlight_line: file.slice.highlight_line,
                 highlight_column: file.slice.highlight_column,
@@ -304,10 +306,11 @@ impl FilesProjection {
         mode: Option<&str>,
     ) -> FileViewId {
         if let Some(request) = &request {
-            request
-                .target()
+            let target = request.target();
+            target
                 .environment_id()
                 .clone_into(&mut slice.environment_id);
+            target.core_id().clone_into(&mut slice.core_id);
         }
         let id = self.next_id();
         let file = OpenFile {

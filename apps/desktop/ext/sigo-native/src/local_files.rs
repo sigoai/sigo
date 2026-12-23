@@ -35,8 +35,6 @@ pub enum LocalFileError {
     NotDirectory,
     #[error("the folder is an app or another package")]
     Package,
-    #[error("only local files can be opened on this computer")]
-    NotLocal,
     #[error("macOS could not open the item")]
     Failed,
 }
@@ -51,7 +49,6 @@ impl LocalFileError {
             Self::NotFile => "not_file",
             Self::NotDirectory => "not_directory",
             Self::Package => "package",
-            Self::NotLocal => "not_local",
             Self::Failed => "failed",
         }
     }

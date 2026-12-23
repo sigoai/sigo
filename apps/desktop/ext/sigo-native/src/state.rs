@@ -1,6 +1,7 @@
 //! Shell view-model snapshots, typed intents, and test capability state for `sigo-native`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
@@ -568,6 +569,8 @@ pub struct AutomationHooksState {
     pub opened_urls: Vec<String>,
     /// Captured `/usr/bin/open` arguments of local file actions in invocation order.
     pub local_file_opens: Vec<Vec<String>>,
+    /// Answer of the file picker of `Insert file...`; `None` cancels it.
+    pub open_panel_file: Option<PathBuf>,
     /// Captured quit confirmation prompts.
     pub quit_dialogs: Vec<QuitDialogRecord>,
     /// Tray status and menu items probe state.

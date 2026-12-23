@@ -126,6 +126,7 @@ const CAPABILITIES: &[&str] = &[
     "test.keychain",
     "test.externalUrls",
     "test.localFiles",
+    "test.openPanel",
     "test.deepLink",
     "test.loginItem",
     "test.quitDialog",
@@ -1321,6 +1322,19 @@ async fn dispatch_method(
             Ok(opens) => RpcResponse::ok(id, json!({ "opens": opens })),
             Err(err) => rpc_shell_error(id, &err),
         },
+        "test.openPanel.setFile" => {
+            let file = match params.get("path") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(path)) => Some(PathBuf::from(path)),
+                Some(_) => {
+                    return RpcResponse::err(id, -32602, "path must be a string or null", None);
+                }
+            };
+            match store.with_hooks_mut(|h| h.open_panel_file = file) {
+                Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+                Err(err) => rpc_shell_error(id, &err),
+            }
+        }
         "test.deepLink.inject" => {
             handle_inject_deep_link(id, params, layout, computers, web_surface).await
         }

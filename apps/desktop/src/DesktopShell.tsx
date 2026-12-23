@@ -356,6 +356,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const resolvedRightRailSlot = resolveRightRailSlot({
     customSlot: props.slots?.rightRail,
     filesRail: props.filesRail,
+    snapshot: props.snapshot,
+    layout: props.layout,
   });
 
   return (
