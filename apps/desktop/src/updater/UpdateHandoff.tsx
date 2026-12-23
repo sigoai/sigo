@@ -75,6 +75,19 @@ function placedBounds(state: WindowState): WindowBounds {
   };
 }
 
+function restoreWindow({ windowBounds }: UpdateHandoffReceipt): void {
+  const main = Window.get("main");
+  const placement = main?.state()?.placement;
+  if (!windowBounds || !main || !placement) return;
+  main.setPlacement({
+    ...placement,
+    bounds: {
+      origin: { x: windowBounds.x, y: windowBounds.y },
+      size: { width: windowBounds.width, height: windowBounds.height },
+    },
+  });
+}
+
 export interface UpdateHandoffProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
@@ -92,18 +105,6 @@ export function UpdateHandoff(props: UpdateHandoffProps) {
   // Applied once per launch; null when nothing waits.
   let pending = readReceipt();
 
-  const restoreWindow = ({ windowBounds }: UpdateHandoffReceipt) => {
-    const main = Window.get("main");
-    const placement = main?.state()?.placement;
-    if (!windowBounds || !main || !placement) return;
-    main.setPlacement({
-      ...placement,
-      bounds: {
-        origin: { x: windowBounds.x, y: windowBounds.y },
-        size: { width: windowBounds.width, height: windowBounds.height },
-      },
-    });
-  };
   const restorePage = () => {
     if (!pending) return;
     const receipt = pending;

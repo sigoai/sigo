@@ -178,12 +178,12 @@ mod tests {
                 windows: Arc::new(AtomicUsize::new(1)),
                 idle_secs: Arc::new(AtomicU64::new(0)),
             };
-            let (windows, idle) = (harness.windows.clone(), harness.idle_secs.clone());
+            let (windows, idle) = (Arc::clone(&harness.windows), Arc::clone(&harness.idle_secs));
             let attendance = Attendance {
                 open_windows: Box::new(move || windows.load(Ordering::Relaxed)),
                 idle: Box::new(move || Duration::from_secs(idle.load(Ordering::Relaxed))),
             };
-            let (work, power) = (harness.work.clone(), harness.power.subscribe());
+            let (work, power) = (Arc::clone(&harness.work), harness.power.subscribe());
             tokio::spawn(async move {
                 run(&*work, &attendance, power, STARTUP_CHECK_DELAY).await;
             });
