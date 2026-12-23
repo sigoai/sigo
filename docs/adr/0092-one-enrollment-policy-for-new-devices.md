@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: accepted (default policy changed by ADR-0098)
 ---
 
 # Apply AccessPolicy to all new-device enrollment
 
 Date: 2026-12-20. Builds on [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md). The user experience is specified in [Decision 0161](../design/decisions/0161-add-phone.md).
+
+> [ADR-0098](./0098-web-workbench-through-the-relay.md) turns New-device approval on by default for every device kind. The enrollment path below is unchanged.
 
 ## Decision
 
