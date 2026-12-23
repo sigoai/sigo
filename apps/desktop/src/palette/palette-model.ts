@@ -123,12 +123,13 @@ export function buildRustCommandInputs(
   layout: LayoutShellSnapshot | undefined,
   effective: EffectiveShortcutBindings,
   signedIn: boolean,
+  sidebarCollapsed: boolean,
 ): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
   const commands: RustCommandInput[] = [];
   for (const action of NATIVE_DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
-    const title = desktopCommandTitle(action, layout?.sidebarCollapsed ?? false);
+    const title = desktopCommandTitle(action, sidebarCollapsed);
     const binding = shortcuts.get(action)?.[0] ?? null;
     commands.push({
       id: `command:${action}`,
@@ -207,6 +208,7 @@ export function buildPaletteQueryRequestJson(params: {
   readonly memory: PaletteMemory;
   readonly favorites: Favorites;
   readonly signedIn: boolean;
+  readonly sidebarCollapsed: boolean;
 }): string {
   const topScope = params.stack.at(-1);
   const insideSpaceId =
@@ -228,7 +230,12 @@ export function buildPaletteQueryRequestJson(params: {
     selectedId: params.selectedId || null,
     recentIds,
     favoriteIds,
-    commands: buildRustCommandInputs(params.layout, params.effective, params.signedIn),
+    commands: buildRustCommandInputs(
+      params.layout,
+      params.effective,
+      params.signedIn,
+      params.sidebarCollapsed,
+    ),
     insideTabs: insideSpaceId
       ? buildRustInsideTabs(params.layout, params.effective, insideSpaceId)
       : [],

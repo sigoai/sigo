@@ -585,23 +585,11 @@ impl WorkbenchProjection {
             .map(|bot| bot.name.clone())
     }
 
-    /// Hides a Bot from the sidebar list (local UI preference; never mutates daemon state).
-    pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
-        if bot_id.trim().is_empty() {
-            return;
-        }
+    /// Replaces the Bots that the sidebar leaves out. Search still finds them.
+    pub fn set_hidden_bot_ids(&self, bot_ids: BTreeSet<String>) {
         {
             let mut state = self.lock_state();
-            state.hidden_bot_ids.insert(bot_id.to_owned());
-        }
-        self.recompute_all();
-    }
-
-    /// Replaces the set of hidden Bot IDs in the sidebar.
-    pub fn set_hidden_bot_ids(&self, bot_ids: Vec<String>) {
-        {
-            let mut state = self.lock_state();
-            state.hidden_bot_ids = bot_ids.into_iter().collect();
+            state.hidden_bot_ids = bot_ids;
         }
         self.recompute_all();
     }
@@ -1836,6 +1824,7 @@ fn project_sidebar_bots(
 ) {
     let mut active_bots = Vec::new();
     let mut paused_bots = Vec::new();
+    let mut hidden_bot_ids = BTreeSet::new();
     let mut palette_bots = Vec::new();
 
     if state.signed_in {
@@ -1856,6 +1845,7 @@ fn project_sidebar_bots(
                 });
 
                 if state.hidden_bot_ids.contains(&bot.id) {
+                    hidden_bot_ids.insert(bot.id.clone());
                     continue;
                 }
 
@@ -1922,7 +1912,7 @@ fn project_sidebar_bots(
         signed_in: state.signed_in,
         active_bots,
         paused_bots,
-        hidden_bot_ids: state.hidden_bot_ids.iter().cloned().collect(),
+        hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
         new_bot_route: new_bot_route(state),
         has_workspaces_entry: state.signed_in && !workspaces.is_empty(),
         workspaces,
@@ -2061,8 +2051,10 @@ mod bots_projection_tests {
         assert_eq!(palette.workspaces.len(), 1);
 
         // Hide from sidebar removes from sidebar_bots without affecting palette_bots.
-        proj.hide_bot_from_sidebar("bot-1");
+        // A hidden Bot that no longer exists cannot be shown again, so it is not reported.
+        proj.set_hidden_bot_ids(["bot-1".into(), "bot-deleted".into()].into());
         assert_eq!(proj.sidebar_bots().active_bots.len(), 1);
+        assert_eq!(proj.sidebar_bots().hidden_bot_ids, ["bot-1"]);
         assert_eq!(proj.palette_index().bots.len(), 3);
 
         // Bridge pushes Explainers summary and Web palette results.

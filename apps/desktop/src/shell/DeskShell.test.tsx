@@ -161,6 +161,22 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   await app.waitFor("id:desk-right-rail-inline");
 });
 
+test("the sidebar command in a narrow window shows the sidebar without changing what is stored", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+
+  await app.press("id:btn-width-819");
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+  await app.press("id:btn-toggle-sidebar");
+  await app.waitFor("id:workbench-sidebar");
+  await app.press("id:btn-toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+
+  await app.press("id:btn-width-1440");
+  await app.waitFor("id:workbench-sidebar");
+  await app.press("id:btn-toggle-sidebar");
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+});
+
 test("a Web surface stays available during Workbench recovery", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 

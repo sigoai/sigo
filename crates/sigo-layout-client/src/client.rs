@@ -1629,12 +1629,6 @@ impl LayoutClient {
         })
     }
 
-    pub fn toggle_sidebar(&self) -> LayoutSceneView {
-        self.mutate_scene(|m| {
-            let _ = m.toggle_sidebar();
-        })
-    }
-
     pub fn set_theme(&self, theme: ThemeMode) -> LayoutSceneView {
         self.mutate_scene(|m| m.set_theme(theme))
     }

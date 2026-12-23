@@ -12,11 +12,11 @@ import {
   type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
+  type SidebarChromeSnapshot,
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoFiles,
-  SigoLayout,
   SigoShortcuts,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
@@ -44,6 +44,7 @@ import { openSettings } from "./settings/index.ts";
 import {
   CARD_GAP,
   type CoreLostPhase,
+  DEFAULT_SIDEBAR_CHROME,
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
@@ -52,9 +53,11 @@ import {
   DeskSidebarToggle,
   type EmptyWorkKind,
   type MainStageMode,
+  nativeShellChromeActions,
   resolveLeadInset,
   resolveNarrowWindowLayout,
   resolveWorkArea,
+  type ShellChromeActions,
 } from "./shell/index.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
 import { countNeedsYou, DeskSidebar } from "./sidebar/index.ts";
@@ -65,6 +68,8 @@ import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly windowChrome?: Accessor<WindowChromeSliceVm>;
+  /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
@@ -83,6 +88,8 @@ export interface DesktopShellProps {
   readonly fullScreen?: Accessor<boolean>;
   /** Asks for the devices that wait for approval on this computer. */
   readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
+  /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
+  readonly chromeActions?: ShellChromeActions;
   /** Replaces native calls of Home in tests and fixtures. */
   readonly homeActions?: Partial<HomeActions>;
   readonly slots?: DeskShellSlots;
@@ -97,9 +104,9 @@ export interface DesktopShellProps {
  * never unmounted, while the window is open.
  */
 export function DesktopShell(props: DesktopShellProps) {
-  const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
+  const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
+  const chromeActions = props.chromeActions ?? nativeShellChromeActions;
   const sidebarManualOverlayOpen = signal(false);
-  const rightRailOpen = signal(false);
   const newTerminalOpen = signal(false);
   const shellSize = signal({ width: 0, height: 0 });
 
@@ -114,15 +121,6 @@ export function DesktopShell(props: DesktopShellProps) {
     newTerminalOpen.set(snap.newTerminalDialogOpen);
   });
 
-  // Keep user-collapsed state synced with layout intents dispatched from Rust/shortcuts.
-  let lastLayoutCollapsed = Boolean(props.layout?.().sidebarCollapsed);
-  effect(() => {
-    const next = Boolean(props.layout?.().sidebarCollapsed);
-    if (next === lastLayoutCollapsed) return;
-    lastLayoutCollapsed = next;
-    sidebarUserCollapsed.set(next);
-  });
-
   const windowWidth = computed(() => props.windowWidth?.() ?? 1280);
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
@@ -135,9 +133,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
       windowWidth: windowWidth(),
-      sidebarUserCollapsed: sidebarUserCollapsed(),
+      sidebarUserCollapsed: chrome().sidebarCollapsed,
       sidebarManualOverlayOpen: sidebarManualOverlayOpen(),
-      rightRailOpen: rightRailOpen(),
+      rightRailOpen: chrome().filesRailOpen,
     }),
   );
 
@@ -212,26 +210,22 @@ export function DesktopShell(props: DesktopShellProps) {
       sidebarManualOverlayOpen.set(!sidebarManualOverlayOpen());
       return;
     }
-    sidebarUserCollapsed.set(!sidebarUserCollapsed());
-    void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" })).catch(() => {
-      // Non-fatal when local core is not connected (e.g., standalone shell fixtures).
-    });
+    chromeActions.toggleSidebar();
   };
+  cleanup(
+    registerComponentCommand("toggle-sidebar", () => {
+      handleToggleSidebar();
+      return true;
+    }),
+  );
 
   const setRightRailOpenState = (next: boolean) => {
-    rightRailOpen.set(next);
-    if (props.filesRail) {
-      const spaceId = props.windowChrome?.().activeSpaceId || props.layout?.().activeSpaceId || "";
-      try {
-        SigoFiles.setRailOpen(next, spaceId);
-      } catch {
-        // Non-fatal in standalone fixtures.
-      }
-    }
+    const spaceId = props.windowChrome?.().activeSpaceId || props.layout?.().activeSpaceId || "";
+    chromeActions.setFilesRailOpen(next, spaceId);
   };
 
   const handleToggleRightRail = () => {
-    if (paneArea()) setRightRailOpenState(!rightRailOpen());
+    if (paneArea()) setRightRailOpenState(!chrome().filesRailOpen);
   };
 
   // Files is the only right rail surface, so both commands toggle it.
@@ -380,6 +374,7 @@ export function DesktopShell(props: DesktopShellProps) {
               ) : props.sidebarSpaces ? (
                 <DeskSidebar
                   spaces={props.sidebarSpaces}
+                  computerFolds={() => chrome().computerFolds}
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}

@@ -36,7 +36,7 @@ export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
-  readonly sidebarCollapsed?: Accessor<boolean>;
+  readonly sidebarCollapsed: Accessor<boolean>;
   readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
   readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
 }
@@ -171,8 +171,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   };
 
   const insetClass = computed(() => {
-    const collapsed = props.sidebarCollapsed?.() ?? props.layout().sidebarCollapsed;
-    return collapsed
+    return props.sidebarCollapsed()
       ? "absolute top-[8px] bottom-[8px] left-[8px] right-[8px]"
       : "absolute top-[8px] bottom-[8px] left-[264px] right-[8px]";
   });

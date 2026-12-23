@@ -46,6 +46,7 @@ export interface CommandPaletteOverlayProps {
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly signedIn?: Accessor<boolean>;
+  readonly sidebarCollapsed?: Accessor<boolean>;
   /** Deterministic overrides for `DeskPalette` fixture captures (`SIGO-1109`). */
   readonly fixtureOpen?: boolean;
   readonly fixtureQuery?: string;
@@ -117,6 +118,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       memory: memory(),
       favorites: favorites(),
       signedIn: signedIn(),
+      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
     });
     try {
       const raw = SigoProjection.queryPalette(requestJson);
@@ -152,6 +154,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       paletteIndex: props.paletteIndex?.(),
       effective: effective(),
       signedIn: signedIn(),
+      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
     });
   });
 

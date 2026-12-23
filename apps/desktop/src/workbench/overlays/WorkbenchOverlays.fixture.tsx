@@ -24,9 +24,7 @@ import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot("dark", false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot("dark", false, true));
 const webSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface("dark"));
 const scratchSnap = signal<ScratchSnapshot>(
   makeFixtureScratchSnapshot({
@@ -288,6 +286,7 @@ function OverlayTestHarness() {
             layout={layoutSnap}
             snapshot={shellSnap}
             sidebarInbox={() => inbox}
+            sidebarCollapsed={() => false}
             onBrowseInbox={() => lastIntent.set("browseInbox")}
             onDispatchIntent={handleLayoutIntent}
           />

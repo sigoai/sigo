@@ -6,12 +6,15 @@ import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
+  type SidebarChromeSnapshot,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
   SigoShell,
+  SigoUpdater,
   SigoWebSurface,
   type TerminalCommandQueue,
+  type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -21,7 +24,11 @@ import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
-import { buildApplicationMenuTree } from "./application-menu.ts";
+import {
+  buildApplicationMenuTree,
+  updateMenuItem,
+  type UpdateMenuActions,
+} from "./application-menu.ts";
 import { runComponentCommand } from "./command-handlers.ts";
 import {
   routeTerminalCreationCommand,
@@ -43,6 +50,8 @@ export interface DesktopShortcutsBootstrapProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
+  readonly updater?: Accessor<UpdaterSnapshot>;
   /** Workbench commands pressed while a native terminal owned the keyboard. */
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
@@ -106,9 +115,6 @@ function runWorkbenchCommand(
       return;
     case "settings":
       openSettings();
-      return;
-    case "toggle-sidebar":
-      void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" }));
       return;
     case "toggle-scratch":
       void SigoScratch.toggle();
@@ -230,6 +236,7 @@ function runWorkbenchCommand(
       focusedWindow()?.close();
       return;
     case "next-attention":
+    case "toggle-sidebar":
     case "toggle-files":
     case "toggle-right-panel":
     case "rename-pane":
@@ -258,6 +265,17 @@ function runWorkbenchCommand(
 function zoomPage(action: DesktopPageZoom): void {
   if (focusedWindow()?.id !== SETTINGS_WINDOW_ID) SigoWebSurface.zoomPage(action);
 }
+
+const updateMenuActions: UpdateMenuActions = {
+  check: () => {
+    // The answer shows in Settings, as it does for the menu bar item.
+    openSettings("general");
+    void SigoUpdater.checkForUpdates(true);
+  },
+  download: () => void SigoUpdater.downloadUpdate(),
+  openDownloadPage: () => void SigoUpdater.openDownloadUrl(),
+  installAndRestart: () => void SigoUpdater.installAndRestart(),
+};
 
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
@@ -336,7 +354,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const layoutSnap = props.layout?.();
     const scratchSnap = props.scratch?.();
     const menuItems = buildDesktopMenuItems(effective(), {
-      sidebarCollapsed: layoutSnap?.sidebarCollapsed ?? false,
+      sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       paletteOpen: snap.paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
@@ -354,6 +372,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
             runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { enabled: webContentVisible(), onZoom: zoomPage },
+          props.updater ? { updateItem: updateMenuItem(props.updater(), updateMenuActions) } : {},
         ),
       );
     } catch {

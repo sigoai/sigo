@@ -10,7 +10,12 @@ import { z } from "zod";
 
 import { waitForProcessesExit } from "./core-fixture.ts";
 import { ensureAutomationAppBinary } from "./desktop-native-app-binaries.ts";
-import { layoutSnapshotSchema, type LayoutShellSnapshot } from "./desktop-native-layout-schemas.ts";
+import {
+  layoutSnapshotSchema,
+  type LayoutShellSnapshot,
+  sidebarChromeSchema,
+  type SidebarChromeSnapshot,
+} from "./desktop-native-layout-schemas.ts";
 import {
   accountJwtSummarySchema,
   accountSnapshotSchema,
@@ -180,6 +185,14 @@ export class NativeDesktopClient {
       .object({ ok: z.literal(true), snapshot: layoutSnapshotSchema })
       .parse(await this.call("layout.dispatchIntent", { intent }));
     return result.snapshot;
+  }
+
+  async sidebarChrome(): Promise<SidebarChromeSnapshot> {
+    return sidebarChromeSchema.parse(await this.call("sidebarChrome.snapshot"));
+  }
+
+  async toggleSidebar(): Promise<SidebarChromeSnapshot> {
+    return sidebarChromeSchema.parse(await this.call("sidebarChrome.toggleSidebar"));
   }
 
   async layoutClipboard(): Promise<string> {

@@ -44,9 +44,15 @@ export function buildFallbackPaletteProjection(params: {
   readonly paletteIndex: PaletteIndexSliceVm | undefined;
   readonly effective: EffectiveShortcutBindings;
   readonly signedIn: boolean;
+  readonly sidebarCollapsed: boolean;
 }): PaletteQueryResultVm {
   const needle = params.query.trim().toLowerCase();
-  const commands = buildRustCommandInputs(params.layout, params.effective, params.signedIn);
+  const commands = buildRustCommandInputs(
+    params.layout,
+    params.effective,
+    params.signedIn,
+    params.sidebarCollapsed,
+  );
   const rows: PaletteResultRowVm[] = [];
 
   for (const space of params.paletteIndex?.spaces ?? []) {

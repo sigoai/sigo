@@ -42,7 +42,6 @@ function makeLayout(
     windowTitle: "Sigo",
     theme: "dark",
     fullScreen: false,
-    sidebarCollapsed: false,
     sidebarToggleX: 84,
     searchIconX: 12,
     sidebarToggleAlignedWithSearch: false,

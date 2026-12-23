@@ -1,13 +1,29 @@
+import { signal } from "nsh";
 import type {
   ComputerSnapshot,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
+  SidebarChromeSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
+
+import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
+
+/** Stands in for the native owner of the sidebar and the Files rail. */
+export function makeFixtureSidebarChrome(initial: Partial<SidebarChromeSnapshot> = {}) {
+  const sidebarChrome = signal<SidebarChromeSnapshot>({ ...DEFAULT_SIDEBAR_CHROME, ...initial });
+  const change = (next: Partial<SidebarChromeSnapshot>) =>
+    sidebarChrome.set({ ...sidebarChrome(), ...next });
+  const chromeActions: ShellChromeActions = {
+    toggleSidebar: () => change({ sidebarCollapsed: !sidebarChrome().sidebarCollapsed }),
+    setFilesRailOpen: (filesRailOpen) => change({ filesRailOpen }),
+  };
+  return { sidebarChrome, chromeActions };
+}
 
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   return {
@@ -80,7 +96,6 @@ export const fixturePaneEditDefaults = {
 
 export function makeFixtureLayoutSnapshot(
   theme: "dark" | "light",
-  sidebarCollapsed: boolean,
   fullScreen: boolean,
   hasSpace: boolean,
 ): LayoutShellSnapshot {
@@ -93,7 +108,6 @@ export function makeFixtureLayoutSnapshot(
     windowTitle: "Sigo",
     theme,
     fullScreen,
-    sidebarCollapsed,
     sidebarToggleX: 78,
     searchIconX: 18,
     sidebarToggleAlignedWithSearch: fullScreen,

@@ -1,4 +1,5 @@
 import type {
+  ComputerFoldVm,
   ComputerGroupSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarBotsSliceVm,
@@ -45,6 +46,9 @@ export interface SidebarTreeInput {
   readonly inbox: SidebarInboxSliceVm | undefined;
   readonly bots: SidebarBotsSliceVm | undefined;
   readonly current: SidebarCurrent;
+  /** Computers that the person opened or folded. */
+  readonly computerFolds: readonly ComputerFoldVm[];
+  /** Spaces that the person opened or folded. */
   readonly unfolded: ReadonlySet<string>;
   readonly folded: ReadonlySet<string>;
   readonly verificationCodes: ReadonlyMap<string, string>;
@@ -244,7 +248,13 @@ class TreeBuilder {
     ];
   }
 
-  #isOpen(key: string, inUse: boolean): boolean {
+  /** What the person chose, else only the computer in use is open (decision 0168). */
+  #isComputerOpen(environmentId: string, inUse: boolean): boolean {
+    const chosen = this.#input.computerFolds.find((fold) => fold.environmentId === environmentId);
+    return chosen?.open ?? inUse;
+  }
+
+  #isSpaceOpen(key: string, inUse: boolean): boolean {
     return (inUse || this.#input.unfolded.has(key)) && !this.#input.folded.has(key);
   }
 
@@ -265,7 +275,7 @@ class TreeBuilder {
     const loose = this.#looseItems(computer).filter(isUnpinned);
     const inUse = computer.environmentId === slice.activeEnvironmentId;
     const holds = groups.length + loose.length + computer.remoteMachines.length > 0;
-    const open = holds && this.#isOpen(key, inUse && !off);
+    const open = holds && this.#isComputerOpen(computer.environmentId, inUse && !off);
     const addUnavailable = newSpaceUnavailableReason(computer);
     const isOffline = !computer.online && status.label?.startsWith("Offline");
 
@@ -297,7 +307,7 @@ class TreeBuilder {
     const paneInFront = !current.home && current.route === "";
     for (const { space, members, items } of groups) {
       const active = inUse && members.some((member) => member.spaceId === slice.activeSpaceId);
-      const spaceOpen = this.#isOpen(spaceKey(space.environmentId, space.spaceId), active);
+      const spaceOpen = this.#isSpaceOpen(spaceKey(space.environmentId, space.spaceId), active);
       const listed = items.some((item) =>
         [item.target, ...item.helpers].some(({ terminalId }) => this.#isCurrent(terminalId)),
       );

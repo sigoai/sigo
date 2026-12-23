@@ -22,6 +22,7 @@ use crate::account::AccountController;
 use crate::computers::ComputersManager;
 use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
+use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
 use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
@@ -1072,8 +1073,26 @@ impl ShellProjectionController {
         self.projection.subscribe_sidebar_bots()
     }
 
-    pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
-        self.projection.hide_bot_from_sidebar(bot_id);
+    /// Leaves out of the sidebar the Bots that the person hid, now and after each change.
+    pub fn follow_sidebar_chrome(&self, runtime: &ShellRuntime, chrome: &SidebarChromeController) {
+        let projection = self.projection.clone();
+        let shutdown = runtime.shutdown_token();
+        let mut changes = chrome.subscribe();
+        projection.set_hidden_bot_ids(changes.borrow_and_update().hidden_bot_ids.clone());
+        runtime.spawn_tracked(async move {
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let hidden = changes.borrow_and_update().hidden_bot_ids.clone();
+                        projection.set_hidden_bot_ids(hidden);
+                    }
+                }
+            }
+        });
     }
 
     pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {

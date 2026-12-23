@@ -54,7 +54,7 @@ await SigoShortcuts.setSettingsState(true, "general");
 await SigoShortcuts.setSettingsState(false, "");
 const shortcuts = await SigoShortcuts.snapshot();
 const snapshot = signal(makeFixtureShellSnapshot(false));
-const layout = signal(makeFixtureLayoutSnapshot("dark", false, false, false));
+const layout = signal(makeFixtureLayoutSnapshot("dark", false, false));
 const theme = signal<"dark" | "light">("dark");
 
 mount(() => (

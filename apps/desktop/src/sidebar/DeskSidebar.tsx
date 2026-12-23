@@ -1,6 +1,7 @@
 import { type Accessor, computed, type Point, signal, Text, untracked, View } from "nsh";
 import type {
   AccountSnapshot,
+  ComputerFoldVm,
   ComputerGroupSliceVm,
   ComputersSnapshot,
   LayoutShellSnapshot,
@@ -32,6 +33,7 @@ import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 
 export interface DeskSidebarProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm>;
+  readonly computerFolds?: Accessor<readonly ComputerFoldVm[]>;
   readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
   readonly bots?: Accessor<SidebarBotsSliceVm>;
   readonly account?: Accessor<AccountSnapshot>;
@@ -68,7 +70,7 @@ function terminalInFront(layout: LayoutShellSnapshot | undefined): string {
  */
 export function DeskSidebar(props: DeskSidebarProps) {
   const actions: SidebarActions = { ...nativeSidebarActions, ...props.actions };
-  // shortcut: folds last until the app quits, store them when people ask for more
+  // shortcut: folds of Spaces last until the app quits, store them when people ask for more
   const unfolded = signal<ReadonlySet<string>>(new Set());
   const folded = signal<ReadonlySet<string>>(new Set());
   const renamingKey = signal("");
@@ -90,6 +92,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         route: route(),
         terminalId: terminalInFront(props.layout?.()),
       },
+      computerFolds: props.computerFolds?.() ?? [],
       unfolded: unfolded(),
       folded: folded(),
       verificationCodes: verificationCodes(props.computers?.().computers ?? []),
@@ -103,6 +106,10 @@ export function DeskSidebar(props: DeskSidebarProps) {
 
   const setFold = (row: SidebarRow, open: boolean) => {
     if (row.expanded === null || row.expanded === open) return;
+    if (row.target.kind === "computer") {
+      actions.setComputerOpen(row.target.computer.environmentId, open);
+      return;
+    }
     unfolded.set(open ? new Set([...unfolded(), row.key]) : without(unfolded(), row.key));
     folded.set(open ? without(folded(), row.key) : new Set([...folded(), row.key]));
   };
@@ -118,9 +125,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   };
 
   const revealRow = (row: RevealedRow, environmentId: string) => {
-    const key = computerKey(environmentId);
-    unfolded.set(new Set([...unfolded(), key]));
-    folded.set(without(folded(), key));
+    actions.setComputerOpen(environmentId, true);
     props.onReveal?.();
     revealed.set(row);
   };
@@ -192,12 +197,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
           toast({ title: `${target.computer.name} is offline.`, tone: "danger" });
           return;
         }
-        folded.set(
-          without(
-            without(folded(), spaceKey(target.space.environmentId, target.space.spaceId)),
-            computerKey(target.computer.environmentId),
-          ),
-        );
+        folded.set(without(folded(), spaceKey(target.space.environmentId, target.space.spaceId)));
         actions.openSpace(target.openSpaceId);
       }
     }
@@ -229,11 +229,33 @@ export function DeskSidebar(props: DeskSidebarProps) {
     }
   };
 
+  /** Menu of the Bots label, the only way back for hidden Bots. */
+  const botsMenu = (at: Point) => {
+    const bots = props.bots?.();
+    if (!bots?.signedIn) return;
+    showMenu(
+      "sidebar-bots",
+      [
+        { id: "new-bot", label: "New Bot", icon: "plus", onSelect: newBot },
+        bots.hiddenBotIds.length > 0 && {
+          id: "show-hidden-bots",
+          label: "Show hidden Bots",
+          icon: "eye",
+          onSelect: actions.showHiddenBots,
+        },
+      ],
+      at,
+    );
+  };
+
   const contextMenu = (row: SidebarRow, at: Point) => {
     const { target } = row;
     switch (target.kind) {
       case "agent":
         showMenu("sidebar-agent", agentMenu(target.agent, actions), at);
+        return;
+      case "newBot":
+        botsMenu(at);
         return;
       case "bot": {
         const { botId } = target.bot;
@@ -300,6 +322,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     label: string,
     list: Accessor<readonly SidebarRow[]>,
     plus?: { readonly label: string; readonly visible: Accessor<boolean>; onPress: () => void },
+    onMenu?: (at: Point) => void,
   ) => (
     <View
       testID={`sidebar-group-${label.toLowerCase()}`}
@@ -307,7 +330,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
       accessibilityLabel={label}
       class="mt-4 shrink-0 flex-col gap-px"
     >
-      <View class="h-[26px] shrink-0 pl-[9px] pr-1 flex-row items-center">
+      <View
+        testID={`sidebar-group-label-${label.toLowerCase()}`}
+        class="h-[26px] shrink-0 pl-[9px] pr-1 flex-row items-center"
+        onContextMenu={(event) => onMenu?.(event.pagePosition)}
+      >
         <Text class="flex-1 text-(--text-label) font-medium text-fg-subtle select-none">
           {label}
         </Text>
@@ -336,11 +363,12 @@ export function DeskSidebar(props: DeskSidebarProps) {
         <View class="shrink-0 flex-col">{rows(homeRows)}</View>
         {() => (hasPinned() ? section("Pinned", () => tree().pinned) : null)}
         {props.bots
-          ? section("Bots", () => tree().bots, {
-              label: "New Bot",
-              visible: signedIn,
-              onPress: newBot,
-            })
+          ? section(
+              "Bots",
+              () => tree().bots,
+              { label: "New Bot", visible: signedIn, onPress: newBot },
+              botsMenu,
+            )
           : null}
         {section("Computers", () => tree().computers, {
           label: "Add computer",

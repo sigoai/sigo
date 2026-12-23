@@ -218,7 +218,7 @@ const bots = signal(
 );
 const chrome = signal(makeFixtureWindowChrome(theme));
 const shell = signal(makeFixtureShellSnapshot(true));
-const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, state !== "firstUse"));
+const layout = signal(makeFixtureLayoutSnapshot(theme, false, state !== "firstUse"));
 const computer = signal(makeFixtureComputerSnapshot("connected"));
 // On first use nobody chose Home: it stands in for the panes while there is no Space.
 const web = signal({

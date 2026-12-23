@@ -1,6 +1,11 @@
 import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { type SidebarSpaceSliceVm, type SidebarSpacesSliceVm, SigoShortcuts } from "sigo-native";
+import {
+  type ComputerFoldVm,
+  type SidebarSpaceSliceVm,
+  type SidebarSpacesSliceVm,
+  SigoShortcuts,
+} from "sigo-native";
 
 import { makeFixtureLayoutSnapshot, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import { DeskSidebar } from "../sidebar/index.ts";
@@ -38,8 +43,9 @@ const spaces = signal<SidebarSpacesSliceVm>({
     },
   ],
 });
+const folds = signal<readonly ComputerFoldVm[]>([]);
 const layout = signal({
-  ...makeFixtureLayoutSnapshot("dark", false, false, true),
+  ...makeFixtureLayoutSnapshot("dark", false, true),
   focusedPaneId: "p1",
 });
 const paneSlice = signal({
@@ -59,6 +65,10 @@ mount(() => (
         <View class="w-[264px] px-2.5">
           <DeskSidebar
             spaces={spaces}
+            computerFolds={folds}
+            actions={{
+              setComputerOpen: (environmentId, open) => folds.set([{ environmentId, open }]),
+            }}
             stageMode={() => "workbench"}
             onOpenNewTerminal={() => {}}
             skipNativePopup

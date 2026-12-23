@@ -59,7 +59,7 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         pane_resize_stop: (0, String::new()),
         undo_toast: None,
         closed_history_len: 0,
-        chrome: WindowChromeMetrics::compute(false, false),
+        chrome: WindowChromeMetrics::compute(false),
         theme: ThemeMode::Dark,
         window_title: String::from("Sigo"),
         edit_write_count: 0,

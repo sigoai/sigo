@@ -68,9 +68,7 @@ const scene = buildDeskPaletteFixtureScene(boot.view);
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: true,
   activeEnvironmentId: "local",

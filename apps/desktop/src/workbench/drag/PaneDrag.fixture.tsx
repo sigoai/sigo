@@ -161,7 +161,7 @@ const statusLine = signal("idle");
 const highlightMounts = signal(0);
 
 const layoutSnap = signal<LayoutShellSnapshot>({
-  ...makeFixtureLayoutSnapshot(boot.theme, false, false, true),
+  ...makeFixtureLayoutSnapshot(boot.theme, false, true),
   version: 1,
   stagePanes: [
     { paneId: "p1", x: 0, y: 0, width: 500, height: 400, visible: true, zoomed: false },

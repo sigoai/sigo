@@ -4,8 +4,8 @@ import {
   SigoComputers,
   SigoInbox,
   SigoLayout,
-  SigoProjection,
   SigoScratch,
+  SigoSidebarChrome,
   SigoWebSurface,
   type InboxTargetVm,
   type TerminalTargetVm,
@@ -38,7 +38,10 @@ export interface SidebarActions {
   readonly retryComputer: (environmentId: string) => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
   readonly selectPage: (tabId: string) => void;
+  /** Opens or folds a Computer, until the person changes it again. */
+  readonly setComputerOpen: (environmentId: string, open: boolean) => void;
   readonly hideBot: (botId: string) => void;
+  readonly showHiddenBots: () => void;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
   readonly signOut: () => void;
   readonly openInFinder: (path: string) => void;
@@ -110,7 +113,9 @@ export const nativeSidebarActions: SidebarActions = {
     ),
   selectPage: (tabId) =>
     void SigoWebSurface.selectTab(tabId).catch(failed("Could not open this page. Try again.")),
-  hideBot: (botId) => SigoProjection.hideBotFromSidebar(botId),
+  setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
+  hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
+  showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   openSettings,
   signOut: () => void SigoAccount.signOut().catch(failed("Could not sign out. Try again.")),
   openInFinder,

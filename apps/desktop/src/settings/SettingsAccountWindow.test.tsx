@@ -55,4 +55,7 @@ test("the main window is out of focus only while Settings is in front of it", as
   await app.waitFor("id:desk-behind-settings");
   await app.window("settings").pressClose();
   expect(app.shows("id:desk-behind-settings")).toBe(false);
+  // The native side would keep the sidebar hidden for the next test.
+  await app.press("id:workbench-sidebar-toggle");
+  await app.waitFor("id:workbench-sidebar");
 });
