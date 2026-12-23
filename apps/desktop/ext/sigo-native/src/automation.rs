@@ -133,6 +133,7 @@ const CAPABILITIES: &[&str] = &[
     "test.quitDialog",
     "test.confirmDialog",
     "test.menu",
+    "test.alert",
     "test.tray",
     "test.runtimeMetrics",
     "test.motion",
@@ -1387,6 +1388,10 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
+        "test.alert.list" => match crate::menu_probe::shared().alerts() {
+            Ok(alerts) => RpcResponse::ok(id, json!({ "alerts": alerts })),
+            Err(err) => rpc_shell_error(id, &err),
+        },
         "test.tray.snapshot" => match store.with_hooks(|h| h.tray.clone()) {
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, &err),
