@@ -176,7 +176,7 @@ fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             outcome
         }
     };
-    let _ = workbench.sync_store_snapshot();
+    // The window learns of the scroll through its own coalesced update, as it does from a wheel.
     let snap = pane.scrollback_snapshot();
     Ok(json!({
         "outcome": outcome,

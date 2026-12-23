@@ -1,3 +1,4 @@
+export { TerminalHistoryBoundary } from "./TerminalHistoryBoundary.tsx";
 export { TerminalSurface, type PaneSurfaceHandle } from "./TerminalSurface.tsx";
 export {
   TerminalKeySettings,

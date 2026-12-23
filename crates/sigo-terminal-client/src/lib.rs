@@ -28,7 +28,7 @@ pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
 pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};
-pub use scrollback::ScrollbackSnapshot;
+pub use scrollback::{HistoryBoundary, ScrollbackSnapshot};
 pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
 pub use selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 pub use session::TerminalSession;

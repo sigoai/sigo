@@ -2937,7 +2937,7 @@
     {
       "board": "TerminalViewport",
       "state": {
-        "state": "latest|history|fit|original|fullscreen"
+        "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
       },
       "platform": "desktop",
       "target": {
@@ -2948,7 +2948,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "latest|history|fit|original|fullscreen"
+            "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
           },
           "what": "The terminal grid uses 8 points of padding on every edge",
           "reason": "The native workbench follows the Electron terminal spacing of 8 pixels on every edge. This also matches the alternate-screen sample."
@@ -2989,11 +2989,6 @@
           "what": "Shows the configured font size by default. The full-picture scale is kept until the next explicit fit; after fitting, 'Full picture' and 'Original size' are shown side by side.",
           "reason": "Design decision 0040 has been updated; the original board only shows the toggle button.",
           "ticket": "SIGO-272"
-        },
-        {
-          "what": "When the local VT scrolls to the top of history, a one-line read-only hint 'Already the earliest output kept by core' is centered at the top of the pane; it collapses when leaving the top, with no backfill entry",
-          "reason": "herdr-core only keeps about 2630 lines; the local side replayed more at mount, so no earlier output can be fetched (ADR-0028); the board has no such state, so for now a hint is made with surface-card and label text styles, pending a board addition.",
-          "ticket": "SIGO-301"
         }
       ]
     },

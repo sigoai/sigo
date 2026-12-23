@@ -50,6 +50,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             viewerPresenceLabel: "",
             scrollbackRowsFromBottom: 0,
             atBottom: true,
+            historyBoundary: "",
             searchOpen: false,
             searchQuery: "",
             searchCaseSensitive: false,
