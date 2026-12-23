@@ -38,6 +38,7 @@ The rule: **pure computation that Desktop also needs is Rust; network, storage, 
 | Tabs, splits, focus, undo close             | `sigo-layout-machine` as wasm       | Desktop     |
 | Terminal byte parsing                       | `libghostty-vt` as wasm             | Same engine |
 | Connection, encryption, reconnect, app data | TypeScript contexts, Secure channel | Mobile      |
+| Terminal resume cursor                      | TypeScript, next to channel client  | None        |
 | Interface                                   | React in `apps/web`                 | None        |
 
 - **One owner per state (P2).** `TerminalMachine` already assigns take IDs, epochs, and input sequence numbers, and so does the TypeScript `MountUplink`. Web uses only `TerminalMachine`; `MountUplink` becomes Mobile's. Image chunks share the input sequence space, so the machine must number them too. The TypeScript channel manager alone owns reconnect, so `sigo-environment-machine` is not used on Web.
