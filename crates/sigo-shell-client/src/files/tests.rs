@@ -135,6 +135,11 @@ struct FakeFilesPort {
     extra_file: Mutex<Option<&'static str>>,
     /// Holds the next `ReadFile`, which has already seen the text, until notified.
     read_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    /// Query and limit of every search.
+    search_calls: Mutex<Vec<(String, Option<u32>)>>,
+    /// What Host says about all matches of a search: how many, and whether it left some out.
+    search_total: Mutex<(u64, bool)>,
+    root_kind: Mutex<FilesRootKindInfo>,
 }
 
 impl FakeFilesPort {
@@ -154,6 +159,9 @@ impl FakeFilesPort {
             kind: Mutex::new(FilesFileKindInfo::Text),
             extra_file: Mutex::default(),
             read_gate: Mutex::default(),
+            search_calls: Mutex::default(),
+            search_total: Mutex::new((1, false)),
+            root_kind: Mutex::new(FilesRootKindInfo::Git),
         })
     }
 
@@ -171,7 +179,7 @@ impl FakeFilesPort {
         FilesRootInfo {
             handle: self.handle.lock().unwrap().clone(),
             name: "sigo".into(),
-            kind: FilesRootKindInfo::Git,
+            kind: *self.root_kind.lock().unwrap(),
             branch: Some("feat/sigo-1112".into()),
             is_machine_target: false,
             root_path: Some("/Users/dev/sigo".into()),
@@ -433,11 +441,14 @@ impl ShellFilesPort for FakeFilesPort {
     fn search_files<'a>(
         &'a self,
         root: &'a str,
-        _query: &'a str,
-        _limit: Option<u32>,
+        query: &'a str,
+        limit: Option<u32>,
         _operation_id: &'a str,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
+            let call = (query.to_owned(), limit);
+            self.search_calls.lock().unwrap().push(call);
+            let (total_matches, truncated) = *self.search_total.lock().unwrap();
             Ok::<Box<dyn FilesSearchStreamPort>, _>(Box::new(FakeSearchStream {
                 batches: vec![FilesSearchBatchInfo {
                     root: root.to_owned(),
@@ -449,8 +460,8 @@ impl ShellFilesPort for FakeFilesPort {
                     }],
                     ancestors: vec!["apps".into()],
                     done: true,
-                    total_matches: 1,
-                    truncated: false,
+                    total_matches,
+                    truncated,
                     index_truncated: false,
                 }],
             }))
@@ -646,6 +657,101 @@ async fn the_rail_is_lazy_and_leaves_no_subscription_when_it_closes() {
     settle().await;
     assert_eq!(port.watches(), (1, 0));
     assert_eq!(port.active_changes_streams.load(Ordering::Acquire), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_filter_asks_for_2000_files_and_keeps_how_many_match() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    let total = || {
+        let rail = proj.files_rail_snapshot();
+        (rail.filter_total_matches, rail.filter_truncated)
+    };
+    proj.set_filter_open(true);
+    assert_eq!(total(), (None, false));
+
+    *port.search_total.lock().unwrap() = (5_312, true);
+    proj.set_filter_query(" rail ").await.unwrap();
+    assert_eq!(
+        *port.search_calls.lock().unwrap(),
+        [(String::from("rail"), Some(2_000))]
+    );
+    assert_eq!(names(&proj), ["FilesRail.tsx"]);
+    assert_eq!(total(), (Some(5_312), true));
+
+    *port.search_total.lock().unwrap() = (0, false);
+    proj.set_filter_query("rails").await.unwrap();
+    assert_eq!(total(), (Some(0), false));
+
+    // A blank query shows the tree again, which is no answer to a search.
+    proj.set_filter_query("  ").await.unwrap();
+    assert_eq!(total(), (None, false));
+    assert_eq!(names(&proj), ["apps", "README.md"]);
+    assert_eq!(port.search_calls.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_changes_list_says_what_it_means() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    let state = || proj.files_rail_snapshot().changes_state;
+    assert_eq!(state(), "loading");
+    open_rail(&proj).await;
+    until("the changes stream is open", || {
+        port.active_changes_streams.load(Ordering::Acquire) == 1
+    })
+    .await;
+    assert_eq!(state(), "loading");
+
+    for (is_git_repo, unavailable, expected) in [
+        (true, false, "ready"),
+        (true, true, "unavailable"),
+        (false, false, "notGit"),
+    ] {
+        let snapshot = FilesChangesSnapshotInfo {
+            root: "root-1".into(),
+            is_git_repo,
+            entries: vec![],
+            file_count: 0,
+            added: 0,
+            removed: 0,
+            truncated: false,
+            unavailable,
+            unavailable_reason: None,
+        };
+        let event = FilesWatchChangesEvent::Snapshot {
+            root: "root-1".into(),
+            seq: 1,
+            snapshot,
+        };
+        let changes = port.changes_tx.lock().unwrap().clone().unwrap();
+        changes.send(event).unwrap();
+        settle().await;
+        assert_eq!(state(), expected);
+    }
+
+    // The root alone answers for a folder outside Git.
+    let port = FakeFilesPort::new();
+    *port.root_kind.lock().unwrap() = FilesRootKindInfo::Directory;
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    assert_eq!(proj.files_rail_snapshot().changes_state, "notGit");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_binary_file_in_the_peek_cannot_become_a_pane() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    open_peek(&proj, "a.rs").await;
+    assert!(proj.file_peek_snapshot().can_pin_as_pane);
+    *port.kind.lock().unwrap() = FilesFileKindInfo::Binary;
+    port.send_change("a.rs", FilesWatchEventKindInfo::Update);
+    settle().await;
+    let peek = proj.file_peek_snapshot();
+    assert_eq!(peek.kind, "binary");
+    assert!(!peek.can_pin_as_pane);
 }
 
 #[tokio::test(start_paused = true)]

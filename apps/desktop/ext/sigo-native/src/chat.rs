@@ -518,6 +518,15 @@ impl ChatController {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Reads the next message that the terminal's agent suggests now (decision 0127).
+    pub async fn read_suggestion(
+        &self,
+        session_or_pane: &str,
+    ) -> Result<Option<String>, ShellError> {
+        let rec = self.resolve_session(session_or_pane)?;
+        Ok(rec.session.read_suggestion().await)
+    }
+
     /// Clears a `HasDraft` conflict banner without sending.
     pub fn clear_draft_conflict(&self, session_or_pane: &str) -> Result<(), ShellError> {
         let rec = self.resolve_session(session_or_pane)?;

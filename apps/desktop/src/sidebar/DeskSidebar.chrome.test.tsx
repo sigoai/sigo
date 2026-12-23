@@ -3,7 +3,7 @@ import { type App, expect, open, test } from "nsh/test";
 import { rowKeyAction } from "./sidebar-row.ts";
 
 const COMPUTER = "id:sidebar-row-computer:local";
-const SPACE = "id:sidebar-row-space:local:space-1";
+const SPACE = "id:sidebar-row-space:local:core-fixture:space-1";
 const BOTS_LABEL = "id:sidebar-group-label-bots";
 
 const openSidebar = () =>

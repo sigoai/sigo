@@ -60,6 +60,8 @@ export function updateMenuItem(
 /** Items of the `Sigo` menu that are not Commands. They sit right below "About Sigo". */
 export interface AppMenuItems {
   readonly updateItem?: MenuItem;
+  /** Absent when the app ships no `sigo` runtime to install. */
+  readonly installCommand?: () => void;
 }
 
 /** Builds the macOS application `NSMenu` tree from synchronized native menu item view-models. */
@@ -67,7 +69,7 @@ export function buildApplicationMenuTree(
   items: readonly NativeMenuItemVm[],
   onInvoke: (action: DesktopCommandId) => void,
   pageZoom: PageZoomMenu,
-  { updateItem }: AppMenuItems = {},
+  { updateItem, installCommand }: AppMenuItems = {},
 ): MenuItem[] {
   const byMenu = (section: string): MenuItem[] =>
     items
@@ -81,6 +83,7 @@ export function buildApplicationMenuTree(
       submenu: [
         { role: "about" },
         ...(updateItem ? [updateItem] : []),
+        ...(installCommand ? [{ label: "Install sigo command", onSelect: installCommand }] : []),
         { type: "separator" },
         ...byMenu("app"),
         { type: "separator" },

@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=menu | desktop | partial | 1 |
-| state=installed / error | desktop | partial | 1 |
+| state=menu | desktop | partial | 2 |
+| state=installed / error | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskCliInstall` into `docs/design/export/DeskCliInstall/`, 2×, not committed):
 

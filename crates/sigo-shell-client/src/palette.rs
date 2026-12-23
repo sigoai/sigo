@@ -135,8 +135,8 @@ pub struct PaletteTextSpan {
 #[serde(rename_all = "camelCase")]
 pub struct PaletteResultRow {
     pub id: String,
-    /// Canonical item kind: `"space"`, `"terminal"`, `"computer"`, `"inbox"`, `"bot"`,
-    /// `"workspace"`, `"task"`, `"document"`, `"explainer"`, `"label"`, `"command"`,
+    /// Canonical item kind: `"space"`, `"tab"`, `"terminal"`, `"computer"`, `"inbox"`, `"bot"`,
+    /// `"bot-conversation"`, `"workspace"`, `"task"`, `"project"`, `"document"`, `"explainer"`, `"label"`, `"command"`,
     /// `"settings-page"`.
     pub item_kind: String,
     /// Right-aligned kind label (empty in single-kind scopes such as `spaces` or `commands`).
@@ -157,7 +157,16 @@ pub struct PaletteResultRow {
     pub target_route: String,
     /// What an `"inbox"` row opens. `None` on every other kind.
     pub inbox_target: Option<InboxTarget>,
+    /// Pane that shows the terminal in the layout of its computer. `None` when no pane does, and
+    /// on every row that is not a terminal.
+    pub pane_id: Option<String>,
+    /// What `Copy terminal ID` copies: `<machine>/<id>` for a terminal of a Remote machine
+    /// (Decision 0144). `None` on every row that is not a terminal.
+    pub copy_id: Option<String>,
     pub environment_id: String,
+    /// The core of a Space row or of a terminal in the index. `None` on every other row; a terminal
+    /// listed from the layout in front is on that core.
+    pub core_id: Option<String>,
     pub space_id: Option<String>,
     pub space_name: Option<String>,
 }
@@ -328,6 +337,9 @@ fn canonical_space_subtitle(space: &PaletteSpaceItem) -> String {
     if !space.computer_name.is_empty() {
         parts.push(&space.computer_name);
     }
+    if let Some(machine) = &space.machine_name {
+        parts.push(machine);
+    }
     if let Some(branch) = &space.branch
         && !branch.is_empty()
     {
@@ -367,10 +379,12 @@ fn space_candidate(
         space.folder.clone(),
         space.space_id.clone(),
     ];
-    if let Some(branch) = &space.branch {
-        search_fields.push(branch.clone());
-    }
-    let id = format!("space:{}", space.space_id);
+    search_fields.extend(space.branch.clone());
+    search_fields.extend(space.machine_name.clone());
+    let id = format!(
+        "space:{}:{}:{}",
+        space.environment_id, space.core_id, space.space_id
+    );
     Candidate {
         row: PaletteResultRow {
             id,
@@ -394,7 +408,10 @@ fn space_candidate(
             target_id: space.space_id.clone(),
             target_route: String::new(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: space.environment_id.clone(),
+            core_id: Some(space.core_id.clone()),
             space_id: Some(space.space_id.clone()),
             space_name: Some(display_name),
         },
@@ -404,6 +421,15 @@ fn space_candidate(
         is_needs_you: false,
         is_web_section: false,
         web_section_label: None,
+    }
+}
+
+fn terminal_copy_id(terminal: &PaletteTerminalItem) -> String {
+    match terminal.machine_name.as_deref().map(str::trim) {
+        Some(machine) if terminal.is_remote_machine && !machine.is_empty() => {
+            format!("{machine}/{}", terminal.terminal_id)
+        }
+        _ => terminal.terminal_id.clone(),
     }
 }
 
@@ -488,7 +514,10 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
             target_id: terminal.terminal_id.clone(),
             target_route: String::new(),
             inbox_target: None,
+            pane_id: terminal.pane_id.clone(),
+            copy_id: Some(terminal_copy_id(terminal)),
             environment_id: terminal.environment_id.clone(),
+            core_id: Some(terminal.core_id.clone()),
             space_id: terminal.space_id.clone(),
             space_name: terminal.space_name.clone(),
         },
@@ -549,7 +578,10 @@ fn computer_candidate(computer: &PaletteComputerItem) -> Candidate {
             target_id: computer.environment_id.clone(),
             target_route: String::new(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: computer.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -562,7 +594,7 @@ fn computer_candidate(computer: &PaletteComputerItem) -> Candidate {
     }
 }
 
-fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
+fn inbox_candidate(entry: &PaletteInboxItem, terminals: &[PaletteTerminalItem]) -> Candidate {
     let title = if !entry.title.trim().is_empty() {
         entry.title.clone()
     } else if !entry.agent.trim().is_empty() {
@@ -608,6 +640,13 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
             false,
         ),
     };
+    let indexed = entry.target.as_terminal().and_then(|target| {
+        terminals.iter().find(|terminal| {
+            terminal.environment_id == target.environment_id
+                && terminal.core_id == target.core_id
+                && terminal.terminal_id == target.terminal_id
+        })
+    });
     Candidate {
         row: PaletteResultRow {
             id,
@@ -631,7 +670,16 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
             target_id,
             target_route: String::new(),
             inbox_target: Some(entry.target.clone()),
+            pane_id: indexed.and_then(|terminal| terminal.pane_id.clone()),
+            copy_id: entry
+                .target
+                .as_terminal()
+                .map(|target| indexed.map_or_else(|| target.terminal_id.clone(), terminal_copy_id)),
             environment_id: entry.target.environment_id().to_owned(),
+            core_id: entry
+                .target
+                .as_terminal()
+                .map(|target| target.core_id.clone()),
             space_id: None,
             space_name: if entry.space_name.is_empty() {
                 None
@@ -693,7 +741,10 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
             target_id: bot.bot_id.clone(),
             target_route: bot.route.clone(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: bot.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -704,6 +755,27 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
         is_web_section: false,
         web_section_label: None,
     }
+}
+
+/// The one conversation of a Bot, found by its latest message. It opens the page of the Bot. The
+/// Bot row already says that the Bot needs an answer, so this one does not say it again.
+fn bot_conversation_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
+    let latest = bot.last_message_preview.trim();
+    if latest.is_empty() {
+        return None;
+    }
+    let mut candidate = bot_candidate(bot);
+    let bot_name = std::mem::replace(&mut candidate.row.full_title, latest.to_owned());
+    candidate.row.id = format!("bot-conversation:{}", bot.bot_id);
+    candidate.row.item_kind = String::from("bot-conversation");
+    candidate.row.kind_label = String::from("Conversation");
+    candidate.row.title = plain_span(latest);
+    candidate.row.meta.clone_from(&bot_name);
+    candidate.row.status_dot = None;
+    candidate.search_fields = vec![bot_name];
+    candidate.kind_rank = 3;
+    candidate.is_needs_you = false;
+    Some(candidate)
 }
 
 fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
@@ -741,7 +813,10 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
             target_id: ws.workspace_id.clone(),
             target_route: ws.route.clone(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -756,6 +831,16 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
 
 fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
     let (item_kind, kind_label, lead, section_label) = match item.kind.as_str() {
+        "project" => (
+            "project",
+            "Project",
+            PaletteRowLead {
+                kind: String::from("icon"),
+                value: String::from("target"),
+                tone: 0,
+            },
+            "Projects",
+        ),
         "document" => (
             "document",
             "Document",
@@ -827,7 +912,10 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
             target_id: item.id.clone(),
             target_route: item.route.clone(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -882,7 +970,10 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             target_id: cmd.target_id.clone(),
             target_route: String::new(),
             inbox_target: None,
+            pane_id: None,
+            copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -978,11 +1069,15 @@ fn compute_hints(
             }],
         ),
         Some(PaletteScope::InsideSpace { .. }) => (
-            vec![
-                String::from("↑↓ Select"),
-                String::from("↵ Open"),
-                String::from("⌘↵ Open in right pane"),
-            ],
+            if active_row.is_some_and(|row| row.item_kind == "terminal") {
+                vec![
+                    String::from("↑↓ Select"),
+                    String::from("↵ Open"),
+                    String::from("⌘↵ Open in right pane"),
+                ]
+            } else {
+                vec![String::from("↑↓ Select"), String::from("↵ Open")]
+            },
             vec![if trimmed.is_empty() {
                 String::from("esc Back")
             } else {
@@ -1001,9 +1096,6 @@ fn compute_hints(
                     }
                     "space" => {
                         left.push(String::from("↵ Open"));
-                        if !trimmed.is_empty() {
-                            left.push(String::from("⌘↵ Open in new window"));
-                        }
                         left.push(String::from("⌘K Actions"));
                     }
                     "terminal" | "inbox" => {
@@ -1330,7 +1422,7 @@ fn project_inside_space(
                         split_highlight(&title, trimmed).unwrap_or_else(|| plain_span(&title));
                     rows.push(PaletteResultRow {
                         id: format!("tab:{}", tab.tab_id),
-                        item_kind: String::from("terminal"),
+                        item_kind: String::from("tab"),
                         kind_label: String::new(),
                         lead: PaletteRowLead {
                             kind: String::from("tile"),
@@ -1350,7 +1442,10 @@ fn project_inside_space(
                         target_id: tab.tab_id.clone(),
                         target_route: String::new(),
                         inbox_target: None,
+                        pane_id: None,
+                        copy_id: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1393,7 +1488,20 @@ fn project_inside_space(
                         target_id: pane.terminal_id.clone(),
                         target_route: String::new(),
                         inbox_target: None,
+                        pane_id: pane.pane_id.clone(),
+                        copy_id: Some(
+                            index
+                                .terminals
+                                .iter()
+                                .find(|terminal| {
+                                    terminal.pane_id.is_some()
+                                        && terminal.pane_id == pane.pane_id
+                                        && terminal.terminal_id == pane.terminal_id
+                                })
+                                .map_or_else(|| pane.terminal_id.clone(), terminal_copy_id),
+                        ),
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1474,11 +1582,12 @@ fn project_root_scope(
             .as_terminal()
             .is_some_and(|target| seen_terminal_ids.contains(target.terminal_id.as_str()));
         if !listed {
-            all_candidates.push(inbox_candidate(entry));
+            all_candidates.push(inbox_candidate(entry, &index.terminals));
         }
     }
     for bot in &index.bots {
         all_candidates.push(bot_candidate(bot));
+        all_candidates.extend(bot_conversation_candidate(bot));
     }
     for ws in &index.workspaces {
         all_candidates.push(workspace_candidate(ws));
@@ -1550,7 +1659,7 @@ fn project_root_scope(
     }
 
     // Append Web surface sections in canonical order (absent when Web SPA is not ready).
-    for section in ["Tasks", "Documents", "Explainers", "Labels"] {
+    for section in ["Tasks", "Projects", "Documents", "Explainers", "Labels"] {
         if let Some(mut items) = web_sections.remove(section) {
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
@@ -1692,6 +1801,8 @@ mod tests {
             ],
             spaces: vec![
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-sigo"),
@@ -1702,6 +1813,8 @@ mod tests {
                     folder: String::from("~/repos/sigo"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mini"),
                     computer_name: String::from("Mac mini"),
                     space_id: String::from("sp-edgex"),
@@ -1712,6 +1825,8 @@ mod tests {
                     folder: String::from("~/repos/edgex-web"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-berth"),
@@ -1745,7 +1860,8 @@ mod tests {
                 name: String::from("Reviewer"),
                 status: String::from("In progress"),
                 unread: true,
-                route: String::from("/bots/bot-rev"),
+                route: String::from("/?bot=bot-rev&env=env-mac"),
+                last_message_preview: String::from("Two tests still fail in checkout"),
             }],
             workspaces: vec![PaletteWorkspaceItem {
                 workspace_id: String::from("ws-sigo"),
@@ -1798,8 +1914,11 @@ mod tests {
         let res = query_palette(
             &index,
             &PaletteQueryRequest {
-                recent_ids: vec![String::from("space:sp-sigo"), String::from("bot:bot-rev")],
-                favorite_ids: vec![String::from("space:sp-berth")],
+                recent_ids: vec![
+                    String::from("space:env-mac:core:sp-sigo"),
+                    String::from("bot:bot-rev"),
+                ],
+                favorite_ids: vec![String::from("space:env-mac:core:sp-berth")],
                 commands: sample_commands(),
                 ..Default::default()
             },
@@ -1903,6 +2022,73 @@ mod tests {
         assert_eq!(res_with_web.hints_right, vec!["esc Clear"]);
     }
 
+    fn search(index: &PaletteIndexSlice, query: &str) -> PaletteQueryResult {
+        query_palette(
+            index,
+            &PaletteQueryRequest {
+                query: query.to_owned(),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn a_bot_conversation_is_found_by_its_latest_message_and_opens_the_bot() {
+        let mut index = sample_index();
+        let found = search(&index, "checkout");
+        let row = &found.groups[0].rows[0];
+        assert_eq!(row.id, "bot-conversation:bot-rev");
+        assert_eq!(row.item_kind, "bot-conversation");
+        assert_eq!(row.kind_label, "Conversation");
+        assert_eq!(row.full_title, "Two tests still fail in checkout");
+        assert_eq!(row.title.hit, "checkout");
+        assert_eq!(row.meta, "Reviewer");
+        assert_eq!(row.target_id, "bot-rev");
+        assert_eq!(row.environment_id, "env-mac");
+        assert_eq!(row.target_route, "/?bot=bot-rev&env=env-mac");
+
+        // The name of the Bot finds both, the Bot first.
+        let by_name = search(&index, "reviewer");
+        let ids: Vec<&str> = by_name.groups[0]
+            .rows
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids, ["bot:bot-rev", "bot-conversation:bot-rev"]);
+
+        // A Bot nobody wrote to has no conversation to find.
+        index.bots[0].last_message_preview = String::from("  ");
+        assert_eq!(search(&index, "reviewer").groups[0].rows.len(), 1);
+    }
+
+    #[test]
+    fn a_project_is_found_in_its_own_section_and_opens_its_page() {
+        let mut index = sample_index();
+        index.web_results = vec![PaletteWebResultItem {
+            kind: String::from("project"),
+            id: String::from("pr-1"),
+            title: String::from("Signal routing"),
+            subtitle: String::from("Payments · In progress"),
+            route: String::from("/?workspaces=ws-1&project=signal-routing-0123456789ab"),
+            workspace_id: String::from("ws-1"),
+            workspace_name: String::from("Payments"),
+            unread: false,
+        }];
+        let found = search(&index, "signal");
+        assert_eq!(found.groups.len(), 1);
+        assert_eq!(found.groups[0].label, "Projects");
+        let row = &found.groups[0].rows[0];
+        assert_eq!(row.id, "project:pr-1");
+        assert_eq!(row.item_kind, "project");
+        assert_eq!(row.kind_label, "Project");
+        assert_eq!(row.meta, "Payments · In progress");
+        assert_eq!(row.target_id, "pr-1");
+        assert_eq!(
+            row.target_route,
+            "/?workspaces=ws-1&project=signal-routing-0123456789ab"
+        );
+    }
+
     #[test]
     fn spaces_scope_places_current_space_at_bottom_and_supports_switching_hints() {
         let index = sample_index();
@@ -1969,6 +2155,13 @@ mod tests {
                             is_agent: false,
                         }],
                     },
+                    PaletteInsideTabInput {
+                        tab_id: String::from("tb-3"),
+                        name: String::from("logs"),
+                        shortcut: None,
+                        available: true,
+                        panes: Vec::new(),
+                    },
                 ],
                 ..Default::default()
             },
@@ -1976,12 +2169,62 @@ mod tests {
         assert_eq!(res.placeholder, "Search in sigo");
         assert_eq!(res.chips[0].label, "sigo");
         assert_eq!(res.chips[0].aria, "Leave sigo");
-        assert_eq!(res.groups.len(), 2);
+        assert_eq!(res.groups.len(), 3);
         assert_eq!(res.groups[0].label, "Tab 1 · main");
+        assert_eq!(res.groups[0].rows[0].item_kind, "terminal");
+        assert_eq!(res.groups[0].rows[0].pane_id.as_deref(), Some("p-1"));
+        // A tab whose panes are not known is a tab, not a terminal.
+        assert_eq!(res.groups[2].rows[0].item_kind, "tab");
+        assert_eq!(res.groups[2].rows[0].target_id, "tb-3");
         assert_eq!(res.groups[0].rows[0].kbd.as_deref(), Some("⌘1"));
         assert_eq!(res.groups[1].label, "Tab 2 · web");
         assert_eq!(res.groups[1].rows[0].kbd.as_deref(), Some("⌘2"));
         assert_eq!(res.hints_right, vec!["esc Back"]);
+    }
+
+    #[test]
+    fn terminal_rows_carry_their_pane_and_the_id_to_copy() {
+        let mut index = sample_index();
+        index.terminals[0].is_remote_machine = true;
+        index.terminals[0].machine_name = Some(String::from("vps-tokyo"));
+        let inbox = |core_id: &str| PaletteInboxItem {
+            target: InboxTarget::Terminal(crate::TerminalTarget {
+                environment_id: String::from("env-mac"),
+                core_id: String::from(core_id),
+                terminal_id: String::from("t7"),
+            }),
+            computer_name: String::from("MacBook Pro"),
+            computer_offline: false,
+            group: String::from("Needs you"),
+            state: String::from("Needs you"),
+            title: String::from("wrap-up"),
+            agent: String::from("claude"),
+            space_name: String::from("sigo"),
+        };
+        let row = terminal_candidate(&index.terminals[0]).row;
+        assert_eq!(row.pane_id.as_deref(), Some("p-1"));
+        assert_eq!(row.copy_id.as_deref(), Some("vps-tokyo/t7"));
+        assert_eq!(row.core_id.as_deref(), Some("core-1"));
+        let same = inbox_candidate(&inbox("core-1"), &index.terminals).row;
+        assert_eq!(same.pane_id.as_deref(), Some("p-1"));
+        assert_eq!(same.copy_id.as_deref(), Some("vps-tokyo/t7"));
+        // The same ID on another core is another terminal.
+        let other = inbox_candidate(&inbox("core-2"), &index.terminals).row;
+        assert_eq!(other.pane_id, None);
+        assert_eq!(other.copy_id.as_deref(), Some("t7"));
+    }
+
+    #[test]
+    fn a_space_row_offers_no_second_window() {
+        let res = query_palette(
+            &sample_index(),
+            &PaletteQueryRequest {
+                query: String::from("sigo"),
+                ..Default::default()
+            },
+        );
+        assert_eq!(res.default_selected_id, "space:env-mac:core:sp-sigo");
+        assert_eq!(res.hints_left, vec!["↑↓ Select", "↵ Open", "⌘K Actions"]);
     }
 
     #[test]

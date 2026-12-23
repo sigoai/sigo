@@ -1,4 +1,4 @@
-import { type Point, Text, View } from "nsh";
+import { type Point, Text, View, type ViewRef } from "nsh";
 import type { FilesChangeEntrySliceVm, FilesRailEntrySliceVm } from "sigo-native";
 
 import { Icon, StatusBadgeDot } from "../ui/index.ts";
@@ -18,6 +18,8 @@ function nameClass(item: FilesRailEntrySliceVm): string {
 export interface RenderTreeRowOptions {
   readonly item: FilesRailEntrySliceVm;
   readonly selected: boolean;
+  /** The view of the selected row, which the list names as its active one. */
+  readonly onSelectedView: (view: ViewRef) => void;
   readonly onPress: () => void;
   readonly onContextMenu: (point: Point) => void;
 }
@@ -28,11 +30,18 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
   const markLabel = gitStatusLabel(item.gitStatus);
   return (
     <View
+      {...(selected && { ref: opts.onSelectedView })}
       testID={`files-tree-row-${item.path}`}
-      role="button"
+      role="treeitem"
+      focusable={false}
+      accessibilityLevel={item.depth + 1}
+      accessibilityState={{
+        selected,
+        ...(item.isDirectory && { expanded: item.expanded }),
+      }}
       accessibilityLabel={
         item.isDirectory
-          ? `${item.name}, folder${item.expanded ? ", expanded" : ", collapsed"}`
+          ? `${item.name}, folder`
           : `${item.name}${markLabel ? `, ${markLabel}` : ""}`
       }
       class={
@@ -79,6 +88,7 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
 export interface RenderChangeRowOptions {
   readonly item: FilesChangeEntrySliceVm;
   readonly selected: boolean;
+  readonly onSelectedView: (view: ViewRef) => void;
   readonly onPress: () => void;
   readonly onContextMenu: (point: Point) => void;
 }
@@ -87,8 +97,11 @@ export function renderFilesChangeRow(opts: RenderChangeRowOptions) {
   const { item, selected } = opts;
   return (
     <View
+      {...(selected && { ref: opts.onSelectedView })}
       testID={`files-change-row-${item.path}`}
-      role="button"
+      role="option"
+      focusable={false}
+      accessibilityState={{ selected }}
       accessibilityLabel={`${item.name}, ${item.dir || "root"}, +${item.added} -${item.removed}`}
       class={
         selected

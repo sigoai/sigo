@@ -5,7 +5,7 @@ import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
-import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
+import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
 import {
   searchDesktopPaletteItems,
   type DesktopPaletteSearchSources,
@@ -20,7 +20,7 @@ interface SigoWindowCaretHelper {
 /**
  * Synchronizes native NSH Desktop preferences (`SyncPreferences`), shortcuts (`SyncShortcuts`),
  * focus/caret restoration (`FocusWebSurface`), Explainer summary (`ReportExplainerSummary`),
- * Command palette search over loaded Tasks, Documents, and Explainers
+ * Command palette search over loaded Tasks, Projects, Documents, and Explainers
  * (`PaletteSearchRequest`/`PaletteSearchResponse`), and `WebSurfaceReady`
  * over `sigo.desktop_bridge.v1`.
  *
@@ -31,9 +31,9 @@ export function DesktopHostBridgeSync() {
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
   const explainerRowsRef = useRef<readonly { id: string; title: string; version: number }[]>([]);
-  // Open Workspace Tasks and Documents from the local replica; empty when no Workspace is loaded.
+  // Open Workspace Tasks, Projects and Documents from the local replica; empty when no Workspace is loaded.
   const taskSource = useTaskPaletteSource(true);
-  const workspaceItems = useWorkspacePaletteItems();
+  const workspaceSource = useWorkspacePaletteSource();
   const workspaceName = useActiveWorkspaceTasksBridge()?.workspace.name;
   const paletteSourcesRef = useRef<Omit<DesktopPaletteSearchSources, "explainers">>({
     taskItems: [],
@@ -42,11 +42,12 @@ export function DesktopHostBridgeSync() {
   useEffect(() => {
     paletteSourcesRef.current = {
       taskItems: taskSource.items,
-      workspaceItems,
+      workspaceItems: workspaceSource.items,
+      linkReference: workspaceSource.linkReference,
       workspaceName,
       taskRouteKey: taskSource.routeKey,
     };
-  }, [taskSource, workspaceItems, workspaceName]);
+  }, [taskSource, workspaceSource, workspaceName]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
   const explainerCount = explainerAccess.enabled ? activeRows.length : 0;

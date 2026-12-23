@@ -51,12 +51,15 @@ function computerUnavailableReason({ online, status }: ComputerGroupSliceVm): st
   }
 }
 
+/** Why a Space cannot be changed now, or `null` when it can. */
+function spaceUnavailableReason({ space, computer }: SpaceTarget): string | null {
+  return computerUnavailableReason(computer) ?? (space.online ? null : "Offline");
+}
+
 /** Why `New Space` cannot be used on a computer, or `null` when it can. */
 export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
   const unavailable = computerUnavailableReason(computer);
   if (unavailable) return unavailable;
-  // removed by SIGO-1214, which creates Spaces on other computers.
-  if (!computer.isSelf) return "Only available on this computer";
   return computer.canCreate ? null : "Unavailable";
 }
 
@@ -107,20 +110,23 @@ export function computerMenu(
 }
 
 /** `New worktree…` and `Open worktree…` of the Space, which does not have to be in front. */
-function worktreeRows(
-  { space, computer }: SpaceTarget,
-  actions: SidebarActions,
-): readonly DesktopMenuEntry[] {
+function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly DesktopMenuEntry[] {
+  const { space } = target;
+  // The layout of a Remote machine does not say which repository a Space is in.
   const reason =
-    computerUnavailableReason(computer) ??
-    (isGitCheckoutSpace(space) ? null : "Not a Git repository");
+    spaceUnavailableReason(target) ??
+    (space.isRemoteMachine
+      ? "Not available on a Remote machine"
+      : isGitCheckoutSpace(space)
+        ? null
+        : "Not a Git repository");
   const pick = (mode: WorktreePickerMode, label: string) =>
     row(
       {
         id: `space-${mode}-worktree`,
         label,
         icon: "git-branch",
-        onSelect: () => actions.pickWorktree(mode, space.spaceId),
+        onSelect: () => actions.pickWorktree(mode, space),
       },
       reason,
     );
@@ -140,7 +146,7 @@ export function spaceMenu(
   return [
     row(
       { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
-      computerUnavailableReason(computer),
+      spaceUnavailableReason(target),
     ),
     computer.isSelf && !space.isRemoteMachine && path
       ? {
@@ -175,7 +181,7 @@ export function createInSpaceMenu(
     readonly onOpenNewTerminal: () => void;
   },
 ): readonly DesktopMenuEntry[] {
-  const { openSpaceId } = target;
+  const { openSpace } = target;
   const { scratch } = options;
   const scratchOff = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
   return [
@@ -184,20 +190,20 @@ export function createInSpaceMenu(
       label: "New agent",
       icon: "pencil",
       shortcut: "mod+n",
-      onSelect: () => actions.openSpace(openSpaceId, actions.openHome),
+      onSelect: () => actions.openSpace(openSpace, actions.openHome),
     },
     {
       id: "create-terminal",
       label: "Terminal",
       icon: "terminal",
       shortcut: "mod+t",
-      onSelect: () => actions.createTerminal(openSpaceId),
+      onSelect: () => actions.createTerminal(openSpace),
     },
     {
       id: "open-new-terminal-dialog",
       label: "New terminal…",
       icon: "square",
-      onSelect: () => actions.openSpace(openSpaceId, options.onOpenNewTerminal),
+      onSelect: () => actions.openSpace(openSpace, options.onOpenNewTerminal),
     },
     {
       id: "create-scratch",

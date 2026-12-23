@@ -11,6 +11,7 @@ import {
 import { Input } from "nsh/base";
 import type { SidebarSpacesSliceVm } from "sigo-native";
 
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import { computerIcon } from "../sidebar/sidebar-row.ts";
 import {
   menuLabel,
@@ -32,7 +33,7 @@ export interface HomeMessageFieldProps {
   readonly toField: Signal<boolean>;
   readonly spaces: Accessor<SidebarSpacesSliceVm | undefined>;
   readonly target: Accessor<HomeTarget | null>;
-  readonly onTarget: (spaceId: string) => void;
+  readonly onTarget: (space: SpaceRef) => void;
   readonly agents: Accessor<readonly AgentPreset[]>;
   readonly agent: Accessor<AgentPreset | undefined>;
   readonly onAgent: (agent: AgentPreset) => void;
@@ -86,7 +87,8 @@ export function HomeMessageField(props: HomeMessageFieldProps) {
   };
 
   const showTargets = () => {
-    const current = props.target()?.space.spaceId;
+    const aim = props.target();
+    const current = aim ? spaceRefKey(aim.space) : "";
     const items: DesktopMenuEntry[] = [];
     for (const computer of props.spaces()?.computers ?? []) {
       const reason = computer.online ? null : "Offline";
@@ -98,12 +100,14 @@ export function HomeMessageField(props: HomeMessageFieldProps) {
         disabled: true,
       });
       for (const space of computer.spaces) {
+        const key = spaceRefKey(space);
+        const spaceReason = reason ?? (space.online ? null : "Offline");
         items.push({
-          id: `space:${space.spaceId}`,
-          label: menuLabel(space.displayName, reason),
-          checked: space.spaceId === current,
-          disabled: !computer.online,
-          onSelect: () => props.onTarget(space.spaceId),
+          id: `space:${key}`,
+          label: menuLabel(space.displayName, spaceReason),
+          checked: key === current,
+          disabled: spaceReason !== null,
+          onSelect: () => props.onTarget(space),
         });
       }
     }

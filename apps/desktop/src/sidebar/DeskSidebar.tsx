@@ -1,7 +1,8 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, type Point, signal, Text, untracked, View } from "nsh";
 import type {
   AccountSnapshot,
   ComputerFoldVm,
+  ComputerGroupSliceVm,
   ComputersSnapshot,
   LayoutShellSnapshot,
   ScratchSnapshot,
@@ -12,6 +13,7 @@ import type {
 } from "sigo-native";
 
 import type { MainStageMode } from "../shell/slots.ts";
+import { handleTargetedCommand } from "../shortcuts/index.ts";
 import {
   type DesktopMenuEntry,
   IconButton,
@@ -23,10 +25,10 @@ import {
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
 import { unseenResultOf } from "./sidebar-bot-rows.ts";
 import { agentMenu, computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
-import { type SidebarRow, spaceKey } from "./sidebar-row.ts";
+import { computerKey, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { buildSidebarTree } from "./sidebar-tree.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
-import { SidebarTreeRow } from "./SidebarTreeRow.tsx";
+import { type RevealedRow, SidebarTreeRow } from "./SidebarTreeRow.tsx";
 import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 
 export interface DeskSidebarProps {
@@ -43,6 +45,8 @@ export interface DeskSidebarProps {
   readonly deviceApprovals?: Accessor<number>;
   readonly computerNotice?: Accessor<boolean>;
   readonly onOpenNewTerminal: () => void;
+  /** Brings the sidebar into view when a command elsewhere is about one of its rows. */
+  readonly onReveal?: () => void;
   /** Replaces native calls in tests and fixtures. */
   readonly actions?: Partial<SidebarActions>;
   readonly nowMs?: number;
@@ -70,6 +74,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const unfolded = signal<ReadonlySet<string>>(new Set());
   const folded = signal<ReadonlySet<string>>(new Set());
   const renamingKey = signal("");
+  const revealed = signal<RevealedRow | null>(null);
 
   const route = computed(() => {
     const surface = props.webSurface?.();
@@ -114,6 +119,42 @@ export function DeskSidebar(props: DeskSidebarProps) {
     else actions.openSettings("account");
   };
 
+  // A click on a computer that cannot be reached tries it again, and so does Search.
+  const retryUnreachable = (computer: ComputerGroupSliceVm) => {
+    if (!computer.online && !computer.isSelf) actions.retryComputer(computer.environmentId);
+  };
+
+  const revealRow = (row: RevealedRow, environmentId: string) => {
+    actions.setComputerOpen(environmentId, true);
+    props.onReveal?.();
+    revealed.set(row);
+  };
+  handleTargetedCommand("show-computer", (environmentId) => {
+    const { computers } = untracked(props.spaces);
+    const computer = computers.find((group) => group.environmentId === environmentId);
+    if (computer) {
+      untracked(() => {
+        retryUnreachable(computer);
+        revealRow({ key: computerKey(environmentId), focus: true }, environmentId);
+      });
+    }
+    return true;
+  });
+  handleTargetedCommand("rename-space", (targetKey) => {
+    const { activeEnvironmentId, activeCoreId, activeSpaceId } = props.spaces();
+    const key = spaceKey({
+      environmentId: activeEnvironmentId,
+      coreId: activeCoreId,
+      spaceId: activeSpaceId,
+    });
+    if (key !== targetKey) return false;
+    untracked(() => {
+      revealRow({ key, focus: false }, activeEnvironmentId);
+      renamingKey.set(key);
+    });
+    return true;
+  });
+
   const open = (row: SidebarRow) => {
     const { target } = row;
     switch (target.kind) {
@@ -142,29 +183,32 @@ export function DeskSidebar(props: DeskSidebarProps) {
         actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
         return;
       case "computer":
-        // A click on a computer that cannot be reached tries it again.
-        if (!target.computer.online && !target.computer.isSelf) {
-          actions.retryComputer(target.computer.environmentId);
-        }
+        retryUnreachable(target.computer);
         setFold(row, row.expanded !== true);
         return;
       case "space": {
-        const { activeEnvironmentId, activeSpaceId } = props.spaces();
+        const { activeEnvironmentId, activeCoreId, activeSpaceId } = props.spaces();
         const inFront =
           props.stageMode() === "workbench" &&
           target.computer.environmentId === activeEnvironmentId &&
-          target.openSpaceId === activeSpaceId;
+          target.openSpace.coreId === activeCoreId &&
+          target.openSpace.spaceId === activeSpaceId;
         // The Space in front folds and unfolds; any other one is gone to, which opens it.
         if (inFront) {
           setFold(row, row.expanded !== true);
           return;
         }
-        if (!target.computer.online) {
-          toast({ title: `${target.computer.name} is offline.`, tone: "danger" });
+        if (!target.computer.online || !target.space.online) {
+          const place = target.computer.online ? target.space.machineName : target.computer.name;
+          toast({
+            title: `${place ?? target.computer.name} is offline`,
+            description: "Check that it is on and connected, then try again.",
+            tone: "danger",
+          });
           return;
         }
-        folded.set(without(folded(), spaceKey(target.space.environmentId, target.space.spaceId)));
-        actions.openSpace(target.openSpaceId);
+        folded.set(without(folded(), spaceKey(target.space)));
+        actions.openSpace(target.openSpace);
       }
     }
   };
@@ -267,6 +311,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         <SidebarTreeRow
           row={row}
           renaming={() => renamingKey() === row().key}
+          revealed={revealed}
           onOpen={open}
           onFold={setFold}
           onAdd={add}
@@ -274,7 +319,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
           onRename={(current, name) => {
             renamingKey.set("");
             if (current.target.kind === "space") {
-              actions.renameSpace(current.target.space.spaceId, name);
+              actions.renameSpace(current.target.space, name);
             }
           }}
           onCancelRename={() => renamingKey.set("")}

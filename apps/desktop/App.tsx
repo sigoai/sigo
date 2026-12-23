@@ -21,6 +21,7 @@ import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/i
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { connectReadyExplainers } from "./src/explainer-ready/index.ts";
 import { AgentNotifications } from "./src/notifications/index.ts";
+import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
@@ -99,6 +100,13 @@ mount(() => (
       sidebarChrome={sidebarChrome}
       updater={updaterSnapshot}
       terminalCommands={terminalCommands}
+    />
+    <PaletteVisitRecorder
+      shortcuts={shortcuts}
+      layout={layout}
+      sidebarSpaces={sidebarSpaces}
+      webSurface={webSurface}
+      signedIn={() => account().phase === "signedIn"}
     />
     <NativeTrayBridge
       trayProjection={trayProjection}

@@ -84,7 +84,7 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
     let client = await launch();
     const environmentId = (await client.daemonHello()).daemon!.environmentId;
     const computerRow = `sidebar-row-computer:${environmentId}`;
-    const spaceRow = (id: string) => `sidebar-row-space:${environmentId}:${id}`;
+    const spaceRow = (id: string) => `sidebar-row-space:${environmentId}:${frontCore}:${id}`;
     const railRoot = async () =>
       railSchema.parse(await client.call("files.snapshot")).rail.rootPath;
     const listed = async () =>

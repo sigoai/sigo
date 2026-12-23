@@ -5,7 +5,7 @@ import { expect, test } from "nsh/test";
 import type { NativeMenuItemVm } from "sigo-native";
 
 import { getIconAsset } from "../ui/index.ts";
-import { buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
+import { type AppMenuItems, buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
 
 type ObjectMenuItem = Exclude<MenuItem, { readonly type: "separator" }>;
 
@@ -133,4 +133,38 @@ test("the Sigo menu shows the update item below About and runs the action of its
 
   expect(updateRow("checking", "Checking for Updates...", false).disabled).toBe(true);
   expect(updateRow("downloading", "Downloading Update (40%)...", false).disabled).toBe(true);
+});
+
+test("the Sigo menu offers the command install below About and the update item", () => {
+  const zoom = { enabled: false, onZoom: () => {} };
+  const updateItem = { label: "Check for Updates..." };
+  let installs = 0;
+  const installCommand = () => {
+    installs += 1;
+  };
+  const rows = (items: AppMenuItems) => {
+    const [sigo] = buildApplicationMenuTree([], () => {}, zoom, items);
+    return (isObjectMenuItem(sigo) ? sigo.submenu : undefined) ?? [];
+  };
+  const names = (items: AppMenuItems) =>
+    rows(items)
+      .slice(0, 4)
+      .map((item) => (isObjectMenuItem(item) ? (item.label ?? item.role) : "separator"));
+
+  expect(names({ updateItem, installCommand })).toEqual([
+    "about",
+    "Check for Updates...",
+    "Install sigo command",
+    "separator",
+  ]);
+  expect(names({ installCommand }).slice(0, 3)).toEqual([
+    "about",
+    "Install sigo command",
+    "separator",
+  ]);
+  expect(names({ updateItem })).not.toContain("Install sigo command");
+
+  const row = rows({ installCommand })[1];
+  if (isObjectMenuItem(row)) row.onSelect?.();
+  expect(installs).toBe(1);
 });

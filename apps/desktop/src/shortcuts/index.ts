@@ -5,10 +5,13 @@ export {
   type DesktopShortcutsBootstrapProps,
 } from "./DesktopShortcutsBootstrap.tsx";
 export {
+  handleTargetedCommand,
   registerComponentCommand,
+  requestTargetedCommand,
   runComponentCommand,
   type ComponentCommandHandler,
   type ComponentCommandId,
+  type TargetedCommandId,
 } from "./command-handlers.ts";
 export {
   desktopCommandTitle,

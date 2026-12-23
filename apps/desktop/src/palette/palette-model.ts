@@ -22,7 +22,7 @@ import {
   type EffectiveShortcutBindings,
   type ShortcutId,
 } from "@sigo/keymap";
-import type { LayoutShellSnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, PaletteWebResultItemVm } from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
@@ -30,6 +30,7 @@ import {
   desktopCommandUnavailableReason,
   NATIVE_DESKTOP_COMMAND_IDS,
 } from "../shortcuts/desktop-command-routing.ts";
+import { itemRefForPaletteRow, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
   currentTimestampMs,
   decodeInitialScope,
@@ -44,7 +45,6 @@ import {
 } from "./palette-registry.ts";
 import {
   paletteQueryResultSchema,
-  type PaletteActionRowVm,
   type PaletteListEntry,
   type PaletteQueryResultVm,
   type PaletteResultGroupVm,
@@ -57,9 +57,12 @@ export {
   decodeInitialScope,
   encodeScopeStack,
   isItemFavorited,
+  itemRefForPaletteRow,
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
+  LOCAL_CORE_ID,
+  LOCAL_ENVIRONMENT_ID,
   popScope,
   pushScope,
   QUICK_SWITCH_IDLE,
@@ -207,6 +210,8 @@ export function buildPaletteQueryRequestJson(params: {
   readonly effective: EffectiveShortcutBindings;
   readonly memory: PaletteMemory;
   readonly favorites: Favorites;
+  /** The pages the Web surface listed last. */
+  readonly webResults: readonly PaletteWebResultItemVm[];
   readonly signedIn: boolean;
   readonly sidebarCollapsed: boolean;
   readonly explainerReady: boolean;
@@ -216,10 +221,14 @@ export function buildPaletteQueryRequestJson(params: {
     topScope?.kind === "inside" && topScope.container.kind === "space"
       ? topScope.container.spaceId
       : "";
-  const recentIds = [...params.memory.visits]
-    .toSorted((a, b) => b.visitedAt - a.visitedAt)
-    .map((v) => v.itemId);
-  const favoriteIds = params.favorites.items.map((f) => f.itemId);
+  const recentIds = rowIdsForItemKeys(
+    params.memory.visits.toSorted((a, b) => b.visitedAt - a.visitedAt).map((v) => v.itemId),
+    params.webResults,
+  );
+  const favoriteIds = rowIdsForItemKeys(
+    params.favorites.items.map((f) => f.itemId),
+    params.webResults,
+  );
 
   return JSON.stringify({
     query: params.query,
@@ -275,91 +284,4 @@ export function flatRowsFromProjection(
     for (const row of group.rows) rows.push(row);
   }
   return rows;
-}
-
-export function itemRefForPaletteRow(
-  row: PaletteResultRowVm,
-  coreId = LOCAL_CORE_ID,
-): ItemRef | null {
-  switch (row.itemKind) {
-    case "space":
-      return {
-        kind: "space",
-        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-        coreId,
-        spaceId: row.targetId,
-      };
-    case "terminal":
-    case "inbox":
-      if (row.inboxTarget?.kind === "botTask") return null;
-      return {
-        kind: "terminal",
-        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-        coreId,
-        address: row.targetId,
-      };
-    case "command":
-      return { kind: "command", commandId: row.targetId };
-    case "settings-page":
-      return { kind: "settings-page", pageId: row.targetId };
-    default:
-      return null;
-  }
-}
-
-/**
- * Returns the contextual Actions list for the selected palette row (`DeskPalette.dc.html` `actions`).
- */
-export function actionsForPaletteRow(
-  row: PaletteResultRowVm | undefined,
-  favorites: Favorites,
-): readonly PaletteActionRowVm[] {
-  if (!row) return [];
-  const ref = itemRefForPaletteRow(row);
-  const favorited = ref ? isItemFavorited(favorites, ref) : false;
-  const favLabel = favorited ? "Remove from Favorites" : "Add to Favorites";
-
-  if (row.itemKind === "space") {
-    return [
-      { id: "space.open", title: "Open", kbd: "↵" },
-      { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
-      { id: "space.new-tab", title: "New terminal here", kbd: "⌘T" },
-      { id: "space.rename", title: "Rename", kbd: "⌘R" },
-      { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
-      { id: "space.favorite", title: favLabel, kbd: "⇧⌘F" },
-      { id: "space.close", title: "Close Space", destructive: true },
-    ];
-  }
-  if (
-    row.itemKind === "terminal" ||
-    (row.itemKind === "inbox" && row.inboxTarget?.kind !== "botTask")
-  ) {
-    return [
-      { id: "terminal.open", title: "Open", kbd: "↵" },
-      { id: "terminal.open-right", title: "Open in right pane", kbd: "⌘↵" },
-      { id: "terminal.rename", title: "Rename", kbd: "⌘R" },
-      { id: "terminal.copy-id", title: "Copy terminal ID", kbd: "⌘." },
-      { id: "terminal.favorite", title: favLabel, kbd: "⇧⌘F" },
-      { id: "terminal.close", title: "Close pane (keep running)", kbd: "⌘W" },
-    ];
-  }
-  if (row.itemKind === "command") {
-    return [
-      { id: "command.run", title: "Run command", kbd: "↵" },
-      { id: "command.favorite", title: favLabel, kbd: "⇧⌘F" },
-    ];
-  }
-  return [
-    { id: "item.open", title: "Open", kbd: "↵" },
-    ...(ref ? [{ id: "item.favorite", title: favLabel, kbd: "⇧⌘F" }] : []),
-  ];
-}
-
-export function filterPaletteActions(
-  actions: readonly PaletteActionRowVm[],
-  query: string,
-): readonly PaletteActionRowVm[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return actions;
-  return actions.filter((action) => action.title.toLowerCase().includes(needle));
 }
