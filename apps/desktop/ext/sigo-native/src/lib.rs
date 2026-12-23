@@ -2102,7 +2102,7 @@ impl SigoChat {
         let outcome = active
             .chat
             .send_message(&session_id, text, replace_draft)
-            .await?;
+            .await;
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
@@ -2120,7 +2120,7 @@ impl SigoChat {
         let outcome = active
             .chat
             .answer_permission(&session_id, entry_id, keys, chosen)
-            .await?;
+            .await;
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
@@ -2140,7 +2140,7 @@ impl SigoChat {
     /// Requests stopping the agent's active turn.
     pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
         let active = root()?;
-        let outcome = active.chat.stop_turn(&session_id).await?;
+        let outcome = active.chat.stop_turn(&session_id).await;
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
@@ -2158,10 +2158,7 @@ impl SigoChat {
         value: String,
     ) -> Result<String, ShellError> {
         let active = root()?;
-        let outcome = active
-            .chat
-            .set_config(&session_id, config_id, value)
-            .await?;
+        let outcome = active.chat.set_config(&session_id, config_id, value).await;
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 

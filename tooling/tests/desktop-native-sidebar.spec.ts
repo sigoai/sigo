@@ -90,9 +90,14 @@ async function createWorktree({ client, socket }: SidebarApp, branch: string, ta
     .toBeTruthy();
   const created = (await readSpaces(socket)).find(({ folder }) => folder === target)!;
   await expect
-    .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 10_000 })
-    .toBe(created.id);
-  expect((await client.layoutSnapshot()).worktreePicker?.open).toBe(false);
+    .poll(
+      async () => {
+        const { activeSpaceId, worktreePicker } = await client.layoutSnapshot();
+        return { activeSpaceId, open: worktreePicker?.open, error: worktreePicker?.error };
+      },
+      { timeout: 10_000 },
+    )
+    .toEqual({ activeSpaceId: created.id, open: false, error: "" });
 }
 
 test.describe("native NSH desktop sidebar menus @desktop-native", () => {

@@ -80,6 +80,8 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
+    "test.window.elementLabel",
+    #[cfg(target_os = "macos")]
     "test.ui",
     "pane.ime",
     "glyphCache.stats",
@@ -1627,6 +1629,14 @@ async fn dispatch_method(
             };
             let chosen = crate::appkit::ui_automation::choose_menu_item(title.to_owned()).await;
             RpcResponse::ok(id, json!({ "chosen": chosen }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.elementLabel" => {
+            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let label = crate::appkit::ui_automation::label(test_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "label": label }))
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {

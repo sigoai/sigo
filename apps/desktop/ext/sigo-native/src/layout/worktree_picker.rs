@@ -4,17 +4,21 @@
 //! when the active Space changed in between, so a worktree never lands in another repository.
 
 use std::sync::MutexGuard;
+use std::time::Duration;
 
 use sigo_environment_client::{
     EnterWorktreeChoice, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
     WorktreeCatalogKindInfo, WorktreeSourceInfo,
 };
 use sigo_layout_client::LayoutClient;
+use tokio::time::timeout;
 
 use super::{LayoutController, LayoutShellSnapshot, WorktreeEntryVm, WorktreePickerVm};
 use crate::state::ShellError;
 use crate::workbench::ConnectedCoreHandle;
 
+/// How long to wait for the layout to show a Space that the core has just created.
+const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
 const NOT_A_GIT_REPOSITORY: &str = "This Space is not a Git repository.";
 
 /// The core, Space and repository an open picker acts on.
@@ -245,6 +249,13 @@ impl LayoutController {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         if client.core_id() == core_id {
+            // The layout read can be older than the Space; selecting an unknown Space does nothing.
+            let mut views = client.subscribe();
+            let _ = timeout(
+                SPACE_ARRIVAL,
+                views.wait_for(|view| view.model.space(&space_id).is_some()),
+            )
+            .await;
             client.select_space(&space_id);
         }
         Ok(self.reconcile_and_publish().await)
