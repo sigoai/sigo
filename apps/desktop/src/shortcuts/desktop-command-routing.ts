@@ -62,6 +62,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "split-left":
     case "split-up":
     case "rename-pane":
+    case "insert-file":
     case "redraw-terminal":
     case "scroll-page-up":
     case "scroll-page-down":

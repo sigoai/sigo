@@ -1634,6 +1634,13 @@ impl ShortcutsController {
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)
             }
+            "insert-file" => {
+                let _ = layout
+                    .dispatch_intent_async(LayoutShellIntent::InsertFile { pane_id: None })
+                    .await
+                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+                Ok(true)
+            }
             "copy-terminal-id" => {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::CopyTerminalId)

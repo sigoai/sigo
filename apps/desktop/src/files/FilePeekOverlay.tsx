@@ -1,4 +1,15 @@
-import { type Accessor, Clipboard, computed, type Point, signal, Text, View } from "nsh";
+import {
+  type Accessor,
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  keymap,
+  type Point,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
 import { Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
@@ -6,19 +17,19 @@ import { formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import type { LineRange } from "./FileSelectionToolbar.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
-import { openPeekedFile, revealInFinder } from "./local-file-actions.ts";
+import { openInEditor, revealInFinder } from "./local-file-actions.ts";
+import { insertReference, openAsPane } from "./terminal-actions.ts";
 
 export interface FilePeekOverlayProps {
   readonly peek: Accessor<FilePeekSliceVm>;
   readonly windowWidth?: Accessor<number>;
   readonly wide?: boolean;
-  readonly targetTerminalName?: Accessor<string>;
+  /** Terminal that the selected lines go to, `null` when there is none. */
+  readonly insertTarget: Accessor<string | null>;
   readonly initialSelectedRange?: LineRange | null;
   readonly onClose?: () => void;
   readonly onRetry?: () => void;
   readonly onSetViewMode?: (mode: "file" | "diff" | "preview") => void;
-  readonly onPinAsPane?: (path: string) => void;
-  readonly onSendSelection?: (reference: string) => void;
   readonly skipNativeMenuPopup?: boolean;
 }
 
@@ -36,6 +47,14 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const hasTabs = computed(() => (props.peek().hasDiff || props.peek().isMarkdown) && !isDeleted());
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
+  // Lines selected in one file say nothing about the next one.
+  let selectedIn = fileKey();
+  effect(() => {
+    const key = fileKey();
+    if (key === selectedIn) return;
+    selectedIn = key;
+    selectedRange.set(null);
+  });
   const activeMode = computed<FileViewMode>(() => {
     const raw = props.peek().viewMode;
     if (raw === "diff") return "diff";
@@ -115,7 +134,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
             {
               id: "peek-open-externally",
               label: "Open in editor",
-              onSelect: () => openPeekedFile(current.resolvedPath || current.path),
+              onSelect: () => openInEditor(current.resolvedPath || current.path),
             },
             {
               id: "peek-reveal-finder",
@@ -140,17 +159,34 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
       range.start === range.end
         ? `${current.path}:${range.start}`
         : `${current.path}:${range.start}-${range.end}`;
-    props.onSendSelection?.(ref);
+    insertReference(current, ref);
   };
 
-  const handleKeyDown = (event: { readonly key: string; readonly meta?: boolean }) => {
-    if (event.key === "Escape") {
-      handleClose();
-      return;
-    }
-    if (event.key === "Enter" && event.meta && selectedRange()) {
-      handleSendSelection();
-    }
+  // The keyboard stays in the terminal while a file is peeked, so a view cannot hear this chord.
+  const canSend = computed(
+    () => isOpen() && selectedRange() !== null && props.insertTarget() !== null,
+  );
+  effect(() => {
+    if (!canSend()) return;
+    cleanup(
+      keymap.bind("cmd+enter", handleSendSelection, {
+        when: "always",
+        repeat: false,
+        overFocused: true,
+      }),
+    );
+  });
+
+  const handleOpenAsPane = () => {
+    const current = props.peek();
+    void openAsPane(current, current.resolvedPath || current.path).then((opened) => {
+      // Another file can be in the peek by now.
+      if (opened && props.peek().resolvedPath === current.resolvedPath) handleClose();
+    });
+  };
+
+  const handleKeyDown = (event: { readonly key: string }) => {
+    if (event.key === "Escape") handleClose();
   };
 
   return (
@@ -257,9 +293,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                   size="sm"
                   variant="secondary"
                   accessibilityLabel="Open as pane"
-                  onPress={() =>
-                    props.onPinAsPane?.(props.peek().resolvedPath || props.peek().path)
-                  }
+                  onPress={handleOpenAsPane}
                 >
                   Open as pane
                 </Button>
@@ -299,9 +333,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                     range: selectedRange,
                     onSelect: (next) => selectedRange.set(next),
                     onSend: handleSendSelection,
-                    ...(props.targetTerminalName && {
-                      targetTerminalName: props.targetTerminalName,
-                    }),
+                    target: props.insertTarget,
                   }}
                   onRevealInFinder={handleRevealInFinder}
                   onCopyPath={handleCopyPath}

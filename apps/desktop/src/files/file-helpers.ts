@@ -1,11 +1,13 @@
 import type { FilePeekSliceVm, FilesRailSliceVm } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
+import { NO_TERMINAL_REASON } from "./terminal-actions.ts";
 
 export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   open: false,
   activeTab: "files",
   environmentId: "",
+  coreId: "",
   spaceId: "",
   rootHandle: "",
   rootName: "",
@@ -32,6 +34,7 @@ export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   open: false,
   source: "rail",
   environmentId: "",
+  coreId: "",
   rootHandle: "",
   path: "",
   resolvedPath: "",
@@ -123,44 +126,48 @@ export function gitStatusLabel(status: string | null | undefined): string {
 }
 
 export interface FileContextMenuInput {
-  readonly path: string;
+  /** A `gone` file was deleted from the working tree: only its change is left to see. */
+  readonly kind: "file" | "directory" | "gone";
   readonly isLocal: boolean;
+  readonly offline: boolean;
+  /** Terminal that `Insert path` goes to, `null` when there is none. */
+  readonly insertTarget: string | null;
   readonly onPeek: () => void;
-  readonly onOpenAsPane?: () => void;
-  readonly onInsertPath?: () => void;
+  readonly onOpenAsPane: () => void;
+  readonly onInsertPath: () => void;
   readonly onCopyPath: () => void;
   readonly onCopyRelativePath: () => void;
-  readonly onOpenExternally?: () => void;
-  readonly onRevealInFinder?: () => void;
+  readonly onOpenExternally: () => void;
+  readonly onRevealInFinder: () => void;
 }
 
+/** The menu of a row in the Files rail (`DeskFiles.dc.html` `files=menu`). */
 export function buildFileContextMenuItems(input: FileContextMenuInput): DesktopMenuEntry[] {
-  const items: DesktopMenuEntry[] = [
-    {
+  const isFile = input.kind === "file";
+  return [
+    input.kind !== "directory" && {
       id: "file-peek",
       label: "Peek",
       shortcut: "Space",
+      disabled: input.offline,
       onSelect: input.onPeek,
     },
-    ...(input.onOpenAsPane
-      ? [
-          {
-            id: "file-open-pane",
-            label: "Open as pane",
-            onSelect: input.onOpenAsPane,
-          },
-        ]
-      : []),
-    ...(input.onInsertPath
-      ? [
-          {
-            id: "file-insert-path",
-            label: "Insert path",
-            onSelect: input.onInsertPath,
-          },
-        ]
-      : []),
-    { type: "separator" },
+    isFile && {
+      id: "file-open-pane",
+      label: "Open as pane",
+      disabled: input.offline,
+      onSelect: input.onOpenAsPane,
+    },
+    input.kind !== "directory" && { type: "separator" },
+    {
+      id: "file-insert-path",
+      label:
+        input.insertTarget === null
+          ? menuLabel("Insert path", NO_TERMINAL_REASON)
+          : `Insert path (${input.insertTarget})`,
+      disabled: input.insertTarget === null,
+      onSelect: input.onInsertPath,
+    },
     {
       id: "file-copy-path",
       label: "Copy path",
@@ -172,25 +179,18 @@ export function buildFileContextMenuItems(input: FileContextMenuInput): DesktopM
       label: "Copy relative path",
       onSelect: input.onCopyRelativePath,
     },
-  ];
-
-  if (input.isLocal && (input.onOpenExternally || input.onRevealInFinder)) {
-    items.push({ type: "separator" });
-    if (input.onOpenExternally) {
-      items.push({
+    input.isLocal && input.kind !== "gone" && { type: "separator" },
+    input.isLocal &&
+      isFile && {
         id: "file-open-editor",
         label: "Open in editor",
         onSelect: input.onOpenExternally,
-      });
-    }
-    if (input.onRevealInFinder) {
-      items.push({
+      },
+    input.isLocal &&
+      input.kind !== "gone" && {
         id: "file-reveal-finder",
         label: "Reveal in Finder",
         onSelect: input.onRevealInFinder,
-      });
-    }
-  }
-
-  return items;
+      },
+  ];
 }

@@ -21,10 +21,6 @@ const FAILURE_COPY = {
     problem: "it's an app or another package",
     nextStep: "Open it from Finder if you trust it.",
   },
-  not_local: {
-    problem: "it isn't on this computer",
-    nextStep: "Open it on the computer that has it.",
-  },
   failed: {
     problem: "macOS refused",
     nextStep: "Check that an app can open it, then try again.",
@@ -72,7 +68,7 @@ export function revealInFinder(path: string): void {
   void report(path, SigoFiles.revealInFinder(path));
 }
 
-/** Opens the local file shown in File Peek in its default app. */
-export function openPeekedFile(path: string): void {
-  void report(path, SigoFiles.openFilePeekExternally());
+/** Opens a local file in its default app. */
+export function openInEditor(path: string): void {
+  void report(path, SigoFiles.openExternally(path));
 }

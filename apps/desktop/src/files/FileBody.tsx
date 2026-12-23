@@ -21,7 +21,7 @@ export interface FileBodyProps {
   readonly selection?: {
     readonly range: Accessor<LineRange | null>;
     readonly onSelect: (range: LineRange | null) => void;
-    readonly targetTerminalName?: Accessor<string>;
+    readonly target: Accessor<string | null>;
     readonly onSend: () => void;
   };
   readonly onRetry: () => void;
@@ -94,7 +94,7 @@ export function FileBody(props: FileBodyProps) {
       )}
       {props.selection?.range() ? (
         <FileSelectionToolbar
-          targetTerminalName={() => props.selection?.targetTerminalName?.() || "terminal"}
+          target={() => props.selection?.target() ?? null}
           onSend={() => props.selection?.onSend()}
           onCopy={() => {
             const range = props.selection?.range();

@@ -19,7 +19,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { FilePeekOverlay, FilesRail } from "./files/index.ts";
+import { FilePeekOverlay, FilesRail, insertTargetName } from "./files/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
   type CoreLostPhase,
@@ -109,6 +109,8 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
 export interface ResolveRightRailSlotInput {
   readonly customSlot?: DeskShellRightRailSlot | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
+  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
 }
 
 export function resolveRightRailSlot(
@@ -118,7 +120,12 @@ export function resolveRightRailSlot(
   if (!input.filesRail) return undefined;
   const slice = input.filesRail;
   return {
-    content: () => <FilesRail slice={slice} />,
+    content: () => (
+      <FilesRail
+        slice={slice}
+        insertTarget={() => insertTargetName(slice(), input.snapshot(), input.layout?.())}
+      />
+    ),
   };
 }
 
@@ -176,7 +183,15 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         !props.overlays?.peek &&
         props.filePeek &&
         (props.webSurface?.().presentation.kind ?? "workbench") === "workbench" ? (
-          <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
+          <FilePeekOverlay
+            peek={props.filePeek}
+            windowWidth={props.windowWidth}
+            insertTarget={() =>
+              props.filePeek
+                ? insertTargetName(props.filePeek(), props.snapshot(), props.layout?.())
+                : null
+            }
+          />
         ) : null
       }
       {props.overlays?.commandPalette ? (

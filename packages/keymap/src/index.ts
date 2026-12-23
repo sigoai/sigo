@@ -111,6 +111,7 @@ const desktopCommandBase = [
   "terminal-search",
   "redraw-terminal",
   "rename-pane",
+  "insert-file",
   "copy-terminal-id",
   "copy",
   "paste",

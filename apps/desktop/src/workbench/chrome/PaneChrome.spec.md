@@ -13,7 +13,7 @@ One pane as a card ([PaneCard.dc.html](../../../../../docs/design/PaneCard.dc.ht
 - **Title row (`PaneTitleRow`, 44px)**: the name is one button with the agent icon, the name, and on the focused pane the Space (and the computer when it is not this one) and a chevron. A press focuses the pane; on the focused pane it opens the menu. The icon and name also move the pane, and the empty part of the row moves the window.
 - **Tools at the right, focused pane only**: names of the tucked panes, a phone icon while a phone observes, `Only this one`, one button for Terminal and Chat, and Files. A pane without focus has none; a red dot after its name says that it needs you.
 - **Rename**: from the menu. The field opens over the name, which keeps its place. `Enter` and blur save, `Escape` cancels.
-- **Menu (`buildPaneTitleMenu` and `popupMenu`)**: the agents and terminals of the Space first, then Rename and the splits, the branch and Changes, terminal ID and font size, and last Close and End.
+- **Menu (`buildPaneTitleMenu` and `popupMenu`)**: the agents and terminals of the Space first, then Rename and the splits, the branch, Changes and Insert file, terminal ID and font size, and last Close and End.
 - **Messages in the pane (`PaneInPaneBars`)**: file upload, `Observing` with Take control (after 300ms, so a pane that opens and takes control at once does not flash it), offline with Retry, and process exited with Rerun and Close pane. They are `fill-regular` boxes inside the card.
 - **Body**: the `sigo.pane` Metal view with `TerminalSearchBar` (`Cmd+F`), `ViewportScrollPill` and `TerminalHistoryBoundary`, and `ChatPane` in the same place. The terminal takes the surface of the card as its default background.
 

@@ -1,6 +1,7 @@
-import { type Accessor, View } from "nsh";
+import { type Accessor, computed, View } from "nsh";
 
 import { Button } from "../ui/index.ts";
+import { NO_TERMINAL_REASON } from "./terminal-actions.ts";
 
 export interface LineRange {
   readonly start: number;
@@ -8,13 +9,18 @@ export interface LineRange {
 }
 
 export interface FileSelectionToolbarProps {
-  readonly targetTerminalName: Accessor<string>;
+  /** Terminal the lines go to, `null` when there is none. */
+  readonly target: Accessor<string | null>;
   readonly onSend: () => void;
   readonly onCopy: () => void;
 }
 
 /** Actions for the selected lines of `FilePeek` (`FilePeek.dc.html` `peek=selection`). */
 export function FileSelectionToolbar(props: FileSelectionToolbarProps) {
+  const sendLabel = computed(() => {
+    const name = props.target();
+    return name === null ? NO_TERMINAL_REASON : `Send to ${name}`;
+  });
   return (
     <View
       testID="file-peek-selection-toolbar"
@@ -26,10 +32,11 @@ export function FileSelectionToolbar(props: FileSelectionToolbarProps) {
         testID="file-peek-send-selection"
         size="sm"
         variant="primary"
-        accessibilityLabel={`Send to ${props.targetTerminalName()}`}
+        disabled={props.target() === null}
+        accessibilityLabel={sendLabel()}
         onPress={props.onSend}
       >
-        {`Send to ${props.targetTerminalName()}`}
+        {sendLabel()}
       </Button>
       <Button
         testID="file-peek-copy-selection"
