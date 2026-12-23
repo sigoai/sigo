@@ -216,8 +216,9 @@ test("the palette says what an unavailable Command needs", () => {
   expect(alone.get("select-tab-1")).toBe(null);
   expect(alone.get("command-palette")).toBe(null);
 
-  const first = single.panes[0]!;
-  const rect = single.stagePanes![0]!;
+  const [first] = single.panes;
+  const [rect] = single.stagePanes ?? [];
+  if (!first || !rect) throw new Error("the fixture has one pane");
   const split = {
     ...single,
     closedHistoryLen: 1,
