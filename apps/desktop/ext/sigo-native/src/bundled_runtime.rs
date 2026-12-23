@@ -241,22 +241,11 @@ fn current_bundle_runtime() -> Option<PathBuf> {
     runtime_in_contents(contents_dir)
 }
 
-/// Finds the runtime inside a packaged macOS `.app/Contents` directory.
-///
-/// Checks `Resources/host-daemon/sigo` first (matching `package-nsh-mac.sh` and
-/// `verify-nsh-bundle.sh`), then legacy candidate locations.
+/// Finds the runtime inside a packaged macOS `.app/Contents` directory, where
+/// `package-nsh-mac.sh` puts it and `verify-nsh-bundle.sh` checks it.
 fn runtime_in_contents(contents_dir: &Path) -> Option<PathBuf> {
-    [
-        contents_dir
-            .join("Resources")
-            .join("host-daemon")
-            .join("sigo"),
-        contents_dir.join("Helpers").join("sigo"),
-        contents_dir.join("MacOS").join("sigo-daemon"),
-        contents_dir.join("Resources").join("sigo"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.is_file())
+    let runtime = contents_dir.join("Resources/host-daemon/sigo");
+    runtime.is_file().then_some(runtime)
 }
 
 #[cfg(any(debug_assertions, feature = "automation"))]
@@ -467,12 +456,12 @@ mod tests {
     fn resolves_packaged_host_daemon_under_resources_host_daemon() {
         let fake = FakeRuntime::new("exit 0");
         let contents = fake.state_dir().join("Sigo.app").join("Contents");
+        for never_packaged in ["Helpers/sigo", "MacOS/sigo-daemon", "Resources/sigo"] {
+            let path = contents.join(never_packaged);
+            fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+            fs::write(&path, b"other").expect("write other file");
+        }
         assert!(runtime_in_contents(&contents).is_none());
-
-        let legacy = contents.join("Resources").join("sigo");
-        fs::create_dir_all(legacy.parent().expect("parent")).expect("create legacy dir");
-        fs::write(&legacy, b"legacy").expect("write legacy");
-        assert_eq!(runtime_in_contents(&contents), Some(legacy));
 
         let packaged = contents.join("Resources").join("host-daemon").join("sigo");
         fs::create_dir_all(packaged.parent().expect("parent")).expect("create packaged dir");
