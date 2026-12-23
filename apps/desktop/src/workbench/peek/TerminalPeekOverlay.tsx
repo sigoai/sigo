@@ -22,6 +22,7 @@ import {
 
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
+import { copyTerminalId } from "../copy-terminal-id.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
   resolveAdjacentInboxTarget,
@@ -154,7 +155,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
           label: `Copy terminal ID (${current.terminalId})`,
           icon: "copy",
           shortcut: "Cmd+.",
-          onSelect: () => dispatch({ type: "copyTerminalId" }),
+          onSelect: () => copyTerminalId(current.terminalId),
         },
       ],
       { menuId: "terminal-peek-more" },
@@ -301,7 +302,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                     focusable
                     accessibilityLabel={`Copy terminal ID ${peek().terminalId}`}
                     class="h-[28px] flex-row items-center gap-3 px-2 rounded-(--radius-inner) bg-fill-selected hover:bg-fill-hover cursor-default select-none"
-                    onPress={() => dispatch({ type: "copyTerminalId" })}
+                    onPress={() => copyTerminalId(peek().terminalId)}
                   >
                     <Text class="flex-1 text-(--text-body) text-fg">Copy terminal ID</Text>
                     <Text class="text-(--text-caption) font-mono text-fg-muted">

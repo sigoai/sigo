@@ -202,6 +202,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           signedIn={() => props.account?.().phase === "signedIn"}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
         />
       ) : null}
 

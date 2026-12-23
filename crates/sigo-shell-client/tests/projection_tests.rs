@@ -1378,5 +1378,17 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             },
         );
         assert_eq!(projection.pane_chrome("pane").core_id, scene_core);
+        // The palette closes and renames by pane, so only that core's terminal may name it.
+        let placed: Vec<_> = projection
+            .palette_index()
+            .terminals
+            .into_iter()
+            .map(|terminal| (terminal.core_id, terminal.pane_id, terminal.space_id))
+            .collect();
+        for (core_id, pane_id, space_id) in placed {
+            let here = core_id == scene_core;
+            assert_eq!(pane_id.as_deref(), here.then_some("pane"));
+            assert_eq!(space_id.as_deref(), here.then_some("sp-1"));
+        }
     }
 }

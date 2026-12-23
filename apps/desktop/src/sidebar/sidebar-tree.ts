@@ -27,6 +27,7 @@ import {
 } from "./sidebar-row.ts";
 import {
   formatRelativeTime,
+  listedParentId,
   resolveComputerStatusInfo,
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
@@ -73,11 +74,7 @@ interface SpaceGroup {
 }
 
 function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGroup[] {
-  const ids = new Set(spaces.map((space) => space.spaceId));
-  const parentOf = (space: SidebarSpaceSliceVm) =>
-    space.nested && space.parentSpaceId && ids.has(space.parentSpaceId)
-      ? space.parentSpaceId
-      : null;
+  const parentOf = (space: SidebarSpaceSliceVm) => listedParentId(space, spaces);
   return spaces
     .filter((space) => parentOf(space) === null)
     .map((space) => ({

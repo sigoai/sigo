@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, effect, type Point, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
@@ -12,9 +12,10 @@ import {
 } from "sigo-native";
 
 import { type ChatDetailMode, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
-import { registerComponentCommand } from "../../shortcuts/index.ts";
+import { handleTargetedCommand, registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, confirmAlert, popupMenu } from "../../ui/index.ts";
+import { copyTerminalId } from "../copy-terminal-id.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
@@ -273,6 +274,12 @@ export function PaneChrome(props: PaneChromeProps) {
     }),
   );
 
+  handleTargetedCommand("rename-pane", (paneId) => {
+    if (paneId !== props.paneId || !focused()) return false;
+    untracked(startRename);
+    return true;
+  });
+
   const commitRename = () => {
     if (!renaming()) return;
     const next = renameDraft().trim();
@@ -306,15 +313,16 @@ export function PaneChrome(props: PaneChromeProps) {
 
   const openPaneMenu = (at?: Point) => {
     const current = slice();
+    const copyableTerminalId = formatCopyTerminalId(
+      current.terminalId,
+      current.isRemoteMachine,
+      current.machineName,
+    );
     const items = buildPaneTitleMenu(
       {
         space: around.space(),
         terminalId: current.terminalId,
-        copyableTerminalId: formatCopyTerminalId(
-          current.terminalId,
-          current.isRemoteMachine,
-          current.machineName,
-        ),
+        copyableTerminalId,
         fontSizePx: fontSizePx(),
         chatView: current.chatAvailable ? chatDetailMode() : null,
         split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
@@ -329,7 +337,7 @@ export function PaneChrome(props: PaneChromeProps) {
         pickWorktree: openWorktreePicker,
         showChanges: () => around.files?.showChanges(),
         insertFile: () => dispatchLayout({ type: "insertFile", paneId: props.paneId }),
-        copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
+        copyTerminalId: () => copyTerminalId(copyableTerminalId),
         setChatView: (view) => chatDetailMode.set(view),
         resize: resize.begin,
         stepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),

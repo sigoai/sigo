@@ -1630,7 +1630,7 @@ impl ShortcutsController {
             }
             "copy-terminal-id" => {
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId)
+                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId { terminal_id: None })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)

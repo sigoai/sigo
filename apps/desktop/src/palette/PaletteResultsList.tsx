@@ -1,7 +1,8 @@
-import { type Accessor, cleanup, effect, keymap, signal, Text, View } from "nsh";
+import { type Accessor, effect, type InputRef, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { Icon, List } from "../ui/index.ts";
+import { useListSearchKeys } from "./list-search-keys.ts";
 import type { QuickSwitchPhase } from "./palette-model.ts";
 import type { PaletteListEntry, PaletteResultRowVm, PaletteScopeChipVm } from "./palette-types.ts";
 import { PaletteRow } from "./PaletteRow.tsx";
@@ -10,6 +11,8 @@ export interface PaletteHeaderProps {
   readonly chips: Accessor<readonly PaletteScopeChipVm[]>;
   readonly query: Accessor<string>;
   readonly placeholder: Accessor<string>;
+  /** `false` while Actions is open, which has its own field. The keyboard comes back after it. */
+  readonly hasKeyboard: Accessor<boolean>;
   readonly onPopScope: () => void;
   readonly onQueryChange: (value: string) => void;
   readonly onMoveSelection: (delta: number) => void;
@@ -24,27 +27,14 @@ export interface PaletteHeaderProps {
  */
 export function PaletteHeader(props: PaletteHeaderProps) {
   const searchFocused = signal(false);
-
+  const input = signal<InputRef | undefined>(undefined);
   effect(() => {
-    if (!searchFocused()) return;
-    // The native field editor keeps arrow keys out of the dialog's KeyDown handler.
-    const options = {
-      when: "always",
-      repeat: true,
-      forFocus: true,
-    } as const;
-    const unbindDown = keymap.bind("down", () => props.onMoveSelection(1), options);
-    const unbindUp = keymap.bind("up", () => props.onMoveSelection(-1), options);
-    // AppKit drops field-editor focus on Escape unless NSH consumes it first.
-    const unbindEscape = keymap.bind("escape", props.onEscape, {
-      when: "always",
-      forFocus: true,
-    });
-    cleanup(() => {
-      unbindDown();
-      unbindUp();
-      unbindEscape();
-    });
+    if (props.hasKeyboard()) input()?.focus();
+  });
+
+  useListSearchKeys(searchFocused, {
+    onMove: (delta) => props.onMoveSelection(delta),
+    onEscape: () => props.onEscape(),
   });
 
   return (
@@ -72,6 +62,7 @@ export function PaletteHeader(props: PaletteHeaderProps) {
 
       <View class="flex-1 min-w-0">
         <Input
+          ref={(field: InputRef) => input.set(field)}
           testID="command-palette-input"
           value={props.query()}
           placeholder={props.placeholder()}

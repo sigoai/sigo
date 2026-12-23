@@ -212,8 +212,7 @@ export function DesktopShell(props: DesktopShellProps) {
       sidebarManualOverlayOpen.set(!sidebarManualOverlayOpen());
       return;
     }
-    const next = !sidebarUserCollapsed();
-    sidebarUserCollapsed.set(next);
+    sidebarUserCollapsed.set(!sidebarUserCollapsed());
     void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" })).catch(() => {
       // Non-fatal when local core is not connected (e.g., standalone shell fixtures).
     });
@@ -384,6 +383,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
+                  onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceApprovals={homeStore.deviceCount}
                   {...(props.sidebarInbox ? { inbox: () => homeStore.inbox() } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}

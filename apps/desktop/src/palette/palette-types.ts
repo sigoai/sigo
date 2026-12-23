@@ -53,6 +53,10 @@ export const paletteResultRowSchema = z.object({
   targetId: z.string(),
   targetRoute: z.string(),
   inboxTarget: inboxTargetSchema.nullable(),
+  /** Pane that shows the terminal in the layout of its computer. */
+  paneId: z.string().nullable(),
+  /** What `Copy terminal ID` copies: with the Remote machine in front when it runs on one. */
+  copyId: z.string().nullable(),
   environmentId: z.string(),
   spaceId: z.string().nullable(),
   spaceName: z.string().nullable(),
@@ -88,11 +92,27 @@ export const paletteQueryResultSchema = z.object({
 
 export type PaletteQueryResultVm = z.infer<typeof paletteQueryResultSchema>;
 
+export type PaletteActionId =
+  | "item.open"
+  | "item.favorite"
+  | "command.run"
+  | "space.open"
+  | "space.new-tab"
+  | "space.rename"
+  | "space.open-in-finder"
+  | "space.copy-path"
+  | "space.new-worktree"
+  | "space.open-worktree"
+  | "terminal.open"
+  | "terminal.open-right"
+  | "terminal.rename"
+  | "terminal.copy-id"
+  | "terminal.close";
+
 export interface PaletteActionRowVm {
-  readonly id: string;
+  readonly id: PaletteActionId;
   readonly title: string;
   readonly kbd?: string;
-  readonly destructive?: boolean;
 }
 
 export type PaletteListEntry =

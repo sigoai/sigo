@@ -16,6 +16,7 @@ import {
 } from "sigo-native";
 
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
@@ -192,7 +193,7 @@ function runWorkbenchCommand(
       });
       return;
     case "copy-terminal-id":
-      void SigoLayout.dispatch(JSON.stringify({ type: "copyTerminalId" }));
+      copyTerminalId();
       return;
     case "font-increase":
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 1 }));

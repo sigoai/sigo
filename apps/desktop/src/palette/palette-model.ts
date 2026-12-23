@@ -44,7 +44,6 @@ import {
 } from "./palette-registry.ts";
 import {
   paletteQueryResultSchema,
-  type PaletteActionRowVm,
   type PaletteListEntry,
   type PaletteQueryResultVm,
   type PaletteResultGroupVm,
@@ -60,6 +59,8 @@ export {
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
+  LOCAL_CORE_ID,
+  LOCAL_ENVIRONMENT_ID,
   popScope,
   pushScope,
   QUICK_SWITCH_IDLE,
@@ -295,61 +296,4 @@ export function itemRefForPaletteRow(
     default:
       return null;
   }
-}
-
-/**
- * Returns the contextual Actions list for the selected palette row (`DeskPalette.dc.html` `actions`).
- */
-export function actionsForPaletteRow(
-  row: PaletteResultRowVm | undefined,
-  favorites: Favorites,
-): readonly PaletteActionRowVm[] {
-  if (!row) return [];
-  const ref = itemRefForPaletteRow(row);
-  const favorited = ref ? isItemFavorited(favorites, ref) : false;
-  const favLabel = favorited ? "Remove from Favorites" : "Add to Favorites";
-
-  if (row.itemKind === "space") {
-    return [
-      { id: "space.open", title: "Open", kbd: "↵" },
-      { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
-      { id: "space.new-tab", title: "New terminal here", kbd: "⌘T" },
-      { id: "space.rename", title: "Rename", kbd: "⌘R" },
-      { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
-      { id: "space.favorite", title: favLabel, kbd: "⇧⌘F" },
-      { id: "space.close", title: "Close Space", destructive: true },
-    ];
-  }
-  if (
-    row.itemKind === "terminal" ||
-    (row.itemKind === "inbox" && row.inboxTarget?.kind !== "botTask")
-  ) {
-    return [
-      { id: "terminal.open", title: "Open", kbd: "↵" },
-      { id: "terminal.open-right", title: "Open in right pane", kbd: "⌘↵" },
-      { id: "terminal.rename", title: "Rename", kbd: "⌘R" },
-      { id: "terminal.copy-id", title: "Copy terminal ID", kbd: "⌘." },
-      { id: "terminal.favorite", title: favLabel, kbd: "⇧⌘F" },
-      { id: "terminal.close", title: "Close pane (keep running)", kbd: "⌘W" },
-    ];
-  }
-  if (row.itemKind === "command") {
-    return [
-      { id: "command.run", title: "Run command", kbd: "↵" },
-      { id: "command.favorite", title: favLabel, kbd: "⇧⌘F" },
-    ];
-  }
-  return [
-    { id: "item.open", title: "Open", kbd: "↵" },
-    ...(ref ? [{ id: "item.favorite", title: favLabel, kbd: "⇧⌘F" }] : []),
-  ];
-}
-
-export function filterPaletteActions(
-  actions: readonly PaletteActionRowVm[],
-  query: string,
-): readonly PaletteActionRowVm[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return actions;
-  return actions.filter((action) => action.title.toLowerCase().includes(needle));
 }
