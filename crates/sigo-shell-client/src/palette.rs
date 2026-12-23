@@ -1094,10 +1094,6 @@ fn compute_hints(
                         left.push(String::from("↵ Run"));
                         left.push(String::from("⌘K Actions"));
                     }
-                    "space" => {
-                        left.push(String::from("↵ Open"));
-                        left.push(String::from("⌘K Actions"));
-                    }
                     "terminal" | "inbox" => {
                         left.push(String::from("↵ Open"));
                         let is_bot_task = matches!(row.inbox_target, Some(InboxTarget::BotTask(_)));
