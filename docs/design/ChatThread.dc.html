@@ -259,6 +259,17 @@ body{margin:0}
     </div>
   </div>
   </sc-if>
+  <!-- Action notice (decision 0168, SIGO-1219): a Chat action that did not happen says why here, as a quiet block in the pane; it stays until it is closed or a later action works -->
+  <sc-if value="{{hasActionNotice}}" hint-placeholder-val="{{ false }}">
+  <div role="alert" style="{{s.actionNotice}}">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3.2M8 11.6v.1"></path></svg>
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
+      <span style="font-size: 13px; line-height: 18px">{{actionNotice}}</span>
+      <button type="button" style="{{s.noticeAction}}">Open in terminal</button>
+    </div>
+    <button type="button" aria-label="Dismiss" style="width: 24px; height: 24px; flex: none; margin: -3px -4px 0 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+  </div>
+  </sc-if>
   <!-- Message input (decisions 0055, 0097, 0119): a one-row floating box (+, text, Send) with the agent's settings and usage in an unframed row under it. A question with long options sits inside the box, above the row (decision 0117) -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 6px; display: flex; flex-direction: column; gap: 6px">
@@ -298,7 +309,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"next":{"editor":"enum","options":["none","next","home"],"default":"none"},"status":{"editor":"enum","options":["open","sent","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"next":{"editor":"enum","options":["none","next","home"],"default":"none"},"status":{"editor":"enum","options":["open","sent","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"notice":{"editor":"enum","options":["none","stop","send","answer","setting"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -346,9 +357,17 @@ class Component extends DCLogic {
     // A finished turn (plan done) has no live row; its background work stays in the strip (decision 0121)
     // next: the question was just answered here. next = something else waits, home = nothing does; the agent works again
     const next = this.props.next ?? 'none';
-    const working = status === 'open' && plan !== 'done' && (activity !== 'none' || plan === 'open' || next !== 'none');
+    // notice: the last Chat action failed. The agent still works after a failed Stop; a failed answer leaves the question open
+    const notice = status === 'open' ? this.props.notice ?? 'none' : 'none';
+    const actionNotices = {
+      stop: 'Stop didn\'t take effect: the agent is still working.',
+      send: 'Could not confirm the message reached the terminal. Check it before sending again.',
+      answer: 'Could not confirm the answer reached the terminal. Check the terminal first.',
+      setting: 'The agent didn\'t take that setting.'
+    };
+    const working = status === 'open' && plan !== 'done' && (notice === 'stop' || activity !== 'none' || plan === 'open' || next !== 'none');
     // Waiting on a question: no live row then; the question sits in the composer (decision 0117)
-    const asking = status === 'open' && activity === 'none' && next === 'none' && (plan === 'none' || plan === 'folded');
+    const asking = status === 'open' && (notice === 'none' || notice === 'answer') && activity === 'none' && next === 'none' && (plan === 'none' || plan === 'folded');
     const askShort = asking && (this.props.requestMode ?? 'options') === 'options';
     // Background work (decision 0121): bare 16px marks for a subagent, a command and a monitor
     const icons = {
@@ -413,6 +432,7 @@ class Component extends DCLogic {
         style: 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (n.first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') })),
       // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
       placeholder: asking ? ((this.props.requestMode ?? 'options') === 'terminal' ? 'Answer in the terminal to continue' : 'Pick an option to continue') : 'Message Claude Code',
+      hasActionNotice: notice !== 'none', actionNotice: actionNotices[notice] ?? '',
       planOpen: status === 'open' && plan === 'open', planFolded: status === 'open' && plan === 'folded', planDone: status === 'open' && plan === 'done',
       planCount: doneCount + '/' + planTasks.length, tasks, mark,
       // Asking: the agent waits, so the folded row shows the task's ring and its plain text, not the spinner and activeForm
@@ -425,6 +445,8 @@ class Component extends DCLogic {
         actRow: 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
         strip: 'margin: 0 12px 8px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
         bgRow: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: left; color: var(--fg-muted);',
+        actionNotice: 'margin: ' + (askShort ? '8px' : '0') + ' 12px 0; padding: 10px 12px; display: flex; align-items: flex-start; gap: 8px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
+        noticeAction: 'height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500;',
         board: 'margin: 0 12px 8px; padding: 6px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
         boardHead: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         boardFolded: 'margin: 0 12px 8px; padding: 0 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',

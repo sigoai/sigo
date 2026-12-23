@@ -356,6 +356,19 @@
     {
       "board": "ChatThread",
       "state": {
+        "status": "open",
+        "notice": "none|stop|send|answer|setting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatNotice.tsx#ChatNotice"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
         "next": "none|next|home"
       },
       "platform": "desktop",

@@ -557,6 +557,44 @@ pub struct ConversationSnapshot {
     pub stats: ConversationStats,
 }
 
+const VIEW_ONLY_INPUT: &str = "This device can view this terminal but not type into it.";
+const NO_INPUT: &str = "This terminal can no longer take input.";
+const NOT_CONNECTED: &str = "Chat is not connected yet. Try again in a moment.";
+
+/// Why a Chat action did not happen: the typed reason and the copy Chat shows for it.
+///
+/// Built only from a reason, so the two never disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ActionFailure<R> {
+    reason: R,
+    message: &'static str,
+}
+
+impl<R: Copy> ActionFailure<R> {
+    /// The typed reason reported by the Host daemon or this client.
+    #[must_use]
+    pub const fn reason(&self) -> R {
+        self.reason
+    }
+}
+
+macro_rules! action_failure_from {
+    ($($reason:ty),+ $(,)?) => {
+        $(impl From<$reason> for ActionFailure<$reason> {
+            fn from(reason: $reason) -> Self {
+                Self { reason, message: reason.user_message() }
+            }
+        })+
+    };
+}
+
+action_failure_from!(
+    SendFailureKind,
+    AnswerFailureKind,
+    StopFailureKind,
+    ConfigFailureKind,
+);
+
 /// Typed reason why `SendMessage` failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -569,13 +607,32 @@ pub enum SendFailureKind {
     Unknown,
 }
 
+impl SendFailureKind {
+    /// User-facing explanation and next step, worded as `CHAT_SEND_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Blocked => "The agent is waiting on a request. Answer it first.",
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Unavailable => NO_INPUT,
+            Self::NotOpen => NOT_CONNECTED,
+            Self::HasDraft => {
+                "The terminal has unsent text. Replace it or open the terminal to keep it."
+            }
+            Self::Unknown => {
+                "Could not confirm the message reached the terminal. Check it before sending again."
+            }
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::send_message`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
 pub enum SendMessageOutcome {
     Sent,
     HasDraft { draft: Option<String> },
-    Failed { reason: SendFailureKind },
+    Failed(ActionFailure<SendFailureKind>),
 }
 
 /// Typed reason why `AnswerQuestion` failed.
@@ -589,22 +646,66 @@ pub enum AnswerFailureKind {
     Unknown,
 }
 
+impl AnswerFailureKind {
+    /// User-facing explanation and next step, worded as `CHAT_ANSWER_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Stale => "The question is no longer open. Check the terminal.",
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Unavailable => NO_INPUT,
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Unknown => {
+                "Could not confirm the answer reached the terminal. Check the terminal first."
+            }
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::answer_permission`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnswerPermissionOutcome {
-    pub ok: bool,
-    pub via: PermissionSource,
-    pub status: String,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum AnswerPermissionOutcome {
+    Answered { via: PermissionSource },
+    Failed(ActionFailure<AnswerFailureKind>),
+}
+
+/// Typed reason why `StopTurn` did not end the agent's turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopFailureKind {
+    NotStopped,
+    Forbidden,
+    Unavailable,
+    NotOpen,
+    Unknown,
+}
+
+impl StopFailureKind {
+    /// User-facing explanation and next step, worded as `CHAT_STOP_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::NotStopped => "Stop didn't take effect: the agent is still working.",
+            Self::Forbidden => "This device can view this terminal but not stop it.",
+            Self::Unavailable => "This agent can't be stopped from Chat yet.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Unknown => "Could not confirm the agent stopped. Check the terminal.",
+        }
+    }
 }
 
 /// Outcome of `ConversationSession::stop_turn`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StopTurnOutcome {
-    pub ok: bool,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum StopTurnOutcome {
+    Stopped {
+        /// The user's message, when the agent put it back into its input because Stop came before
+        /// the answer (decision 0119 section 8). The composer takes it back.
+        #[serde(rename = "handedBack")]
+        handed_back: Option<String>,
+    },
+    Failed(ActionFailure<StopFailureKind>),
 }
 
 /// Typed reason why `SetConfig` failed.
@@ -618,12 +719,28 @@ pub enum ConfigFailureKind {
     Unknown,
 }
 
+impl ConfigFailureKind {
+    /// User-facing explanation and next step, worded as `CHAT_CONFIG_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Forbidden => {
+                "This device can view this terminal but not change the agent's settings."
+            }
+            Self::Unavailable => "This agent's settings can't be changed from Chat.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Failed => "The agent didn't take that setting.",
+            Self::Unknown => "Could not confirm the setting changed. Check the terminal.",
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::set_config`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetConfigOutcome {
-    pub ok: bool,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SetConfigOutcome {
+    Set,
+    Failed(ActionFailure<ConfigFailureKind>),
 }
 
 /// Outcome of `ConversationSession::load_older`.
@@ -844,7 +961,7 @@ pub enum ConversationChannelEvent {
     },
     StopFailed {
         seq: u64,
-        reason: String,
+        reason: StopFailureKind,
     },
     ConfigSet {
         seq: u64,
@@ -927,15 +1044,14 @@ pub enum InboxReplyStatus {
 }
 
 impl InboxReplyStatus {
+    /// Why an answer did not go in, or `None` when it did.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub const fn failure(self) -> Option<AnswerFailureKind> {
         match self {
-            Self::Sent => "Sent",
-            Self::Handled => "Handled",
-            Self::Superseded => "Superseded",
-            Self::Unverifiable => "Unverifiable",
-            Self::TerminalUnavailable => "TerminalUnavailable",
-            Self::Unknown => "Unknown",
+            Self::Sent => None,
+            Self::Handled | Self::Superseded => Some(AnswerFailureKind::Stale),
+            Self::TerminalUnavailable => Some(AnswerFailureKind::Unavailable),
+            Self::Unverifiable | Self::Unknown => Some(AnswerFailureKind::Unknown),
         }
     }
 }

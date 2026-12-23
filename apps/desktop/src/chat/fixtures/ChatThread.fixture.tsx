@@ -52,13 +52,26 @@ export const FIXTURE_STATES = [
   { status: "open", activity: "agents", plan: "none" },
   { status: "open", activity: "collapsed", plan: "none" },
   { status: "open", activity: "agents", plan: "done" },
+  { status: "open", notice: "none" },
+  { status: "open", notice: "stop" },
+  { status: "open", notice: "send" },
+  { status: "open", notice: "answer" },
+  { status: "open", notice: "setting" },
 ] as const;
+
+const NOTICES: Readonly<Record<string, string>> = {
+  stop: "Stop didn't take effect: the agent is still working.",
+  send: "Could not confirm the message reached the terminal. Check it before sending again.",
+  answer: "Could not confirm the answer reached the terminal. Check the terminal first.",
+  setting: "The agent didn't take that setting.",
+};
 
 interface ThreadState {
   readonly status: string;
   readonly requestMode: string;
   readonly activity: string;
   readonly plan: string;
+  readonly notice: string;
   readonly loadingOlder: boolean;
   readonly jumpToLatest: boolean;
 }
@@ -72,6 +85,7 @@ async function readState(): Promise<ThreadState> {
         requestMode: "options",
         activity: "none",
         plan: "none",
+        notice: "none",
         loadingOlder: false,
         jumpToLatest: false,
       };
@@ -82,6 +96,7 @@ async function readState(): Promise<ThreadState> {
       requestMode: typeof p.requestMode === "string" ? p.requestMode : "options",
       activity: typeof p.activity === "string" ? p.activity : "none",
       plan: typeof p.plan === "string" ? p.plan : "none",
+      notice: typeof p.notice === "string" ? p.notice : "none",
       loadingOlder: p.loadingOlder === true || p.loadingOlder === "true",
       jumpToLatest: p.jumpToLatest === true || p.jumpToLatest === "true",
     };
@@ -92,6 +107,7 @@ async function readState(): Promise<ThreadState> {
       requestMode: "options",
       activity: "none",
       plan: "none",
+      notice: "none",
       loadingOlder: false,
       jumpToLatest: false,
     };
@@ -104,6 +120,9 @@ const normalizedStatus =
 
 const isOpen = normalizedStatus === "connected";
 const isSent = normalizedStatus === "sent";
+const noticeMessage = NOTICES[st.notice];
+// The agent still works after a failed Stop.
+const isRunning = st.activity !== "none" || st.notice === "stop";
 
 const snapshot: ConversationSnapshotVm = {
   version: 1,
@@ -153,7 +172,11 @@ const snapshot: ConversationSnapshotVm = {
         ]
       : [],
   activePermission:
-    isOpen && st.plan !== "open" && st.plan !== "done" && st.activity === "none"
+    isOpen &&
+    st.plan !== "open" &&
+    st.plan !== "done" &&
+    st.activity === "none" &&
+    ["none", "answer"].includes(st.notice)
       ? {
           entryId: "req-1",
           source: "inbox",
@@ -263,11 +286,11 @@ const snapshot: ConversationSnapshotVm = {
         : [],
   liveActivity: isSent
     ? { step: "Thinking", elapsedLabel: "0s", agentCount: 0, calls: [] }
-    : st.activity === "agents" || st.activity === "collapsed"
+    : isRunning
       ? {
           step: "Reading chat-thread.tsx",
           elapsedLabel: "1m 02s",
-          agentCount: st.activity === "agents" ? 2 : 4,
+          agentCount: st.activity === "agents" ? 2 : st.activity === "collapsed" ? 4 : 0,
           calls: [
             { id: "c1", verb: "Read", what: "apps/desktop/src/chat/ChatPane.tsx" },
             { id: "c2", verb: "Started", what: "Explore · Audit transcripts", background: true },
@@ -317,7 +340,7 @@ const snapshot: ConversationSnapshotVm = {
     normalizedStatus === "error"
       ? "ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'"
       : null,
-  streaming: isSent || st.activity !== "none",
+  streaming: isSent || isRunning,
   hasOlder: st.loadingOlder,
   loadingOlder: st.loadingOlder,
   reopenCount: 0,
@@ -346,6 +369,12 @@ mount(() => (
         fixtureSnapshot={snapSignal}
         initialJumpToLatest={st.jumpToLatest}
         initialLiveExpanded={st.activity === "agents"}
+        {...(noticeMessage !== undefined && {
+          initialNotice: {
+            message: noticeMessage,
+            action: { label: "Open in terminal", onPress: () => {} },
+          },
+        })}
       />
     </View>
   </Window>

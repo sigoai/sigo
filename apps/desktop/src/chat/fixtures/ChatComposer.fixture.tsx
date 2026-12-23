@@ -173,6 +173,7 @@ mount(() => (
         draft={draft}
         draftConflict={() => null}
         needsTerminalMessage={() => null}
+        notice={() => null}
         activePermission={() => null}
         activePlan={() => []}
         configOptions={() => configOptions}
@@ -184,6 +185,7 @@ mount(() => (
         onDraftChange={(val) => draft.set(val)}
         onSend={() => {}}
         onDismissDraftConflict={() => {}}
+        onDismissNotice={() => {}}
         onStop={() => {}}
         onAnswerPermission={() => {}}
         onSelectConfig={() => {}}
