@@ -6,6 +6,7 @@ import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   desktopCommandTitle,
+  NATIVE_DESKTOP_COMMAND_IDS,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
 } from "./desktop-command-routing.ts";
@@ -46,9 +47,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   const menuItems = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: true,
-    hasFocusedPane: true,
-    hasFocusedTerminal: true,
+    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   });
@@ -62,9 +61,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   const disabledMenu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: false,
-    hasFocusedPane: false,
-    hasFocusedTerminal: false,
+    layout: makeFixtureLayoutSnapshot("dark", false, false, false),
     activeSpaceId: "",
     menuGeneration: 2,
   });
@@ -82,9 +79,7 @@ test("native View menu Scratch item follows open state, availability, and hidden
   const base = {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: true,
-    hasFocusedPane: true,
-    hasFocusedTerminal: true,
+    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   };
@@ -159,9 +154,7 @@ test("a Command without an implementation is not shown and does not hold its key
   const menu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: true,
-    hasFocusedPane: true,
-    hasFocusedTerminal: true,
+    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   }).map(({ id }) => id);
@@ -275,4 +268,38 @@ test("the default font chords zoom visible Web content", () => {
   expect(zoomOf("toggle-sidebar")).toEqual([undefined]);
   // A binding that also fires in a focused terminal keeps its own command.
   expect(pageZoomForBinding({ keystroke: "cmd+0", when: "always" })).toBe(undefined);
+});
+
+test("the menu bar and the palette agree on which Commands can run", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const enabled = (layout: LayoutShellSnapshot, scratchFocused = false) =>
+    buildDesktopMenuItems(effective, {
+      sidebarCollapsed: false,
+      paletteOpen: false,
+      layout,
+      scratchFocused,
+      activeSpaceId: layout.activeSpaceId,
+      menuGeneration: 1,
+    })
+      .filter((item) => item.enabled)
+      .map((item) => item.id);
+
+  const single = makeFixtureLayoutSnapshot("dark", false, false, true);
+  const none = makeFixtureLayoutSnapshot("dark", false, false, false);
+  for (const layout of [single, none]) {
+    expect(enabled(layout)).toEqual(
+      buildRustCommandInputs(layout, effective, false)
+        .filter((command) => command.unavailableReason === null)
+        .map((command) => command.targetId)
+        .filter((id) => NATIVE_DESKTOP_COMMAND_IDS.some((action) => action === id)),
+    );
+  }
+  expect(enabled(single)).not.toContain("resize-split");
+  expect(enabled(single)).toContain("split-right");
+  expect(enabled(none)).not.toContain("terminal-search");
+  // The search and the zoom act on what covers the panes.
+  const peeking = { ...none, peek: { ...none.peek, open: true } };
+  expect(enabled(peeking)).toContain("terminal-search");
+  expect(enabled(single)).not.toContain("toggle-pane-zoom");
+  expect(enabled(single, true)).toContain("toggle-pane-zoom");
 });

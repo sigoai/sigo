@@ -20,10 +20,14 @@ import {
   type ShortcutTrigger,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
-import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+import type { LayoutShellSnapshot, NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
-import { desktopCommandTitle, NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
+import {
+  desktopCommandTitle,
+  desktopCommandUnavailableReason,
+  NATIVE_DESKTOP_COMMAND_IDS,
+} from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   host: "desktop",
@@ -379,9 +383,9 @@ export function buildTerminalPassKeystrokes(
 export interface DesktopMenuContext {
   readonly sidebarCollapsed: boolean;
   readonly paletteOpen: boolean;
-  readonly hasActiveSpace: boolean;
-  readonly hasFocusedPane: boolean;
-  readonly hasFocusedTerminal: boolean;
+  readonly layout: LayoutShellSnapshot | undefined;
+  /** Scratch has the keyboard, so the pane zoom acts on it. */
+  readonly scratchFocused?: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
   readonly scratch?: ScratchMenuState;
@@ -420,10 +424,8 @@ export function buildDesktopMenuItems(
       action === "keyboard-settings";
     const enabled =
       (!context.paletteOpen || paletteEntry) &&
-      (action !== "new-terminal" || context.hasActiveSpace) &&
-      (action !== "new-tab" || context.hasActiveSpace) &&
-      (action !== "close-pane" || context.hasFocusedPane) &&
-      (!action.startsWith("split-") || context.hasFocusedTerminal) &&
+      (desktopCommandUnavailableReason(action, context.layout) === null ||
+        (action === "toggle-pane-zoom" && context.scratchFocused === true)) &&
       (!scratchToggle || scratch.open || scratch.canOpen);
     const statusDot =
       scratchToggle &&
