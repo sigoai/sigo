@@ -35,6 +35,8 @@ export interface FilesRailSliceVm {
   readonly open: boolean;
   readonly activeTab: string;
   readonly environmentId: string;
+  /** A Remote machine shares the Environment of its computer and differs by its core. */
+  readonly coreId: string;
   readonly spaceId: string;
   readonly rootHandle: string;
   readonly rootName: string;
@@ -61,6 +63,8 @@ export interface FilePeekSliceVm {
   readonly open: boolean;
   readonly source: string;
   readonly environmentId: string;
+  /** A Remote machine shares the Environment of its computer and differs by its core. */
+  readonly coreId: string;
   readonly rootHandle: string;
   readonly path: string;
   readonly resolvedPath: string;
@@ -109,8 +113,15 @@ export interface SigoFilesModule {
   retryFilePeek(): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;
+  /**
+   * The two below put one line into the focused terminal, without Enter, when it is on the given
+   * computer. They return a `TerminalInsertError` code, or `null` once it was sent.
+   */
+  insertIntoFocusedTerminal(environmentId: string, coreId: string, text: string): string | null;
+  /** Escapes the absolute `path` for the shell. */
+  insertPathIntoFocusedTerminal(environmentId: string, coreId: string, path: string): string | null;
   /** The three below resolve to a `LocalFileError` code, or `null` once macOS took the path. */
-  openFilePeekExternally(): Promise<string | null>;
+  openExternally(path: string): Promise<string | null>;
   revealInFinder(path: string): Promise<string | null>;
   openInFinder(path: string): Promise<string | null>;
   /**

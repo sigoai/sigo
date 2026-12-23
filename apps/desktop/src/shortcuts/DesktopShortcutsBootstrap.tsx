@@ -186,6 +186,11 @@ function runWorkbenchCommand(
     case "focus-pane-down":
       void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "down" }));
       return;
+    case "insert-file":
+      void SigoLayout.dispatch(JSON.stringify({ type: "insertFile" })).catch(() => {
+        // The native side already says why in the layout notice.
+      });
+      return;
     case "copy-terminal-id":
       void SigoLayout.dispatch(JSON.stringify({ type: "copyTerminalId" }));
       return;

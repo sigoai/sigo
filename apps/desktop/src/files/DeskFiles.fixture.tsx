@@ -60,6 +60,7 @@ mount(() => (
       >
         <FilesRail
           slice={railSlice}
+          insertTarget={() => "SIGO-13 wrap-up"}
           onRetry={() => railSlice.set(makeFixtureFilesRailSlice("ready"))}
           onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
           onSelectPath={(path) => railSlice.set({ ...railSlice(), selectedPath: path })}
