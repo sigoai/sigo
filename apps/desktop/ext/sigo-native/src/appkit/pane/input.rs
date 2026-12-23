@@ -322,8 +322,8 @@ impl SigoPaneInputView {
     ) -> nsh_platform_macos::objc2_foundation::NSPoint {
         let cell = self.cell_metrics();
         nsh_platform_macos::objc2_foundation::NSPoint::new(
-            f64::from(cell.padding + (f32::from(col) + 0.5) * cell.width),
-            f64::from(cell.padding + (f32::from(row) + 0.5) * cell.height),
+            f64::from(f32::from(cell.padding.x) + (f32::from(col) + 0.5) * cell.width),
+            f64::from(f32::from(cell.padding.top) + (f32::from(row) + 0.5) * cell.height),
         )
     }
 
