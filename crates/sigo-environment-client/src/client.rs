@@ -175,6 +175,7 @@ impl EnvironmentClient {
         let initial_result = client.attempt_connect_once().await;
         initial_result?;
         client.spawn_reconnect_supervisor();
+        client.spawn_core_health_timer();
         Ok(client)
     }
 
@@ -210,6 +211,7 @@ impl EnvironmentClient {
         });
         let client = Self { inner };
         client.spawn_reconnect_supervisor();
+        client.spawn_core_health_timer();
         client.inner.wakeup.notify_one();
         client
     }
@@ -726,6 +728,36 @@ impl EnvironmentClient {
         self.inner.tracker.wait().await;
     }
 
+    /// Advances `Grace -> Reconnecting -> Warning` on time. The Host daemon reports a lost core
+    /// once, so without this the core-lost card would never appear.
+    fn spawn_core_health_timer(&self) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        drop(self.inner.tracker.spawn(async move {
+            let mut health = client.subscribe_core_health().await;
+            loop {
+                let due = health.borrow_and_update().next_tick_at;
+                let tick = async {
+                    match due {
+                        Some(at) => {
+                            tokio::time::sleep(duration_until(at, client.inner.clock.now())).await;
+                        }
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = health.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
+                    () = tick => client.apply_core_health_event(CoreHealthEvent::Tick).await,
+                }
+            }
+        }));
+    }
+
     fn spawn_reconnect_supervisor(&self) {
         let client = self.clone();
         let shutdown = self.inner.shutdown.clone();
@@ -904,6 +936,7 @@ fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64};
 
+    use sigo_environment_machine::{BackoffConfig, CoreDisconnectCause, CoreHealthConfig};
     use sigo_types::time::FakeClock;
 
     use super::*;
@@ -1269,6 +1302,58 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_lost_core_reaches_the_warning_without_further_events() {
+        let connector = Arc::new(FakeConnector::new());
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo"),
+            },
+            connector,
+            Arc::new(SystemClock),
+            EnvironmentClientOptions {
+                core_health: CoreHealthConfig {
+                    grace_ms: 10,
+                    warning_ms: 60,
+                    backoff: BackoffConfig {
+                        initial_ms: 10,
+                        max_ms: 20,
+                        max_jitter_percent: 0,
+                    },
+                },
+                ..EnvironmentClientOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut health = client.subscribe_core_health().await;
+
+        // The Host daemon reports a lost core once and then stays silent while it reconnects.
+        client
+            .apply_core_health_event(CoreHealthEvent::CoreDisconnected {
+                cause: CoreDisconnectCause::CoreUnreachable,
+            })
+            .await;
+        assert_eq!(client.core_health_snapshot().await.phase, "grace");
+
+        for phase in ["reconnecting", "warning"] {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                health.wait_for(|snap| snap.phase == phase),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+
+        client
+            .apply_core_health_event(CoreHealthEvent::CoreReachable)
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(client.core_health_snapshot().await.phase, "connected");
+        client.shutdown().await;
     }
 
     #[tokio::test(start_paused = true)]
