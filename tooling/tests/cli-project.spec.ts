@@ -158,7 +158,7 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
   }
 });
 
-test("compiled CLI upgrades Project history, replays offline writes, and keeps Guests read only", async () => {
+test("compiled CLI replays offline writes, rebuilds an older replica, and keeps Guests read only", async () => {
   const root = mkdtempSync("/tmp/sigo-project-replica-");
   const { service } = await startLocalService({
     webOrigin: "https://web.example.test",
@@ -253,18 +253,6 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
       ];
       await daemon?.stop();
       daemon = undefined;
-      {
-        using db = new DatabaseSync(replicaPath);
-        // Recreate the previous replica schema and its cached cursor without the new collection.
-        db.exec(`
-          DELETE FROM replica_entities WHERE collection = 'project_events';
-          ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
-          ALTER TABLE replica_outbox DROP COLUMN archived;
-          DROP TABLE IF EXISTS replica_snapshot_staging;
-          DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
-        `);
-      }
-      expect(hasOriginalProjectEvent()).toBe(false);
     });
 
     if (!pending) throw new Error("Expected a persisted Project mutation.");
@@ -284,7 +272,6 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
     daemon = runHostDaemon(env, 15_000);
     await daemon.origin;
     await expect.poll(() => call(env, "view", projectId).code).toBe(0);
-    await expect.poll(hasOriginalProjectEvent).toBe(true);
     await expect
       .poll(() => call(live, "view", "Offline Project").stdout, { timeout: 15_000 })
       .toContain('"status":"paused"');
@@ -340,6 +327,51 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
       const response = await mutate(type, { id: projectId }, mutationId);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ json: { deduplicated: true } });
+    }
+
+    // A replica from before contract versions, with a change that never reached the Service (ADR-0090).
+    await service.restart(async () => {
+      const queued = call(env, "edit", projectId, "--summary", "Queued before the update");
+      expect(queued.code, queued.output).toBe(0);
+      expect(JSON.parse(queued.stdout)).toMatchObject({ queued: true });
+      await daemon?.stop();
+      daemon = undefined;
+      using db = new DatabaseSync(replicaPath);
+      db.exec(`
+        DELETE FROM replica_entities WHERE collection = 'project_events';
+        ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+        ALTER TABLE replica_outbox DROP COLUMN archived;
+        ALTER TABLE replica_outbox DROP COLUMN contract_version;
+        DROP TABLE replica_snapshot_staging;
+        DROP TABLE replica_contract;
+        DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
+      `);
+    });
+    expect(hasOriginalProjectEvent()).toBe(false);
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+    await expect.poll(() => call(env, "view", projectId).code).toBe(0);
+    await expect.poll(hasOriginalProjectEvent).toBe(true);
+    for (const state of [env, live]) {
+      expect(JSON.parse(call(state, "view", projectId).stdout)).toMatchObject({
+        project: { summary: "Changed by another client", status: "paused" },
+      });
+    }
+    {
+      using db = new DatabaseSync(replicaPath, { readOnly: true });
+      expect(
+        db
+          .prepare(
+            "SELECT mutation, error_code, archived FROM replica_outbox WHERE error_code IS NOT NULL",
+          )
+          .all(),
+      ).toEqual([
+        {
+          mutation: expect.stringContaining("Queued before the update"),
+          error_code: "sync_contract_mismatch",
+          archived: 1,
+        },
+      ]);
     }
 
     const member = await createTestAccount(await service.d1(), { name: "Project lead" });
