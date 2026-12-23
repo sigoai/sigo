@@ -117,7 +117,7 @@ export function Dialog(props: DialogProps) {
   const opened = computed<boolean>((previous) => previous === true || props.open !== false);
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "question"];
-    const surface = props.size === "palette" ? "bg-surface-modal" : "bg-surface-float shadow-xl";
+    const surface = props.size === "palette" ? "bg-surface-modal" : "bg-surface-popover shadow-xl";
     const base = `m-auto max-w-[92%] ${surface} border-[0.5px] border-line rounded-(--radius-panel) corner-squircle ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
