@@ -573,6 +573,14 @@ impl SigoShell {
     }
 
     /// Asks for files or folders and returns their paths, empty when the person cancels.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits the AppKit open panel on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn choose_paths() -> Vec<String> {
         #[cfg(target_os = "macos")]
         {

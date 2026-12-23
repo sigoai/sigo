@@ -8,7 +8,7 @@ const POLL_MS = 2_000;
  * shortcut: asks the Host every 2 seconds, subscribe when it publishes these requests.
  */
 export function watchDeviceApprovals(
-  load: (() => Promise<InboxDeviceApproval[]>) | undefined,
+  load: (() => Promise<readonly InboxDeviceApproval[]>) | undefined,
 ): Accessor<readonly InboxDeviceApproval[]> {
   const requests = signal<readonly InboxDeviceApproval[]>([]);
   if (!load) return requests;

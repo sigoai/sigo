@@ -13,12 +13,12 @@ import type {
   SigoWindowModule,
 } from "./sigo-native/platform.d.ts";
 import type { SigoProjectionModule } from "./sigo-native/projection.d.ts";
+import type { SigoScratchModule } from "./sigo-native/scratch.d.ts";
 import type { SigoWebSurfaceModule } from "./sigo-native/web-surface.d.ts";
 import type {
   SigoChatModule,
   SigoInboxModule,
   SigoLayoutModule,
-  SigoScratchModule,
   SigoShellModule,
 } from "./sigo-native/workbench.d.ts";
 
@@ -27,6 +27,7 @@ export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/owner-devices.d.ts";
 export type * from "./sigo-native/platform.d.ts";
 export type * from "./sigo-native/projection.d.ts";
+export type * from "./sigo-native/scratch.d.ts";
 export type * from "./sigo-native/web-surface.d.ts";
 export type * from "./sigo-native/workbench.d.ts";
 

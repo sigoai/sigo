@@ -81,7 +81,7 @@ export interface DesktopShellProps {
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
   /** Asks for the devices that wait for approval on this computer. */
-  readonly loadDeviceApprovals?: () => Promise<InboxDeviceApproval[]>;
+  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
   /** Replaces native calls of Home in tests and fixtures. */
   readonly homeActions?: Partial<HomeActions>;
   readonly slots?: DeskShellSlots;
