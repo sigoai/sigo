@@ -12,6 +12,7 @@ import {
 } from "nsh";
 import type { AgentAvailabilityVm, SidebarSpacesSliceVm } from "sigo-native";
 
+import { spaceRefKey } from "../shell/space-ref.ts";
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { currentTimeMs, formatRelativeTime } from "../sidebar/spaces-model.ts";
 import { CapsuleButton, Scroll, toast } from "../ui/index.ts";
@@ -19,7 +20,7 @@ import { type AgentPreset, installedAgents } from "./agent-presets.ts";
 import type { HomeActions } from "./home-actions.ts";
 import { type HomeAnswer, type HomeCard, homeTitle } from "./home-stack.ts";
 import type { HomeStore } from "./home-store.ts";
-import { resolveHomeTarget } from "./home-targets.ts";
+import { isActiveSpace, resolveHomeTarget } from "./home-targets.ts";
 import { HomeCardView } from "./HomeCardView.tsx";
 import { HomeMessageField } from "./HomeMessageField.tsx";
 import { HomeTrays } from "./HomeTrays.tsx";
@@ -27,14 +28,14 @@ import { HomeTrays } from "./HomeTrays.tsx";
 /** What the person was writing. Lives as long as the window, so leaving Home keeps it. */
 export interface HomeDraft {
   readonly text: Signal<string>;
-  readonly spaceId: Signal<string>;
+  readonly spaceKey: Signal<string>;
   readonly preset: Signal<string>;
   /** `⌘N` was pressed: the person came to hand something off (decision 0174). */
   readonly toField: Signal<boolean>;
 }
 
 export function createHomeDraft(): HomeDraft {
-  return { text: signal(""), spaceId: signal(""), preset: signal(""), toField: signal(false) };
+  return { text: signal(""), spaceKey: signal(""), preset: signal(""), toField: signal(false) };
 }
 
 export interface HomePageProps {
@@ -70,8 +71,11 @@ export function HomePage(props: HomePageProps) {
 
   const cards = store.cards;
   const front = computed(() => cards()[0]);
-  const target = computed(() => resolveHomeTarget(props.spaces(), draft.spaceId()));
-  const isElsewhere = () => target()?.space.spaceId !== props.spaces()?.activeSpaceId;
+  const target = computed(() => resolveHomeTarget(props.spaces(), draft.spaceKey()));
+  const isElsewhere = () => {
+    const where = target();
+    return !where || !isActiveSpace(props.spaces(), where.space);
+  };
   const agents = computed(() =>
     // What is installed is known for the computer in front only.
     installedAgents(
@@ -135,7 +139,7 @@ export function HomePage(props: HomePageProps) {
     const text = draft.text().trim();
     starting.set(true);
     void actions
-      .start({ agent: who, spaceId: where.space.spaceId, elsewhere: isElsewhere(), text })
+      .start({ agent: who, space: where.space, elsewhere: isElsewhere(), text })
       .then(
         () => draft.text.set(""),
         () =>
@@ -189,7 +193,7 @@ export function HomePage(props: HomePageProps) {
           onText={(text) => draft.text.set(text)}
           spaces={props.spaces}
           target={target}
-          onTarget={(spaceId) => draft.spaceId.set(spaceId)}
+          onTarget={(space) => draft.spaceKey.set(spaceRefKey(space))}
           agents={agents}
           agent={agent}
           onAgent={(next) => draft.preset.set(next.preset)}
@@ -202,8 +206,8 @@ export function HomePage(props: HomePageProps) {
         <HomeTrays
           spaces={props.spaces}
           inbox={store.inbox}
-          targetSpaceId={() => target()?.space.spaceId ?? ""}
-          onTarget={(spaceId) => draft.spaceId.set(spaceId)}
+          target={target}
+          onTarget={(space) => draft.spaceKey.set(spaceRefKey(space))}
           onOpen={(entry) => actions.openTarget(entry.target)}
           nowMs={now}
         />

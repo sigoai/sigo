@@ -56,6 +56,10 @@ body{margin:0}
         <input id="files-filter" type="text" value="{{filterQuery}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; outline: none">
         <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{filterCount}}</span>
       </div>
+      <sc-if value="{{truncated}}" hint-placeholder-val="{{ false }}">
+      <!-- The count is every match; the list stops at the first 2,000, so it says so -->
+      <div role="status" style="flex: none; padding: 0 12px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Showing the first 2,000</div>
+      </sc-if>
     </sc-if>
 
     <!-- The folder could not be read: what failed, the next step and Try again stand where the list would be -->
@@ -97,10 +101,10 @@ body{margin:0}
 
     <!-- Changes: what differs from the last commit, as one flat list (the list of the Changes view, decision 0038): name over its folder, line counts flush right. Selecting a row opens its diff in the peek. -->
     <sc-if value="{{changedOn}}" hint-placeholder-val="{{ false }}">
-    <sc-if value="{{clean}}" hint-placeholder-val="{{ false }}">
-    <div style="padding: 24px 12px; display: flex; flex-direction: column; gap: 2px; line-height: 20px">
-      <span style="font-weight: 600">Nothing has changed</span>
-      <span style="color: var(--fg-muted)">What you or an agent changes in sigo is listed here until it is committed.</span>
+    <sc-if value="{{noChanges}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="padding: 24px 12px; display: flex; flex-direction: column; gap: 2px; line-height: 20px">
+      <span style="font-weight: 600">{{noChanges.title}}</span>
+      <span style="color: var(--fg-muted)">{{noChanges.detail}}</span>
     </div>
     </sc-if>
     <sc-if value="{{hasChanges}}" hint-placeholder-val="{{ true }}">
@@ -169,14 +173,20 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","clean","filter","loading","drag","menu","offline","error"],"default":"ready"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","clean","nogit","filter","truncated","loading","drag","menu","offline","error"],"default":"ready"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Files rail (decision 0081). files: ready = tree with Git marks / changed = what differs from the last commit / clean = nothing differs / filter = filter field open /
+    // Files rail (decision 0081). files: ready = tree with Git marks / changed = what differs from the last commit / clean = nothing differs / nogit = Changes of a folder outside Git / filter = filter field open /
+    // truncated = the filter matches more files than the list shows /
     // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = the kept folder of another computer that cannot be reached: the last known tree, files do not open /
     // error = the computer answered but the folder could not be read.
     // Data props for boards that reuse this one: rail (false hides the rail), selected (file name), focus, panes, grid, paneProps (passed to DeskShell).
-    const state = this.props.files ?? 'ready', clean = state === 'clean';
+    const state = this.props.files ?? 'ready';
+    const noChanges = {
+      clean: { title: 'No working-tree changes', detail: 'What you or an agent changes in sigo is listed here until it is committed.' },
+      nogit: { title: 'Not a Git repository', detail: 'Changes are compared with the last commit, and this folder has none.' }
+    }[state] ?? null;
+    const clean = noChanges !== null, filtering = state === 'filter' || state === 'truncated';
     const isWindows = (this.props.titlebar ?? 'mac') === 'windows';
     const theme = this.props.theme ?? 'dark';
     const railOpen = this.props.rail !== false;
@@ -240,17 +250,17 @@ class Component extends DCLogic {
       [0, 'migrations', 'dir', {}], [0, 'src', 'dir', { open: true }], [1, 'metrics', 'dir', { open: true }], [2, 'collect.rs', 'file', { mark: 'M' }], [2, 'export.rs', 'file', { mark: 'A' }],
       [1, 'routes', 'dir', {}], [1, 'main.rs', 'file', {}], [0, 'tests', 'dir', {}], [0, 'Cargo.lock', 'file', {}], [0, 'Cargo.toml', 'file', { mark: 'M' }], [0, 'README.md', 'file', {}]
     ];
-    const defs = failed ? [] : offline ? remote : state === 'changed' ? changed : state === 'filter' ? filtered : full;
+    const defs = failed ? [] : offline ? remote : state === 'changed' ? changed : filtering ? filtered : full;
 
     const markLabels = { M: 'Modified', A: 'Added', D: 'Deleted' };
     const rows = defs.map(([depth, name, kind, f]) => {
-      const isSel = kind === 'file' && name === selected && state !== 'filter';
-      const isFilterSel = state === 'filter' && name === 'pane-frame.tsx';
+      const isSel = kind === 'file' && name === selected && !filtering;
+      const isFilterSel = filtering && name === 'pane-frame.tsx';
       const on = isSel || isFilterSel;
       const quiet = f.dim || offline;
       const nameColor = quiet ? 'var(--fg-subtle)' : f.mark === 'A' ? 'var(--fg-diff-added)' : f.mark === 'D' ? 'var(--fg-diff-removed)' : (kind === 'dir' && !on) ? 'var(--fg-muted)' : 'var(--fg)';
       let pre = name, hit = '', post = '';
-      if (state === 'filter' && kind === 'file') {
+      if (filtering && kind === 'file') {
         const i = name.toLowerCase().indexOf(filterQuery);
         if (i >= 0) { pre = name.slice(0, i); hit = name.slice(i, i + filterQuery.length); post = name.slice(i + filterQuery.length); }
       }
@@ -280,9 +290,9 @@ class Component extends DCLogic {
       focus: this.props.focus ?? 'claude',
       panes: this.props.panes ?? null, grid: this.props.grid ?? null,
       paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx. Nothing is sent until you press Return.' } } } : null),
-      root: failed ? { name: 'Files', detail: '' } : offline ? { name: 'service-api', detail: 'vps-tokyo' } : { name: 'sigo', detail: 'feat/sigo-13' }, kept: String(offline), offlineMachine: offline ? 'vps-tokyo' : null,
+      root: failed ? { name: 'Files', detail: '' } : offline ? { name: 'service-api', detail: 'vps-tokyo' } : state === 'nogit' ? { name: 'notes', detail: '' } : { name: 'sigo', detail: 'feat/sigo-13' }, kept: String(offline), offlineMachine: offline ? 'vps-tokyo' : null,
       rows,
-      filterOn: state === 'filter', filterQuery, filterCount: '4 files',
+      filterOn: filtering, truncated: state === 'truncated', filterQuery, filterCount: state === 'truncated' ? '5,312 files' : '4 files',
       changedOn: state === 'changed' || clean,
       hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.' },
       hasGhost: drag,
@@ -290,10 +300,10 @@ class Component extends DCLogic {
       menu: [['Preview', 'Space', true], ['Open as pane', '\u23ce'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '\u2325\u2318C'], null, ['Open in editor', ''], ['Show in Finder', '']].map((m) => m
         ? { isItem: true, isSep: false, label: m[0], note: m[1], noteColor: m[2] ? 'var(--fg-muted)' : 'var(--fg-subtle)', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[2] ? 'var(--fill-strong)' : 'transparent') + ';' }
         : { isItem: false, isSep: true, label: '', note: '', noteColor: '', style: '' }),
-      filterBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (state === 'filter' ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);'),
+      filterBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (filtering ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);'),
       filesTabOn: state !== 'changed' && !clean, treeOn: state !== 'changed' && !clean && !failed, failed,
       tabFiles: tab(state !== 'changed' && !clean), tabChanges: tab(state === 'changed' || clean),
-      clean, hasChanges: !clean, changeCount: clean || failed ? '' : '5',
+      noChanges, hasChanges: !clean, changeCount: clean || failed ? '' : '5',
       changeRows: clean ? [] : [
         ['workbench-layout.tsx', 'apps/web/src/features/workbench', 'M', '+18', '−4', writing],
         ['pane-drop.ts', 'apps/web/src/features/workbench', 'A', '+11', ''],

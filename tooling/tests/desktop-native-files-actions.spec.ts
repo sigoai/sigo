@@ -11,7 +11,8 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // From Files to a terminal or a pane (`DU-017`, SIGO-1196) on a real isolated core: a path, a line
 // reference or a picked file lands at the prompt of the focused terminal without Enter, and a file
-// opens as a pane of the shared layout.
+// opens as a pane of the shared layout. The keys of the Files list and File Peek (SIGO-1227) go
+// through the same window.
 
 const hc = process.env.SIGO_TEST_HC;
 const PANE = "terminal";
@@ -44,12 +45,14 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
   const temp = realpathSync(mkdtempSync("/tmp/sigo-fa-"));
   const repo = join(temp, "r");
   const file = join(repo, "a b.md");
+  const other = join(repo, "c.md");
   const picked = join(temp, "it's.txt");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let app: NativeDesktopSession | undefined;
   try {
-    mkdirSync(repo);
+    mkdirSync(join(repo, "docs"), { recursive: true });
     writeFileSync(file, "one\ntwo\nthree\nfour\nfive\n");
+    writeFileSync(other, "another file\n");
     writeFileSync(picked, "picked\n");
 
     const coreRoot = join(temp, "core");
@@ -77,23 +80,28 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
 
     /** Everything the terminal shows. A long line continues on the next row. */
     const screen = async () => (await client.paneGridText(PANE)).lines.join("").trimEnd();
-    const press = async (text: string, keyCode: number, modifier: "command" | "control") =>
+    /** Presses a key while `holder` has the keyboard: the terminal, or a view of the window. */
+    const press = async (
+      text: string,
+      keyCode: number,
+      { modifier, holder = PANE }: { modifier?: "command" | "control"; holder?: string } = {},
+    ) =>
       expect
         .poll(() =>
           client.call("test.window.keyDown", {
             windowPaneId: PANE,
-            expectedPaneId: PANE,
+            expectedPaneId: holder,
             text,
             keyCode,
-            [modifier]: true,
+            ...(modifier && { [modifier]: true }),
           }),
         )
-        .toEqual({ firstResponderPaneId: PANE });
+        .toEqual({ firstResponderPaneId: holder });
     /** Enter would print a second prompt, so the whole screen is the prompt and `typed`. */
     const expectPrompt = async (typed: string) =>
       expect.poll(screen, { timeout: 15_000 }).toBe(`${PROMPT}${typed}`.trimEnd());
     const clearPrompt = async () => {
-      await press("\u0015", 32, "control");
+      await press("\u0015", 32, { modifier: "control" });
       await expectPrompt("");
     };
     const screenshot = (name: string) =>
@@ -122,7 +130,8 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
       await clickView(client, "file-peek-line-2");
       await clickView(client, "file-peek-line-4");
       await expectViewVisible(client, "file-peek-selection-toolbar");
-      await press("\r", 36, "command");
+      // File Peek has the keyboard while it is open, and closing it gives the keyboard back.
+      await press("\r", 36, { modifier: "command", holder: "shell" });
       await expectPrompt("a b.md:2-4");
       await screenshot("selection.png");
       await clickView(client, "file-peek-close");
@@ -155,6 +164,37 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
       await expect.poll(async () => (await client.layoutSnapshot()).focusedPaneId).not.toBe(PANE);
       expect(await layoutFiles()).toEqual([file]);
       await screenshot("file-pane.png");
+    });
+
+    await test.step("Space opens File Peek, an arrow key changes its file, and Enter opens a pane", async () => {
+      const inList = { holder: "shell" };
+      // AppKit names an arrow key by its key code; the text only has to be one ASCII character.
+      const down = async () => press("d", 125, inList);
+      const up = async () => press("u", 126, inList);
+      const peeked = () => client.call("test.window.elementText", { testId: "file-peek-code" });
+      const expectPeek = (text: string) =>
+        expect
+          .poll(async () => JSON.stringify(await peeked()), { timeout: 15_000 })
+          .toContain(text);
+      const expectClosed = () => expect.poll(peeked).toEqual({ text: null });
+
+      // A click on a folder gives the keyboard to the list; the files follow it.
+      await clickView(client, "files-tree-row-docs");
+      await down();
+      await down();
+      await press(" ", 49, inList);
+      await expectPeek("another file");
+      await up();
+      await expectPeek("three");
+      await screenshot("peek-keyboard.png");
+      await press(" ", 49, inList);
+      await expectClosed();
+
+      await down();
+      await press("\r", 36, inList);
+      await expect.poll(layoutFiles, { timeout: 15_000 }).toContain(other);
+      expect(await layoutFiles()).toHaveLength(2);
+      await screenshot("enter-pane.png");
     });
   } finally {
     await cleanUp(

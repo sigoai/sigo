@@ -428,14 +428,16 @@ impl ShortcutsController {
     }
 
     /// Decides what a focused native terminal does with `keystroke` (canonical NSH order).
+    /// `search_open`: that terminal's search is open.
     #[must_use]
-    pub fn terminal_key_route(&self, keystroke: &str) -> TerminalKeyRoute {
+    pub fn terminal_key_route(&self, keystroke: &str, search_open: bool) -> TerminalKeyRoute {
         let guard = self
             .inner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         resolve_terminal_key(
             keystroke,
+            search_open,
             &guard.snapshot.registered_bindings,
             &guard.snapshot.terminal_pass_chords,
         )
@@ -1109,6 +1111,7 @@ impl ShortcutsController {
                 if !target_space.is_empty() {
                     let _ = layout
                         .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
                             space_id: target_space.clone(),
                         })
                         .await
@@ -1362,6 +1365,7 @@ impl ShortcutsController {
             if layout_snap.spaces.iter().any(|s| s.id == selected) {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                        target: None,
                         space_id: selected.clone(),
                     })
                     .await
@@ -1518,7 +1522,10 @@ impl ShortcutsController {
                     && next.active_space_id != created
                 {
                     next = layout
-                        .dispatch_intent_async(LayoutShellIntent::SelectSpace { space_id: created })
+                        .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
+                            space_id: created,
+                        })
                         .await
                         .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 }
@@ -1528,6 +1535,7 @@ impl ShortcutsController {
             "new-tab" => {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::CreateTab {
+                        target: None,
                         space_id: None,
                         command: None,
                         name: None,
@@ -1643,7 +1651,7 @@ impl ShortcutsController {
             }
             "copy-terminal-id" => {
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId)
+                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId { terminal_id: None })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)
@@ -1677,7 +1685,10 @@ impl ShortcutsController {
                     return Ok(false);
                 };
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::FocusTerminal { terminal_id })
+                    .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
+                        target: None,
+                        terminal_id,
+                    })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)

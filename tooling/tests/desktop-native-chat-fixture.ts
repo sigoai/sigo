@@ -20,9 +20,9 @@ with open(home + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
 def report(state):
     print('\x1b]7501;state=' + state + ':app=claude-code\x1b\\', end='', flush=True)
 
-def draw_prompt(draft=''):
+def draw_prompt(draft='', gap=' '):
     rule = '\u2500' * 48
-    print('\x1b[2J\x1b[H' + rule + '\n\u276f ' + draft + '\n' + rule, flush=True)
+    print('\x1b[2J\x1b[H' + rule + '\n\u276f' + gap + draft + '\n' + rule, flush=True)
 
 def strip_ansi_and_ctrl(raw):
     # Strip bracketed paste wrappers and line-clear control bytes sent by replace_draft.
@@ -105,6 +105,22 @@ try:
         elif line == 'r':
             report('idle')
             draw_prompt()
+        elif line == 'n':
+            # Ends a turn with a suggestion for the next message, which Claude Code sets off with a
+            # no-break space.
+            draw_prompt('run the tests', '\u00a0')
+            rec = {
+                'type': 'assistant',
+                'uuid': 'suggesting-turn',
+                'isSidechain': False,
+                'message': {
+                    'id': 'msg_suggesting_turn',
+                    'role': 'assistant',
+                    'content': [{'type': 'text', 'text': 'The build is fixed.'}],
+                },
+            }
+            with open(transcript, 'a') as f:
+                f.write(json.dumps(rec) + '\n')
         elif line == 'w':
             # Works from here on; the stop key only lands in buf, so Stop has no effect.
             report('working')

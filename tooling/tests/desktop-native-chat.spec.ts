@@ -26,6 +26,7 @@ import {
   viewModeResultSchema,
 } from "./desktop-native-chat-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { clickView } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Chat view E2E suite (SIGO-1069, DP-079, ADR-0086, ADR-0087).
@@ -190,6 +191,24 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         ],
       },
     });
+  }
+
+  /** What the Claude Code stand-in got as messages, from its own transcript. */
+  function messagesTypedTo(home: string): unknown[] {
+    const transcript = join(home, ".claude/projects/-work-app", `${FAKE_CLAUDE_SESSION_ID}.jsonl`);
+    return readFileSync(transcript, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) =>
+        z
+          .looseObject({
+            uuid: z.string().optional(),
+            message: z.looseObject({ content: z.unknown() }).optional(),
+          })
+          .parse(JSON.parse(line)),
+      )
+      .filter((entry) => entry.uuid?.startsWith("typed-"))
+      .map((entry) => entry.message?.content);
   }
 
   function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
@@ -825,21 +844,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       .toBe(null);
 
     // The agent's own transcript: the saved paths first, then the words.
-    const transcript = join(home, ".claude/projects/-work-app", `${FAKE_CLAUDE_SESSION_ID}.jsonl`);
-    const typedMessages = () =>
-      readFileSync(transcript, "utf8")
-        .trimEnd()
-        .split("\n")
-        .map((line) =>
-          z
-            .looseObject({
-              uuid: z.string().optional(),
-              message: z.looseObject({ content: z.unknown() }).optional(),
-            })
-            .parse(JSON.parse(line)),
-        )
-        .filter((entry) => entry.uuid?.startsWith("typed-"))
-        .map((entry) => entry.message?.content);
+    const typedMessages = () => messagesTypedTo(home);
     await expect.poll(() => typedMessages().length, { timeout: 20_000 }).toBe(1);
     const message = z.string().parse(typedMessages()[0]);
     const saved = /^'([^']+)' '([^']+)' compare these$/u.exec(message);
@@ -857,5 +862,50 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await expect
       .poll(() => labelOf(`chat-message-images-${row.id}`), { timeout: 10_000 })
       .toBe("Picture 1, Picture 2");
+  });
+
+  test("SIGO-1228: Tab in the empty message field takes the agent's suggestion, and Return sends it", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1228-");
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    core("keys", claude, "n", "enter");
+
+    /** Presses a key in the message field; it fails when the field does not have the keyboard. */
+    const pressInField = async (text: string, keyCode: number) =>
+      expect(
+        await client.call("test.window.keyDown", {
+          windowPaneId: "pane-claude",
+          expectedPaneId: "textInput",
+          text,
+          keyCode,
+          throughApplication: true,
+        }),
+      ).toEqual({ firstResponderPaneId: "textInput" });
+    // Until the suggestion shows, Tab moves the focus on, so Return does not reach the field.
+    await expect(async () => {
+      await clickView(client, "chat-composer-input");
+      await pressInField("\t", 48);
+      await pressInField("\r", 36);
+    }).toPass({ timeout: 60_000 });
+
+    await expect.poll(() => messagesTypedTo(home), { timeout: 20_000 }).toEqual(["run the tests"]);
   });
 });

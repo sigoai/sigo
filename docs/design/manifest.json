@@ -30,12 +30,6 @@
         },
         {
           "state": {},
-          "what": "New Space is off on every other computer, also when it is online.",
-          "reason": "Desktop cannot create a Space on another computer until SIGO-1214, so the row stays and says why.",
-          "ticket": "SIGO-1214"
-        },
-        {
-          "state": {},
           "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
           "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
           "ticket": "SIGO-1212"
@@ -49,9 +43,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/shortcuts.rs#ShortcutsController"
+        "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -61,6 +55,14 @@
           "what": "Native application menu surface",
           "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The row reads Install sigo command and follows About and the update item.",
+          "reason": "The board was redrawn after the ticket fixed the label and the position. docs/cli.md names the menu item with the same words.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -71,9 +73,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs#ComputerController"
+        "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -83,6 +85,14 @@
           "what": "Native result dialog surface",
           "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "installed|error"
+          },
+          "what": "Both results are a message box with one OK button. A taken name is reported, not replaced.",
+          "reason": "The redrawn board shows a notice, and asks before it moves the other program to the Trash. The command never touches a file it did not write, so a replacement needs a change of the CLI first.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -456,8 +466,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "A machine reached over SSH from a computer has a row of its own under that computer, and agents that are in no Space come after the Spaces",
-          "reason": "The board draws neither. Both would have no place to open from without a row.",
+          "what": "Agents that are in no Space come after the Spaces",
+          "reason": "The board does not draw them. They would have no place to open from without a row.",
           "ticket": "SIGO-1136"
         }
       ],
@@ -612,6 +622,19 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "machines": "none|online|offline|empty",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-remote-spaces.spec.ts#local Spaces stay listed while a Remote machine is open, and a click returns to them @desktop-native",
       "status": "partial"
     },
     {
@@ -3194,6 +3217,18 @@
       },
       "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "desktop",
+        "state": "terminalKeys"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
+      },
+      "status": "not-started"
     },
     {
       "board": "DeskKeyboardSettings",
@@ -7955,7 +7990,7 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "filter",
+        "files": "filter|truncated",
         "titlebar": "mac"
       },
       "platform": "desktop",
@@ -8015,13 +8050,16 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "clean",
+        "files": "clean|nogit",
         "titlebar": "mac",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",

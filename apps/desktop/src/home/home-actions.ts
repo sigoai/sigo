@@ -12,6 +12,7 @@ import {
   DECISION_NOT_CONFIRMED,
   type OperationApprovalDecision,
 } from "../inbox/index.ts";
+import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import type { AgentPreset } from "./agent-presets.ts";
 import { type HomeAnswer, type HomeCard, type HomeCardSource, targetOf } from "./home-stack.ts";
@@ -19,7 +20,7 @@ import { ANSWERED_ELSEWHERE, type HomeSendResult, REQUEST_EXPIRED } from "./home
 
 export interface HomeStartRequest {
   readonly agent: AgentPreset;
-  readonly spaceId: string;
+  readonly space: SpaceRef;
   /** The Space is not the one in front, so it must be gone to first. */
   readonly elsewhere: boolean;
   readonly text: string;
@@ -116,15 +117,22 @@ async function deliver({ source }: HomeCard, { send }: HomeAnswer): Promise<Home
 export const nativeHomeActions: HomeActions = {
   send: (card, answer) =>
     deliver(card, answer).catch(() => problem("Not sent. This computer did not reply.")),
-  start: async ({ agent, spaceId, elsewhere, text }) => {
+  start: async ({ agent, space, elsewhere, text }) => {
     if (elsewhere) {
-      const layout = await SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId }));
-      if (!layout.connected || layout.activeSpaceId !== spaceId) {
+      const layout = await SigoLayout.dispatch(
+        JSON.stringify({ type: "selectSpace", ...spaceIntent(space) }),
+      );
+      if (!isInFront(layout, space)) {
         throw new Error("The Space did not open.");
       }
     }
     await SigoLayout.dispatch(
-      JSON.stringify({ type: "createAgentTab", spaceId, preset: agent.preset, prompt: text }),
+      JSON.stringify({
+        type: "createAgentTab",
+        spaceId: space.spaceId,
+        preset: agent.preset,
+        prompt: text,
+      }),
     );
   },
   openTarget: nativeSidebarActions.openTarget,

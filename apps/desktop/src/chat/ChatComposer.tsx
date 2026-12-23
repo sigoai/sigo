@@ -4,6 +4,7 @@ import { Input } from "nsh/base";
 import type { OperationApprovalDecision, OperationApprovalVm } from "../inbox/index.ts";
 import { Icon, Popover } from "../ui/index.ts";
 import { MAX_IMAGE_BYTES } from "./chat-attachments.ts";
+import { bindSuggestionField } from "./chat-suggestion.ts";
 import type { ChatUsageVm } from "./chat-usage.ts";
 import { ChatComposerAttachments } from "./ChatComposerAttachments.tsx";
 import { ChatComposerBanners } from "./ChatComposerBanners.tsx";
@@ -51,6 +52,8 @@ export interface ChatComposerProps {
   readonly detailMode: Accessor<ChatDetailMode>;
   /** What the agent used of its limits; null when it reported none (decision 0119). */
   readonly usage: Accessor<ChatUsageVm | null>;
+  /** What the agent suggests sending next, for the empty field (decision 0127). */
+  readonly suggestion: Accessor<string | null>;
   /** Starts with the usage card open, for fixtures. */
   readonly initialUsageOpen?: boolean;
   /** What the row right above the message field offers (decision 0169). */
@@ -89,6 +92,7 @@ export interface ChatComposerProps {
 export function ChatComposer(props: ChatComposerProps) {
   const plusOpen = signal(false);
   const focused = signal(false);
+  const composing = signal(false);
   const planFoldOverride = signal<boolean | null>(null);
   const bgExpandOverride = signal<boolean | null>(null);
   const completionIndex = signal(0);
@@ -122,6 +126,14 @@ export function ChatComposer(props: ChatComposerProps) {
   );
 
   const field = signal<InputRef | undefined>(undefined);
+  const suggestion = bindSuggestionField({
+    suggestion: props.suggestion,
+    draft: props.draft,
+    focused,
+    composing,
+    field,
+    onTake: props.onDraftChange,
+  });
   const blank = () => props.draft().trim().length === 0 && props.attachments().length === 0;
 
   const canSend = () => {
@@ -283,6 +295,9 @@ export function ChatComposer(props: ChatComposerProps) {
             <Input
               testID="chat-composer-input"
               accessibilityLabel={`Message ${props.agentName()}`}
+              accessibilityDescription={
+                suggestion() === null ? "" : "Press Tab to use the suggestion"
+              }
               value={props.draft()}
               onChange={({ value }) => {
                 props.onDraftChange(value);
@@ -297,6 +312,7 @@ export function ChatComposer(props: ChatComposerProps) {
               }}
               onFocus={() => focused.set(true)}
               onBlur={() => focused.set(false)}
+              onCompositionChange={(event) => composing.set(event.composing)}
               multiline
               submitBehavior="submit"
               onSubmit={() => {
@@ -311,7 +327,9 @@ export function ChatComposer(props: ChatComposerProps) {
                 if (canSend()) props.onSend(false);
               }}
               placeholder={
-                hasPendingRequest() ? "Pick an option to continue" : `Message ${props.agentName()}`
+                hasPendingRequest()
+                  ? "Pick an option to continue"
+                  : (suggestion() ?? `Message ${props.agentName()}`)
               }
               class="flex-1 min-h-[28px] max-h-[192px] px-1 py-1 text-(--text-body-xl) text-fg bg-transparent"
             />

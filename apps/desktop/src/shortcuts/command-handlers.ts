@@ -1,3 +1,5 @@
+import { effect, signal, untracked } from "nsh";
+
 /** Commands whose state lives in a mounted component instead of a native controller. */
 export type ComponentCommandId =
   | "home"
@@ -31,4 +33,28 @@ export function runComponentCommand(action: ComponentCommandId): boolean {
     if (handler()) return true;
   }
   return false;
+}
+
+/** Commands about one named thing, which its component may only show a moment later. */
+export type TargetedCommandId = "rename-pane" | "rename-space" | "show-computer";
+
+const targeted = signal<{ readonly id: TargetedCommandId; readonly targetId: string } | null>(null);
+
+/** Asks the component that shows `targetId` to run `id`. A newer request replaces this one. */
+export function requestTargetedCommand(id: TargetedCommandId, targetId: string): void {
+  targeted.set({ id, targetId });
+}
+
+/**
+ * Runs requests for `id` while the calling component is mounted. `run` returns `false` when its
+ * target is not ready, and runs again when a signal it read changes.
+ */
+export function handleTargetedCommand(
+  id: TargetedCommandId,
+  run: (targetId: string) => boolean,
+): void {
+  effect(() => {
+    const request = targeted();
+    if (request?.id === id && run(request.targetId)) untracked(() => targeted.set(null));
+  });
 }

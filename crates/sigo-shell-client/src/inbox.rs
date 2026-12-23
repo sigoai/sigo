@@ -103,8 +103,8 @@ pub struct ComputerInboxSource<'a> {
     pub snapshot: &'a InboxSnapshotInfo,
     /// Bot tasks of this Computer. Empty while signed out.
     pub bot_tasks: &'a [BotInboxEntryInfo],
-    /// Lookup from `(core_id, terminal_id)` or `terminal_id` to canonical Space display name.
-    pub space_names_by_terminal: &'a BTreeMap<String, String>,
+    /// Lookup from `(core_id, terminal_id)` to canonical Space display name.
+    pub space_names_by_terminal: &'a BTreeMap<(String, String), String>,
 }
 
 /// Options controlling Inbox collapse state.
@@ -394,7 +394,7 @@ pub fn project_unified_inbox(
             let state = canonical_agent_state(&detail.state).unwrap_or("Idle");
             let space_name = source
                 .space_names_by_terminal
-                .get(&detail.terminal_id)
+                .get(&(detail.core_id.clone(), detail.terminal_id.clone()))
                 .cloned()
                 .unwrap_or_default();
             let snoozed = detail.mark.snoozed_until.is_some();

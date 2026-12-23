@@ -13,8 +13,9 @@ use sigo_environment_client::{
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
-    LayoutModel, LayoutSceneView, PaneContent, PaneNode, RepositoryCheckoutInfo, SpaceModel,
-    SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode, WindowChromeMetrics,
+    CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, RepositoryCheckoutInfo,
+    SpaceModel, SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode, VersionedLayoutDocument,
+    WindowChromeMetrics,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_shell_client::{
@@ -63,6 +64,15 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         theme: ThemeMode::Dark,
         window_title: String::from("Sigo"),
         edit_write_count: 0,
+    }
+}
+
+fn space(id: &str) -> SpaceModel {
+    SpaceModel {
+        id: id.to_owned(),
+        name: Some(id.to_owned()),
+        folder: None,
+        tabs: Vec::new(),
     }
 }
 
@@ -208,7 +218,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         },
     );
 
-    projection.set_layout("env-mac", scene.clone());
+    projection.set_active_scene("env-mac", scene.clone());
     projection.set_directory(
         "env-mac",
         EnvironmentDirectoryInfo {
@@ -291,17 +301,211 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
     assert!(mac.remote_machines[0].online);
     assert_eq!(mac.remote_machines[0].terminal_count, 1);
 
-    // The Spaces come from one core: this Computer's own, or the Remote machine that is open.
+    // Opening the Remote machine lists its Spaces after those of the Computer itself.
     assert!(mac.spaces.iter().all(|space| !space.is_remote_machine));
     scene.core_id = String::from("core-gpu");
-    projection.set_layout("env-mac", scene);
+    projection.set_active_scene("env-mac", scene);
     let spaces_slice = projection.sidebar_spaces();
-    assert!(
-        spaces_slice.computers[0]
-            .spaces
-            .iter()
-            .all(|space| space.is_remote_machine)
+    let machines: Vec<Option<&str>> = spaces_slice.computers[0]
+        .spaces
+        .iter()
+        .map(|space| space.machine_name.as_deref())
+        .collect();
+    assert_eq!(
+        machines,
+        [
+            None,
+            None,
+            None,
+            Some("gpu-box"),
+            Some("gpu-box"),
+            Some("gpu-box")
+        ]
     );
+}
+
+fn machine(id: &str, state: &str) -> ProjectedMachineTargetInfo {
+    ProjectedMachineTargetInfo {
+        id: id.to_owned(),
+        name: format!("{id}-box"),
+        source_core_id: None,
+        state: state.to_owned(),
+        raw_state: None,
+        freshness: None,
+        since_ms: None,
+        why: None,
+        host: None,
+        version: None,
+        generation: None,
+        last_synced_at_ms: None,
+        expected_id: None,
+        actual_id: None,
+    }
+}
+
+fn directory(environment_id: &str, cores: &[(&str, Option<&str>)]) -> EnvironmentDirectoryInfo {
+    EnvironmentDirectoryInfo {
+        environment_id: environment_id.to_owned(),
+        name: environment_id.to_owned(),
+        freshness: DirectoryFreshnessKind::Fresh,
+        core_status: None,
+        cores: cores
+            .iter()
+            .map(|(core_id, state)| ProjectedCoreDirectoryInfo {
+                core_id: (*core_id).to_owned(),
+                name: (*core_id).to_owned(),
+                machine: state.map(|state| machine(core_id, state)),
+                freshness: DirectoryFreshnessKind::Fresh,
+                terminals: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+fn core_layout(core_id: &str, space_ids: &[&str]) -> CoreLayout {
+    let spaces: Vec<_> = space_ids
+        .iter()
+        .map(|id| serde_json::json!({ "id": id, "name": id, "tabs": [] }))
+        .collect();
+    CoreLayout {
+        core_id: core_id.to_owned(),
+        document: VersionedLayoutDocument::from_value(
+            1,
+            Some(serde_json::json!({ "version": 1, "spaces": spaces })),
+        )
+        .expect("layout"),
+        places: BTreeMap::new(),
+        home: None,
+        pending_repositories: Vec::new(),
+        repositories: BTreeMap::new(),
+    }
+}
+
+/// Each listed Space as `core/space`, with `*` on the one in front and `-` on one that is offline.
+fn listed_spaces(projection: &WorkbenchProjection) -> Vec<String> {
+    projection
+        .sidebar_spaces()
+        .computers
+        .iter()
+        .flat_map(|computer| &computer.spaces)
+        .map(|space| {
+            let front = if space.active { "*" } else { "" };
+            let offline = if space.online { "" } else { "-" };
+            format!("{}/{}{front}{offline}", space.core_id, space.space_id)
+        })
+        .collect()
+}
+
+#[test]
+fn a_target_layout_never_replaces_the_spaces_of_another_target() {
+    let projection = WorkbenchProjection::new();
+    for (id, is_self) in [("env-mac", true), ("env-vps", false)] {
+        projection.upsert_computer(ComputerMetadataInput {
+            environment_id: id.to_owned(),
+            name: id.to_owned(),
+            is_self,
+            online: true,
+            ..ComputerMetadataInput::default()
+        });
+    }
+    projection.set_directory(
+        "env-mac",
+        directory("env-mac", &[("mac", None), ("gpu", Some("connected"))]),
+    );
+    projection.set_directory("env-vps", directory("env-vps", &[("vps", None)]));
+
+    // Both cores of the Mac have a Space with the id `space`.
+    projection.set_active_scene("env-mac", empty_layout_scene("mac", vec![space("space")]));
+    projection.set_core_layout("env-mac", &core_layout("gpu", &["space", "train"]));
+    projection.set_core_layout("env-vps", &core_layout("vps", &["api"]));
+    assert_eq!(
+        listed_spaces(&projection),
+        ["mac/space*", "gpu/space", "gpu/train", "vps/api"]
+    );
+
+    projection.set_active_scene("env-mac", empty_layout_scene("gpu", vec![space("space")]));
+    assert_eq!(
+        listed_spaces(&projection),
+        ["mac/space", "gpu/space*", "vps/api"]
+    );
+    assert_eq!(projection.sidebar_spaces().active_core_id, "gpu");
+
+    // A target on another Computer goes in front, and the Mac keeps both of its targets.
+    projection.set_active_scene("env-vps", empty_layout_scene("vps", vec![space("api")]));
+    assert_eq!(
+        listed_spaces(&projection),
+        ["mac/space", "gpu/space", "gpu/train", "vps/api*"]
+    );
+    assert_eq!(projection.window_chrome().active_environment_id, "env-vps");
+}
+
+#[test]
+fn an_offline_target_keeps_its_last_known_spaces() {
+    let projection = WorkbenchProjection::new();
+    projection.upsert_computer(ComputerMetadataInput {
+        environment_id: String::from("env-mac"),
+        is_self: true,
+        online: true,
+        ..ComputerMetadataInput::default()
+    });
+    projection.set_directory(
+        "env-mac",
+        directory(
+            "env-mac",
+            &[
+                ("mac", None),
+                ("gpu", Some("connected")),
+                ("idle", Some("connected")),
+            ],
+        ),
+    );
+    projection.set_core_layout("env-mac", &core_layout("mac", &["sigo"]));
+    projection.set_core_layout("env-mac", &core_layout("gpu", &["train"]));
+    assert_eq!(
+        projection.reachable_cores("env-mac"),
+        ["gpu", "idle", "mac"].map(String::from).into()
+    );
+
+    let status = |machines| EnvironmentStreamEvent::StatusUpdate {
+        revision: 1,
+        generation: 1,
+        local_core: None,
+        freshness: DirectoryFreshnessKind::Fresh,
+        machines,
+        has_machines: true,
+    };
+    projection.apply_directory_event(
+        "env-mac",
+        status(vec![
+            machine("gpu", "offline"),
+            machine("idle", "connected"),
+        ]),
+    );
+    assert_eq!(listed_spaces(&projection), ["mac/sigo", "gpu/train-"]);
+    assert_eq!(
+        projection.reachable_cores("env-mac"),
+        ["idle", "mac"].map(String::from).into()
+    );
+    let machines: Vec<_> = projection.sidebar_spaces().computers[0]
+        .remote_machines
+        .iter()
+        .map(|machine| (machine.id.clone(), machine.online, machine.space_count))
+        .collect();
+    assert_eq!(
+        machines,
+        [
+            (String::from("gpu"), false, 1),
+            (String::from("idle"), true, 0)
+        ]
+    );
+
+    projection.set_computer_offline("env-mac", ComputerOfflineState::default());
+    assert_eq!(listed_spaces(&projection), ["mac/sigo-", "gpu/train-"]);
+
+    // A machine that is no longer linked leaves the list.
+    projection.set_directory("env-mac", directory("env-mac", &[("mac", None)]));
+    projection.apply_directory_event("env-mac", status(Vec::new()));
+    assert_eq!(listed_spaces(&projection), ["mac/sigo-"]);
 }
 
 #[test]
@@ -336,7 +540,7 @@ fn agent_state_strictly_from_inbox() {
     };
     let mut scene = empty_layout_scene("core-1", vec![space]);
     scene.zoomed_pane_id = Some(String::from("pane-agent"));
-    projection.set_layout("env-1", scene);
+    projection.set_active_scene("env-1", scene);
 
     // Daemon catalog reports `live` and `finished` ONLY; neither may fabricate an `AgentState`.
     projection.set_directory(
@@ -716,7 +920,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     };
     let mut scene = empty_layout_scene("core-1", vec![space]);
     scene.visible_pane_ids = vec![String::from("pane-term"), String::from("pane-file")];
-    projection.set_layout("env-1", scene.clone());
+    projection.set_active_scene("env-1", scene.clone());
     projection.set_directory(
         "env-1",
         EnvironmentDirectoryInfo {
@@ -805,7 +1009,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     assert_eq!(file_pane.core_id, "core-1");
     assert!(file_pane.visible);
     scene.visible_pane_ids.clear();
-    projection.set_layout("env-1", scene);
+    projection.set_active_scene("env-1", scene);
     assert!(!projection.pane_chrome("pane-file").visible);
 
     // 50ms title coalescing & 16ms frame-coalesced cwd/progress.
@@ -872,7 +1076,7 @@ fn zero_notifications_on_unrelated_updates() {
             },
         }],
     };
-    projection.set_layout("env-1", empty_layout_scene("core-1", vec![space]));
+    projection.set_active_scene("env-1", empty_layout_scene("core-1", vec![space]));
 
     // Subscribe to every slice and mark initial state seen.
     let mut rx_window = projection.subscribe_window_chrome();
@@ -1366,7 +1570,7 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             online: true,
             ..ComputerMetadataInput::default()
         });
-        projection.set_layout("env-1", empty_layout_scene(scene_core, vec![space()]));
+        projection.set_active_scene("env-1", empty_layout_scene(scene_core, vec![space()]));
         projection.set_directory(
             "env-1",
             EnvironmentDirectoryInfo {
@@ -1378,6 +1582,18 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             },
         );
         assert_eq!(projection.pane_chrome("pane").core_id, scene_core);
+        // The palette closes and renames by pane, so only that core's terminal may name it.
+        let placed: Vec<_> = projection
+            .palette_index()
+            .terminals
+            .into_iter()
+            .map(|terminal| (terminal.core_id, terminal.pane_id, terminal.space_id))
+            .collect();
+        for (core_id, pane_id, space_id) in placed {
+            let here = core_id == scene_core;
+            assert_eq!(pane_id.as_deref(), here.then_some("pane"));
+            assert_eq!(space_id.as_deref(), here.then_some("sp-1"));
+        }
     }
 }
 

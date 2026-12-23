@@ -141,7 +141,7 @@ const GUARDRAIL: OperationApprovalSliceVm = {
 
 const isAlone = state.startsWith("approval");
 
-function approvalsOf(): readonly OperationApprovalSliceVm[] {
+function approvalsOf(): OperationApprovalSliceVm[] {
   if (state === "approvalOffline") {
     return [{ ...GUARDRAIL, computerName: "Mac mini", computerOffline: true }];
   }
@@ -295,8 +295,10 @@ mount(() => (
                 : { status: "sent" },
             );
           },
-          start: ({ agent, spaceId, elsewhere, text }) => {
-            record(`start ${agent.label} in ${spaceId}${elsewhere ? " elsewhere" : ""}: ${text}`);
+          start: ({ agent, space, elsewhere, text }) => {
+            record(
+              `start ${agent.label} in ${space.spaceId}${elsewhere ? " elsewhere" : ""}: ${text}`,
+            );
             return Promise.resolve();
           },
           open: (source) => record(`open ${source.kind}`),

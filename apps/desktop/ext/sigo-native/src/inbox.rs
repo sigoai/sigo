@@ -17,8 +17,8 @@ use sigo_conversation_client::{
     InboxRequestToken,
 };
 use sigo_environment_client::{
-    InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
-    InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
+    EnvironmentClient, InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo,
+    InboxHandoffInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
 };
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{BotTaskTarget, InboxTarget, TerminalTarget, bot_route};
@@ -27,13 +27,15 @@ use tokio::sync::watch;
 use crate::add_phone::PairingHost;
 use crate::computers::ComputersManager;
 use crate::handoff::HandoffStateVm;
-use crate::layout::{LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID};
+use crate::layout::{
+    LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget, PEEK_PANE_ID,
+};
 use crate::projection::{InboxTargetVm, ShellProjectionController};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::window::WindowWorkGate;
-use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
+use crate::workbench::WorkbenchManager;
 
 const GROUP_ORDER: [&str; 4] = ["Needs you", "Done", "In progress", "Idle"];
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
@@ -266,17 +268,17 @@ impl InboxController {
         Ok(approved.done)
     }
 
-    /// Starts observing `WorkbenchManager::subscribe_connected_core()` and streams live Inbox
+    /// Starts observing `WorkbenchManager::subscribe_environment()` and streams live Inbox
     /// updates over `InboxService/StreamInbox` (zero steady-state polling).
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         let demand = self.inner.workbench.window_demand();
-        let mut connected_rx = self.inner.workbench.subscribe_connected_core();
+        let mut local_rx = self.inner.workbench.subscribe_environment();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "inbox.stream");
 
         runtime.spawn_tracked(async move {
-            let mut active_handle = connected_rx.borrow_and_update().clone();
+            let mut active_env = local_rx.borrow_and_update().clone();
             'outer: loop {
                 if shutdown.is_cancelled() {
                     break;
@@ -284,17 +286,17 @@ impl InboxController {
                 if !window_gate.enter().await {
                     break;
                 }
-                if let Some(handle) = active_handle.clone() {
-                    let stream_ended_by_core_change = controller
+                if let Some(env) = active_env.clone() {
+                    let stream_ended_by_reconnect = controller
                         .run_stream_until_disconnect(
-                            &handle,
-                            &mut connected_rx,
+                            &env,
+                            &mut local_rx,
                             &mut window_gate,
                             &shutdown,
                         )
                         .await;
-                    if stream_ended_by_core_change {
-                        active_handle.clone_from(&connected_rx.borrow_and_update());
+                    if stream_ended_by_reconnect {
+                        active_env.clone_from(&local_rx.borrow_and_update());
                         continue;
                     }
                     if !window_gate.is_open() {
@@ -308,11 +310,11 @@ impl InboxController {
                                 break 'outer;
                             }
                         }
-                        changed = connected_rx.changed() => {
+                        changed = local_rx.changed() => {
                             if changed.is_err() {
                                 break 'outer;
                             }
-                            active_handle.clone_from(&connected_rx.borrow_and_update());
+                            active_env.clone_from(&local_rx.borrow_and_update());
                         }
                         () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
                     }
@@ -324,11 +326,11 @@ impl InboxController {
                                 break 'outer;
                             }
                         }
-                        changed = connected_rx.changed() => {
+                        changed = local_rx.changed() => {
                             if changed.is_err() {
                                 break 'outer;
                             }
-                            active_handle.clone_from(&connected_rx.borrow_and_update());
+                            active_env.clone_from(&local_rx.borrow_and_update());
                         }
                     }
                 }
@@ -544,6 +546,10 @@ impl InboxController {
             .inner
             .layout
             .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
+                target: Some(LayoutTarget {
+                    environment_id: target.environment_id.clone(),
+                    core_id: target.core_id.clone(),
+                }),
                 terminal_id: terminal_id.to_owned(),
             })
             .await;
@@ -770,8 +776,8 @@ impl InboxController {
 
     async fn run_stream_until_disconnect(
         &self,
-        handle: &ConnectedCoreHandle,
-        connected_rx: &mut watch::Receiver<Option<ConnectedCoreHandle>>,
+        env: &EnvironmentClient,
+        local_rx: &mut watch::Receiver<Option<EnvironmentClient>>,
         window_gate: &mut WindowWorkGate,
         shutdown: &tokio_util::sync::CancellationToken,
     ) -> bool {
@@ -783,11 +789,11 @@ impl InboxController {
             .cursor
             .clone();
 
-        let mut stream = match handle.env.stream_inbox(resume_cursor).await {
+        let mut stream = match env.stream_inbox(resume_cursor).await {
             Ok(s) => s,
             Err(err) => {
                 tracing::debug!(error = %err, "StreamInbox open failed; falling back to GetInbox");
-                if let Ok(snap) = handle.env.get_inbox_snapshot().await {
+                if let Ok(snap) = env.get_inbox_snapshot().await {
                     self.apply_snapshot(snap, None, true);
                 }
                 return false;
@@ -804,7 +810,7 @@ impl InboxController {
                     stream.close();
                     return false;
                 }
-                changed = connected_rx.changed() => {
+                changed = local_rx.changed() => {
                     stream.close();
                     return changed.is_ok();
                 }

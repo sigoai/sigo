@@ -79,8 +79,8 @@ test("a request says what it does, for whom, and where, with or without agents",
     for (const text of ["Agent", "claude", "From", "MacBook Pro", "Target", "cloud-1"]) {
       expect(app.texts()).toContain(text);
     }
-    expect(app.shows("id:home-answer-approve")).toBe(true);
-    expect(app.shows("id:home-answer-decline")).toBe(true);
+    expect(app.shows("role:button[Approve]")).toBe(true);
+    expect(app.shows("role:button[Decline]")).toBe(true);
   }
 });
 

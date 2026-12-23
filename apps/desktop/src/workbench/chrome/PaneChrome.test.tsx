@@ -85,6 +85,43 @@ test("bars inside a pane say what happens to it", async () => {
   expect(app.shows("id:pane-offline-retry-p1")).toBe(true);
 });
 
+test("the search field steps through matches with its fixed keys", async () => {
+  const steps: string[] = [];
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+    modules: {
+      "sigo-native": {
+        "SigoShell.dispatch": (intent: string) => {
+          if (intent.includes("navigatePaneSearch")) steps.push(intent);
+          return null;
+        },
+      },
+    },
+  });
+  const next = '{"type":"navigatePaneSearch","direction":1,"paneId":"p1"}';
+  const previous = '{"type":"navigatePaneSearch","direction":-1,"paneId":"p1"}';
+  const press = async (key: string) => {
+    steps.length = 0;
+    await app.keyboard.press(key);
+    return [...steps];
+  };
+
+  expect(await press("cmd+g")).toEqual([]);
+  await app.press("id:btn-p1-search");
+  await app.waitFor("id:terminal-search-p1");
+  expect(await press("enter")).toEqual([next]);
+  expect(await press("shift+enter")).toEqual([previous]);
+  expect(await press("cmd+g")).toEqual([next]);
+  expect(await press("shift+cmd+g")).toEqual([previous]);
+
+  await app.press("id:btn-p1-search");
+  await app.waitUntil(() => !app.shows("id:terminal-search-p1"));
+  expect(await press("cmd+g")).toEqual([]);
+  expect(await press("shift+enter")).toEqual([]);
+});
+
 test("mounted terminal panes share the card background across focus, solo, and appearance changes", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,
@@ -204,7 +241,8 @@ test("a worktree list that cannot be read says so", async () => {
   });
   await app.press("id:pane-title-button-p1");
   await app.press("id:btn-select-new-worktree");
-  await app.waitFor("Could not list the worktrees of this Space. Check its folder and try again.");
+  await app.waitFor("Could not list the worktrees of this Space");
+  await app.waitFor("not a repository");
 });
 
 test("the top of terminal history says whether older output was dropped, clear of the other overlays", async () => {

@@ -211,6 +211,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   return {
     signedIn: false,
     activeEnvironmentId: "local",
+    activeCoreId: "core-fixture",
     activeSpaceId: "space-1",
     computers: [
       {
@@ -229,6 +230,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
         spaces: [
           {
             environmentId: "local",
+            coreId: "core-fixture",
             spaceId: "space-1",
             displayName: "sigo",
             nested: false,
@@ -244,6 +246,8 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
             isRemoteMachine: false,
+            machineName: null,
+            online: true,
           },
         ],
         remoteMachines: [],

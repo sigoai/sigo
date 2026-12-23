@@ -3,6 +3,7 @@ import {
   Scroll as NshScroll,
   type JSX,
   type ListProps as NshListProps,
+  type ListRef,
   type ScrollProps as NshScrollProps,
 } from "nsh";
 
@@ -56,6 +57,7 @@ export interface ListProps<T> {
   class?: string;
   testID?: string;
   children: NshListProps<T>["children"];
+  ref?: (list: ListRef) => void;
 }
 
 /**
@@ -66,6 +68,7 @@ export function List<T>(props: ListProps<T>) {
   return (
     <NshList
       each={props.each}
+      {...(props.ref !== undefined && { ref: props.ref })}
       {...(props.keyExtractor !== undefined && { keyExtractor: props.keyExtractor })}
       {...(props.estimatedItemSize !== undefined && {
         estimatedItemSize: props.estimatedItemSize,

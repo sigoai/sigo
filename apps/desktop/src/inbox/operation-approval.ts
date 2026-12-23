@@ -45,7 +45,7 @@ export function mapOperationApprovalSlice(slice: OperationApprovalSliceVm): Oper
     targetComputer: slice.target || "Target unavailable",
     // A state this version does not know takes no decision.
     state: STATES.find((state) => state === slice.state) ?? "unavailable",
-    decidedBy: slice.decidedBy,
+    decidedBy: slice.decidedBy ?? null,
   };
 }
 
