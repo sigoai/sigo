@@ -11,7 +11,7 @@ import {
   View,
 } from "nsh";
 import {
-  type InboxTerminalTarget,
+  type TerminalTargetVm,
   type LayoutShellSnapshot,
   type SidebarInboxSliceVm,
   SigoInbox,
@@ -32,7 +32,7 @@ export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed?: Accessor<boolean>;
-  readonly onBrowseInbox?: (target: InboxTerminalTarget) => void;
+  readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
   readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
 }
 

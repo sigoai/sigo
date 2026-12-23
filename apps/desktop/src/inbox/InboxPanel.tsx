@@ -1,10 +1,10 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import {
-  type InboxBotTaskTarget,
+  type BotTaskTargetVm,
   type InboxFallbackSliceVm,
   type InboxGroupSliceVm,
-  type InboxTarget,
-  type InboxTerminalTarget,
+  type InboxTargetVm,
+  type TerminalTargetVm,
   type SidebarInboxSliceVm,
   SigoInbox,
 } from "sigo-native";
@@ -28,14 +28,14 @@ export interface InboxPanelProps {
   readonly localDeviceApprovals?: boolean;
   readonly skipNativePopup?: boolean;
   readonly onNextNeedsYou?: () => void;
-  readonly onOpenEntry?: (target: InboxTarget) => void;
-  readonly onMarkTerminal?: (target: InboxTerminalTarget, action: TerminalMark) => void;
-  readonly onMarkBotTaskRead?: (target: InboxBotTaskTarget) => void;
+  readonly onOpenEntry?: (target: InboxTargetVm) => void;
+  readonly onMarkTerminal?: (target: TerminalTargetVm, action: TerminalMark) => void;
+  readonly onMarkBotTaskRead?: (target: BotTaskTargetVm) => void;
   readonly onToggleCollapsed?: () => void;
   readonly onToggleGroup?: (group: string) => void;
 }
 
-const OPEN_FAILED: Readonly<Record<InboxTarget["kind"], string>> = {
+const OPEN_FAILED: Readonly<Record<InboxTargetVm["kind"], string>> = {
   terminal: "Could not open the terminal. Check its Computer and try again.",
   botTask: "Could not open the Bot. Check its Computer and try again.",
 };
@@ -113,7 +113,7 @@ export function InboxPanel(props: InboxPanelProps) {
     }
   };
 
-  const handleOpenEntry = (target: InboxTarget) => {
+  const handleOpenEntry = (target: InboxTargetVm) => {
     if (props.onOpenEntry) {
       props.onOpenEntry(target);
     } else {
@@ -123,7 +123,7 @@ export function InboxPanel(props: InboxPanelProps) {
     }
   };
 
-  const handleMarkTerminal = (target: InboxTerminalTarget, action: TerminalMark) => {
+  const handleMarkTerminal = (target: TerminalTargetVm, action: TerminalMark) => {
     if (props.onMarkTerminal) {
       props.onMarkTerminal(target, action);
     } else {
@@ -131,7 +131,7 @@ export function InboxPanel(props: InboxPanelProps) {
     }
   };
 
-  const handleMarkBotTaskRead = (target: InboxBotTaskTarget) => {
+  const handleMarkBotTaskRead = (target: BotTaskTargetVm) => {
     if (props.onMarkBotTaskRead) {
       props.onMarkBotTaskRead(target);
     } else {

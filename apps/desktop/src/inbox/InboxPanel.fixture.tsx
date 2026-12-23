@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { InboxEntrySliceVm, InboxTarget, SidebarInboxSliceVm } from "sigo-native";
+import type { InboxEntrySliceVm, InboxTargetVm, SidebarInboxSliceVm } from "sigo-native";
 
 import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../ui/index.ts";
 import { inboxTargetKey } from "./inbox-target.ts";
@@ -35,11 +35,11 @@ function row(
   };
 }
 
-function terminal(terminalId: string): InboxTarget {
+function terminal(terminalId: string): InboxTargetVm {
   return { kind: "terminal", environmentId: "env-local", coreId: "core-1", terminalId };
 }
 
-function botTask(taskId: string): InboxTarget {
+function botTask(taskId: string): InboxTargetVm {
   return { kind: "botTask", environmentId: "env-local", botId: "iris", taskId };
 }
 
@@ -147,7 +147,7 @@ mount(() => (
             lastAction.set(`open:${inboxTargetKey(target)}`);
           }}
           onMarkBotTaskRead={(target) => {
-            lastAction.set(`read:${inboxTargetKey(target)}`);
+            lastAction.set(`read:${target.taskId}`);
           }}
           onToggleCollapsed={() => {
             const current = inboxState();

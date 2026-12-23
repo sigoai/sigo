@@ -1,9 +1,9 @@
 import { type Accessor, computed, signal, Text, View } from "nsh";
 import type {
-  InboxBotTaskTarget,
+  BotTaskTargetVm,
   InboxEntrySliceVm,
-  InboxTarget,
-  InboxTerminalTarget,
+  InboxTargetVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
 import { AgentMark, BotAvatar, Icon, IconButton, popupMenu, StatusIndicator } from "../ui/index.ts";
@@ -17,9 +17,9 @@ export interface InboxRowProps {
   readonly nowMs?: number;
   readonly reducedMotionOverride?: boolean;
   readonly skipNativePopup?: boolean;
-  readonly onOpen: (target: InboxTarget) => void;
-  readonly onMarkTerminal: (target: InboxTerminalTarget, action: TerminalMark) => void;
-  readonly onMarkBotTaskRead: (target: InboxBotTaskTarget) => void;
+  readonly onOpen: (target: InboxTargetVm) => void;
+  readonly onMarkTerminal: (target: TerminalTargetVm, action: TerminalMark) => void;
+  readonly onMarkBotTaskRead: (target: BotTaskTargetVm) => void;
 }
 
 /**

@@ -24,6 +24,13 @@ function ignore() {
   // Without permission, macOS shows nothing. Inbox still holds the entry.
 }
 
+/** Opens the window and what a pressed notification is about. */
+export function openPressedNotice(id: string, onOpenWindow: () => void): void {
+  const target = noticeTarget(id);
+  onOpenWindow();
+  if (target) void SigoInbox.openEntry(target).catch(ignore);
+}
+
 /**
  * macOS notifications for agents and Bot tasks in Inbox (Decision 0167). Follows the Inbox stream, which rests while every window is closed (ADR-0093). Asking macOS for permission happens
  * only in Settings.
@@ -45,13 +52,7 @@ export function AgentNotifications(props: {
   });
 
   effect(() => {
-    cleanup(
-      Notifications.on("press", ({ id }) => {
-        const target = noticeTarget(id);
-        props.onOpenWindow();
-        if (target) void SigoInbox.openEntry(target).catch(ignore);
-      }),
-    );
+    cleanup(Notifications.on("press", ({ id }) => openPressedNotice(id, props.onOpenWindow)));
   });
 
   return null;

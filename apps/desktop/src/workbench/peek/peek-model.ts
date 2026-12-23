@@ -1,4 +1,4 @@
-import type { InboxTerminalTarget, PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
+import type { InboxTargetVm, PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
 
 export interface PeekFooterHint {
   readonly key: string;
@@ -64,7 +64,7 @@ export function resolveAdjacentInboxTarget(
   inbox: SidebarInboxSliceVm | null | undefined,
   currentTerminalId: string,
   delta: -1 | 1,
-): InboxTerminalTarget | null {
+): Extract<InboxTargetVm, { kind: "terminal" }> | null {
   const flat = (inbox?.entries ?? []).flatMap(({ target }) =>
     target.kind === "terminal" ? [target] : [],
   );

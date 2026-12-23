@@ -50,22 +50,22 @@ export interface OperationApprovalSliceVm {
   readonly explainer: ExplainerOperationApprovalSliceVm | null;
 }
 
-export interface InboxTerminalTarget {
-  readonly kind: "terminal";
+export interface TerminalTargetVm {
   readonly environmentId: string;
   readonly coreId: string;
   readonly terminalId: string;
 }
 
-export interface InboxBotTaskTarget {
-  readonly kind: "botTask";
+export interface BotTaskTargetVm {
   readonly environmentId: string;
   readonly botId: string;
   readonly taskId: string;
 }
 
-/** What an Inbox item opens. Terminal marks accept only `InboxTerminalTarget`. */
-export type InboxTarget = InboxTerminalTarget | InboxBotTaskTarget;
+/** What an Inbox item opens. Terminal marks accept only `TerminalTargetVm`. */
+export type InboxTargetVm =
+  | ({ readonly kind: "terminal" } & TerminalTargetVm)
+  | ({ readonly kind: "botTask" } & BotTaskTargetVm);
 
 export interface BotAvatarSliceVm {
   readonly seed: number;
@@ -79,7 +79,7 @@ export interface InboxGroupSliceVm {
 }
 
 export interface InboxEntrySliceVm {
-  readonly target: InboxTarget;
+  readonly target: InboxTargetVm;
   /** Set on Bot task rows only. */
   readonly botAvatar: BotAvatarSliceVm | null;
   readonly computerName: string;
@@ -108,7 +108,7 @@ export interface InboxEntrySliceVm {
 }
 
 export interface InboxFallbackTerminalSliceVm {
-  readonly target: InboxTarget;
+  readonly target: InboxTargetVm;
   readonly title: string;
 }
 

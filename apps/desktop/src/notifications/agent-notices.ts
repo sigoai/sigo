@@ -1,4 +1,4 @@
-import type { InboxEntrySliceVm, InboxTarget } from "sigo-native";
+import type { InboxEntrySliceVm, InboxTargetVm } from "sigo-native";
 
 import { inboxTargetSchema } from "../inbox/index.ts";
 import type { NotificationSettings } from "./notification-settings.ts";
@@ -8,7 +8,7 @@ const FRESH_MS = 60_000;
 
 export interface AgentNotice {
   readonly id: string;
-  readonly target: InboxTarget;
+  readonly target: InboxTargetVm;
   readonly title: string;
   readonly body: string;
 }
@@ -26,7 +26,7 @@ function noticeOf(entry: InboxEntrySliceVm) {
 }
 
 /** A notice id is its target as JSON, so a press names what to open after a restart too. */
-function noticeId(target: InboxTarget): string {
+function noticeId(target: InboxTargetVm): string {
   return JSON.stringify(inboxTargetSchema.parse(target));
 }
 
@@ -72,7 +72,7 @@ export function collectAgentNotices(
 }
 
 /** What a notice id names. A press can also carry an id from an older version, which names nothing. */
-export function noticeTarget(id: string): InboxTarget | null {
+export function noticeTarget(id: string): InboxTargetVm | null {
   try {
     return inboxTargetSchema.safeParse(JSON.parse(id)).data ?? null;
   } catch {

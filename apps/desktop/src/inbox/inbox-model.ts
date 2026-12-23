@@ -1,9 +1,9 @@
 import type {
-  InboxBotTaskTarget,
+  BotTaskTargetVm,
   InboxEntrySliceVm,
   InboxGroupSliceVm,
-  InboxTarget,
-  InboxTerminalTarget,
+  InboxTargetVm,
+  TerminalTargetVm,
   SidebarInboxSliceVm,
 } from "sigo-native";
 
@@ -138,9 +138,9 @@ export function findNextNeedsYouTarget(
 export function buildInboxRowMenuItems(
   entry: InboxEntrySliceVm,
   actions: {
-    readonly onOpen: (target: InboxTarget) => void;
-    readonly onMarkTerminal: (target: InboxTerminalTarget, action: TerminalMark) => void;
-    readonly onMarkBotTaskRead: (target: InboxBotTaskTarget) => void;
+    readonly onOpen: (target: InboxTargetVm) => void;
+    readonly onMarkTerminal: (target: TerminalTargetVm, action: TerminalMark) => void;
+    readonly onMarkBotTaskRead: (target: BotTaskTargetVm) => void;
   },
 ): DesktopMenuEntry[] {
   const { target } = entry;

@@ -143,7 +143,7 @@ test("choosing a Bot task opens its Bot and offers no terminal actions", async (
   });
   await app.waitFor("Guardrail approval");
 
-  await app.keyboard.press("Meta+k");
+  await app.keyboard.press("cmd+k");
   await app.waitFor("Open");
   expect(app.shows("Open in right pane")).toBe(false);
   expect(app.shows("Copy terminal ID")).toBe(false);

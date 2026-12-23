@@ -1,18 +1,18 @@
 import { expect, open, test } from "nsh/test";
-import type { InboxEntrySliceVm, InboxTarget } from "sigo-native";
+import type { InboxEntrySliceVm, InboxTargetVm } from "sigo-native";
 
 import { collectAgentNotices, noticeTarget } from "./agent-notices.ts";
 
 const NOW = 1_800_000_000_000;
 const BOTH = { needsYou: true, done: true };
 
-const terminal: InboxTarget = {
+const terminal: InboxTargetVm = {
   kind: "terminal",
   environmentId: "env",
   coreId: "core",
   terminalId: "t1",
 };
-const botTask: InboxTarget = {
+const botTask: InboxTargetVm = {
   kind: "botTask",
   environmentId: "env",
   botId: "iris",
@@ -99,16 +99,9 @@ test("withdraws a finished Bot task once reading it removes its row", () => {
 
 test("pressing a Bot task notification opens the window and that Bot", async () => {
   const opened: unknown[] = [];
-  let press = (_event: { id: string }) => {};
   const app = await open("./AgentNotifications.fixture.tsx", {
     platform: "macos",
     modules: {
-      nsh: {
-        "Notifications.on": (_event: string, listener: typeof press) => {
-          press = listener;
-          return () => {};
-        },
-      },
       "sigo-native": {
         "SigoInbox.openEntry": (target: unknown) => {
           opened.push(target);
@@ -116,8 +109,7 @@ test("pressing a Bot task notification opens the window and that Bot", async () 
       },
     },
   });
-  await app.waitFor("Window requests: 0");
-  press({ id: JSON.stringify(botTask) });
+  await app.press("id:press-notice");
   await app.waitFor("Window requests: 1");
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual([botTask]);

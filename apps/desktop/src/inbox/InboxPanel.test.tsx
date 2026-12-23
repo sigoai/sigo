@@ -31,7 +31,7 @@ test("renders Inbox agent rows, Next button, collapsed Needs you badge, and neve
 });
 
 test("a Bot task row shows the Bot, opens it, and offers only actions that work", async () => {
-  const app = await open("./InboxPanel.fixture.tsx");
+  const app = await open("./InboxPanel.fixture.tsx", { platform: "macos" });
 
   expect(app.shows("id:inbox-bot-avatar-task-ask")).toBe(true);
   expect(app.shows("id:inbox-bot-avatar-t1")).toBe(false);
@@ -48,11 +48,11 @@ test("a Bot task row shows the Bot, opens it, and offers only actions that work"
   await app.press("id:fixture-read-menu");
   await app.waitFor("Menu: inbox-open-bot,inbox-read");
   await app.press("id:fixture-pick-read");
-  await app.waitFor("Action: read:botTask:env-local:iris:task-done");
+  await app.waitFor("Action: read:task-done");
 });
 
 test("a Computer without agent status hides no other rows", async () => {
-  const app = await open("./InboxPanel.fixture.tsx");
+  const app = await open("./InboxPanel.fixture.tsx", { platform: "macos" });
 
   expect(app.shows("No terminals on vps-tokyo have reported agent status yet.")).toBe(true);
   expect(app.shows("desk-ask")).toBe(true);
