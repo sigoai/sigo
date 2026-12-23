@@ -1,5 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
+import { BOT_TASK_PROJECTION } from "./palette-fixture-data.ts";
+import { actionsForPaletteRow, loadPaletteFavorites } from "./palette-model.ts";
+
 test("renders DeskPalette empty view with Recent, Needs you, Favorites, and footer hints", async () => {
   const app = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
@@ -143,11 +146,9 @@ test("choosing a Bot task opens its Bot and offers no terminal actions", async (
   });
   await app.waitFor("Guardrail approval");
 
-  await app.keyboard.press("cmd+k");
-  await app.waitFor("Open");
-  expect(app.shows("Open in right pane")).toBe(false);
-  expect(app.shows("Copy terminal ID")).toBe(false);
-  await app.keyboard.press("Escape");
+  const row = BOT_TASK_PROJECTION.groups[0]?.rows[0];
+  const actions = actionsForPaletteRow(row, loadPaletteFavorites(""));
+  expect(actions.map((action) => action.title)).toEqual(["Open"]);
 
   await app.press("id:palette-row-inbox:bot:iris:task-ask");
   await app.waitUntil(() => opened.length === 1);

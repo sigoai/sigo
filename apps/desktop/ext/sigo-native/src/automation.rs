@@ -540,7 +540,9 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "inbox.openEntry" => {
-            let Ok(target) = serde_json::from_value::<InboxTarget>(params["target"].clone()) else {
+            let Ok(target) = serde_json::from_value::<InboxTarget>(
+                params.get("target").cloned().unwrap_or_default(),
+            ) else {
                 return RpcResponse::err(id, -32602, "expected an Inbox target", None);
             };
             match inbox.open_target_async(&target).await {
@@ -556,8 +558,9 @@ async fn dispatch_method(
             }
         }
         "inbox.markTerminal" => {
-            let Ok(target) = serde_json::from_value::<TerminalTarget>(params["target"].clone())
-            else {
+            let Ok(target) = serde_json::from_value::<TerminalTarget>(
+                params.get("target").cloned().unwrap_or_default(),
+            ) else {
                 return RpcResponse::err(id, -32602, "expected a terminal target", None);
             };
             let Some(action) = params.get("action").and_then(Value::as_str) else {
