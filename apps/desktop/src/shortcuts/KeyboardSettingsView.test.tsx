@@ -35,11 +35,12 @@ test("search finds a shortcut by its name", async () => {
 
 test("a Command the app does not have is not listed", async () => {
   const app = await open("./KeyboardSettingsView.fixture.tsx", MACOS);
-  await app.type("id:keyboard-search", "zoom pane");
+  await app.type("id:keyboard-search", "only this one");
   await app.waitFor("id:keyboard-row-toggle-pane-zoom");
   for (const [name, id] of [
     ["open ready", "open-ready-explainer"],
-    ["move tab", "move-tab"],
+    ["move-tab", "move-tab"],
+    ["rename-tab", "rename-tab"],
   ] as const) {
     await app.type("id:keyboard-search", name);
     await app.waitFor("No shortcut matches");
