@@ -46,15 +46,16 @@ function refOf(
     itemKind,
     targetId,
     environmentId,
+    coreId: coreId || LOCAL_CORE_ID,
     targetRoute: "",
     inboxTarget: null,
   };
-  return itemRefForPaletteRow(target, coreId || LOCAL_CORE_ID);
+  return itemRefForPaletteRow(target);
 }
 
 export function itemsInFront(input: PlaceInput): ItemsInFront {
   const { layout, spaces, webSurface, settings, signedIn } = input;
-  const { activeEnvironmentId, activeSpaceId } = spaces;
+  const { activeEnvironmentId, activeCoreId, activeSpaceId } = spaces;
   const { kind } = webSurface.presentation;
   const panesShown = kind !== "page" && kind !== "home";
   const focused = panesShown
@@ -62,10 +63,10 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
     : undefined;
   const terminalId = layout.peek.open ? layout.peek.terminalId : (focused ?? "");
   const space = panesShown
-    ? refOf("space", activeSpaceId, activeEnvironmentId, layout.coreId)
+    ? refOf("space", activeSpaceId, activeEnvironmentId, activeCoreId)
     : null;
   return {
-    terminal: refOf("terminal", terminalId, activeEnvironmentId, layout.coreId),
+    terminal: refOf("terminal", terminalId, activeEnvironmentId, activeCoreId),
     place: kind === "page" ? itemRefForRoute(webSurface.activeRoute) : space,
     settings: settings.settingsOpen
       ? refOf("settings-page", normalizeDesktopSettingsSection(settings.settingsSection, signedIn))

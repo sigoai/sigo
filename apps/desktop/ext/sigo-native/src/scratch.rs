@@ -1660,12 +1660,14 @@ impl ScratchController {
     }
 
     fn environment_id(&self) -> String {
-        self.workbench
-            .store_snapshot()
-            .ok()
-            .map(|s| s.environment_id)
-            .filter(|id| !id.is_empty())
-            .or_else(|| self.connected().map(|h| h.env.snapshot().environment_id))
+        self.connected()
+            .map(|handle| handle.environment_id)
+            .or_else(|| {
+                self.workbench
+                    .store_snapshot()
+                    .ok()
+                    .map(|snapshot| snapshot.environment_id)
+            })
             .unwrap_or_default()
     }
 
@@ -1809,13 +1811,7 @@ impl ScratchController {
         let connected = self
             .connected()
             .ok_or_else(|| ShellError::Workbench(String::from("local core is not connected")))?;
-        let environment_id = self
-            .workbench
-            .store_snapshot()
-            .ok()
-            .map(|s| s.environment_id)
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| connected.env.snapshot().environment_id);
+        let environment_id = connected.environment_id.clone();
         let core_id = connected.core_id.clone();
         let return_focus = if root_switch {
             None
@@ -2247,13 +2243,7 @@ impl ScratchController {
         let connected = self
             .connected()
             .ok_or_else(|| ShellError::Workbench(String::from("local core is not connected")))?;
-        let environment_id = self
-            .workbench
-            .store_snapshot()
-            .ok()
-            .map(|s| s.environment_id)
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| connected.env.snapshot().environment_id);
+        let environment_id = connected.environment_id.clone();
         let core_id = connected.core_id.clone();
         let retained = self
             .inner
@@ -2297,13 +2287,7 @@ impl ScratchController {
         let connected = self
             .connected()
             .ok_or_else(|| ShellError::Workbench(String::from("local core is not connected")))?;
-        let environment_id = self
-            .workbench
-            .store_snapshot()
-            .ok()
-            .map(|s| s.environment_id)
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| connected.env.snapshot().environment_id);
+        let environment_id = connected.environment_id.clone();
         let target = workspace_space_target(&environment_id, &connected.core_id, space_id);
         self.request_open(Some(target), false)
     }
@@ -2879,6 +2863,7 @@ impl ScratchController {
         if !space_id.is_empty() && snap.active_space_id != space_id && is_current() {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                    target: None,
                     space_id: space_id.to_owned(),
                 })
                 .await;
@@ -3201,10 +3186,9 @@ impl ScratchController {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.core.connectivity.clone()
         };
-        let env_id = connected.as_ref().map_or_else(
-            || self.environment_id(),
-            |h| h.env.snapshot().environment_id,
-        );
+        let env_id = connected
+            .as_ref()
+            .map_or_else(|| self.environment_id(), |h| h.environment_id.clone());
         let core_id = connected
             .as_ref()
             .map(|h| h.core_id.clone())

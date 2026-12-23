@@ -164,6 +164,9 @@ pub struct PaletteResultRow {
     /// (Decision 0144). `None` on every row that is not a terminal.
     pub copy_id: Option<String>,
     pub environment_id: String,
+    /// The core of a Space row or of a terminal in the index. `None` on every other row; a terminal
+    /// listed from the layout in front is on that core.
+    pub core_id: Option<String>,
     pub space_id: Option<String>,
     pub space_name: Option<String>,
 }
@@ -334,6 +337,9 @@ fn canonical_space_subtitle(space: &PaletteSpaceItem) -> String {
     if !space.computer_name.is_empty() {
         parts.push(&space.computer_name);
     }
+    if let Some(machine) = &space.machine_name {
+        parts.push(machine);
+    }
     if let Some(branch) = &space.branch
         && !branch.is_empty()
     {
@@ -373,10 +379,12 @@ fn space_candidate(
         space.folder.clone(),
         space.space_id.clone(),
     ];
-    if let Some(branch) = &space.branch {
-        search_fields.push(branch.clone());
-    }
-    let id = format!("space:{}", space.space_id);
+    search_fields.extend(space.branch.clone());
+    search_fields.extend(space.machine_name.clone());
+    let id = format!(
+        "space:{}:{}:{}",
+        space.environment_id, space.core_id, space.space_id
+    );
     Candidate {
         row: PaletteResultRow {
             id,
@@ -403,6 +411,7 @@ fn space_candidate(
             pane_id: None,
             copy_id: None,
             environment_id: space.environment_id.clone(),
+            core_id: Some(space.core_id.clone()),
             space_id: Some(space.space_id.clone()),
             space_name: Some(display_name),
         },
@@ -508,6 +517,7 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
             pane_id: terminal.pane_id.clone(),
             copy_id: Some(terminal_copy_id(terminal)),
             environment_id: terminal.environment_id.clone(),
+            core_id: Some(terminal.core_id.clone()),
             space_id: terminal.space_id.clone(),
             space_name: terminal.space_name.clone(),
         },
@@ -571,6 +581,7 @@ fn computer_candidate(computer: &PaletteComputerItem) -> Candidate {
             pane_id: None,
             copy_id: None,
             environment_id: computer.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -665,6 +676,10 @@ fn inbox_candidate(entry: &PaletteInboxItem, terminals: &[PaletteTerminalItem]) 
                 .as_terminal()
                 .map(|target| indexed.map_or_else(|| target.terminal_id.clone(), terminal_copy_id)),
             environment_id: entry.target.environment_id().to_owned(),
+            core_id: entry
+                .target
+                .as_terminal()
+                .map(|target| target.core_id.clone()),
             space_id: None,
             space_name: if entry.space_name.is_empty() {
                 None
@@ -729,6 +744,7 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
             pane_id: None,
             copy_id: None,
             environment_id: bot.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -800,6 +816,7 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
             pane_id: None,
             copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -898,6 +915,7 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
             pane_id: None,
             copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -955,6 +973,7 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             pane_id: None,
             copy_id: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -1426,6 +1445,7 @@ fn project_inside_space(
                         pane_id: None,
                         copy_id: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1474,11 +1494,14 @@ fn project_inside_space(
                                 .terminals
                                 .iter()
                                 .find(|terminal| {
-                                    terminal.pane_id.is_some() && terminal.pane_id == pane.pane_id
+                                    terminal.pane_id.is_some()
+                                        && terminal.pane_id == pane.pane_id
+                                        && terminal.terminal_id == pane.terminal_id
                                 })
                                 .map_or_else(|| pane.terminal_id.clone(), terminal_copy_id),
                         ),
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1778,6 +1801,8 @@ mod tests {
             ],
             spaces: vec![
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-sigo"),
@@ -1788,6 +1813,8 @@ mod tests {
                     folder: String::from("~/repos/sigo"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mini"),
                     computer_name: String::from("Mac mini"),
                     space_id: String::from("sp-edgex"),
@@ -1798,6 +1825,8 @@ mod tests {
                     folder: String::from("~/repos/edgex-web"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-berth"),
@@ -1885,8 +1914,11 @@ mod tests {
         let res = query_palette(
             &index,
             &PaletteQueryRequest {
-                recent_ids: vec![String::from("space:sp-sigo"), String::from("bot:bot-rev")],
-                favorite_ids: vec![String::from("space:sp-berth")],
+                recent_ids: vec![
+                    String::from("space:env-mac:core:sp-sigo"),
+                    String::from("bot:bot-rev"),
+                ],
+                favorite_ids: vec![String::from("space:env-mac:core:sp-berth")],
                 commands: sample_commands(),
                 ..Default::default()
             },
@@ -2172,6 +2204,7 @@ mod tests {
         let row = terminal_candidate(&index.terminals[0]).row;
         assert_eq!(row.pane_id.as_deref(), Some("p-1"));
         assert_eq!(row.copy_id.as_deref(), Some("vps-tokyo/t7"));
+        assert_eq!(row.core_id.as_deref(), Some("core-1"));
         let same = inbox_candidate(&inbox("core-1"), &index.terminals).row;
         assert_eq!(same.pane_id.as_deref(), Some("p-1"));
         assert_eq!(same.copy_id.as_deref(), Some("vps-tokyo/t7"));
@@ -2190,7 +2223,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(res.default_selected_id, "space:sp-sigo");
+        assert_eq!(res.default_selected_id, "space:env-mac:core:sp-sigo");
         assert_eq!(res.hints_left, vec!["↑↓ Select", "↵ Open", "⌘K Actions"]);
     }
 

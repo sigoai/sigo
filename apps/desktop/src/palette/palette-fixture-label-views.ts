@@ -30,6 +30,7 @@ export function row(
     paneId: opts?.paneId ?? null,
     copyId: opts?.copyId ?? null,
     environmentId: opts?.environmentId ?? "local",
+    coreId: opts?.coreId ?? null,
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
   };

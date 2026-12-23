@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { SigoShortcuts } from "sigo-native";
 
@@ -8,10 +8,15 @@ import {
   makeFixtureWebSurface,
 } from "../shell/fixture-snapshots.ts";
 import { Button } from "../ui/index.ts";
+import { CommandPaletteOverlay } from "./CommandPaletteOverlay.tsx";
 import { PaletteVisitRecorder } from "./PaletteVisitRecorder.tsx";
 
 const native = await SigoShortcuts.snapshot();
-const shortcuts = signal({ ...native(), paletteMemoryJson: "", paletteOpen: false });
+const stored = {
+  paletteMemoryJson: (await Storage.getItem("palette_memory")) ?? "",
+  paletteFavoritesJson: (await Storage.getItem("palette_favorites")) ?? "",
+};
+const shortcuts = signal({ ...native(), ...stored, paletteOpen: false });
 const base = makeFixtureLayoutSnapshot("dark", false, true);
 const layout = signal({ ...base, panes: [] });
 const spaces = signal({ ...makeFixtureSidebarSpaces(), activeSpaceId: "sp-1" });
@@ -34,6 +39,7 @@ mount(() => (
           webSurface={webSurface}
           signedIn={() => true}
         />
+        <CommandPaletteOverlay shortcuts={shortcuts} layout={layout} />
         <Button testID="go-sp-1" label="One" onPress={goTo("sp-1")} />
         <Button testID="go-sp-2" label="Two" onPress={goTo("sp-2")} />
         <Button testID="go-sp-3" label="Three" onPress={goTo("sp-3")} />

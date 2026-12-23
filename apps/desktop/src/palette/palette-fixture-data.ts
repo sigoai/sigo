@@ -384,6 +384,7 @@ export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
           paneId: null,
           copyId: null,
           environmentId: "env-local",
+          coreId: null,
           spaceId: null,
           spaceName: "Iris",
         },

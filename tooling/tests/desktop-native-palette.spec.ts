@@ -691,7 +691,8 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
   test("Enter on a Computer unfolds its Spaces in the sidebar", async () => {
     const { client, environmentId } = await startActionsApp();
     const row = `sidebar-row-computer:${environmentId}`;
-    const space = `sidebar-row-space:${environmentId}:sp-beta`;
+    const { coreId } = await client.layoutSnapshot();
+    const space = `sidebar-row-space:${environmentId}:${coreId}:sp-beta`;
     const visible = async () =>
       z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
     await expectViewVisible(client, space);
@@ -710,31 +711,35 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
 
   test("a Space chosen in the sidebar is in Recent when the palette opens", async () => {
     const { client, environmentId } = await startActionsApp();
-    await clickView(client, `sidebar-row-space:${environmentId}:sp-beta`);
+    const { coreId } = await client.layoutSnapshot();
+    const alpha = `space:${environmentId}:${coreId}:sp-alpha`;
+    const beta = `space:${environmentId}:${coreId}:sp-beta`;
+    await clickView(client, `sidebar-row-${beta}`);
     await expect
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
       .toBe("sp-beta");
     await client.call("shortcuts.openPalette", { scope: "" });
-    await expectViewVisible(client, "palette-row-space:sp-beta");
+    await expectViewVisible(client, `palette-row-${beta}`);
 
     // The Space someone came from is there as well, and going back adds no second row.
-    await expectViewVisible(client, "palette-row-space:sp-alpha");
+    await expectViewVisible(client, `palette-row-${alpha}`);
     await client.call("shortcuts.closePalette");
-    await clickView(client, `sidebar-row-space:${environmentId}:sp-alpha`);
+    await clickView(client, `sidebar-row-${alpha}`);
     await expect
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
       .toBe("sp-alpha");
     await client.call("shortcuts.openPalette", { scope: "" });
-    await expectViewVisible(client, "palette-row-space:sp-alpha");
+    await expectViewVisible(client, `palette-row-${alpha}`);
     const { ids } = z
       .object({ ids: z.array(z.string()) })
       .parse(await client.call("test.ui.visibleIds"));
-    expect(ids.filter((id) => id === "palette-row-space:sp-alpha").length).toBe(1);
+    expect(ids.filter((id) => id === `palette-row-${alpha}`).length).toBe(1);
   });
 
   test("Copy path in Actions puts the folder of the chosen Space on the clipboard", async () => {
-    const { client, betaFolder } = await startActionsApp();
-    await choosePaletteRow("beta", "space:sp-beta");
+    const { client, betaFolder, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
+    await choosePaletteRow("beta", `space:${environmentId}:${coreId}:sp-beta`);
     await expectCopied(() => runPaletteAction("space.copy-path"), betaFolder);
     expect((await client.layoutSnapshot()).activeSpaceId).toBe("sp-alpha");
   });

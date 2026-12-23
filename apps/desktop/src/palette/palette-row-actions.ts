@@ -7,10 +7,12 @@ import {
 } from "sigo-native";
 
 import { openInFinder } from "../files/local-file-actions.ts";
+import type { SpaceRef } from "../shell/space-ref.ts";
 import { requestTargetedCommand } from "../shortcuts/command-handlers.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
+import { spaceKey } from "../sidebar/sidebar-row.ts";
 import { resolveSpacePath } from "../sidebar/space-path.ts";
-import { isGitCheckoutSpace, listedParentId } from "../sidebar/spaces-model.ts";
+import { isGitCheckoutSpace, listedParentKey } from "../sidebar/spaces-model.ts";
 import { toast } from "../ui/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import { openWorktreePicker } from "../workbench/worktree/open-worktree-picker.ts";
@@ -37,14 +39,19 @@ const FAVORITE_KINDS: ReadonlySet<string> = new Set([
 
 function spaceOfRow(row: PaletteResultRowVm, spaces: SidebarSpacesSliceVm | undefined) {
   const computer = spaces?.computers.find((group) => group.environmentId === row.environmentId);
-  const space = computer?.spaces.find((entry) => entry.spaceId === row.targetId);
+  const space = computer?.spaces.find(
+    (entry) => entry.spaceId === row.targetId && entry.coreId === row.coreId,
+  );
   return computer && space ? { computer, space } : null;
 }
 
 /** The pane of the layout in front that shows the row's terminal, or `null` when none does. */
 function paneOfRow(row: PaletteResultRowVm, spaces: SidebarSpacesSliceVm | undefined) {
   const inFront =
-    row.environmentId === LOCAL_ENVIRONMENT_ID || row.environmentId === spaces?.activeEnvironmentId;
+    row.coreId === null
+      ? row.environmentId === LOCAL_ENVIRONMENT_ID ||
+        row.environmentId === spaces?.activeEnvironmentId
+      : row.environmentId === spaces?.activeEnvironmentId && row.coreId === spaces.activeCoreId;
   return inFront ? row.paneId : null;
 }
 
@@ -61,14 +68,15 @@ function spaceActions(
   const { computer, space } = target;
   const path = resolveSpacePath(space);
   // The sidebar renames a Space in its row. A worktree listed under its parent has none.
-  if (computer.online && listedParentId(space, computer.spaces) === null) {
+  const online = computer.online && space.online;
+  if (online && listedParentKey(space, computer.spaces) === null) {
     actions.push({ id: "space.rename", title: "Rename" });
   }
   if (path && computer.isSelf && !space.isRemoteMachine) {
     actions.push({ id: "space.open-in-finder", title: "Open in Finder" });
   }
   if (path) actions.push({ id: "space.copy-path", title: "Copy path" });
-  if (computer.online && isGitCheckoutSpace(space)) {
+  if (online && !space.isRemoteMachine && isGitCheckoutSpace(space)) {
     actions.push(
       { id: "space.new-worktree", title: "New worktree…" },
       { id: "space.open-worktree", title: "Open worktree…" },
@@ -203,9 +211,13 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   ).catch(failed("Could not close the pane. Try again."));
 }
 
-function pickWorktree(params: PaletteItemActionParams, mode: "new" | "open"): void {
-  closePalette(params);
-  openWorktreePicker(mode, params.row.targetId);
+/** Runs `act` on the Space of the row, once the palette is closed. */
+function onSpace(act: (space: SpaceRef) => void) {
+  return (params: PaletteItemActionParams) => {
+    const { environmentId, coreId, targetId } = params.row;
+    closePalette(params);
+    if (coreId !== null) act({ environmentId, coreId, spaceId: targetId });
+  };
 }
 
 /** One entry for each action a row can list, so none can fall back to opening the row. */
@@ -221,17 +233,12 @@ const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionP
     onCloseActions();
   },
   "space.open": (params) => openRow(params),
-  "space.new-tab": (params) => {
-    closePalette(params);
-    nativeSidebarActions.createTerminal(params.row.targetId);
-  },
-  "space.rename": (params) => {
-    const { targetId } = params.row;
-    closePalette(params);
-    nativeSidebarActions.openSpace(targetId, () =>
-      requestTargetedCommand("rename-space", targetId),
-    );
-  },
+  "space.new-tab": onSpace(nativeSidebarActions.createTerminal),
+  "space.rename": onSpace((space) =>
+    nativeSidebarActions.openSpace(space, () =>
+      requestTargetedCommand("rename-space", spaceKey(space)),
+    ),
+  ),
   "space.open-in-finder": (params) => {
     const path = pathOfRow(params);
     closePalette(params);
@@ -246,8 +253,8 @@ const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionP
       failed("Could not copy the path. Try again."),
     );
   },
-  "space.new-worktree": (params) => pickWorktree(params, "new"),
-  "space.open-worktree": (params) => pickWorktree(params, "open"),
+  "space.new-worktree": onSpace((space) => openWorktreePicker("new", space)),
+  "space.open-worktree": onSpace((space) => openWorktreePicker("open", space)),
   "terminal.open": (params) => openRow(params),
   "terminal.open-right": (params) => openRow(params, true),
   "terminal.rename": renameTerminal,

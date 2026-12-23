@@ -1,14 +1,22 @@
 import { expect, open, test } from "nsh/test";
 
-import { loadPaletteMemory } from "./palette-model.ts";
+import {
+  loadPaletteFavorites,
+  loadPaletteMemory,
+  recordPaletteVisit,
+  serializeFavorites,
+  serializePaletteMemory,
+  togglePaletteFavorite,
+} from "./palette-model.ts";
 
-async function start() {
+async function start(storage: Record<string, string> = {}) {
   const saved: string[][] = [];
   const app = await open("./PaletteVisitRecorder.fixture.tsx", {
     platform: "macos",
     width: 600,
     height: 400,
     clock: {},
+    storage,
     modules: {
       "sigo-native": {
         "SigoShortcuts.savePaletteMemory": (json: string) => {
@@ -49,4 +57,21 @@ test("the palette opened right after a navigation already has it in Recent", asy
   expect(saved.slice(1)).toEqual([["sp-2"]]);
   await app.clock?.runFor(400);
   expect(saved.length).toBe(2);
+});
+
+test("the native index finds the stored visits and Favorites, so both groups are listed", async () => {
+  const command = (commandId: string) => ({ kind: "command", commandId }) as const;
+  const { app } = await start({
+    palette_memory: serializePaletteMemory(
+      recordPaletteVisit(loadPaletteMemory(""), command("settings"), 1_000),
+    ),
+    palette_favorites: serializeFavorites(
+      togglePaletteFavorite(loadPaletteFavorites(""), command("home")),
+    ),
+  });
+  await app.press("id:open-palette");
+  await app.waitFor("Recent");
+  await app.waitFor("id:palette-row-command:settings");
+  await app.waitFor("Favorites");
+  await app.waitFor("id:palette-row-command:home");
 });

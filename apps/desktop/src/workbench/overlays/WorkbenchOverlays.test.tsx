@@ -33,6 +33,7 @@ test("new-terminal model builds program cards, where options, and placement inte
     {
       signedIn: true,
       activeEnvironmentId: "local",
+      activeCoreId: "core",
       activeSpaceId: "sp-1",
       computers: [
         {
@@ -51,6 +52,7 @@ test("new-terminal model builds program cards, where options, and placement inte
           spaces: [
             {
               environmentId: "local",
+              coreId: "core",
               spaceId: "sp-1",
               displayName: "sigo",
               nested: false,
@@ -66,9 +68,12 @@ test("new-terminal model builds program cards, where options, and placement inte
               folder: "/Users/dev/sigo",
               checkoutPath: "/Users/dev/sigo",
               isRemoteMachine: false,
+              machineName: null,
+              online: true,
             },
             {
               environmentId: "local",
+              coreId: "core",
               spaceId: "sp-wt-1",
               displayName: "sigo-13",
               nested: true,
@@ -84,6 +89,8 @@ test("new-terminal model builds program cards, where options, and placement inte
               folder: "/Users/dev/sigo.worktrees/feat+sigo-13",
               checkoutPath: "/Users/dev/sigo.worktrees/feat+sigo-13",
               isRemoteMachine: false,
+              machineName: null,
+              online: true,
             },
           ],
           remoteMachines: [],
@@ -100,6 +107,7 @@ test("new-terminal model builds program cards, where options, and placement inte
   expect(
     buildCreateTerminalIntent({
       spaceId: "sp-1",
+      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
       program: "claude",
       command: "claude --model opus",
       taskName: "SIGO-1111",
@@ -107,6 +115,7 @@ test("new-terminal model builds program cards, where options, and placement inte
     }),
   ).toEqual({
     type: "createTab",
+    target: { environmentId: "local", coreId: "core" },
     spaceId: "sp-1",
     command: "claude --model opus",
     name: "SIGO-1111",
@@ -115,6 +124,7 @@ test("new-terminal model builds program cards, where options, and placement inte
   expect(
     buildCreateTerminalIntent({
       spaceId: "sp-1",
+      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
       program: "shell",
       command: "",
       taskName: "",
@@ -128,6 +138,7 @@ test("new-terminal model builds program cards, where options, and placement inte
   expect(
     buildCreateTerminalIntent({
       spaceId: "sp-1",
+      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
       program: "codex",
       command: "",
       taskName: "Review",

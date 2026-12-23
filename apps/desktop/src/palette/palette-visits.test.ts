@@ -59,7 +59,6 @@ function front(options: {
   const base = makeFixtureLayoutSnapshot("dark", false, true);
   const layout: LayoutShellSnapshot = {
     ...base,
-    coreId: "core-1",
     panes: base.panes.map((pane) => ({ ...pane, terminalId: options.terminal ?? "t1" })),
     peek: { ...base.peek, open: Boolean(options.peek), terminalId: options.peek ?? "" },
   };
@@ -68,6 +67,7 @@ function front(options: {
     spaces: {
       ...makeFixtureSidebarSpaces(),
       activeEnvironmentId: "env-1",
+      activeCoreId: "core-1",
       activeSpaceId: options.space ?? "sp-1",
     },
     webSurface: options.page
@@ -126,9 +126,9 @@ test("each place someone goes to is in Recent, the last one first", () => {
     "workspace:ws-1",
     "bot:iris",
     "terminal:t3",
-    "space:sp-2",
+    "space:env-1:core-1:sp-2",
     "terminal:t2",
-    "space:sp-1",
+    "space:env-1:core-1:sp-1",
     "terminal:t1",
   ]);
 });
@@ -140,18 +140,21 @@ test("going somewhere again moves its row and never adds a second one", () => {
     { space: "sp-1", terminal: "t1" },
     { space: "sp-1", terminal: "t1" },
   ]);
-  expect(recentIds(memory)).toEqual(["space:sp-1", "terminal:t1", "space:sp-2", "terminal:t2"]);
+  expect(recentIds(memory)).toEqual([
+    "space:env-1:core-1:sp-1",
+    "terminal:t1",
+    "space:env-1:core-1:sp-2",
+    "terminal:t2",
+  ]);
   expect(loadPaletteMemory(memory).visits.length).toBe(4);
 });
 
 test("a palette row and the place it opens have one key", () => {
   const now = front({ space: "sp-2", terminal: "t2" });
-  const row = { targetRoute: "", environmentId: "env-1", inboxTarget: null };
-  expect(now.place).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }, "core-1"),
-  );
+  const row = { targetRoute: "", environmentId: "env-1", coreId: "core-1", inboxTarget: null };
+  expect(now.place).toEqual(itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }));
   expect(now.terminal).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }, "core-1"),
+    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }),
   );
   const route = "/?bot=iris&env=env-1";
   expect(front({ page: route }).place).toEqual(
@@ -179,7 +182,11 @@ test("a restart in the same place adds no visit", () => {
 
 test("the memory of a released app is read as it is and keeps every visit", () => {
   expect(JSON.parse(serializePaletteMemory(loadPaletteMemory(STORED)))).toEqual(JSON.parse(STORED));
-  expect(recentIds(STORED)).toEqual(["space:sp-old", "command:home", "terminal:t-old"]);
+  expect(recentIds(STORED)).toEqual([
+    "space:env-1:core-1:sp-old",
+    "command:home",
+    "terminal:t-old",
+  ]);
   const next = walk([{ space: "sp-new", terminal: "t-new" }], STORED);
   expect(loadPaletteMemory(next).visits.map(({ itemId }) => itemId)).toEqual([
     '["space","env-1","core-1","sp-new"]',
@@ -215,4 +222,12 @@ test("a page is found by its link, also after a rename", () => {
     expect(itemRefForRoute(route)).toBe(null);
   }
   expect(rowIdsForItemKeys(["not a key", "[]"], [])).toEqual([]);
+});
+
+test("Spaces with one id on two cores are two rows", () => {
+  const keys = ["core-1", "core-2"].map((core) => JSON.stringify(["space", "env-1", core, "main"]));
+  expect(rowIdsForItemKeys(keys, [])).toEqual([
+    "space:env-1:core-1:main",
+    "space:env-1:core-2:main",
+  ]);
 });

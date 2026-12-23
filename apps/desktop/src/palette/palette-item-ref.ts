@@ -8,7 +8,7 @@ import type { PaletteResultRowVm } from "./palette-types.ts";
 /** What names a Palette item. A result row has it, and so does the place in front. */
 export type PaletteItemTarget = Pick<
   PaletteResultRowVm,
-  "itemKind" | "targetId" | "targetRoute" | "environmentId" | "inboxTarget"
+  "itemKind" | "targetId" | "targetRoute" | "environmentId" | "coreId" | "inboxTarget"
 >;
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -53,9 +53,10 @@ export function itemRefForRoute(route: string): ItemRef | null {
  */
 export function itemRefForPaletteRow(
   item: PaletteItemTarget,
-  coreId = LOCAL_CORE_ID,
+  coreInFront = LOCAL_CORE_ID,
 ): ItemRef | null {
   const environmentId = item.environmentId || LOCAL_ENVIRONMENT_ID;
+  const coreId = item.coreId ?? coreInFront;
   switch (item.itemKind) {
     case "space":
       return { kind: "space", environmentId, coreId, spaceId: item.targetId };
@@ -101,7 +102,11 @@ export function rowIdsForItemKeys(
   const rowIds = new Set<string>();
   for (const itemId of itemIds) {
     const key = parseItemKey(itemId);
-    if (key) rowIds.add(pages.get(itemId) ?? `${key[0]}:${key.at(-1)}`);
+    if (!key) continue;
+    // Two cores can use the same Space id, so the id of a Space row has all of its key.
+    rowIds.add(
+      pages.get(itemId) ?? (key[0] === "space" ? key.join(":") : `${key[0]}:${key.at(-1)}`),
+    );
   }
   return [...rowIds];
 }

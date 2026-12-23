@@ -37,12 +37,13 @@ export function resolvePaneSpace(spaces: SidebarSpacesSliceVm | undefined): Pane
   const computer = spaces?.computers.find(
     (group) => group.environmentId === spaces.activeEnvironmentId,
   );
-  const space = computer?.spaces.find((item) => item.spaceId === spaces?.activeSpaceId);
+  const onCore = computer?.spaces.filter((item) => item.coreId === spaces?.activeCoreId) ?? [];
+  const space = onCore.find((item) => item.spaceId === spaces?.activeSpaceId);
   if (!computer || !space) return NO_PANE_SPACE;
   const rootId = space.parentSpaceId ?? space.spaceId;
-  const root = computer.spaces.find((item) => item.spaceId === rootId) ?? space;
+  const root = onCore.find((item) => item.spaceId === rootId) ?? space;
   const worktrees = isGitCheckoutSpace(space)
-    ? computer.spaces.filter((item) => item === root || item.parentSpaceId === rootId)
+    ? onCore.filter((item) => item === root || item.parentSpaceId === rootId)
     : [];
   return {
     // A worktree is not a Space of its own: the branch says which one it is.
