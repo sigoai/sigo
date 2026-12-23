@@ -1,9 +1,19 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import {
   AutomationRpcError,
   launchNativeDesktop,
@@ -13,9 +23,40 @@ import {
   startNativeUpdateFeedServer,
   type NativeUpdateFeedServer,
 } from "./desktop-native-updates-fixture.ts";
+import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop updater and signed minimum-version E2E suite (ADR-0087 section 7, SIGO-1051).
 // Ports DP-121..DP-129 onto the packaged Apple Silicon NSH app + local signed HTTP feed fixture.
+
+const hc = process.env.SIGO_TEST_HC;
+
+function resolveSigoBin(): string | undefined {
+  try {
+    const bin = compiledSigo();
+    return existsSync(bin) ? bin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One line per install, naming how Sigo comes back. It outlives the app, unlike its counter. */
+function recordedInstalls(dataDir: string): string[] {
+  const log = join(dataDir, "test-installs.log");
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+}
+
+function handoffReceipt(dataDir: string): unknown {
+  return JSON.parse(readFileSync(join(dataDir, "update-handoff.json"), "utf8"));
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 test.describe("native NSH desktop updates @desktop-native", () => {
   test.skip(
@@ -26,6 +67,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
   let root: string | undefined;
   let session: NativeDesktopSession | undefined;
   let feed: NativeUpdateFeedServer | undefined;
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
 
   test.afterEach(async () => {
     if (session) {
@@ -35,6 +77,10 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     if (feed) {
       await feed.close();
       feed = undefined;
+    }
+    if (core) {
+      await core.stop();
+      core = undefined;
     }
     if (root) {
       rmSync(root, { recursive: true, force: true });
@@ -52,6 +98,8 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       SIGO_TEST_UPDATE_PUBLIC_KEY: server.publicKeyPin,
       SIGO_TEST_UPDATE_DATA_DIR: dataDir,
       SIGO_TEST_APP_VERSION: "0.1.0",
+      // Only the specs of the schedule itself wait for a check they did not ask for.
+      SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "3600000",
       ...extra,
     };
   }
@@ -440,5 +488,132 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await new Promise((resolveWait) => setTimeout(resolveWait, 300));
     expect(feed.requests).toHaveLength(0);
     expect((await session.client.updaterSnapshot()).state).toBe("upToDate");
+  });
+
+  /** Launches with an update that the scheduled startup check finds and downloads by itself. */
+  async function launchWithReadyUpdate(dataDir: string): Promise<NativeDesktopSession> {
+    feed = await startNativeUpdateFeedServer({ version: "0.2.0", mode: "auto" });
+    session = await launchNativeDesktop(root!, {
+      env: updateEnv(dataDir, feed, { SIGO_TEST_UPDATE_STARTUP_DELAY_MS: "500" }),
+    });
+    await expect
+      .poll(() => session!.client.updaterSnapshot(), { timeout: 15_000 })
+      .toMatchObject({ state: "readyToRestart", availableVersion: "0.2.0" });
+    return session;
+  }
+
+  test("DP-126: the startup check finds and downloads an update without anyone asking", async () => {
+    test.setTimeout(60_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-startup-"));
+    const dataDir = join(root, "app-data");
+    const app = await launchWithReadyUpdate(dataDir);
+
+    expect(await app.client.applicationMenuItem(["Sigo", "Restart to Update (v0.2.0)..."])).toBe(
+      true,
+    );
+    // The window is open and in use, so the update waits past two looks at the idle time.
+    await new Promise((resolveWait) => setTimeout(resolveWait, 11_000));
+    expect(recordedInstalls(dataDir)).toEqual([]);
+  });
+
+  test("DP-124: closing the window installs a ready update silently and comes back hidden", async () => {
+    test.setTimeout(60_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-closed-"));
+    const dataDir = join(root, "app-data");
+    const app = await launchWithReadyUpdate(dataDir);
+    expect(recordedInstalls(dataDir)).toEqual([]);
+
+    await app.client.windowClose();
+    await expect.poll(() => recordedInstalls(dataDir), { timeout: 15_000 }).toEqual(["Hidden"]);
+    await expect.poll(() => isRunning(app.pid), { timeout: 10_000 }).toBe(false);
+    expect(handoffReceipt(dataDir)).toMatchObject({ targetVersion: "0.2.0", silent: true });
+  });
+
+  test("DP-123: fifteen idle minutes install a ready update silently behind other apps", async () => {
+    test.setTimeout(60_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-away-"));
+    const dataDir = join(root, "app-data");
+    const app = await launchWithReadyUpdate(dataDir);
+
+    writeFileSync(app.idleSecondsFile, "900");
+    await expect.poll(() => recordedInstalls(dataDir), { timeout: 15_000 }).toEqual(["Behind"]);
+    await expect.poll(() => isRunning(app.pid), { timeout: 10_000 }).toBe(false);
+    expect(handoffReceipt(dataDir)).toMatchObject({ targetVersion: "0.2.0", silent: true });
+  });
+
+  test("DP-124: a normal quit applies a ready update and does not start Sigo again", async () => {
+    test.setTimeout(60_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-quit-"));
+    const dataDir = join(root, "app-data");
+    const app = await launchWithReadyUpdate(dataDir);
+
+    // The Quit item goes through `quitRequest` and `runNativeQuitFlow`, as Command-Q does.
+    await app.client.applicationMenuItem(["Sigo", "Quit Sigo"], true).catch(() => {
+      // Sigo may be gone before it answers.
+    });
+    await expect.poll(() => isRunning(app.pid), { timeout: 15_000 }).toBe(false);
+    expect(recordedInstalls(dataDir)).toEqual(["Never"]);
+    expect(handoffReceipt(dataDir)).toMatchObject({ targetVersion: "0.2.0", silent: true });
+  });
+
+  test("DP-125: an update restart reopens the Tab and page the user was on", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc || !sigoBin, "Requires SIGO_TEST_HC and compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+    root = mkdtempSync("/tmp/sigo-1194-view-");
+    chmodSync(root, 0o700);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    const coreSocket = join(root, "herdr-core", "default.sock");
+    core = await startCore(join(root, "core"), "update-view", coreSocket);
+    await seedSinglePaneSpace(coreSocket);
+    const dataDir = join(root, "app-data");
+    feed = await startNativeUpdateFeedServer({ version: "0.2.0", mode: "auto" });
+    const launch = (extra: Record<string, string> = {}) =>
+      launchNativeDesktop(root!, {
+        coreSocket,
+        env: updateEnv(dataDir, feed!, {
+          SIGO_HOST_DAEMON_BIN: sigoBin!,
+          SIGO_MANAGE_HOST_DAEMON: "1",
+          ...extra,
+        }),
+      });
+
+    session = await launch();
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).activeTabId, { timeout: 20_000 })
+      .not.toBe("");
+    const firstTab = (await session.client.layoutSnapshot()).activeTabId;
+    await session.client.layoutDispatchIntent({ type: "createTab" });
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).tabs.length, { timeout: 10_000 })
+      .toBe(2);
+    // Which Tab a launch opens on by itself is learned from a restart without an update.
+    await session.close();
+    session = await launch();
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).tabs.length, { timeout: 20_000 })
+      .toBe(2);
+    const { activeTabId: defaultTab, tabs } = await session.client.layoutSnapshot();
+    const tab = tabs.find(({ id }) => id !== defaultTab)?.id ?? firstTab;
+    await session.client.layoutDispatchIntent({ type: "selectTab", tabId: tab });
+    const route = (await session.client.webviewOpenTab({ route: "/?tab=documents" })).activeRoute;
+    // The shell reports a change once it settles.
+    await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
+
+    await session.client.updaterCheck(true);
+    await expect
+      .poll(async () => (await session!.client.updaterSnapshot()).state)
+      .toBe("readyToRestart");
+    await session.client.updaterInstall(false);
+    await session.close();
+    expect(handoffReceipt(dataDir)).toMatchObject({ route, activeTab: tab, silent: false });
+
+    session = await launch({ SIGO_TEST_APP_VERSION: "0.2.0" });
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).activeTabId, { timeout: 20_000 })
+      .toBe(tab);
+    await expect
+      .poll(() => session!.client.webviewState(), { timeout: 10_000 })
+      .toMatchObject({ presentation: { kind: "page" }, activeRoute: route });
   });
 });

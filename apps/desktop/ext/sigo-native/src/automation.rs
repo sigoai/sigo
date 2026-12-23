@@ -2850,8 +2850,12 @@ mod tests {
             store.clone(),
         );
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
-        let computer =
-            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        let computer = ComputerController::from_env(
+            workbench.clone(),
+            account.clone(),
+            store.clone(),
+            updater.clone(),
+        );
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
