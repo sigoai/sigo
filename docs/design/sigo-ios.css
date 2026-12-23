@@ -134,7 +134,7 @@
   --fg-on-card: var(--fg);
   --surface-modal: #FFFFFF;
   --surface-sidebar: #F2F2F7;
-  --fg-muted: rgba(60,60,67,0.72);
+  --fg-muted: rgba(60,60,67,0.75);
   --fg-subtle: rgba(60,60,67,0.62);
   --fg-request: var(--fg);
   --line-hair: rgba(60,60,67,0.22);
@@ -159,7 +159,7 @@
   --status-attention-ring: rgba(215,0,21,0.28);
   --danger: #D70015;
   --fg-on-danger: #FFFFFF;
-  --fg-diff-added: var(--status-done);
+  --fg-diff-added: #147A3A;
   --fill-diff-added: color-mix(in oklch, transparent, var(--status-done) 14%);
   --fg-diff-removed: var(--danger);
   --fill-diff-removed: color-mix(in oklch, transparent, var(--danger) 14%);

@@ -5167,7 +5167,7 @@
             0.2353,
             0.2627
           ],
-          "alpha": 0.72,
+          "alpha": 0.75,
           "hex": "#3c3c43"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
@@ -5413,7 +5413,16 @@
         "$description": "Text on a danger fill."
       },
       "fg-diff-added": {
-        "$value": "{ios-light.color.status-done}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0784,
+            0.4784,
+            0.2275
+          ],
+          "alpha": 1,
+          "hex": "#147a3a"
+        },
         "$description": "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done."
       },
       "fill-diff-added": {
