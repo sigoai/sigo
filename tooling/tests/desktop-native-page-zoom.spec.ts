@@ -175,7 +175,7 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     expect(await fontSize()).toBe(initialFont);
 
     // A held key keeps zooming and stops at both ends. Native window controls keep their space.
-    await client().call("layout.dispatchIntent", { intent: { type: "toggleSidebar" } });
+    await client().toggleSidebar();
     const reservedWidth = async () => {
       const inset = z
         .string()

@@ -41,17 +41,20 @@ export type {
   PopupMenuSnapshot,
   SerializedMenuProbeItem,
 } from "./Menu.ts";
-export { Command, Dialog, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
+export { Command, Dialog, HoverCard, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
 export type {
   CommandProps,
   DialogProps,
   DialogSize,
+  HoverCardProps,
   OverlayProps,
   PopoverProps,
   PopoverSize,
   SheetProps,
   TooltipProps,
 } from "./Overlays.tsx";
+export { ProgressRing } from "./ProgressRing.tsx";
+export type { ProgressRingProps } from "./ProgressRing.tsx";
 export { List, Scroll } from "./Scroll.tsx";
 export type { ListProps, ScrollProps } from "./Scroll.tsx";
 export {

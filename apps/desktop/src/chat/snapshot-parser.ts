@@ -1,3 +1,4 @@
+import { parseLimitsAgent } from "./chat-usage.ts";
 import { splitSentMessage } from "./sent-images.ts";
 import type {
   AgentConfigChoiceVm,
@@ -218,6 +219,7 @@ export function parseConversationSnapshot(rawJson: string): ConversationSnapshot
     conversationId: asString(parsed.conversationId),
     terminalLabel: asString(parsed.terminalLabel),
     agentName: asString(parsed.agentName, "Claude Code"),
+    limitsAgent: parseLimitsAgent(parsed.limitsAgent ?? null),
     rows,
     activePermission: parsePermission(parsed.activePermission),
     activePlan: parsePlanTasks(parsed.activePlan),

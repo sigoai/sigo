@@ -416,3 +416,17 @@ fn assert_refused(slice: &FilePeekSlice) {
     assert!(slice.error.as_deref().is_some_and(|text| !text.is_empty()));
     assert!(!slice.is_local && !slice.can_open_externally);
 }
+
+#[test]
+fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
+    let harness = Harness::new(LOCAL_CORE, false);
+    harness.files.restore_rail();
+    let rail = harness.files.files_rail();
+    assert!(rail.open && rail.loading && !rail.offline);
+
+    // The next request is the one that names a Space.
+    harness.files.set_rail_open(true, String::from("space-1"));
+    let call = harness.next_call();
+    assert_eq!(call.method, "OpenRootForSpace");
+    assert_eq!(call.text(3), "space-1");
+}

@@ -5,7 +5,7 @@ import { expect, test } from "nsh/test";
 import type { NativeMenuItemVm } from "sigo-native";
 
 import { getIconAsset } from "../ui/index.ts";
-import { buildApplicationMenuTree } from "./application-menu.ts";
+import { buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
 
 type ObjectMenuItem = Exclude<MenuItem, { readonly type: "separator" }>;
 
@@ -93,4 +93,44 @@ test("View zoom items show their shortcut as text and work only while Web conten
   expect(zoomed).toEqual(["reset", "in", "out"]);
 
   expect(zoomItems(false).every((item) => item.disabled)).toBe(true);
+});
+
+test("the Sigo menu shows the update item below About and runs the action of its state", () => {
+  const ran: string[] = [];
+  const updateRow = (state: string, menuLabel: string, menuEnabled: boolean) => {
+    const updateItem = updateMenuItem(
+      { state, menuLabel, menuEnabled },
+      {
+        check: () => ran.push("check"),
+        download: () => ran.push("download"),
+        openDownloadPage: () => ran.push("openDownloadPage"),
+        installAndRestart: () => ran.push("installAndRestart"),
+      },
+    );
+    const zoom = { enabled: false, onZoom: () => {} };
+    const menu = buildApplicationMenuTree([], () => {}, zoom, { updateItem });
+    const sigo = menu.find((item) => isObjectMenuItem(item) && item.label === "Sigo");
+    const [about, row] = (isObjectMenuItem(sigo) ? sigo.submenu : undefined) ?? [];
+    expect(isObjectMenuItem(about) && about.role).toBe("about");
+    if (!isObjectMenuItem(row)) throw new Error("no update item below About");
+    return row;
+  };
+
+  const states: readonly (readonly [string, string, string])[] = [
+    ["upToDate", "Check for Updates...", "check"],
+    ["error", "Check for Updates...", "check"],
+    ["available", "Download Update (v0.2.0)...", "download"],
+    ["minimumVersionRequired", "Update Required (v0.2.0)...", "openDownloadPage"],
+    ["readyToRestart", "Restart to Update (v0.2.0)...", "installAndRestart"],
+  ];
+  for (const [state, label, action] of states) {
+    const row = updateRow(state, label, true);
+    expect(row.label).toBe(label);
+    expect(row.disabled).toBe(false);
+    row.onSelect?.();
+    expect(ran.splice(0)).toEqual([action]);
+  }
+
+  expect(updateRow("checking", "Checking for Updates...", false).disabled).toBe(true);
+  expect(updateRow("downloading", "Downloading Update (40%)...", false).disabled).toBe(true);
 });

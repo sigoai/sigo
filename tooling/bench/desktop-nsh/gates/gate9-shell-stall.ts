@@ -86,7 +86,7 @@ export async function runShellStallCheck(
     try {
       let sidebarCollapsed = false;
       if (app.client) {
-        const snap = await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        const snap = await app.client.toggleSidebar();
         sidebarCollapsed = snap.sidebarCollapsed;
       }
       runDriver([

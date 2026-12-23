@@ -292,7 +292,6 @@ pub struct UndoToastState {
 #[serde(rename_all = "camelCase")]
 pub struct WindowChromeMetrics {
     pub full_screen: bool,
-    pub sidebar_collapsed: bool,
     /// Horizontal offset (points) of the sidebar toggle button (`84` windowed next to traffic
     /// lights; `12` in macOS native full screen, aligned directly with the Search icon).
     pub sidebar_toggle_x: u16,
@@ -304,12 +303,11 @@ pub struct WindowChromeMetrics {
 
 impl WindowChromeMetrics {
     #[must_use]
-    pub const fn compute(full_screen: bool, sidebar_collapsed: bool) -> Self {
+    pub const fn compute(full_screen: bool) -> Self {
         let search_icon_x = 12;
         let sidebar_toggle_x = if full_screen { search_icon_x } else { 84 };
         Self {
             full_screen,
-            sidebar_collapsed,
             sidebar_toggle_x,
             search_icon_x,
             sidebar_toggle_aligned_with_search: full_screen && sidebar_toggle_x == search_icon_x,
@@ -339,7 +337,6 @@ pub struct WorkbenchSceneMachine {
     /// the closes made in a row while it is showing, not the whole history.
     undo_streak: usize,
     full_screen: bool,
-    sidebar_collapsed: bool,
     theme: ThemeMode,
     /// Window title stays `"Sigo"` even when panes are renamed (`DP-059`).
     window_title: String,
@@ -369,7 +366,6 @@ impl WorkbenchSceneMachine {
             undo_toast_seq: 0,
             undo_streak: 0,
             full_screen: false,
-            sidebar_collapsed: false,
             theme: ThemeMode::Dark,
             window_title: String::from("Sigo"),
         }
@@ -513,21 +509,11 @@ impl WorkbenchSceneMachine {
 
     #[must_use]
     pub const fn chrome_metrics(&self) -> WindowChromeMetrics {
-        WindowChromeMetrics::compute(self.full_screen, self.sidebar_collapsed)
+        WindowChromeMetrics::compute(self.full_screen)
     }
 
     pub fn set_full_screen(&mut self, full_screen: bool) -> WindowChromeMetrics {
         self.full_screen = full_screen;
-        self.chrome_metrics()
-    }
-
-    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) -> WindowChromeMetrics {
-        self.sidebar_collapsed = collapsed;
-        self.chrome_metrics()
-    }
-
-    pub fn toggle_sidebar(&mut self) -> WindowChromeMetrics {
-        self.sidebar_collapsed = !self.sidebar_collapsed;
         self.chrome_metrics()
     }
 
@@ -1361,6 +1347,26 @@ mod tests {
         // Step right wraps back to `tb-1` and remembers `p-left`.
         assert_eq!(machine.step_tab(1).as_deref(), Some("p-left"));
         assert_eq!(machine.active_tab_id(), Some("tb-1"));
+    }
+
+    #[test]
+    fn a_tab_is_found_in_the_space_that_holds_it() {
+        let raw = json!({
+            "spaces": [
+                { "id": "sp-1", "name": "One", "folder": "/tmp/one", "tabs": [{
+                    "id": "tb-1", "name": "A",
+                    "root": { "id": "p-1", "type": "block", "content": { "terminal": "t1" } }
+                }] },
+                { "id": "sp-2", "name": "Two", "folder": "/tmp/two", "tabs": [{
+                    "id": "tb-2", "name": "B",
+                    "root": { "id": "p-2", "type": "block", "content": { "terminal": "t2" } }
+                }] }
+            ]
+        });
+        let doc = VersionedLayoutDocument::from_value(1, Some(raw)).unwrap();
+        let space_of = |tab| doc.model.space_of_tab(tab).map(|space| space.id.as_str());
+        assert_eq!(space_of("tb-2"), Some("sp-2"));
+        assert_eq!(space_of("tb-gone"), None);
     }
 
     #[test]

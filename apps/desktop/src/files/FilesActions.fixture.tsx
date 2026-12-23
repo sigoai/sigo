@@ -18,7 +18,7 @@ const shell = signal<ShellSnapshot>({
   environmentId: "env-local",
 });
 const layout = signal<LayoutShellSnapshot>({
-  ...makeFixtureLayoutSnapshot("dark", false, false, true),
+  ...makeFixtureLayoutSnapshot("dark", false, true),
   coreId: "core-local",
 });
 const rail = signal<FilesRailSliceVm>(makeFixtureFilesRailSlice("ready"));

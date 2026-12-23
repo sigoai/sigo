@@ -89,6 +89,7 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.elementText",
     "files",
+    "sidebarChrome",
     #[cfg(target_os = "macos")]
     "test.window.elementLabel",
     #[cfg(target_os = "macos")]
@@ -1594,6 +1595,17 @@ async fn dispatch_method(
                 Err(err) => rpc_shortcut_error(id, &err),
             }
         }
+        "sidebarChrome.snapshot" => match crate::sidebar_chrome().map(|chrome| chrome.snapshot()) {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "sidebarChrome.toggleSidebar" => match crate::sidebar_chrome() {
+            Ok(chrome) => {
+                chrome.toggle_sidebar();
+                RpcResponse::ok(id, json!(chrome.snapshot()))
+            }
+            Err(err) => rpc_shell_error(id, &err),
+        },
         "files.snapshot" => match crate::files_snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, snapshot),
             Err(err) => rpc_shell_error(id, &err),
@@ -2864,8 +2876,12 @@ mod tests {
             store.clone(),
         );
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
-        let computer =
-            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        let computer = ComputerController::from_env(
+            workbench.clone(),
+            account.clone(),
+            store.clone(),
+            updater.clone(),
+        );
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));

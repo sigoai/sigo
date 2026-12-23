@@ -15,6 +15,7 @@ import type {
 } from "./sigo-native/platform.d.ts";
 import type { SigoProjectionModule } from "./sigo-native/projection.d.ts";
 import type { SigoScratchModule } from "./sigo-native/scratch.d.ts";
+import type { SigoSidebarChromeModule } from "./sigo-native/sidebar-chrome.d.ts";
 import type { SigoWebSurfaceModule } from "./sigo-native/web-surface.d.ts";
 import type {
   SigoChatModule,
@@ -30,6 +31,7 @@ export type * from "./sigo-native/pane-resize.d.ts";
 export type * from "./sigo-native/platform.d.ts";
 export type * from "./sigo-native/projection.d.ts";
 export type * from "./sigo-native/scratch.d.ts";
+export type * from "./sigo-native/sidebar-chrome.d.ts";
 export type * from "./sigo-native/web-surface.d.ts";
 export type * from "./sigo-native/workbench.d.ts";
 
@@ -48,6 +50,7 @@ export const SigoWindow: SigoWindowModule;
 export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoProjection: SigoProjectionModule;
+export const SigoSidebarChrome: SigoSidebarChromeModule;
 export const SigoFiles: SigoFilesModule;
 export const SigoWebSurface: SigoWebSurfaceModule;
 export const SigoModels: SigoModelsModule;

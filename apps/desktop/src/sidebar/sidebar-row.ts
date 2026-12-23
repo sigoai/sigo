@@ -80,7 +80,7 @@ export function entryKey(item: Pick<TerminalTargetVm, "coreId" | "terminalId">):
   return `${item.coreId}:${item.terminalId}`;
 }
 
-/** Fold key of a computer or a Space. */
+/** Row key of a computer, and row and fold key of a Space. */
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
@@ -123,4 +123,11 @@ export function computerIcon(computer: ComputerGroupSliceVm): IconName {
   const name = computer.name.toLowerCase();
   if (/\b(imac|mini|studio|mac pro|desktop)\b/.test(name)) return "mini";
   return computer.isSelf || /macbook|laptop/.test(name) ? "laptop" : "server";
+}
+
+/** What a key does on a row that has the keyboard. */
+export function rowKeyAction(key: string): "open" | "fold" | "unfold" | null {
+  if (key === "Enter" || key === " ") return "open";
+  if (key === "ArrowRight") return "unfold";
+  return key === "ArrowLeft" ? "fold" : null;
 }

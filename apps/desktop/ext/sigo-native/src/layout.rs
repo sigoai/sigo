@@ -343,10 +343,6 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
     pub core_id: String,
@@ -357,7 +353,6 @@ pub struct LayoutShellSnapshot {
     /// `"dark"` or `"light"`.
     pub theme: String,
     pub full_screen: bool,
-    pub sidebar_collapsed: bool,
     pub sidebar_toggle_x: u16,
     pub search_icon_x: u16,
     pub sidebar_toggle_aligned_with_search: bool,
@@ -407,7 +402,6 @@ impl Default for LayoutShellSnapshot {
             window_title: String::from("Sigo"),
             theme: String::from("dark"),
             full_screen: false,
-            sidebar_collapsed: false,
             sidebar_toggle_x: 84,
             search_icon_x: 12,
             sidebar_toggle_aligned_with_search: false,
@@ -732,7 +726,6 @@ pub enum LayoutShellIntent {
         #[serde(rename = "fullScreen")]
         full_screen: bool,
     },
-    ToggleSidebar,
     SetTheme {
         theme: ThemeMode,
     },
@@ -2067,8 +2060,10 @@ impl LayoutController {
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SelectTab { space_id, tab_id } => {
+                let view = client.snapshot();
                 let sp = space_id
-                    .or_else(|| client.snapshot().active_space_id)
+                    .or_else(|| Some(view.model.space_of_tab(&tab_id)?.id.clone()))
+                    .or(view.active_space_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
                 client.select_tab(&sp, &tab_id);
                 Ok(self.reconcile_and_publish().await)
@@ -2274,10 +2269,6 @@ impl LayoutController {
             }
             LayoutShellIntent::SetFullScreen { full_screen } => {
                 let view = client.set_full_screen(full_screen);
-                Ok(self.publish_from_view(&view))
-            }
-            LayoutShellIntent::ToggleSidebar => {
-                let view = client.toggle_sidebar();
                 Ok(self.publish_from_view(&view))
             }
             LayoutShellIntent::SetTheme { theme } => {
@@ -3175,7 +3166,6 @@ impl LayoutController {
                 ThemeMode::Light => String::from("light"),
             },
             full_screen: view.chrome.full_screen,
-            sidebar_collapsed: view.chrome.sidebar_collapsed,
             sidebar_toggle_x: view.chrome.sidebar_toggle_x,
             search_icon_x: view.chrome.search_icon_x,
             sidebar_toggle_aligned_with_search: view.chrome.sidebar_toggle_aligned_with_search,

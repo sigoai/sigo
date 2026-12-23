@@ -16,6 +16,8 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 - `ChatComposerAttachments` sits above the input row: 56px thumbnails of picked or pasted images, each uploading as soon as it is attached (Decision 0090). An uploading one dims under a spinner; its remove button cancels the upload. A copied file is attached instead of its name being typed.
 - While images upload, the settings row says `Uploading N images`. `Send` during an upload waits: the row then adds `It is sent when that is done.`, and the message goes once, with the image paths ahead of the text. A path never shows in the draft.
 - Unframed 28px settings row beneath the box holds Model / Effort / Permissions anchored `Popover` selectors (Decision 0156, never `NSMenu`) and Normal/Detailed view toggle.
+- `ChatUsageRing` ends the settings row when the agent reported its limits (Decision 0119 section 1, ADR-0053): a 14px ring filled to the window that is used the most, `danger` at 100%. The pointer or the keyboard on it opens a 260px card above: when the agent reported, then the name, bar, percentage and reset time of each window. Without a report there is no ring.
+- `createChatUsage` reads the limits while Chat is visible: each minute for Claude Code and Codex, once each time Chat opens for Antigravity, never for a hidden Chat or window (ADR-0093).
 
 ## Variants
 
@@ -32,7 +34,7 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 | Board         | Code                                                               | Notes                                                                     |
 | ------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them |
-| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent` and the words of `usage` have no code yet              |
+| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue` and `notSent` have no code yet; `usage` is a ring, not words      |
 | `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                           |
 | `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row               |
 | `placeholder` | placeholder                                                        | `Or answer in your own words` while a question waits                      |
@@ -44,13 +46,14 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 
 - `surface-float`, `surface-popover`, `surface-card`, `surface-ground`
 - `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `accent`, `danger`
-- `fill-primary`, `fill-faint`, `fill-hover`, `fill-selected`
+- `fill-primary`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-regular`
 - `line`, `line-hair`, `line-well-focus`
 - `radius-panel`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`
 
 ## Accessibility
 
 - `+` button, `Send`/`Stop` button, attachment remove buttons, completion items, and Model/Effort/Permissions triggers all have `role` and `accessibilityLabel`.
+- The usage ring is a stop of the keyboard focus, and its label has every window (`Usage: 5-hour 34%, weekly 12%`).
 - Completion popovers use `role="listbox"` and `role="option"`.
 
 ## Do not
