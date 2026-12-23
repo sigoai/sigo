@@ -18,7 +18,7 @@
         },
         {
           "state": {},
-          "what": "The reason a row is off follows its label (New worktree… - Not a Git repository), and a footer is a disabled row.",
+          "what": "The reason a row is off follows its label (New worktree… (not a Git repository)), and a footer is a disabled row.",
           "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
           "ticket": "SIGO-1205"
         },

@@ -144,8 +144,8 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
       "Open in Finder",
       "Copy path",
       "---",
-      "New worktree… - Not a Git repository (off)",
-      "Open worktree… - Not a Git repository (off)",
+      "New worktree… (not a Git repository) (off)",
+      "Open worktree… (not a Git repository) (off)",
     ]);
     await chooseMenuItem(client, "Rename");
     await expectViewVisible(client, "sidebar-rename-input");
