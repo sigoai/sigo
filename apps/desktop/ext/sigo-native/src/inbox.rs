@@ -822,10 +822,11 @@ mod tests {
             let local = FakeHost::connect("env-local").await;
             let remote = FakeHost::connect("env-remote").await;
             inbox.inner.workbench.bind_environment(local.client);
-            inbox
-                .inner
-                .computers
-                .add_remote_for_test("env-remote", "online", Some(remote.client));
+            inbox.inner.computers.add_remote_for_test(
+                "env-remote",
+                crate::computers::ComputerStatus::Online,
+                Some(remote.client),
+            );
 
             let agent = target("env-remote", "agent");
             for action in ["read", "pin", "mute"] {

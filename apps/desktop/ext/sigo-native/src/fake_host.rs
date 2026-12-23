@@ -188,7 +188,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn close(&self) {}
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
         Box::pin(std::future::pending())
     }
 }

@@ -2,7 +2,7 @@ use sigo_environment_client::OperationApprovalDecisionKind;
 
 use super::decide;
 use crate::account::AccountController;
-use crate::computers::ComputersManager;
+use crate::computers::{ComputerStatus, ComputersManager};
 use crate::fake_host::FakeHost;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
@@ -25,7 +25,7 @@ fn a_decision_goes_to_the_computer_that_asked() {
         let local = FakeHost::connect("env-local").await;
         let remote = FakeHost::connect("env-remote").await;
         workbench.bind_environment(local.client);
-        computers.add_remote_for_test("env-remote", "online", Some(remote.client));
+        computers.add_remote_for_test("env-remote", ComputerStatus::Online, Some(remote.client));
 
         let state = decide(&computers, "env-remote", "op-1", "approve").await;
         assert_eq!(state.expect("decided"), "approved");
@@ -60,8 +60,8 @@ fn a_decision_without_a_connection_to_its_computer_goes_nowhere() {
         let local = FakeHost::connect("env-local").await;
         let offline = FakeHost::connect("env-offline").await;
         workbench.bind_environment(local.client);
-        computers.add_remote_for_test("env-offline", "offline", Some(offline.client));
-        computers.add_remote_for_test("env-connecting", "connecting", None);
+        computers.add_remote_for_test("env-offline", ComputerStatus::Offline, Some(offline.client));
+        computers.add_remote_for_test("env-connecting", ComputerStatus::Connecting, None);
         for environment_id in ["env-offline", "env-connecting", "env-unknown", "local", ""] {
             assert!(
                 decide(&computers, environment_id, "op", "approve")

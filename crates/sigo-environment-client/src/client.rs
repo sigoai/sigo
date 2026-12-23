@@ -1164,11 +1164,13 @@ mod tests {
             self.channel.alive.store(false, Ordering::Release);
         }
 
-        fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        fn wait_closed(&self) -> BoxFuture<'_, Option<crate::transport::ChannelClose>> {
             let mut peer_closed = self.channel.peer_closed.subscribe();
             Box::pin(async move {
                 let _ = peer_closed.wait_for(|closed| *closed).await;
-                Some(String::from("daemon restarted"))
+                Some(crate::transport::ChannelClose::Lost(String::from(
+                    "daemon restarted",
+                )))
             })
         }
     }
@@ -1339,12 +1341,12 @@ mod tests {
                 cause: CoreDisconnectCause::CoreUnreachable,
             })
             .await;
-        assert_eq!(client.core_health_snapshot().await.phase, "grace");
+        assert_eq!(client.core_health_snapshot().await.phase.label(), "grace");
 
         for phase in ["reconnecting", "warning"] {
             tokio::time::timeout(
                 Duration::from_secs(5),
-                health.wait_for(|snap| snap.phase == phase),
+                health.wait_for(|snap| snap.phase.label() == phase),
             )
             .await
             .unwrap()
@@ -1355,7 +1357,10 @@ mod tests {
             .apply_core_health_event(CoreHealthEvent::CoreReachable)
             .await;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert_eq!(client.core_health_snapshot().await.phase, "connected");
+        assert_eq!(
+            client.core_health_snapshot().await.phase.label(),
+            "connected"
+        );
         client.shutdown().await;
     }
 

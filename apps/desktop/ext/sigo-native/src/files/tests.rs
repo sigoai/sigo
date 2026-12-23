@@ -191,7 +191,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn close(&self) {}
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
         Box::pin(std::future::pending())
     }
 }
@@ -570,7 +570,7 @@ fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
 
 #[test]
 fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
-    let computer = |id: &str, is_self| crate::computers::ComputerEntrySnapshot {
+    let computer = |id: &str, is_self| ComputerEntrySnapshot {
         environment_id: id.to_owned(),
         is_self,
         ..Default::default()

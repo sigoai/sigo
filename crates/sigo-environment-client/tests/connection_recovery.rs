@@ -195,11 +195,13 @@ impl EnvironmentConnectionPort for FakeConn {
         let _ = self.inner.closed_tx.send_replace(true);
     }
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
         let mut rx = self.inner.closed_tx.subscribe();
         Box::pin(async move {
             let _ = rx.wait_for(|closed| *closed).await;
-            Some(String::from("transport closed"))
+            Some(sigo_environment_client::ChannelClose::Lost(String::from(
+                "transport closed",
+            )))
         })
     }
 }

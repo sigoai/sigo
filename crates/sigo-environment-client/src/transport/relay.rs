@@ -45,7 +45,7 @@ use crate::proto_edge::{
     map_rpc_error, map_status,
 };
 use crate::transport::{
-    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
@@ -741,15 +741,26 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         }
     }
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
         let session = self.session().ok();
         Box::pin(async move {
             let Some(session) = session else {
-                return Some("relay session already closed".to_owned());
+                return Some(ChannelClose::Lost(
+                    "relay session already closed".to_owned(),
+                ));
             };
-            let err = session.closed().await;
-            Some(err.to_string())
+            Some(channel_close(&session.closed().await.to_string()))
         })
+    }
+}
+
+/// The Relay passes on only words when a computer ends a channel.
+fn channel_close(reason: &str) -> ChannelClose {
+    let lower = reason.to_lowercase();
+    if lower.contains("revoked") || lower.contains("permission_denied") {
+        ChannelClose::DeviceRevoked
+    } else {
+        ChannelClose::Lost(reason.to_owned())
     }
 }
 
