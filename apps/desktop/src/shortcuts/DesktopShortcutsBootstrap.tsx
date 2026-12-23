@@ -173,7 +173,11 @@ export function runDesktopCommand(
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 0 }));
       return;
     case "terminal-search":
-      dispatchToPane(focusedPaneId, { type: "setPaneSearchOpen", open: true });
+      // An open Peek covers the focused pane, so search the terminal the user sees.
+      dispatchToPane(layoutSnap?.peek.open ? layoutSnap.peek.paneId : focusedPaneId, {
+        type: "setPaneSearchOpen",
+        open: true,
+      });
       return;
     case "redraw-terminal":
       dispatchToPane(focusedPaneId, { type: "redrawPane" });

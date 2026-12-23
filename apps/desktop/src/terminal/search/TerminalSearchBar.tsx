@@ -1,4 +1,4 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, computed, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
@@ -8,166 +8,124 @@ import { formatSearchStatus } from "../terminal-options.ts";
 export interface TerminalSearchBarProps {
   readonly pane: Accessor<PaneSummarySnapshot | undefined>;
   readonly onFocusTerminal?: () => void;
+  /** The search field gained or lost the keyboard. */
+  readonly onFocusChange?: (focused: boolean) => void;
 }
 
 /**
  * Floating top-right in-pane terminal search bar (`Cmd+F`) backed by native `sigo-vt` search
  * (`TerminalSearch.dc.html`, `NT-04`, `DP-103`, `DU-008`). Never changes terminal height.
+ *
+ * Every match update publishes a new pane snapshot, so only `searchOpen` may mount the field:
+ * mounting it anew would move the caret and lose what the user types.
  */
 export function TerminalSearchBar(props: TerminalSearchBarProps) {
+  const open = computed(() => props.pane()?.searchOpen ?? false);
   return (
     <View class="absolute top-2 right-2 z-10">
-      {() => {
-        const current = props.pane();
-        if (!current || !current.searchOpen) {
-          return null;
-        }
-        const paneId = current.paneId;
-        const statusText = formatSearchStatus(
-          current.searchQuery,
-          current.searchMatchTotal,
-          current.searchActiveIndex,
-        );
-        return (
-          <View
-            testID={`terminal-search-${paneId}`}
-            role="search"
-            accessibilityLabel="Find in terminal"
-            class="flex-row items-center gap-1.5 px-2.5 py-1.5 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
-          >
-            <Icon name="search" size="xs" tone="subtle" />
-            <View testID={`terminal-search-input-${paneId}`} class="w-44">
-              <Input
-                value={current.searchQuery}
-                placeholder="Find in terminal"
-                accessibilityLabel="Search terminal text"
-                autoFocus
-                submitBehavior="submit"
-                class="h-6 px-1.5 text-(--text-body-sm) text-fg bg-transparent"
-                onChange={({ value: nextQuery }: { value: string }) => {
-                  void SigoShell.dispatch(
-                    JSON.stringify({
-                      type: "updatePaneSearch",
-                      paneId,
-                      query: nextQuery,
-                      caseSensitive: current.searchCaseSensitive,
-                    }),
-                  ).catch(() => {
-                    // Non-fatal in standalone fixtures.
-                  });
-                }}
-                onSubmit={() => {
-                  void SigoShell.dispatch(
-                    JSON.stringify({
-                      type: "navigatePaneSearch",
-                      paneId,
-                      direction: 1,
-                    }),
-                  ).catch(() => {
-                    // Non-fatal in standalone fixtures.
-                  });
-                }}
-                onKeyPress={({ key }: { key: string }) => {
-                  if (key === "Escape") {
-                    void SigoShell.dispatch(
-                      JSON.stringify({
-                        type: "setPaneSearchOpen",
-                        paneId,
-                        open: false,
-                      }),
-                    ).catch(() => {
-                      // Non-fatal in standalone fixtures.
-                    });
-                    props.onFocusTerminal?.();
-                  }
-                }}
-              />
-            </View>
-            <Text
-              testID={`terminal-search-status-${paneId}`}
-              role="status"
-              class="text-(--text-caption) text-fg-subtle shrink-0 select-none"
-            >
-              {statusText}
-            </Text>
-            <Button
-              testID={`terminal-search-case-${paneId}`}
-              variant={current.searchCaseSensitive ? "secondary" : "ghost"}
-              size="sm"
-              selected={current.searchCaseSensitive}
-              label="Aa"
-              accessibilityLabel="Match case"
-              onPress={() => {
-                void SigoShell.dispatch(
-                  JSON.stringify({
-                    type: "updatePaneSearch",
-                    paneId,
-                    query: current.searchQuery,
-                    caseSensitive: !current.searchCaseSensitive,
-                  }),
-                ).catch(() => {
-                  // Non-fatal in standalone fixtures.
-                });
-              }}
-            />
-            <IconButton
-              testID={`terminal-search-prev-${paneId}`}
-              icon="arrow-up"
-              size="sm"
-              variant="ghost"
-              accessibilityLabel="Previous match"
-              onPress={() => {
-                void SigoShell.dispatch(
-                  JSON.stringify({
-                    type: "navigatePaneSearch",
-                    paneId,
-                    direction: -1,
-                  }),
-                ).catch(() => {
-                  // Non-fatal in standalone fixtures.
-                });
-              }}
-            />
-            <IconButton
-              testID={`terminal-search-next-${paneId}`}
-              icon="arrow-down"
-              size="sm"
-              variant="ghost"
-              accessibilityLabel="Next match"
-              onPress={() => {
-                void SigoShell.dispatch(
-                  JSON.stringify({
-                    type: "navigatePaneSearch",
-                    paneId,
-                    direction: 1,
-                  }),
-                ).catch(() => {
-                  // Non-fatal in standalone fixtures.
-                });
-              }}
-            />
-            <IconButton
-              testID={`terminal-search-close-${paneId}`}
-              icon="x"
-              size="sm"
-              variant="ghost"
-              accessibilityLabel="Close search"
-              onPress={() => {
-                void SigoShell.dispatch(
-                  JSON.stringify({
-                    type: "setPaneSearchOpen",
-                    paneId,
-                    open: false,
-                  }),
-                ).catch(() => {
-                  // Non-fatal in standalone fixtures.
-                });
-                props.onFocusTerminal?.();
-              }}
-            />
-          </View>
-        );
-      }}
+      {open() ? <TerminalSearchControls {...props} /> : null}
+    </View>
+  );
+}
+
+function TerminalSearchControls(props: TerminalSearchBarProps) {
+  const paneId = computed(() => props.pane()?.paneId ?? "");
+  const caseSensitive = computed(() => props.pane()?.searchCaseSensitive ?? false);
+  const status = computed(() => {
+    const pane = props.pane();
+    return pane
+      ? formatSearchStatus(pane.searchQuery, pane.searchMatchTotal, pane.searchActiveIndex)
+      : "";
+  });
+  // The field owns its text: the snapshot answers one keystroke late.
+  const query = signal(untracked(() => props.pane()?.searchQuery ?? ""));
+
+  const dispatch = (intent: Record<string, unknown>) => {
+    void SigoShell.dispatch(JSON.stringify({ ...intent, paneId: paneId() })).catch(() => {
+      // Non-fatal in standalone fixtures.
+    });
+  };
+  const search = (next: { query?: string; caseSensitive?: boolean }) =>
+    dispatch({
+      type: "updatePaneSearch",
+      query: query(),
+      caseSensitive: caseSensitive(),
+      ...next,
+    });
+  const navigate = (direction: 1 | -1) => dispatch({ type: "navigatePaneSearch", direction });
+  const close = () => {
+    dispatch({ type: "setPaneSearchOpen", open: false });
+    props.onFocusTerminal?.();
+  };
+
+  return (
+    <View
+      testID={`terminal-search-${paneId()}`}
+      role="search"
+      accessibilityLabel="Find in terminal"
+      class="flex-row items-center gap-1.5 px-2.5 py-1.5 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
+    >
+      <Icon name="search" size="xs" tone="subtle" />
+      <View testID={`terminal-search-input-${paneId()}`} class="w-44">
+        <Input
+          value={query()}
+          placeholder="Find in terminal"
+          accessibilityLabel="Search terminal text"
+          autoFocus
+          submitBehavior="submit"
+          class="h-6 px-1.5 text-(--text-body-sm) text-fg bg-transparent"
+          onChange={({ value }: { value: string }) => {
+            query.set(value);
+            search({ query: value });
+          }}
+          onFocus={() => props.onFocusChange?.(true)}
+          onBlur={() => props.onFocusChange?.(false)}
+          onSubmit={() => navigate(1)}
+          onKeyPress={({ key }: { key: string }) => {
+            if (key === "Escape") close();
+          }}
+        />
+      </View>
+      <Text
+        testID={`terminal-search-status-${paneId()}`}
+        role="status"
+        class="text-(--text-caption) text-fg-subtle shrink-0 select-none"
+      >
+        {status()}
+      </Text>
+      <Button
+        testID={`terminal-search-case-${paneId()}`}
+        variant={caseSensitive() ? "secondary" : "ghost"}
+        size="sm"
+        selected={caseSensitive()}
+        label="Aa"
+        accessibilityLabel="Match case"
+        onPress={() => search({ caseSensitive: !caseSensitive() })}
+      />
+      <IconButton
+        testID={`terminal-search-prev-${paneId()}`}
+        icon="arrow-up"
+        size="sm"
+        variant="ghost"
+        accessibilityLabel="Previous match"
+        onPress={() => navigate(-1)}
+      />
+      <IconButton
+        testID={`terminal-search-next-${paneId()}`}
+        icon="arrow-down"
+        size="sm"
+        variant="ghost"
+        accessibilityLabel="Next match"
+        onPress={() => navigate(1)}
+      />
+      <IconButton
+        testID={`terminal-search-close-${paneId()}`}
+        icon="x"
+        size="sm"
+        variant="ghost"
+        accessibilityLabel="Close search"
+        onPress={close}
+      />
     </View>
   );
 }

@@ -12,6 +12,7 @@ Detached floating terminal peek covering the pane stage below the tab bar with n
 
 - Absolute floating container positioned over the pane stage (`top-[48px]`, `bottom-[6px]`, `left-[272px]` or `left-[6px]` when sidebar collapsed, `right-[6px]`), `bg-surface-modal`, `border-line-overlay`, `rounded-(--radius-card) corner-squircle`.
 - 40px header: `AgentMark`, title, canonical `StatusIndicator` + label, optional `from <parent>` button, `You took control` indicator, `Open as pane Cmd+Enter`, `More actions`, `Close peek`.
+- The body mounts the shared `TerminalSearchBar` (`Cmd+F`) over the top right of the screen while the peeked pane's search is open. There is no search button.
 - 28px status strip (hidden in `control` and `loading`), terminal surface body (`sigo.pane`) with floating `Fit view` / `Actual size` button, optional helper chips bar, and 30px footer with key hints and PTY dimensions.
 
 ## Variants
@@ -22,6 +23,8 @@ Detached floating terminal peek covering the pane stage below the tab bar with n
 
 - `peek`: observing / fitted / control / exited / loading / nested / menu
 - In `observing`, `Esc` closes and `Up/Down` browse Inbox rows; in `control`, `Esc` and `Up/Down` belong to the terminal and the footer switches to `Click outside` `Close`.
+- The peeked screen takes the keyboard when it opens, and the terminal below gets it back when it closes. Searching never takes control.
+- While search is open, `Esc` closes it first and returns the keyboard to the screen. While the search field has the keyboard, `Up/Down` do not browse Inbox rows.
 
 ## Props mapping
 

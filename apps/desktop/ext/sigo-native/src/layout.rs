@@ -26,9 +26,10 @@ use sigo_environment_client::{
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
-    LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
-    PeekStackFrame, SolvedLayoutGeometry, SplitChildSize, SplitDirection, SplitNode, StageSize,
-    TerminalLaunch, ThemeMode, presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone,
+    PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
+    SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
+    solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -2250,6 +2251,11 @@ impl LayoutController {
             LayoutShellIntent::ClosePeek => {
                 self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
                 client.close_peek();
+                // The Peek held the keyboard; the terminal below gets it back.
+                #[cfg(target_os = "macos")]
+                if let Some(pane_id) = self.selected_pane() {
+                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
+                }
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CopyTerminalId => {
@@ -2804,6 +2810,18 @@ impl LayoutController {
                             && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
                         {
                             active_client.mark_peek_frame_arrived();
+                            continue;
+                        }
+                        // The first key in the Peek takes control inside the terminal client.
+                        if let Some(peek) = &current.peek
+                            && peek.control_mode == PeekControlMode::Observing
+                            && controller
+                                .inner
+                                .workbench
+                                .terminal_pane(PEEK_PANE_ID)
+                                .is_some_and(|pane| pane.control_snapshot().is_controlled)
+                        {
+                            active_client.peek_take_control();
                             continue;
                         }
                         let _reconcile = controller.inner.reconcile_lock.lock().await;
