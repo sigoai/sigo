@@ -2,7 +2,8 @@ import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
 import type { WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
 import {
-  WORKSPACE_SETTINGS_PAGES,
+  linkedWorkspaceResource,
+  workspaceBrowserSearchSchema,
   type WorkspaceSettingsPage,
 } from "../workspaces/workspaces-links.ts";
 
@@ -144,6 +145,7 @@ export function closeWebTabPool(state: WebTabPoolState, tabId: string): WebTabPo
 
 export type ParsedDesktopWebRoute =
   | { readonly kind: "bot"; readonly botId: string; readonly environmentId: string | undefined }
+  | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
   | {
       readonly kind: "explainers";
       readonly requested: string;
@@ -161,8 +163,13 @@ export type ParsedDesktopWebRoute =
     }
   | { readonly kind: "home" };
 
-const WORKSPACE_TABS = new Set(["projects", "documents", "explainers"]);
-const WORKSPACE_SETTINGS = new Set<string>(WORKSPACE_SETTINGS_PAGES);
+/** `bot` value that opens New Bot instead of an existing Bot. */
+const NEW_BOT = "new";
+
+/** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
+export function desktopBotRoute(botId: string, environmentId: string): string {
+  return `/?${new URLSearchParams({ bot: botId, env: environmentId }).toString()}`;
+}
 
 /** Parses a relative Web surface route string into a strongly typed view target. */
 export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
@@ -178,6 +185,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   const environmentId = params.get("env") ?? params.get("environment") ?? undefined;
 
   const botId = params.get("bot");
+  if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
   if (botId) {
     return { kind: "bot", botId, environmentId };
   }
@@ -191,35 +199,17 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
     };
   }
 
-  const workspaces = params.get("workspaces");
-  if (workspaces) {
-    const rawTab = params.get("tab");
-    const tab =
-      rawTab && WORKSPACE_TABS.has(rawTab)
-        ? (rawTab as "projects" | "documents" | "explainers")
-        : undefined;
-    const rawWsSettings = params.get("workspaceSettings");
-    const workspaceSettings =
-      rawWsSettings && WORKSPACE_SETTINGS.has(rawWsSettings)
-        ? (rawWsSettings as WorkspaceSettingsPage)
-        : undefined;
-    const taskId = params.get("task");
-    const documentId = params.get("document");
-    const projectId = params.get("project");
-    let resource: WorkspaceBrowserResource | undefined;
-    if (taskId) resource = { kind: "task", id: taskId };
-    else if (documentId) resource = { kind: "document", id: documentId };
-    else if (projectId) resource = { kind: "project", id: projectId };
-
+  const search = workspaceBrowserSearchSchema.parse(Object.fromEntries(params));
+  if (search.workspaces) {
     return {
       kind: "workspaces",
-      requested: workspaces,
-      settings: workspaceSettings,
-      resource,
-      tab,
-      sharedExplainer: params.get("sharedExplainer") ?? undefined,
-      taskLabel: params.get("taskLabel") ?? undefined,
-      taskStatus: params.get("taskStatus") ?? undefined,
+      requested: search.workspaces,
+      settings: search.workspaceSettings,
+      resource: linkedWorkspaceResource(search),
+      tab: search.tab,
+      sharedExplainer: search.sharedExplainer,
+      taskLabel: search.taskLabel,
+      taskStatus: search.taskStatus,
     };
   }
 

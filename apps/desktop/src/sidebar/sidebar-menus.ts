@@ -79,8 +79,8 @@ function menuFooter(id: string, facts: readonly (string | null)[]): DesktopMenuE
   return label.length > 0 ? [{ type: "separator" }, { id, label, disabled: true }] : [];
 }
 
-function behindRemoteLabel(behind: number | null): string | null {
-  if (behind === null || behind <= 0) return null;
+function behindRemoteLabel(behind: number | null | undefined): string | null {
+  if (!behind || behind < 0) return null;
   return `${behind} ${behind === 1 ? "commit" : "commits"} behind remote`;
 }
 

@@ -352,3 +352,7 @@ The full tier adds browser tests, Linux Gallery, fixture Web E2E, real-Core E2E,
 - [Glossary](./GLOSSARY.md) and [Domain Model](./docs/domain-model.md)
 - [Independent Repository and Web Pairing (ADR-0001)](./docs/adr/0001-independent-repository-and-web-pairing.md) and [Terminal Experience (ADR-0004)](./docs/adr/0004-terminal-experience.md)
 - [Contributing Guide](./CONTRIBUTING.md) and [Security Policy](./SECURITY.md)
+
+## License
+
+Sigo is licensed under the [Apache License, Version 2.0](./LICENSE).

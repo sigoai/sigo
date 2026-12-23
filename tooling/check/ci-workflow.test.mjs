@@ -156,3 +156,12 @@ test("the real-hc contract runs under nextest", () => {
   );
   assert.doesNotMatch(step, /cargo test /);
 });
+
+test("the shared build task leaves out the native Desktop build, which needs the NSH CLI", () => {
+  // `pnpm build` and `pnpm build:test` run on CI jobs and contributor machines without that CLI.
+  const { scripts } = JSON.parse(
+    readFileSync(new URL("../../apps/desktop/package.json", import.meta.url), "utf8"),
+  );
+  assert.equal(scripts.build, undefined);
+  assert.match(scripts["build:native"], /nsh-cli\.mjs build$/);
+});

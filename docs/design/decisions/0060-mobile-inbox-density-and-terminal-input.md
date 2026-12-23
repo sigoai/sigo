@@ -7,6 +7,8 @@ date: 2026-12-04
 
 # 0060 Phone Inbox: hybrid rows, Needs you first; terminal view types straight into the terminal
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): the first card of the phone's Inbox shows its options and takes the answer.
+
 > 2026-12-04, decided by the owner after comparing with the Herdr mobile app and the Rex docs. The "Terminal page input" section is superseded by [0128](./0128-mobile-terminal-message-box-first.md).
 
 ## Background

@@ -30,6 +30,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `preview`: ready / unavailable / asleep
 - `viewer`: owner / reviewer / teammate
 - `cause`: task / model / interrupted (only on `failed` cards; decision 0122)
+- `focused`: true / false (always false on `ios`)
 
 ## Props mapping
 
@@ -41,6 +42,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 | `preview`  | `proof.preview`   | `ready`, `unavailable`, `asleep` on `delivery` cards                                                                                                                                                                                                                                                                  |
 | `viewer`   | —                 | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                                                                   |
 | `cause`    | `payload.cause`   | `error` cards (decision 0122): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Host daemon resends the same message |
+| `focused`  | —                 | Desktop and Web only (decision 0173): the phone has no `⌘⏎`                                                                                                                                                                                                                                                           |
 | `taskId`   | `card.taskNumber` | Task id on delivery and question cards; will carry the Board key (`PAY-41`) once Boards land (ADR-0033)                                                                                                                                                                                                               |
 | `item`     | `card`            | Full `BotDecisionCardView` data object (`payload`, `taskNumber`, `answeredBy`, `staleReason`)                                                                                                                                                                                                                         |
 

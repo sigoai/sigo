@@ -78,6 +78,8 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
+    "test.window.clickElement",
+    #[cfg(target_os = "macos")]
     "test.ui",
     "pane.ime",
     "glyphCache.stats",
@@ -1578,11 +1580,12 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
-        "test.ui.click" => {
+        "test.window.clickElement" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct ClickParams {
                 test_id: String,
+                #[serde(default)]
                 button: crate::appkit::ui_automation::MouseButton,
             }
             let params: ClickParams = match serde_json::from_value(params) {

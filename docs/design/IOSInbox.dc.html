@@ -77,7 +77,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
               <article aria-label="{{a.label}}" style="{{a.cardStyle}}">
                 <a href="IOSChat.dc.html" style="display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--fg)">
                   <span style="display: flex; align-items: center; gap: 10px">
-                    <span style="{{a.tileStyle}}">{{a.letter}}</span>
+                    <sc-if value="{{a.dots}}" hint-placeholder-val="{{ false }}"><svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.dots}}" style="fill: var(--fg-bot-1)"></path></svg></sc-if><sc-if value="{{a.letter}}" hint-placeholder-val="{{ true }}"><span style="{{a.tileStyle}}">{{a.letter}}</span></sc-if>
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
                       <span style="{{a.titleStyle}}">{{a.title}}</span>
                       <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.meta}}</span>
@@ -90,6 +90,13 @@ a{color:var(--accent)}a:hover{opacity:.8}
                   </span>
                   <span style="{{a.textStyle}}"><span style="color: var(--status-attention); font-weight: 600">? </span>{{a.text}}</span>
                 </a>
+                <sc-if value="{{a.options}}" hint-placeholder-val="{{ false }}">
+                  <!-- Decision 0174: the first card shows its question and options in full and can be answered here; the cards below open -->
+                  <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 6px; margin-top: 12px">
+                    <sc-for list="{{a.options}}" as="o" hint-placeholder-count="3"><button type="button" style="{{a.optionStyle}}"><span aria-hidden="true" style="{{a.optionKey}}">{{o.key}}</span><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{o.text}}</span></button></sc-for>
+                  </div>
+                </sc-if>
+                <sc-if value="{{a.lead}}" hint-placeholder-val="{{ false }}"><a href="{{a.leadTo}}" style="{{a.leadStyle}}">{{a.lead}}</a></sc-if>
               </article>
             </div>
           </sc-for>
@@ -181,12 +188,23 @@ a{color:var(--accent)}a:hover{opacity:.8}
     </div>
   </sc-if>
 
+  <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
+    <!-- Decision 0174: an answer given in the Inbox leaves five seconds later, as on Home, so a wrong tap can be taken back -->
+    <div role="status" style="position: absolute; left: 16px; right: 16px; bottom: 104px; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 20px; background: var(--surface-float); box-shadow: var(--elevation-overlay)">
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="font-size: 15px; line-height: 20px; font-weight: 600">Answered “Mark as unverified, advance to done”</span>
+        <span style="font-size: 13px; line-height: 18px; color: var(--fg-subtle)">SIGO-13 wrap-up</span>
+      </span>
+      <button type="button" style="height: 44px; flex: none; padding: 0 16px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Undo</button>
+    </div>
+  </sc-if>
+
   <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
     <div style="{{tabBar}}">
       <a href="#" aria-current="page" style="position: relative; width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
         Inbox
-        <span aria-label="2 items need you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">2</span>
+        <span aria-label="{{badge}} items need you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">{{badge}}</span>
       </a>
       <a href="IOSSpaces.dc.html" style="width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
@@ -227,13 +245,13 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"workspaceItems":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"computerFilter":{"editor":"enum","options":["closed","menu","single"],"default":"closed"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"workspaceItems":{"editor":"boolean","default":false},"needs":{"editor":"enum","options":["agent","bot","answered"],"default":"agent"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"computerFilter":{"editor":"enum","options":["closed","menu","single"],"default":"closed"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // Hybrid Inbox (decision 0060): Needs you rows are full summary cards (0035/0057); every other group is a compact two-line row in one grouped list
     const TILE = { h: 1, e: 2, b: 3, s: 4 };
-    const tile = (k, size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; border-radius: ' + (size > 32 ? 10 : 9) + 'px; display: grid; place-items: center; font-size: ' + (size > 32 ? 16 : 15) + 'px; font-weight: 600; background: var(--tile-' + TILE[k] + '); color: var(--fg-on-tile-' + TILE[k] + ');';
+    const tile = (k, size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; border-radius: ' + (size > 32 ? 10 : 9) + 'px; display: grid; place-items: center; font-size: ' + (size > 32 ? 16 : 15) + 'px; font-weight: 600; background: var(--tile-' + (TILE[k] ?? 1) + '); color: var(--fg-on-tile-' + (TILE[k] ?? 1) + ');';
     // Pins: none = original screen; pinned = 2 items pinned (one needs you, which stays in Needs you with a pin glyph); menu = long-press a pinned row
     const pins = this.props.pins ?? 'none';
     const pinOn = pins !== 'none';
@@ -245,7 +263,11 @@ class Component extends DCLogic {
       // Swipe-left tray: harmless actions only (0014); unpinned rows get an extra Pin when pins are in use
       const shift = pinOn && !o.pinned ? 216 : 144;
       return {
-        letter: o.letter, title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
+        letter: o.letter, dots: o.dots ?? '', options: o.options ? o.options.map((text, k) => ({ key: k + 1, text })) : null, lead: o.lead ?? '', leadTo: o.leadTo ?? '#',
+        optionStyle: 'width: 100%; min-height: 44px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border: 0; border-radius: 12px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; text-align: left;',
+        optionKey: 'flex: none; font-size: 13px; line-height: 22px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
+        leadStyle: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; margin-top: 12px; border-radius: 12px; background: var(--fill-regular); color: var(--fg); font-size: 16px; font-weight: 500; text-decoration: none;',
+        title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
         unread: !!o.unread, swiped, pinned: !!o.pinned, swipePin: pinOn && !o.pinned,
         label: o.title + ', ' + KIND[o.kind] + (o.pinned ? ', Pinned' : ''),
         // In the Pinned section the status dot before the last line keeps live status
@@ -256,7 +278,7 @@ class Component extends DCLogic {
         rowTitleStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 21px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500;'),
         rowBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;',
         elapsedStyle: 'flex: none; align-self: flex-start; font-size: 13px; line-height: 22px; white-space: nowrap; color: var(--status-attention); font-weight: 600;',
-        textStyle: 'font-size: 16px; line-height: 21px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
+        textStyle: 'font-size: 16px; line-height: 21px; color: var(--fg);' + (o.options || o.lead ? '' : ' display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;'),
         // Needs you = thin amber ring (0024); card = surface-card, radius 20
         cardStyle: 'position: relative; padding: 14px; border-radius: 20px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);',
         // Compact row: separator inset to the text column (14 + 32 + 12)
@@ -271,6 +293,31 @@ class Component extends DCLogic {
     const relay = { kind: 'done', tile: 'b', letter: 'B', title: 'Publish Relay Worker', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '2 hr',
       text: 'Worker published, health check passed.' };
     const list = (items) => items.map((o, i) => card(o, i));
+    // agent = an agent's question first; bot = a Bot's question first and a guardrail below it; answered = the first card was just answered and can be taken back
+    const needsState = this.props.needs ?? 'agent';
+    const botDots = (seed, N) => {
+      const R = 10, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    };
+    const iris = { kind: 'needs', dots: botDots(1, 11), title: 'Iris', machine: 'Cloud computer', unread: true };
+    const slowdown = { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown triage', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '12 min', unread: true,
+      text: 'Reading powermetrics needs sudo. Continue?' };
+    const asked = { ...sigo13, options: ['Mark as unverified, advance to done', 'Wait for me to finish testing on Android', 'Other reply…'] };
+    const needsItems = needsState === 'bot' ? [
+      { ...iris, meta: 'Fix Safari pay click · Cloud computer', elapsed: '3 min', text: 'Chrome also fails now and then. Fix only Safari this time, or both?', options: ['Fix Safari only, Chrome in a separate task', 'Fix both together', 'Other reply…'] },
+      // A guardrail is never approved from a list: Review opens the full-screen card (decision 0053)
+      { ...iris, meta: 'Guardrail · Cloud computer', elapsed: '1 min', text: 'Add an index to the orders table?', lead: 'Review', leadTo: 'IOSBotChat.dc.html' }
+    ] : needsState === 'answered' ? [{ ...slowdown, lead: 'Handle in terminal', leadTo: 'IOSTerminal.dc.html' }] : [{ ...asked, pinned: pinOn }, slowdown];
     // Workspace items (decision 0105, ADR-0052): viewer Mei is invited to Payments (Owner Leen) and, as a Member of Design Crit with Members can invite on, can approve Ken's Access request
     const workspaceItems = this.props.workspaceItems ?? false;
     const sBtn = (label, primary) => ({ label, style: 'height: 36px; flex: 1; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-regular); color: var(--fg);') });
@@ -283,11 +330,7 @@ class Component extends DCLogic {
     ] : [];
     // Order (decision 0060): Needs you first, then Pinned, then the status order shared with desktop (0010)
     const groups = [
-      { label: 'Needs you', count: 2 + workspaceCards.length, full: true, workspaceItems: workspaceCards, items: list([
-        { ...sigo13, pinned: pinOn },
-        { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown triage', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '12 min', unread: true,
-          text: 'Reading powermetrics needs sudo. Continue?' }
-      ])},
+      { label: 'Needs you', count: needsItems.length + workspaceCards.length, full: true, workspaceItems: workspaceCards, items: list(needsItems) },
       ...(pinOn ? [{ label: 'Pinned', count: 2, items: list([{ ...metrics, pinned: true }, { ...relay, pinned: true }]) }] : []),
       { label: 'In progress', count: pinOn ? 1 : 2, items: list([
         { kind: 'work', tile: 'e', letter: 'E', title: 'MR 769 review', machine: 'MacBook Pro', elapsed: '6 min', swiped: true,
@@ -328,6 +371,7 @@ class Component extends DCLogic {
     const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark', groups,
+      badge: needsItems.length + workspaceCards.length, answered: needsState === 'answered',
       scrolled, showFilter: computerFilter !== 'single', filterOpen: computerFilter === 'menu', filterItems,
       scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-148px);' : ''),
       largeTitle: 'margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.01em;',
