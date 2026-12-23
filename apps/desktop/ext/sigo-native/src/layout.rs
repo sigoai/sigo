@@ -55,6 +55,7 @@ fn current_input_binding<'a>(
     ))
 }
 
+mod file_actions;
 mod pane_resize;
 mod shell_completion;
 mod worktree_picker;
@@ -502,6 +503,22 @@ pub enum LayoutShellIntent {
         terminal: String,
         direction: SplitDirection,
         title: Option<String>,
+    },
+    /// Opens a file beside the focused pane, or focuses the pane of the Tab that already shows it.
+    /// The computer is the one that has the file.
+    OpenFilePane {
+        #[serde(rename = "environmentId")]
+        environment_id: String,
+        #[serde(rename = "coreId")]
+        core_id: String,
+        path: String,
+        direction: Option<SplitDirection>,
+    },
+    /// Asks for a file and inserts its path into the terminal of `paneId`, or of the focused pane
+    /// (Decision 0045).
+    InsertFile {
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
     },
     ClosePane {
         #[serde(rename = "spaceId")]
@@ -1740,6 +1757,21 @@ impl LayoutController {
                 }
                 Ok(self.reconcile_and_publish().await)
             }
+            LayoutShellIntent::OpenFilePane {
+                environment_id,
+                core_id,
+                path,
+                direction,
+            } => {
+                let file = file_actions::FileOnComputer {
+                    environment_id,
+                    core_id,
+                    path,
+                };
+                self.open_file_pane(&client, file, direction.unwrap_or(SplitDirection::Right))
+                    .await
+            }
+            LayoutShellIntent::InsertFile { pane_id } => self.insert_file(&client, pane_id).await,
             LayoutShellIntent::ClosePane {
                 space_id,
                 tab_id,
@@ -3318,6 +3350,87 @@ mod tests {
             2
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn intent(json: &str) -> LayoutShellIntent {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn file_intents_parse_with_and_without_their_optional_fields() {
+        let opened = |direction| LayoutShellIntent::OpenFilePane {
+            environment_id: String::from("env-1"),
+            core_id: String::from("core-1"),
+            path: String::from("/repo/a.rs"),
+            direction,
+        };
+        assert_eq!(
+            intent(
+                r#"{"type":"openFilePane","environmentId":"env-1","coreId":"core-1","path":"/repo/a.rs","direction":"down"}"#
+            ),
+            opened(Some(SplitDirection::Down))
+        );
+        assert_eq!(
+            intent(
+                r#"{"type":"openFilePane","environmentId":"env-1","coreId":"core-1","path":"/repo/a.rs"}"#
+            ),
+            opened(None)
+        );
+        assert_eq!(
+            intent(r#"{"type":"insertFile","paneId":"p-1"}"#),
+            LayoutShellIntent::InsertFile {
+                pane_id: Some(String::from("p-1"))
+            }
+        );
+        assert_eq!(
+            intent(r#"{"type":"insertFile"}"#),
+            LayoutShellIntent::InsertFile { pane_id: None }
+        );
+    }
+
+    /// A TSX caller drops the error of a failed dispatch, so an intent without a variant is a
+    /// control that does nothing.
+    #[test]
+    fn every_layout_intent_sent_by_the_window_has_a_variant() {
+        const CALLS: [&str; 2] = ["dispatchLayout({", "SigoLayout.dispatch(JSON.stringify({"];
+        // `Rerun` of a finished program does nothing yet: no native code can do it. Add no
+        // other name here.
+        const UNHANDLED: [&str; 1] = ["rerunPane"];
+        let mut sent = BTreeMap::<String, PathBuf>::new();
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path
+                    .extension()
+                    .is_some_and(|ext| ext == "ts" || ext == "tsx")
+                {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    for call in CALLS {
+                        for (_, body) in source
+                            .match_indices(call)
+                            .map(|(at, found)| source.split_at(at + found.len()))
+                        {
+                            if let Some(name) = body
+                                .trim_start()
+                                .strip_prefix("type: \"")
+                                .and_then(|rest| rest.split('"').next())
+                            {
+                                sent.insert(name.to_owned(), path.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(sent.contains_key("insertFile") && sent.contains_key("closePane"));
+        sent.retain(|name, _| {
+            serde_json::from_value::<LayoutShellIntent>(serde_json::json!({ "type": name }))
+                .is_err_and(|err| err.to_string().contains("unknown variant"))
+        });
+        assert!(sent.keys().eq(UNHANDLED), "without a variant: {sent:?}");
     }
 
     #[test]

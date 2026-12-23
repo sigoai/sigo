@@ -328,6 +328,7 @@ export function PaneChrome(props: PaneChromeProps) {
         openWorktree: (spaceId) => dispatchLayout({ type: "selectSpace", spaceId }),
         pickWorktree: openWorktreePicker,
         showChanges: () => around.files?.showChanges(),
+        insertFile: () => dispatchLayout({ type: "insertFile", paneId: props.paneId }),
         copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
         setChatView: (view) => chatDetailMode.set(view),
         resize: resize.begin,

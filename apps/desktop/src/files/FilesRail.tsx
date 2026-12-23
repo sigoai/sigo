@@ -2,10 +2,11 @@ import { type Accessor, Clipboard, computed, type Point, Text, View } from "nsh"
 import { type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
 import { List, popupMenu } from "../ui/index.ts";
-import { buildFileContextMenuItems } from "./file-helpers.ts";
+import { buildFileContextMenuItems, type FileContextMenuInput } from "./file-helpers.ts";
 import { FilesRailHeader } from "./FilesRailHeader.tsx";
 import { renderFilesChangeRow, renderFilesTreeRow } from "./FilesRailRows.tsx";
-import { revealInFinder } from "./local-file-actions.ts";
+import { openInEditor, revealInFinder } from "./local-file-actions.ts";
+import { insertPath, openAsPane } from "./terminal-actions.ts";
 
 export interface FilesRailProps {
   readonly slice: Accessor<FilesRailSliceVm>;
@@ -16,7 +17,8 @@ export interface FilesRailProps {
   readonly onTogglePin?: () => void;
   readonly onSetFilter?: (open: boolean, query: string) => void;
   readonly onSelectPath?: (path: string | null) => void;
-  readonly onInsertPath?: (path: string) => void;
+  /** Terminal that `Insert path` goes to, `null` when there is none. */
+  readonly insertTarget: Accessor<string | null>;
   readonly skipNativeMenuPopup?: boolean;
 }
 
@@ -118,15 +120,18 @@ export function FilesRail(props: FilesRailProps) {
     }
   };
 
-  const openRowMenu = (path: string, at?: Point) => {
+  const openRowMenu = (path: string, kind: FileContextMenuInput["kind"], at: Point | undefined) => {
     const snap = props.slice();
     const fullPath =
       snap.rootPath.length > 0 ? `${snap.rootPath.replace(/\/$/, "")}/${path}` : path;
     const items = buildFileContextMenuItems({
-      path,
+      kind,
       isLocal: snap.isLocal,
+      offline: snap.offline,
+      insertTarget: props.insertTarget(),
       onPeek: () => openFile(path, isChangesTab() ? "diff" : "file"),
-      ...(props.onInsertPath ? { onInsertPath: () => props.onInsertPath!(path) } : {}),
+      onOpenAsPane: () => void openAsPane(snap, fullPath),
+      onInsertPath: () => insertPath(snap, fullPath),
       onCopyPath: () => {
         void Clipboard.writeText(fullPath).catch(() => {
           // Non-fatal in headless tests.
@@ -137,6 +142,7 @@ export function FilesRail(props: FilesRailProps) {
           // Non-fatal in headless tests.
         });
       },
+      onOpenExternally: () => openInEditor(fullPath),
       onRevealInFinder: () => revealInFinder(fullPath),
     });
     void popupMenu(items, {
@@ -247,7 +253,7 @@ export function FilesRail(props: FilesRailProps) {
                   },
                   onContextMenu: (point) => {
                     selectPath(row.path);
-                    openRowMenu(row.path, point);
+                    openRowMenu(row.path, row.isDirectory ? "directory" : "file", point);
                   },
                 });
               }}
@@ -289,7 +295,7 @@ export function FilesRail(props: FilesRailProps) {
                   },
                   onContextMenu: (point) => {
                     selectPath(row.path);
-                    openRowMenu(row.path, point);
+                    openRowMenu(row.path, row.status === "D" ? "gone" : "file", point);
                   },
                 });
               }}

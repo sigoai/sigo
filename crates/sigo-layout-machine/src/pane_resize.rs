@@ -360,7 +360,7 @@ mod tests {
         assert!(machine.begin_pane_resize(None, true));
         assert!(machine.step_pane_resize(SplitDirection::Right));
         assert!(machine.step_pane_resize(SplitDirection::Left));
-        assert!(machine.begin_pane_resize_save().unwrap().intents.is_empty());
+        assert_eq!(machine.begin_pane_resize_save().unwrap().intents, []);
         assert_eq!(machine.pane_resize_stop().0, 0);
     }
 

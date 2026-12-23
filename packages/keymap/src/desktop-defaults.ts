@@ -45,6 +45,7 @@ export const DESKTOP_DEFAULTS = {
   "reopen-closed": ["workbench", "Meta+Shift+t", "Ctrl+Shift+z", "Ctrl+Shift+z"],
   "end-terminal": ["pane", "", "", ""],
   "rename-pane": ["pane", "", "", ""],
+  "insert-file": ["pane", "Meta+Shift+o", "", ""],
   "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
   "previous-tab": [
     "space",

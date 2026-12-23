@@ -31,9 +31,19 @@ pub(crate) fn run(directories: bool, multiple: bool) -> Option<Retained<NSArray<
 
 /// Asks for files and folders and returns their paths, empty when the person cancels.
 pub(crate) async fn choose_paths() -> Vec<String> {
+    choose(true, true).await
+}
+
+/// Asks for one file, `None` when the person cancels.
+#[cfg(not(feature = "automation"))]
+pub(crate) async fn choose_file() -> Option<std::path::PathBuf> {
+    choose(false, false).await.pop().map(Into::into)
+}
+
+async fn choose(directories: bool, multiple: bool) -> Vec<String> {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        let paths = run(true, true)
+        let paths = run(directories, multiple)
             .map(|urls| {
                 urls.iter()
                     .filter_map(|url| url.path().map(|path| path.to_string()))
