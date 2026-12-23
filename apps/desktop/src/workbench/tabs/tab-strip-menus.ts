@@ -2,10 +2,10 @@ import type { AgentAvailabilityVm, ScratchSnapshot, TabItemSliceVm } from "sigo-
 
 import {
   AGENT_STATE_WORDS,
+  agentMenuIcon,
   type DesktopMenuEntry,
   foldTailLabel,
   getBrandAsset,
-  resolveAgentMark,
 } from "../../ui/index.ts";
 import { scratchDisabledHint } from "../scratch/scratch-sheet-model.ts";
 import { AGENT_PRESETS, type AgentPresetId, tabMark } from "./tab-strip-model.ts";
@@ -36,13 +36,14 @@ function agentRows(
     ...found.map((agent, i) => ({
       id: `create-agent-${agent.id}`,
       label: agent.name,
-      icon: getBrandAsset(agent.mark),
+      icon: agentMenuIcon(agent.mark),
       shortcut: String(i + 1),
       onSelect: () => start(agent.id),
     })),
     ...missing.map((agent) => ({
       id: `create-agent-${agent.id}`,
       label: withNote(agent.name, "Not installed"),
+      // The SVG, so it is as gray as its name.
       icon: getBrandAsset(agent.mark),
       disabled: true,
     })),
@@ -128,7 +129,7 @@ export function moreTabsMenu(
     return {
       id: `tab-${tab.id}`,
       label: withNote(tab.title, mark ? AGENT_STATE_WORDS[mark] : undefined),
-      icon: resolveAgentMark(tab.programKey, tab.isAgent ? "agent" : "shell").asset,
+      icon: agentMenuIcon(tab.programKey, tab.isAgent ? "agent" : "shell"),
       onSelect: () => select(tab.id),
     };
   });

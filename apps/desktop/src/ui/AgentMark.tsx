@@ -1,7 +1,10 @@
 import { Image, type ImageAsset } from "nsh";
 
+import antigravityPng from "./assets/brands/antigravity.png";
 import antigravitySvg from "./assets/brands/antigravity.svg";
+import claudePng from "./assets/brands/claude.png";
 import claudeSvg from "./assets/brands/claude.svg";
+import codexPng from "./assets/brands/codex.png";
 import codexSvg from "./assets/brands/codex.svg";
 import opencodeSvg from "./assets/brands/opencode.svg";
 import sigoSvg from "./assets/brands/sigo.svg";
@@ -27,6 +30,8 @@ interface ResolvedMark {
   readonly id: BrandMarkId | "shell" | "agent";
   readonly label: string;
   readonly asset: ImageAsset;
+  /** The same picture as a bitmap: a native menu draws every SVG in the color of its text. */
+  readonly menuAsset?: ImageAsset;
   readonly tintClass: string | null;
 }
 
@@ -35,12 +40,14 @@ const BRAND_ENTRIES: Readonly<Record<BrandMarkId, ResolvedMark>> = {
     id: "claude",
     label: "Claude Code",
     asset: claudeSvg,
+    menuAsset: claudePng,
     tintClass: null,
   },
   codex: {
     id: "codex",
     label: "Codex",
     asset: codexSvg,
+    menuAsset: codexPng,
     tintClass: null,
   },
   opencode: {
@@ -53,6 +60,7 @@ const BRAND_ENTRIES: Readonly<Record<BrandMarkId, ResolvedMark>> = {
     id: "antigravity",
     label: "Antigravity",
     asset: antigravitySvg,
+    menuAsset: antigravityPng,
     tintClass: null,
   },
   sigo: {
@@ -108,6 +116,12 @@ export function resolveAgentMark(
 
 export function getBrandAsset(brand: BrandMarkId): ImageAsset {
   return BRAND_ENTRIES[brand].asset;
+}
+
+/** The icon of an agent in a native menu, in its own colors like its `AgentMark`. */
+export function agentMenuIcon(agent: string | null | undefined, fallback?: "shell" | "agent") {
+  const mark = resolveAgentMark(agent, fallback);
+  return mark.menuAsset ?? mark.asset;
 }
 
 /**

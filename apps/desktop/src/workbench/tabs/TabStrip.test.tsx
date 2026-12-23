@@ -13,6 +13,7 @@ function openStrip(state: Readonly<Record<string, unknown>> = {}, size = SIZE) {
 test("a tab says its name and state, and the front one has the close button and the light", async () => {
   const app = await openStrip();
   expect(app.layout("id:tab-strip")?.height).toBe(44);
+  expect(app.layout("id:tab-tab-1")?.height).toBe(26);
   expect(app.shows("label:Computer slowdown check, needs you")).toBe(true);
   expect(app.shows("label:Audit terminal shortcuts, done")).toBe(true);
   // What needs you in the front tab is in view already.
@@ -30,11 +31,21 @@ test("a tab says its name and state, and the front one has the close button and 
   expect(app.shows("id:tab-mark-tab-1")).toBe(true);
 });
 
+test("no tab moves when another one comes to the front", async () => {
+  const app = await openStrip();
+  const places = () => ["tab-1", "tab-2", "tab-3"].map((id) => app.layout(`id:tab-slot-${id}`));
+  const before = places();
+  await app.press("id:tab-tab-2");
+  expect(app.shows("id:tab-close-tab-2")).toBe(true);
+  expect(places()).toEqual(before);
+});
+
 test("a tab under the pointer has the close button and keeps its width; middle click closes", async () => {
   const app = await openStrip();
   const before = app.layout("id:tab-slot-tab-3");
   await app.hover("id:tab-tab-2");
   expect(app.shows("id:tab-close-tab-2")).toBe(true);
+  expect(app.shows("id:tab-mark-tab-2")).toBe(false);
   expect(app.layout("id:tab-slot-tab-3")).toEqual(before);
   await app.press("id:tab-close-tab-2");
   expect(

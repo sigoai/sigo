@@ -58,7 +58,7 @@ function DotMarksFixture() {
         <TabLight x={tab().x} width={tab().width} first={front() === 0} />
         {TABS.map((item, i) => (
           <View
-            class={`absolute top-[7px] h-[30px] px-2.5 justify-center rounded-(--radius-row) corner-squircle ${front() === i ? "bg-surface-pane" : ""}`}
+            class={`absolute top-[9px] h-[26px] px-2.5 justify-center rounded-(--radius-row) corner-squircle ${front() === i ? "bg-surface-pane" : ""}`}
             style={{ left: item.x, width: item.width }}
           >
             <Text class="text-(--text-body) text-fg">{`Tab ${i + 1}`}</Text>

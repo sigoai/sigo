@@ -67,7 +67,7 @@ function RenameField(props: {
         autoFocus
         selectTextOnFocus
         submitBehavior="submit"
-        class="h-6 min-w-0 flex-1 px-[5px] text-(--text-body) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
+        class="h-[22px] min-w-0 flex-1 px-[3px] text-(--text-body-sm) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
         onChange={({ value }: { value: string }) => draft.set(value)}
         onSubmit={() => props.onSave(draft())}
         onBlur={() => props.onSave(draft())}
@@ -87,6 +87,9 @@ export function StripTab(props: StripTabProps) {
   const dropSide = signal<"before" | "after" | null>(null);
   const mark = computed(() => tabMark(props.tab()));
   const closable = computed(() => (front() || hovered()) && !props.renaming());
+  // The mark and the close button have one place, so a tab is as wide behind as in front and nothing
+  // moves when another one comes to the front. Only the front one that works shows both.
+  const shownMark = computed(() => (props.renaming() || (closable() && !front()) ? null : mark()));
   const label = computed(() => {
     const state = agentMarkState(props.tab().agentState);
     const { title } = props.tab();
@@ -109,8 +112,8 @@ export function StripTab(props: StripTabProps) {
       style={{
         maxWidth: TAB_MAX_WIDTH,
         minWidth: props.crowded() || props.renaming() ? TAB_MIN_WIDTH : 0,
-        // The close button and the field take their room from the name, so the tabs beside it stay.
-        ...((props.renaming() || (hovered() && !front())) && {
+        // The field takes its room from the name, so the tabs beside it stay.
+        ...(props.renaming() && {
           width: props.frame()?.width ?? "auto",
           flexShrink: 0,
         }),
@@ -143,7 +146,7 @@ export function StripTab(props: StripTabProps) {
         testID={`tab-${props.tab().id}`}
         selected={front()}
         accessibilityLabel={label()}
-        class={`w-full h-[30px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${closable() ? "pr-[30px]" : "pr-[11px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
+        class={`w-full h-[26px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${shownMark() && !front() ? "pr-[9px]" : "pr-[28px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
         onPress={() => {
           const again = nowMs() - pressedAt() < DOUBLE_CLICK_MS;
           pressedAt.set(again ? 0 : nowMs());
@@ -154,17 +157,19 @@ export function StripTab(props: StripTabProps) {
         <AgentMark
           agent={props.tab().programKey ?? null}
           fallback={props.tab().isAgent ? "agent" : "shell"}
-          size="md"
+          size="sm"
         />
         <Text
-          class={`min-w-0 flex-1 truncate text-(--text-body) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
+          class={`min-w-0 flex-1 truncate text-(--text-body-sm) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
         >
           {props.tab().title}
         </Text>
         {() => {
-          const state = mark();
-          return state && !props.renaming() ? (
-            <StateMark testID={`tab-mark-${props.tab().id}`} state={state} labelled />
+          const state = shownMark();
+          return state ? (
+            <View class={front() ? "" : "ml-1"}>
+              <StateMark testID={`tab-mark-${props.tab().id}`} state={state} labelled />
+            </View>
           ) : null;
         }}
       </NshTab>
@@ -172,7 +177,7 @@ export function StripTab(props: StripTabProps) {
         closable() ? (
           <NshButton
             testID={`tab-close-${props.tab().id}`}
-            class="absolute top-[5px] right-[5px] w-5 h-5 items-center justify-center rounded-(--radius-inner) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
+            class="absolute top-[3px] right-[3px] w-5 h-5 items-center justify-center rounded-(--radius-inner) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
             accessibilityLabel={`Close ${props.tab().title}`}
             tooltip={<Tooltip>{front() ? "Close ⌘W" : "Close"}</Tooltip>}
             onPress={props.onClose}

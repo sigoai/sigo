@@ -39,7 +39,11 @@ test("dots grow towards the corner, the thick end and the tab", () => {
   // The first tab ends at its card, so its light is shorter at the left than another one's.
   const reach = (first: boolean) => Math.min(...tabGlowDots(180, first).map((dot) => dot.x));
   expect(reach(true) > reach(false)).toBe(true);
-  // No dot lies on the name: level with it they begin outside the tab.
-  const level = tabGlowDots(180, false).filter((dot) => Math.abs(dot.y - 22) < 5);
-  expect(level.every((dot) => dot.x <= 0 || dot.x >= 180)).toBe(true);
+  // Level with the names the dots lie between this tab and the icon of the next one, 12 beside it.
+  const glow = tabGlowDots(180, false);
+  const level = glow.filter((dot) => Math.abs(dot.y - 22) < 8);
+  const beside = level.map((dot) => (dot.x < 90 ? -dot.x : dot.x - 180));
+  expect(beside.every((away) => away > 0 && away < 11)).toBe(true);
+  // The row above and the row below go on in the ones at the sides.
+  expect(new Set(glow.map((dot) => dot.y.toFixed(1))).size).toBe(8);
 });

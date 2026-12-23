@@ -1,7 +1,8 @@
 import { expect, test } from "nsh/test";
 import type { AgentAvailabilityVm, TabItemSliceVm } from "sigo-native";
 
-import { createMenu } from "./tab-strip-menus.ts";
+import type { DesktopMenuEntry } from "../../ui/index.ts";
+import { createMenu, moreTabsMenu } from "./tab-strip-menus.ts";
 import { splitTabs, tabDropIndex, tabMark } from "./tab-strip-model.ts";
 
 function tab(id: string, more: Partial<TabItemSliceVm> = {}): TabItemSliceVm {
@@ -81,4 +82,29 @@ test("the + menu waits for the first answer about agents, then numbers the ones 
     "- Claude Code · Not installed",
     "- Antigravity · Not installed",
   ]);
+});
+
+test("agents keep their colors in a menu, which paints every SVG in the color of its text", () => {
+  const found: AgentAvailabilityVm = {
+    claude: "available",
+    codex: "available",
+    opencode: "available",
+    antigravity: "missing",
+  };
+  const isBitmap = (row: DesktopMenuEntry) =>
+    Boolean(row && "icon" in row && typeof row.icon === "object" && row.icon.url.endsWith(".png"));
+  const colored = (rows: readonly DesktopMenuEntry[]) =>
+    rows.filter(isBitmap).map((row) => (row && "id" in row ? row.id : undefined));
+  const nothing = () => {};
+  const rows = createMenu(found, undefined, {
+    start: nothing,
+    newTerminal: nothing,
+    toggleScratch: nothing,
+    pickWorktree: nothing,
+  });
+  // OpenCode's mark has one color, and one that is not installed is as gray as its name.
+  expect(colored(rows)).toEqual(["create-agent-claude", "create-agent-codex"]);
+
+  const hidden = [tab("a", { programKey: "antigravity", isAgent: true }), tab("b")];
+  expect(colored(moreTabsMenu(hidden, nothing))).toEqual(["tab-a"]);
 });

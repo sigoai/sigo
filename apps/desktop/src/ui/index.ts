@@ -1,4 +1,4 @@
-export { AgentMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
+export { AgentMark, agentMenuIcon, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
 export { BotMark } from "./BotMark.tsx";
 export type { AgentMarkProps, AgentMarkSize, BrandMarkId } from "./AgentMark.tsx";
 export { AttentionDot } from "./AttentionDot.tsx";

@@ -71,14 +71,18 @@ export function tailColumns(columns: number): readonly { x: number; r: number; p
 
 export const TAIL_Y = TAIL_ROWS.map((row) => 2.4 + row * TAIL_STEP);
 
-/** How far the light of the front tab reaches, from the row of its name out to its edges. */
-const REACH = [36, 36, 42, 54, 64] as const;
+/** How far the light of the front tab reaches, from the row of its name out to its edges. Level with the
+ * names it ends before the next one starts, 10 beside the tab. */
+const REACH = [13, 13, 34, 64] as const;
 /** The same at the left of the first tab, which ends at the edge of its card. */
-const REACH_AT_EDGE = [16, 16, 18, 22, 26] as const;
-const GLOW_ROWS = 9;
+const REACH_AT_EDGE = [16, 16, 20, 26] as const;
+const GLOW_ROWS = 8;
+/** From the middle of the tab to its last row, in rows. */
+const GLOW_EDGE = 3.5;
 const GLOW_COLUMNS = 16;
 const GLOW_CENTER_Y = 22;
-/** The corner of the tab that the dots follow. */
+/** The tab that the dots follow (`StripTab`), and its corner. */
+const TAB_HEIGHT = 26;
 const TAB_CORNER = 10;
 
 /** Room at each side of the tab for its light. */
@@ -87,9 +91,9 @@ export const GLOW_HEIGHT = 44;
 
 /** The size of a dot `dx` beside the tab, in a row counted from the middle. */
 function glowSize(dx: number, row: number, reach: readonly number[]): number {
-  const above = Math.abs(row) * TAIL_STEP - 5;
+  const above = Math.abs(row) * TAIL_STEP - (TAB_HEIGHT / 2 - TAB_CORNER);
   const away = above > 0 ? Math.hypot(Math.max(0, dx + TAB_CORNER), above) - TAB_CORNER : dx;
-  const far = reach[Math.abs(row)] ?? 0;
+  const far = reach[Math.floor(Math.abs(row))] ?? 0;
   return away <= 0 || far <= 0 ? 0 : 1.5 * Math.max(0, 1 - away / far) ** 1.7;
 }
 
@@ -98,8 +102,8 @@ function glowSide(reach: readonly number[]): readonly Dot[] {
   for (let row = 0; row < GLOW_ROWS; row += 1) {
     for (let i = 0; i < GLOW_COLUMNS; i += 1) {
       const dx = i * TAIL_STEP - 6.9;
-      const r = glowSize(dx, row - 4, reach);
-      if (r > 0.15) dots.push({ x: dx, y: GLOW_CENTER_Y + (row - 4) * TAIL_STEP, r });
+      const r = glowSize(dx, row - GLOW_EDGE, reach);
+      if (r > 0.15) dots.push({ x: dx, y: GLOW_CENTER_Y + (row - GLOW_EDGE) * TAIL_STEP, r });
     }
   }
   return dots;
@@ -117,8 +121,9 @@ export function tabGlowDots(width: number, first: boolean): readonly Dot[] {
   const room = width - 2 * from;
   const count = Math.max(0, Math.round(room / TAIL_STEP));
   const step = count > 0 ? room / count : 0;
-  const r = glowSize(-TAB_CORNER, 4, REACH);
-  const rows = [1.3, GLOW_HEIGHT - 1.3].flatMap((y) =>
+  const r = glowSize(-TAB_CORNER, GLOW_EDGE, REACH);
+  const edge = GLOW_EDGE * TAIL_STEP;
+  const rows = [GLOW_CENTER_Y - edge, GLOW_CENTER_Y + edge].flatMap((y) =>
     Array.from({ length: count }, (_, i) => ({ x: from + (i + 0.5) * step, y, r })),
   );
   return [...left, ...rows, ...right];
