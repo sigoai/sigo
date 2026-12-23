@@ -105,6 +105,9 @@ try:
         elif line == 'r':
             report('idle')
             draw_prompt()
+        elif line == 'w':
+            # Works from here on; the stop key only lands in buf, so Stop has no effect.
+            report('working')
         elif line == 'x':
             break
         else:

@@ -1,0 +1,135 @@
+import { type Accessor, signal } from "nsh";
+import { SigoChat } from "sigo-native";
+
+import {
+  parseAnswerOutcome,
+  parseConfigOutcome,
+  parseSendOutcome,
+  parseStopOutcome,
+} from "./action-outcomes.ts";
+import type { ChatNoticeVm } from "./ChatNotice.tsx";
+
+/** Shown when the native side rejects an action, so nobody knows whether the agent got it. */
+const UNCONFIRMED = "Could not confirm this reached the agent. Check the terminal.";
+
+export interface ChatActionsOptions {
+  /** The open session, or the pane when none is open yet: the native side then answers `not_open`. */
+  readonly session: () => string;
+  readonly onSent: () => void;
+  /** Stop came before the answer: the message goes back to the composer. */
+  readonly onHandedBack: (text: string) => void;
+  readonly onOpenTerminal: () => void;
+  readonly initialNotice?: ChatNoticeVm;
+}
+
+export interface ChatActions {
+  readonly sending: Accessor<boolean>;
+  readonly answering: Accessor<boolean>;
+  /** Why the last failed action did not happen; stays until dismissed or a later action works. */
+  readonly notice: Accessor<ChatNoticeVm | null>;
+  readonly showNotice: (notice: ChatNoticeVm) => void;
+  readonly dismissNotice: () => void;
+  readonly send: (text: string, replaceDraft: boolean) => void;
+  readonly answer: (entryId: string, keys: readonly string[], label: string) => void;
+  readonly decideApproval: (requestId: string, decision: "approve" | "decline") => void;
+  readonly stop: () => void;
+  readonly setConfig: (configId: string, value: string) => void;
+}
+
+/** Runs what a Chat pane asks of its agent and keeps the notice about what did not happen. */
+export function createChatActions(options: ChatActionsOptions): ChatActions {
+  const sending = signal(false);
+  const answering = signal(false);
+  const stopping = signal(false);
+  const notice = signal<ChatNoticeVm | null>(options.initialNotice ?? null);
+
+  const fail = (message: string) =>
+    notice.set({
+      message,
+      action: { label: "Open in terminal", onPress: options.onOpenTerminal },
+    });
+
+  const attempt = async <Outcome>(
+    call: () => Promise<string>,
+    parse: (json: string) => Outcome,
+  ): Promise<Outcome | undefined> => {
+    try {
+      return parse(await call());
+    } catch {
+      // A rejected call or an unreadable reply says nothing about whether the agent got it.
+      fail(UNCONFIRMED);
+      return undefined;
+    }
+  };
+
+  const send = async (text: string, replaceDraft: boolean) => {
+    if (sending()) return;
+    sending.set(true);
+    const outcome = await attempt(
+      () => SigoChat.sendMessage(options.session(), text, replaceDraft),
+      parseSendOutcome,
+    );
+    sending.set(false);
+    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status !== "sent") return;
+    notice.set(null);
+    options.onSent();
+  };
+
+  const answer = async (entryId: string, keys: readonly string[], label: string) => {
+    if (answering()) return;
+    answering.set(true);
+    const outcome = await attempt(
+      () => SigoChat.answerPermission(options.session(), entryId, JSON.stringify(keys), label),
+      parseAnswerOutcome,
+    );
+    answering.set(false);
+    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "answered") notice.set(null);
+  };
+
+  const decideApproval = async (requestId: string, decision: "approve" | "decline") => {
+    if (answering()) return;
+    answering.set(true);
+    // The approval card shows the decided state itself; only a rejected call needs explaining.
+    const outcome = await attempt(
+      () => SigoChat.decideOperationApproval(requestId, decision),
+      (json) => json,
+    );
+    answering.set(false);
+    if (outcome !== undefined) notice.set(null);
+  };
+
+  const stop = async () => {
+    if (stopping()) return;
+    stopping.set(true);
+    const outcome = await attempt(() => SigoChat.stopTurn(options.session()), parseStopOutcome);
+    stopping.set(false);
+    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status !== "stopped") return;
+    notice.set(null);
+    if (outcome.handedBack !== null) options.onHandedBack(outcome.handedBack);
+  };
+
+  const setConfig = async (configId: string, value: string) => {
+    const outcome = await attempt(
+      () => SigoChat.setConfig(options.session(), configId, value),
+      parseConfigOutcome,
+    );
+    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "set") notice.set(null);
+  };
+
+  return {
+    sending,
+    answering,
+    notice,
+    showNotice: (next) => notice.set(next),
+    dismissNotice: () => notice.set(null),
+    send: (text, replaceDraft) => void send(text, replaceDraft),
+    answer: (entryId, keys, label) => void answer(entryId, keys, label),
+    decideApproval: (requestId, decision) => void decideApproval(requestId, decision),
+    stop: () => void stop(),
+    setConfig: (configId, value) => void setConfig(configId, value),
+  };
+}

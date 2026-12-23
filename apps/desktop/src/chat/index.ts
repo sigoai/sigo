@@ -1,5 +1,7 @@
 export { ChatComposer } from "./ChatComposer.tsx";
 export type { ChatComposerProps } from "./ChatComposer.tsx";
+export { ChatNotice } from "./ChatNotice.tsx";
+export type { ChatNoticeProps, ChatNoticeVm } from "./ChatNotice.tsx";
 export { ChatPane } from "./ChatPane.tsx";
 export type { ChatPaneProps } from "./ChatPane.tsx";
 export { ChatRequestCard } from "./ChatRequestCard.tsx";
