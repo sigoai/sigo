@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=file / markdown / loading / gone / image / binary / oversized / offline | desktop | partial | 0 |
+| peek=file / markdown / loading / gone / image / binary / oversized / offline | desktop | partial | 3 |
 | peek=diff | desktop | partial | 0 |
 | peek=selection | desktop | partial | 0 |
 | peek=pane | desktop | partial | 0 |

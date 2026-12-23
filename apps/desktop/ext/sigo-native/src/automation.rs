@@ -1660,6 +1660,9 @@ async fn dispatch_method(
                 test_id: String,
                 #[serde(default)]
                 button: crate::appkit::ui_automation::MouseButton,
+                /// `[x, y]` from the top left corner of the view; its center without it.
+                #[serde(default)]
+                at: Option<(f64, f64)>,
             }
             let params: ClickParams = match serde_json::from_value(params) {
                 Ok(params) => params,
@@ -1667,7 +1670,8 @@ async fn dispatch_method(
                     return RpcResponse::err(id, -32602, format!("invalid click: {err}"), None);
                 }
             };
-            let clicked = crate::appkit::ui_automation::click(params.test_id, params.button).await;
+            let clicked =
+                crate::appkit::ui_automation::click(params.test_id, params.button, params.at).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]

@@ -65,6 +65,12 @@ export interface FilesRailSliceVm {
   readonly error: string | null;
 }
 
+/** Lines `start` to `end`, from 1 and both included. */
+export interface FileLineRangeVm {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface FilePeekSliceVm {
   readonly open: boolean;
   readonly source: string;
@@ -84,6 +90,10 @@ export interface FilePeekSliceVm {
   readonly freshness: string;
   readonly mime: string;
   readonly content: string;
+  /** Names the bytes of an image for `SigoFiles.fileImage`. Other bytes, other id. */
+  readonly imageId: number | null;
+  /** The lines the agent in `liveAgent` wrote since it began. */
+  readonly writtenLines: readonly FileLineRangeVm[];
   readonly diffPatch: string;
   readonly added: number;
   readonly removed: number;
@@ -117,6 +127,13 @@ export interface SigoFilesModule {
     path: string,
     diffPatch: string | null,
   ): void;
+  /**
+   * Follows `href` as written in the file `path`: a web page or an email address opens in its app,
+   * another file on the same computer in File Peek. Every other link does nothing.
+   */
+  openFileLink(environmentId: string, coreId: string, path: string, href: string): void;
+  /** The bytes of an image that an open file shows, `null` once no open file does. */
+  fileImage(imageId: number): Uint8Array | null;
   retryFilePeek(): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;

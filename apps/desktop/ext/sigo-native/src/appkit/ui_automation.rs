@@ -188,9 +188,20 @@ async fn settled(test_id: &str) -> bool {
     true
 }
 
-/// Clicks the center of the view with `test_id`. Returns `false` when no window shows it. NSH picks
+/// The point `from_top_left` of the top left corner of `view`, in window coordinates.
+fn point_in(view: &NSView, (x, y): (f64, f64)) -> NSPoint {
+    let bounds = view.bounds();
+    let y = if view.isFlipped() {
+        bounds.origin.y + y
+    } else {
+        bounds.origin.y + bounds.size.height - y
+    };
+    view.convertPoint_toView(NSPoint::new(bounds.origin.x + x, y), None)
+}
+
+/// Clicks the view with `test_id`: its center, or `at` from its top left corner. Returns `false` when no window shows it. NSH picks
 /// the pressed view itself, so a view under a dialog does not get the click.
-pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
+pub(crate) async fn click(test_id: String, button: MouseButton, at: Option<(f64, f64)>) -> bool {
     if !settled(&test_id).await {
         return false;
     }
@@ -205,7 +216,7 @@ pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
         for kind in kinds {
             let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                 kind,
-                center(&view),
+                at.map_or_else(|| center(&view), |at| point_in(&view, at)),
                 NSEventModifierFlags::empty(),
                 NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),

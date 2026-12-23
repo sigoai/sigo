@@ -2,8 +2,8 @@ import { type Accessor, Clipboard, computed, effect, signal, Text, View } from "
 import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
 import { Icon } from "../ui/index.ts";
-import { EMPTY_FILE_PEEK_SLICE, formatFileInfoFooter } from "./file-helpers.ts";
-import { FileBody } from "./FileBody.tsx";
+import { EMPTY_FILE_PEEK_SLICE, fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
+import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
 import { revealInFinder } from "./local-file-actions.ts";
 
@@ -25,7 +25,8 @@ export interface FilePaneContentProps {
  */
 export function FilePaneContent(props: FilePaneContentProps) {
   const loadedAccessor = signal<Accessor<FilePeekSliceVm> | undefined>(undefined);
-  const viewMode = signal<"file" | "diff">("file");
+  /** The view the user chose; a file starts with its own first view. */
+  const chosenMode = signal<FileViewMode | null>(null);
   const attempt = signal(0);
 
   effect(() => {
@@ -35,6 +36,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
     const coreId = props.coreId();
     attempt();
     loadedAccessor.set(undefined);
+    chosenMode.set(null);
     if (!path) return;
     let active = true;
     let id: number | undefined;
@@ -74,7 +76,10 @@ export function FilePaneContent(props: FilePaneContentProps) {
     };
   });
 
-  const hasTabs = computed(() => file().hasDiff && file().freshness !== "deleted");
+  const tabs = computed(() => fileViewTabs(file()));
+  const viewMode = computed<FileViewMode>(
+    () => chosenMode() ?? (file().isMarkdown ? "preview" : "file"),
+  );
 
   return (
     <View
@@ -83,7 +88,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
       accessibilityLabel={`${file().name || "File"} file pane`}
       class="flex-1 flex-col overflow-hidden bg-surface-pane"
     >
-      {/* File pane sub-toolbar with diff counts and File | Diff toggle */}
+      {/* File pane sub-toolbar with diff counts and the views of the file */}
       <View class="h-[28px] shrink-0 px-3 flex-row items-center justify-between border-b border-line-hair">
         <View class="flex-row items-center gap-1.5 min-w-0">
           <Icon name="file-code" size="xs" tone="muted" />
@@ -93,45 +98,40 @@ export function FilePaneContent(props: FilePaneContentProps) {
         </View>
 
         <View class="flex-row items-center gap-2 shrink-0">
-          {hasTabs() ? (
+          {tabs().length > 0 ? (
             <View class="flex-row items-center gap-1.5">
-              <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
-                {`+${file().added}`}
-              </Text>
-              <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
-                {`-${file().removed}`}
-              </Text>
+              {file().hasDiff ? (
+                <>
+                  <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
+                    {`+${file().added}`}
+                  </Text>
+                  <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
+                    {`-${file().removed}`}
+                  </Text>
+                </>
+              ) : null}
               <View
                 role="tablist"
                 accessibilityLabel="File view"
                 class="h-[22px] p-0.5 flex-row items-center gap-0.5 rounded-(--radius-capsule) bg-fill-segment"
               >
-                <View
-                  testID={`file-pane-tab-file-${props.paneId}`}
-                  role="tab"
-                  accessibilityLabel="File"
-                  class={
-                    viewMode() === "file"
-                      ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                      : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                  }
-                  onPress={() => viewMode.set("file")}
-                >
-                  <Text class="text-(--text-label) text-fg select-none">File</Text>
-                </View>
-                <View
-                  testID={`file-pane-tab-diff-${props.paneId}`}
-                  role="tab"
-                  accessibilityLabel="Diff"
-                  class={
-                    viewMode() === "diff"
-                      ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                      : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                  }
-                  onPress={() => viewMode.set("diff")}
-                >
-                  <Text class="text-(--text-label) text-fg select-none">Diff</Text>
-                </View>
+                <Each of={tabs()} key={(tab) => tab.id}>
+                  {(tab) => (
+                    <View
+                      testID={`file-pane-tab-${tab().id}-${props.paneId}`}
+                      role="tab"
+                      accessibilityLabel={tab().label}
+                      class={
+                        viewMode() === tab().id
+                          ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
+                          : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
+                      }
+                      onPress={() => chosenMode.set(tab().id)}
+                    >
+                      <Text class="text-(--text-label) text-fg select-none">{tab().label}</Text>
+                    </View>
+                  )}
+                </Each>
               </View>
             </View>
           ) : (

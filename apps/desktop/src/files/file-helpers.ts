@@ -1,6 +1,7 @@
 import type { FilePeekSliceVm, FilesRailSliceVm } from "sigo-native";
 
 import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
+import type { FileViewMode } from "./FileBody.tsx";
 import { NO_TERMINAL_REASON } from "./terminal-actions.ts";
 
 export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
@@ -33,6 +34,24 @@ export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   error: null,
 };
 
+/** The views the user can switch between, none when there is only one. */
+export function fileViewTabs(
+  file: FilePeekSliceVm,
+): readonly { readonly id: FileViewMode; readonly label: string }[] {
+  if (file.freshness === "deleted") return [];
+  if (file.isMarkdown) {
+    return [
+      { id: "preview", label: "Preview" },
+      { id: "file", label: "Source" },
+    ];
+  }
+  if (!file.hasDiff) return [];
+  return [
+    { id: "file", label: "File" },
+    { id: "diff", label: "Diff" },
+  ];
+}
+
 export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   open: false,
   source: "rail",
@@ -50,6 +69,8 @@ export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   freshness: "live",
   mime: "",
   content: "",
+  imageId: null,
+  writtenLines: [],
   diffPatch: "",
   added: 0,
   removed: 0,

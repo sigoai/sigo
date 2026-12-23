@@ -18,18 +18,25 @@ async function acted(client: NativeDesktopClient, method: string, params: Record
   return Object.values((await client.call(method, params)) as Record<string, unknown>)[0];
 }
 
-/** Clicks the view with `testId` once it is on screen. */
+/** Clicks the view with `testId` once it is on screen: its center, or `at`. */
 export async function clickView(
   client: NativeDesktopClient,
   testId: string,
   button: "left" | "right" = "left",
+  /** From the top left corner of the view; its center without it. */
+  at?: readonly [x: number, y: number],
 ) {
   await expect
-    .poll(() => acted(client, "test.window.clickElement", { testId, button }), {
+    .poll(() => acted(client, "test.window.clickElement", { testId, button, ...(at && { at }) }), {
       message: `click ${testId}`,
       timeout: 15_000,
     })
     .toBe(true);
+}
+
+/** Clicks the number of `line` (from 1) in the text of a file that is scrolled to its top. */
+export async function clickFileLine(client: NativeDesktopClient, testId: string, line: number) {
+  await clickView(client, testId, "left", [20, 8 + (line - 0.5) * 20]);
 }
 
 export async function expectViewVisible(client: NativeDesktopClient, testId: string) {

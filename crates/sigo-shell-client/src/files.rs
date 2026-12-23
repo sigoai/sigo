@@ -5,8 +5,10 @@
 //! peek and the file panes that show one root share a single `Watch` (`live`), which ends with
 //! the last of them. `views` opens, reads and re-reads the files themselves.
 
+mod links;
 mod live;
 mod views;
+mod written_lines;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,13 +27,16 @@ use sigo_environment_client::{
 use sigo_types::error::codes;
 use tokio_util::sync::CancellationToken;
 
+pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
 use self::views::OpenFile;
 pub use self::views::{FileRequest, FileViewId};
+pub use self::written_lines::FileLineRange;
 use crate::error::ShellClientError;
 use crate::ports::{BoxFuture, SliceReceiver, SliceSlot};
 
-const DEFAULT_READ_MAX_BYTES: u64 = 512 * 1024;
+/// The largest image Host serves. It shortens text on its own, whatever this asks for.
+const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const LIVE: &str = "live";
 const DELETED: &str = "deleted";
 const OFFLINE: &str = "offline";
@@ -163,7 +168,7 @@ impl Default for FilesRailSlice {
 )]
 pub struct FilePeekSlice {
     pub open: bool,
-    /// `"rail"` | `"terminal"` | `"chat"` | `"pane"`.
+    /// `"rail"` | `"terminal"` | `"chat"` | `"link"` | `"pane"`.
     pub source: String,
     pub environment_id: String,
     pub core_id: String,
@@ -183,6 +188,10 @@ pub struct FilePeekSlice {
     pub freshness: String,
     pub mime: String,
     pub content: String,
+    /// Names the bytes of an image for [`FilesProjection::file_image`]. Other bytes, other id.
+    pub image_id: Option<u64>,
+    /// The lines the agent in `live_agent` wrote since it began.
+    pub written_lines: Vec<FileLineRange>,
     pub diff_patch: String,
     pub added: u64,
     pub removed: u64,
@@ -219,6 +228,8 @@ impl Default for FilePeekSlice {
             freshness: String::from(LIVE),
             mime: String::new(),
             content: String::new(),
+            image_id: None,
+            written_lines: Vec::new(),
             diff_patch: String::new(),
             added: 0,
             removed: 0,
@@ -259,6 +270,8 @@ impl FilePeekSlice {
         Self {
             kind: String::from("error"),
             content: String::new(),
+            image_id: None,
+            written_lines: Vec::new(),
             can_pin_as_pane: false,
             error: Some(message),
             ..self

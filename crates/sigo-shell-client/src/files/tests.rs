@@ -140,6 +140,7 @@ struct FakeFilesPort {
     /// What Host says about all matches of a search: how many, and whether it left some out.
     search_total: Mutex<(u64, bool)>,
     root_kind: Mutex<FilesRootKindInfo>,
+    on_remote_machine: AtomicBool,
 }
 
 impl FakeFilesPort {
@@ -162,6 +163,7 @@ impl FakeFilesPort {
             search_calls: Mutex::default(),
             search_total: Mutex::new((1, false)),
             root_kind: Mutex::new(FilesRootKindInfo::Git),
+            on_remote_machine: AtomicBool::new(false),
         })
     }
 
@@ -181,7 +183,7 @@ impl FakeFilesPort {
             name: "sigo".into(),
             kind: *self.root_kind.lock().unwrap(),
             branch: Some("feat/sigo-1112".into()),
-            is_machine_target: false,
+            is_machine_target: self.on_remote_machine.load(Ordering::Acquire),
             root_path: Some("/Users/dev/sigo".into()),
         }
     }
@@ -334,7 +336,7 @@ impl ShellFilesPort for FakeFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        _max_bytes: Option<u64>,
+        max_bytes: Option<u64>,
         _purpose: FilesReadPurpose,
         _operation_id: &'a str,
     ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>> {
@@ -346,6 +348,11 @@ impl ShellFilesPort for FakeFilesPort {
             }
             self.check()?;
             let text = text.ok_or_else(|| domain(codes::NOT_FOUND))?;
+            let mut bytes = text.into_bytes();
+            let whole = bytes.len();
+            // Host refuses to send more than 8 MiB at once.
+            assert!(max_bytes.is_some_and(|max| max <= 8 * 1024 * 1024));
+            bytes.truncate(usize::try_from(max_bytes.unwrap()).unwrap());
             Ok(FilesReadFileResult {
                 meta: FilesReadFileMetaInfo {
                     root: root.to_owned(),
@@ -360,8 +367,8 @@ impl ShellFilesPort for FakeFilesPort {
                     mtime_ms: 1_700_000_000_000,
                     sensitive: false,
                 },
-                bytes: text.into_bytes(),
-                partial: false,
+                partial: bytes.len() < whole,
+                bytes,
             })
         })
     }
@@ -1216,4 +1223,211 @@ async fn closing_a_loading_peek_keeps_it_closed() {
     gate.notify_one();
     settle().await;
     assert!(!proj.file_peek_snapshot().open);
+}
+
+fn agent_event(writes: &[&str]) -> FilesWatchEvent {
+    let agent_writes = writes.iter().map(|path| FilesAgentWriteInfo {
+        path: (*path).into(),
+        agent_name: Some("claude".into()),
+        updated_at: 1,
+        expires_at: 100,
+    });
+    FilesWatchEvent::Event {
+        root: "root-1".into(),
+        seq: 1,
+        dirs: vec![],
+        files: vec![],
+        git_meta_changed: false,
+        changes_changed: false,
+        branch: None,
+        overflow: false,
+        agent_writes: Some(agent_writes.collect()),
+    }
+}
+
+fn written(pane: &SliceReceiver<FilePeekSlice>) -> Vec<(u32, u32)> {
+    let lines = pane.borrow_clone().written_lines;
+    lines.iter().map(|range| (range.start, range.end)).collect()
+}
+
+/// A pane that shows the lines `a`, `b` and `c`.
+async fn open_three_lines(
+    port: &Arc<FakeFilesPort>,
+) -> (Arc<FilesProjection>, SliceReceiver<FilePeekSlice>) {
+    port.write("a\nb\nc\n");
+    let proj = projection(port, true);
+    let (_, pane) = open_pane(&proj, "src/b.rs");
+    settle().await;
+    assert_eq!(pane.borrow_clone().content, "a\nb\nc\n");
+    (proj, pane)
+}
+
+async fn change(port: &FakeFilesPort, text: &str) {
+    port.write(text);
+    port.send_change("src/b.rs", FilesWatchEventKindInfo::Update);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn lines_an_agent_writes_are_marked_until_its_mark_expires() {
+    let port = FakeFilesPort::new();
+    let (_proj, pane) = open_three_lines(&port).await;
+    port.send(agent_event(&["src/b.rs"]));
+    change(&port, "a\nB\nc\n").await;
+    assert_eq!(written(&pane), [(2, 2)]);
+    // A second write of the same turn keeps the lines of the first one.
+    change(&port, "a\nB\nc\nd\ne\n").await;
+    assert_eq!(written(&pane), [(2, 2), (4, 5)]);
+
+    port.send(agent_event(&[]));
+    settle().await;
+    let shown = pane.borrow_clone();
+    assert_eq!((shown.written_lines, shown.live_agent), (vec![], None));
+    assert_eq!(shown.content, "a\nB\nc\nd\ne\n");
+}
+
+#[tokio::test(start_paused = true)]
+async fn lines_are_marked_when_the_agent_is_named_after_the_change() {
+    let port = FakeFilesPort::new();
+    let (_proj, pane) = open_three_lines(&port).await;
+    change(&port, "a\nb\nnew\nc\n").await;
+    assert_eq!(written(&pane), []);
+    port.send(agent_event(&["src/b.rs"]));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(written(&pane), [(3, 3)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn lines_someone_else_writes_are_never_marked() {
+    let port = FakeFilesPort::new();
+    let (_proj, pane) = open_three_lines(&port).await;
+    port.send(agent_event(&["src/other.rs"]));
+    change(&port, "a\nmine\nc\n").await;
+    assert_eq!(written(&pane), []);
+    // A write long after that change does not take it over.
+    settle().await;
+    port.send(agent_event(&["src/b.rs"]));
+    change(&port, "a\nmine\nc\nd\n").await;
+    assert_eq!(written(&pane), [(4, 4)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deleted_or_unreachable_file_has_no_marked_lines() {
+    for offline in [false, true] {
+        let port = FakeFilesPort::new();
+        let (_proj, pane) = open_three_lines(&port).await;
+        port.send(agent_event(&["src/b.rs"]));
+        change(&port, "a\nB\nc\n").await;
+        assert_eq!(written(&pane), [(2, 2)]);
+        if offline {
+            port.drop_connection(true);
+        } else {
+            *port.text.lock().unwrap() = None;
+            port.send_change("src/b.rs", FilesWatchEventKindInfo::Delete);
+        }
+        settle().await;
+        let shown = pane.borrow_clone();
+        assert_eq!(shown.freshness, if offline { "offline" } else { "deleted" });
+        assert_eq!(shown.content, "a\nB\nc\n");
+        assert_eq!(shown.written_lines, []);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_large_image_of_a_remote_machine_comes_whole_from_the_computer() {
+    let port = FakeFilesPort::new();
+    // The path exists on no disk, so only `ReadFile` can give these bytes.
+    let png = "p".repeat(600 * 1024);
+    port.write(&png);
+    *port.kind.lock().unwrap() = FilesFileKindInfo::Image;
+    port.on_remote_machine.store(true, Ordering::Release);
+    let proj = projection(&port, true);
+    let (id, pane) = open_pane(&proj, "shot.png");
+    settle().await;
+    let shown = pane.borrow_clone();
+    assert_eq!((shown.kind.as_str(), shown.is_local), ("image", false));
+    assert_eq!((shown.content.as_str(), shown.truncated), ("", false));
+    let image = shown.image_id.unwrap();
+    assert_eq!(proj.file_image(image).unwrap(), png.as_bytes());
+
+    // The same bytes keep their id, so the view does not draw them again; new bytes get a new one.
+    port.send_change("shot.png", FilesWatchEventKindInfo::Update);
+    settle().await;
+    assert_eq!(pane.borrow_clone().image_id, Some(image));
+    port.write("other");
+    port.send_change("shot.png", FilesWatchEventKindInfo::Update);
+    settle().await;
+    let other = pane.borrow_clone().image_id.unwrap();
+    assert_eq!(proj.file_image(other).unwrap(), b"other");
+    assert_eq!(proj.file_image(image), None);
+
+    // A deleted image stays on screen, and closing the pane drops its bytes.
+    *port.text.lock().unwrap() = None;
+    port.send_change("shot.png", FilesWatchEventKindInfo::Delete);
+    settle().await;
+    let shown = pane.borrow_clone();
+    assert_eq!(shown.freshness, "deleted");
+    assert_eq!(shown.image_id, Some(other));
+    proj.close_file_pane(id);
+    assert_eq!(proj.file_image(other), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_in_a_file_opens_the_other_file_in_the_peek() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    let from = "/Users/dev/sigo/docs/README.md";
+    let link = |href| parse_file_link(from, href);
+    let file = |path: &str| Some(FileLink::File(path.to_owned()));
+    assert_eq!(link("guide.md"), file("/Users/dev/sigo/docs/guide.md"));
+    assert_eq!(
+        link("../src/my%20app.rs?plain=1#L4"),
+        file("/Users/dev/sigo/src/my app.rs")
+    );
+    let web = "https://example.com/a?b=c#d";
+    assert_eq!(link(web), Some(FileLink::External(web.to_owned())));
+    assert_eq!(
+        link("mailto:me@example.com"),
+        Some(FileLink::External("mailto:me@example.com".to_owned()))
+    );
+    for ignored in [
+        "#usage",
+        "README.md",
+        "javascript:alert(1)",
+        "//host/share",
+        "data:,x",
+    ] {
+        assert_eq!(link(ignored), None, "{ignored}");
+    }
+
+    proj.open_linked_file(target(), "/Users/dev/sigo/docs/guide.md");
+    settle().await;
+    let peek = proj.file_peek_snapshot();
+    assert_eq!(
+        (peek.path.as_str(), peek.content.as_str()),
+        ("docs/guide.md", FIRST_TEXT)
+    );
+    assert!(peek.open && peek.can_pin_as_pane);
+    assert_eq!(peek.view_mode, "preview");
+}
+
+#[tokio::test(start_paused = true)]
+async fn markdown_opens_as_an_article_and_at_a_line_as_its_source() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    open_peek(&proj, "README.md").await;
+    assert_eq!(proj.file_peek_snapshot().view_mode, "preview");
+    for (line, mode) in [(None, "preview"), (Some(14), "file")] {
+        let source = FilesTerminalSource::parse(target(), "t1").unwrap();
+        let link = FilesTerminalTarget {
+            kind: FilesTerminalTargetKind::Relative,
+            value: "README.md".into(),
+            raw_value: "README.md".into(),
+            directory_uri: String::new(),
+        };
+        proj.open_file_from_terminal_link(source, link, None, line, None);
+        settle().await;
+        assert_eq!(proj.file_peek_snapshot().view_mode, mode);
+    }
 }
