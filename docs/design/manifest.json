@@ -217,7 +217,7 @@
             "state": "opening|slow|waking|reconnecting"
           },
           "what": "Spinner",
-          "reason": "Desktop has one spinner, the Braille glyph of decision 0008. The board draws an arc.",
+          "reason": "The only mark that moves on Desktop is the working dots of decision 0179. The board draws an arc.",
           "ticket": "SIGO-1215"
         },
         {

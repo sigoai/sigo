@@ -762,7 +762,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Sample page. Reason: The page is the user's own site. The fixture has a plain stand-in for the sample shop on the board. (SIGO-1215 · Desktop state=ready / reconnecting / offline)
 - Time to wake. Reason: The computer sends no estimate for this wait, so the app leaves out the sentence with the 5 seconds. (SIGO-1215 · Desktop state=waking)
 - Name of the computer. Reason: People name their computers, so the name stands without an article: Starting Cloud computer. (SIGO-1215 · Desktop state=slow / waking)
-- Spinner. Reason: Desktop has one spinner, the Braille glyph of decision 0008. The board draws an arc. (SIGO-1215 · Desktop state=opening / slow / waking / reconnecting)
+- Spinner. Reason: The only mark that moves on Desktop is the working dots of decision 0179. The board draws an arc. (SIGO-1215 · Desktop state=opening / slow / waking / reconnecting)
 - Line breaks. Reason: NSH has no balanced wrapping, so the first line of a long sentence is fuller than on the board. (SIGO-1215 · Desktop state=serverStopped / expired / unavailable)
 - Reload icon. Reason: Desktop has one icon for this, refresh-cw with two arrows. The board draws one arrow. (SIGO-1215 · Desktop state=ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / expired / unavailable)
 

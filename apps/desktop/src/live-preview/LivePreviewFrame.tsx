@@ -1,14 +1,7 @@
-import { type Accessor, computed, effect, type JSX, keymap, reduceMotion, Text, View } from "nsh";
+import { type Accessor, computed, effect, type JSX, keymap, Text, View } from "nsh";
 import type { LivePreviewWindowVm } from "sigo-native";
 
-import {
-  acquireBrailleClock,
-  CapsuleButton,
-  CARD_CLASS,
-  currentBrailleGlyph,
-  IconButton,
-  Tooltip,
-} from "../ui/index.ts";
+import { CapsuleButton, CARD_CLASS, IconButton, StateMark, Tooltip } from "../ui/index.ts";
 import {
   canReload,
   computerName,
@@ -100,7 +93,7 @@ export function LivePreviewFrame(props: LivePreviewFrameProps) {
               role="status"
               class="mr-2 shrink-0 flex-row items-center gap-1.5"
             >
-              <Spinner size="sm" />
+              <StateMark state="working" labelled />
               <Text class="text-(--text-body) text-fg-subtle select-none">Reconnecting…</Text>
             </View>
           ) : null
@@ -180,7 +173,7 @@ function Message(props: LivePreviewFrameProps) {
       >
         {waiting ? (
           <View class="mb-2">
-            <Spinner size="lg" />
+            <StateMark state="working" labelled />
           </View>
         ) : null}
         <Text
@@ -213,16 +206,4 @@ function Message(props: LivePreviewFrameProps) {
         ) : null}
       </View>
     ) : null;
-}
-
-function Spinner(props: { readonly size: "sm" | "lg" }) {
-  effect(() => (reduceMotion() ? undefined : acquireBrailleClock()));
-  return (
-    <Text
-      accessible={false}
-      class={`font-mono text-fg-subtle select-none ${props.size === "lg" ? "text-(--text-title-lg)" : "text-(--text-body)"}`}
-    >
-      {() => currentBrailleGlyph()}
-    </Text>
-  );
 }
