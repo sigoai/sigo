@@ -36,7 +36,7 @@ Both platforms share the motion scale in `@sigo/design-tokens` (`MOTION_DURATION
 
 ### CSS reduced motion
 
-`apps/web/src/ui/styles/reduced-motion.css` collapses transitions and animations to `0.01ms` and one iteration under `prefers-reduced-motion: reduce`, landing on the end state rather than using `animation: none` (which would prevent Radix from receiving `animationend` before unmounting overlays). `animate-spin` is exempted because progress spinners convey ongoing activity (permitted by WCAG 2.3.3).
+`apps/web/src/ui/styles/reduced-motion.css` removes transitions (`0s`) and collapses animations to `0.01ms` and one iteration under `prefers-reduced-motion: reduce`, landing on the end state rather than using `animation: none` (which would prevent Radix from receiving `animationend` before unmounting overlays). `animate-spin` is exempted because progress spinners convey ongoing activity (permitted by WCAG 2.3.3).
 
 ### Testing
 
