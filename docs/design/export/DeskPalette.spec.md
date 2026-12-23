@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:05f6ef48ac065075`
+- Source hash: `sha256:23406e9fc1882cfc`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,6 +59,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 - **DeskShell** (theme={{theme}}, explainer-entry={{explainerEntry}}, workspaces={{workspaces}}, offline-machine={{offlineMachine}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=18)
+- **StateMark** (theme={{theme}}, state=working)
 
 ## Token
 
@@ -98,8 +99,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
-            - span role=“img” aria-label=“In progress”
-              - svg
+            - component **StateMark**
   - if `{{menu}}`
     - div role=“menu” aria-label=“Actions for sigo”
       - each `{{menu}}` as `m`
@@ -121,7 +121,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search everything”
 - “Results”
 - “Needs you”
-- “In progress”
 - “Actions for sigo”
 
 ### Script (default data and state-switched copy)
@@ -159,8 +158,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Review MR 769”
 - “Mac mini”
 - “Actions”
-- “New agent”
-- “⌘N”
+- “New agent…”
 - “Terminal”
 - “⌘T”
 - “Add phone…”
@@ -198,8 +196,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No open Tasks”
 - “Bug that needs reproduction on a physical iPhone or iPad”
 - “Nothing here is called “Stripe v2”.”
-- “Hand “Stripe v2” to an agent”
-- “opens Home with these words”
 - “Who controls a feature flag”
 - “Explainer”
 - “How a terminal reaches your phone”
@@ -218,7 +214,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘P Next”
 - “Let go of ⌘ to open”
 - “⏎ Do it”
-- “⏎ Hand off”
 - “⏎ Open”
 - “⇥ Look inside”
 - “⌘K Actions”

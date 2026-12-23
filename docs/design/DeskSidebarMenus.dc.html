@@ -21,6 +21,7 @@
           <div style="position: relative">
             <a href="#" style="{{r.style}}">
               <sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg></sc-if>
+              <sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin: 0 -0.5px"><path d="{{r.dots}}" style="fill: {{r.color}}"></path></svg></sc-if>
               <sc-if value="{{r.img}}" hint-placeholder-val="{{ false }}"><img src="{{r.img}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; flex: none; display: block"></sc-if>
               <sc-if value="{{r.letter}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600">{{r.letter}}</span></sc-if>
               <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
@@ -33,9 +34,10 @@
       <div role="menu" aria-label="{{c.menuLabel}}" style="{{c.menuStyle}}">
         <sc-for list="{{c.items}}" as="m" hint-placeholder-count="4">
           <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
+          <sc-if value="{{m.head}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{m.head}}</div></sc-if>
           <sc-if value="{{m.label}}" hint-placeholder-val="{{ true }}">
             <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" style="{{m.style}}">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{m.icoStyle}}"><path d="{{m.icon}}"></path></svg>
+              <sc-if value="{{m.icon}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{m.icoStyle}}"><path d="{{m.icon}}"></path></svg></sc-if><sc-if value="{{m.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{m.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if>
               <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
               <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span>
               <sc-if value="{{m.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
@@ -67,47 +69,48 @@ class Component extends DCLogic {
       gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6', out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'
     };
     const claude = "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==";
-    // Sidebar rows as in DeskShell: computers 600, Spaces 12px in, agents 34px in, no guide lines. The row a menu belongs to keeps the hover fill
-    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add,
-      style: 'position: relative; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 ' + (10 + (o.step ?? 0)) + 'px; border-radius: var(--radius-row); text-decoration: none; '
-        + (o.head ? 'font-size: 12px; font-weight: 500; color: var(--fg-subtle);' : 'font-weight: ' + (o.computer ? 600 : 400) + '; color: ' + (o.off ? 'var(--fg-subtle)' : (o.step ?? 0) > 12 ? 'var(--fg-muted)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
-    const item = (icon, label, o = {}) => ({ sep: false, icon: I[icon], label, note: o.note ?? '', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
+    // Sidebar rows as in DeskShell (decision 0179): a computer is small and gray, a Space is level with it and has its mark, an agent starts with its Space. The row a menu belongs to keeps the hover fill
+    const mark = (turn) => [0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => { const r = 20 / 3 * (0.17 + 0.32 * (1 - (turn ? 2 - y + 2 - x : x + 2 - y) / 4)), cx = 2 + 20 / 3 * (x + 0.5), cy = 2 + 20 / 3 * (y + 0.5); return 'M' + (cx - r).toFixed(2) + ' ' + cy.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z'; })).join('');
+    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, dots: o.space === undefined ? '' : mark(o.space), color: o.space ? 'var(--label-violet)' : 'var(--label-blue)',
+      style: 'position: relative; height: ' + (o.computer ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 9px; border-radius: var(--radius-row); text-decoration: none; '
+        + (o.head ? 'font-size: 12px; font-weight: 600; color: var(--fg-muted);' : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
+    const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label, note: o.note ?? '', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.on ? 'var(--fill-strong)' : 'transparent') + ';',
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : 'var(--fg-muted)') + ';' });
-    const sep = { sep: true, label: '' };
+    const sep = { sep: true, head: '', label: '' }, head = (text) => ({ sep: false, head: text, label: '' });
     const cell = (title, sub, rows, at, items, foot, menuLabel) => ({ title, sub, rows, items, foot: foot ?? '', menuLabel: menuLabel ?? title,
       menuStyle: 'position: absolute; z-index: 2; left: ' + at[0] + 'px; top: ' + at[1] + 'px; box-sizing: border-box; min-width: 200px; max-width: 280px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' });
     const offline = { note: 'Offline', off: true };
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       cells: [
         cell('Computer', 'Its settings are on its page in Settings', [
-          row('MacBook Pro', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { icon: I.folder, step: 12 }), row('edgex-web', { icon: I.folder, step: 12 })
+          row('MacBook Pro', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { space: 0 }), row('edgex-web', { space: 1 })
         ], [92, 72], [
-          item('plus', 'New Space', { note: '\u21e7\u2318N', on: true }), sep, item('pencil', 'Rename'), item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
+          item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('pencil', 'Rename'), item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
         ]),
         cell('Space', 'Folder actions, then worktrees; the menu opens where you click', [
-          row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude }), row('edgex-web', { icon: I.folder, step: 12 })
+          row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
         ], [92, 72], [
           item('pencil', 'Rename', { on: true }), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], 'main \u00b7 3 commits behind'),
         cell('Space on another computer', 'Offline: what it can\u2019t do stays, with the reason', [
-          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { icon: I.folder, step: 12, off: true, on: true })
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { space: 0, off: true, on: true })
         ], [92, 102], [
           item('pencil', 'Rename', offline), item('copy', 'Copy path', { on: true }), sep, item('branchNew', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline)
         ], 'Offline for 12 minutes'),
-        cell('+ of a Space', 'Click. The + of a computer makes a Space', [
-          row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude })
+        cell('+ of a Space', 'Click. The same as the + after the tabs', [
+          row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
         ], [140, 88], [
-          item('edit', 'New agent', { note: '\u2318N', on: true }), item('shell', 'Terminal', { note: '\u2318T' }), item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
+          item('shell', 'Terminal', { note: '\u2318T' }), head('Start an agent'), item('claude', 'Claude Code', { note: '1', on: true }), item('codex', 'Codex', { note: '2' }), item('agy', 'Antigravity', { note: '3' }), sep, item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], '', 'New in sigo'),
-        cell('Agent', 'The same under a Bot, a Space or Pinned', [
-          row('sigo', { icon: I.folder, step: 12 }), row('Audit terminal shortcuts', { step: 34, img: claude, on: true })
-        ], [120, 102], [
+        cell('Agent', 'The same on its tab', [
+          row('sigo \u00b7 Audit terminal shortcuts', { img: claude, on: true })
+        ], [120, 72], [
           item('pin', 'Pin', { on: true }), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { note: 'Push only' })
         ]),
-        cell('Bots label', 'The Computers label has only its +, Add computer', [
-          row('Bots', { head: true, add: true, on: true }), row('Computers', { head: true, add: true })
+        cell('Bots label', 'The Spaces label has only its +, New Space or computer', [
+          row('Bots', { head: true, add: true, on: true }), row('Spaces', { head: true, add: true })
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar')
         ]),

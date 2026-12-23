@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:47463547b7bf585d`
+- Source hash: `sha256:884ad13aecb2dcda`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -210,7 +210,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update Sigo”
 - “Iris was deleted”
 - “It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.”
-- “Back to Home”
+- “Close”
 - “Mac mini”
 - “Add an index to the orders table”
 - “Look at the coupon tests too”

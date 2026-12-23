@@ -3,7 +3,7 @@
 # Desktop · Workbench · Sidebar states (MainInboxPins)
 
 - Source: [MainInboxPins.dc.html](../MainInboxPins.dc.html)
-- Source hash: `sha256:2099de6978325bec`
+- Source hash: `sha256:e61b6ab094c2cd32`
 - Page title: Main window · Pinned, reminders and closed Spaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -65,3 +65,5 @@ The template has no copy.
 - “Review MR 769”
 - “Metrics API”
 - “Computer slowdown check”
+- “MacBook Pro”
+- “Working”

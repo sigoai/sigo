@@ -3,7 +3,7 @@
 # iPad · Portrait (IPadPortrait)
 
 - Source: [IPadPortrait.dc.html](../IPadPortrait.dc.html)
-- Source hash: `sha256:583f0fefd8662953`
+- Source hash: `sha256:707f8725d5464793`
 - Page title: iPad · Portrait
 - Group: iPad / Android
 - Preview size: 820 × 1180
@@ -42,6 +42,7 @@ State screenshots (run `pnpm design:render IPadPortrait` into `docs/design/expor
 - **PhoneHome** (theme={{theme}}, platform=ios, state=needsYou)
 - **MarkIcon** (theme={{theme}}, platform=ios, who=claude, letter=, quiet=false, size=24)
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, letter=, quiet={{r.off}}, size=20)
+- **StateMark** (theme={{theme}}, platform=ios, size=16, state=working)
 - **MarkIcon** (theme={{theme}}, platform=ios, who=person, letter=Z, quiet=false, size=24)
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{a.who}}, letter=, quiet={{a.quiet}}, size=24)
 
@@ -123,7 +124,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
-            - span role=“img” aria-label=“In progress” “⠹”
+            - component **StateMark**
     - button aria-label=“Settings, zio-314” type=“button”
       - component **MarkIcon**
       - “zio-314”
@@ -187,8 +188,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Main navigation”
 - “Hide sidebar”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “Settings, zio-314”
 - “zio-314”
 - “Close”
@@ -228,7 +227,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline”
 - “need you”
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “Mark as unverified”
 - “Wait for Android”

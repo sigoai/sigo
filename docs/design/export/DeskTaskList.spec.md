@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:0ff9b57698672930`
+- Source hash: `sha256:a8f8c1f445b4b0a1`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -386,10 +386,13 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=20)
+- **StateMark** (theme={{theme}}, state=working)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{c.who.who}}, letter={{c.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
+- **StateMark** (theme={{theme}}, state=working)
 - **LabelPicker** (theme={{theme}}, state=selection, placed=true)
+- **EmptyArt** (theme={{theme}}, shape={{blank.shape}})
 
 ## Token
 
@@ -513,7 +516,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{r.asks}}`
                   - span role=“img” aria-label=“Needs you” title=“Needs you”
                 - if `{{r.runs}}`
-                  - svg role=“img” aria-label=“In progress”
+                  - component **StateMark**
       - if `{{finished}}`
         - button aria-expanded=“false” type=“button”
           - “{{finished}}”
@@ -569,7 +572,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{r.asks}}`
                         - span role=“img” aria-label=“Needs you” title=“Needs you”
                       - if `{{r.runs}}`
-                        - svg role=“img” aria-label=“In progress”
+                        - component **StateMark**
                     - if `{{r.parentTitle}}` “{{r.parentTitle}}”
                     - “{{r.title}}”
                     - if `{{r.hasFacts}}`
@@ -660,6 +663,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - kbd “⌘Z”
   - if `{{blank}}`
     - section aria-label=“{{blank.title}}”
+      - if `{{blank.shape}}`
+        - component **EmptyArt**
       - h2 “{{blank.title}}”
       - p “{{blank.text}}”
       - if `{{blank.buttons}}`
@@ -695,7 +700,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Hand off…”
 - “More”
 - “Needs you”
-- “In progress”
 - “Kanban”
 - “New Task in {{c.name}}”
 - “{{r.stack}} Tasks”
@@ -717,8 +721,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “No Workspaces yet”
-- “A Workspace is where you and your team keep Tasks, Documents and Designs. Bots can work on them too.”
+- “One place for your team’s work”
+- “A Workspace keeps your Tasks, Documents and Designs together.”
 - “New Workspace”
 - “Your server has no Workspaces”
 - “Ask whoever runs it to update it. Your agents, Bots and Spaces work as before.”
@@ -889,8 +893,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei deleted that label. Your other changes were saved.”
 - “Not undone”
 - “Mei changed the labels of PAY-41 after you did.”
-- “No Tasks yet”
-- “Write down what has to be done, then hand it to someone, a Bot or an agent.”
+- “What needs to be done?”
+- “Write it down, then hand it to someone, a Bot or an agent.”
 - “New Task”
 - “Import from GitHub…”
 - “No Tasks match”

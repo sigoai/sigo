@@ -338,7 +338,7 @@
     {
       "board": "ChatThread",
       "state": {
-        "state": "next|home"
+        "state": "next|last"
       },
       "platform": "desktop",
       "target": {
@@ -547,7 +547,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+        "component": "apps/desktop/src/workbench/tabs/TabStrip.tsx#TabStrip"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -557,7 +557,7 @@
             "tabCreateOpen": "true",
             "platform": "desktop"
           },
-          "what": "The + of a Space opens a native macOS menu",
+          "what": "The + of the tabs opens a native macOS menu",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156).",
           "ticket": "SIGO-1107"
         }
@@ -646,8 +646,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -657,8 +660,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -669,6 +675,42 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "tabs": "several|one|many|list",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/tabs/TabStrip.tsx#TabStrip"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabStrip.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "tabs": "list",
+            "platform": "desktop"
+          },
+          "what": "The tabs out of view are listed in a native macOS menu",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156)."
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "agentSort": "need|space",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx"
     },
     {
       "board": "PaneCard",
@@ -1407,87 +1449,6 @@
       "status": "not-started"
     },
     {
-      "board": "DeskHome",
-      "state": {
-        "state": "needsYou|longOptions|guardrail|answered|answeredElsewhere|notSent|terminalOnly|writing",
-        "width": "wide"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/home/HomePage.tsx#HomePage"
-      },
-      "fixture": "desktop-native:apps/desktop/src/home/DeskHome.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "guardrail"
-          },
-          "what": "Decline has no field for a reason, and the card does not name the rule that asks",
-          "reason": "The Host takes a decision without a note and does not send the rule."
-        }
-      ]
-    },
-    {
-      "board": "DeskHome",
-      "state": {
-        "state": "delivery|many|invitation|overQuota|accessRequest|transfer|explainerRequest|pastDue",
-        "width": "wide"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskHome",
-      "state": {
-        "state": "result|calm|agents|target|offline|firstUse",
-        "width": "wide"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/home/HomePage.tsx#HomePage"
-      },
-      "fixture": "desktop-native:apps/desktop/src/home/DeskHome.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "agents|target"
-          },
-          "what": "The lists of agents and folders are native macOS menus",
-          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156)."
-        },
-        {
-          "state": {
-            "state": "result"
-          },
-          "what": "A result has Open and Later, without what changed",
-          "reason": "The Host reports that an agent finished, not which files it changed."
-        }
-      ]
-    },
-    {
-      "board": "DeskHome",
-      "state": {
-        "state": "update|loading|noAgent",
-        "width": "wide"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskHome",
-      "state": {
-        "state": "needsYou|calm",
-        "width": "narrow"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
       "board": "DeskTries",
       "state": {
         "state": "running|asking"
@@ -2035,7 +1996,16 @@
         "component": "apps/desktop/src/workbench/worktree/WorktreePickerOverlay.tsx#WorktreePickerOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "mode": "open"
+          },
+          "what": "A row has the whole path and no time",
+          "reason": "The Host reports the path of a worktree, not the home folder it is in or when it was last used."
+        }
+      ]
     },
     {
       "board": "DeskWorktrees",
@@ -2043,8 +2013,11 @@
         "mode": "blank|taken|creating|noMatch|none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/worktree/WorktreePickerOverlay.tsx#WorktreePickerOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskNewTerminal",
@@ -2052,8 +2025,27 @@
         "state": "ready|where|options|notInstalled|starting|failed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.tsx#DeskNewTerminalDialog"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "where"
+          },
+          "what": "The places are a native macOS menu",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156)."
+        },
+        {
+          "state": {
+            "state": "starting"
+          },
+          "what": "`Starting…` shows at once, not after 300ms",
+          "reason": "The button must not take a second press while the terminal starts."
+        }
+      ]
     },
     {
       "board": "DeskAppearance",
@@ -2265,20 +2257,18 @@
       "status": "partial",
       "exceptions": [
         {
+          "what": "The notices come after 3 and 15 seconds, not after 1 and 10",
+          "reason": "The Host counts the time (`core_health.rs`), and a restart of the core takes a few seconds.",
           "state": {
-            "phase": "warning"
-          },
-          "what": "A transport or pane-stream failure uses the short recovery card.",
-          "reason": "Socket selection and core connection logs only apply when the local core fails.",
-          "ticket": "SIGO-679"
+            "phase": "reconnecting|warning"
+          }
         },
         {
           "state": {
             "phase": "warning"
           },
-          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
-          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
-          "ticket": "SIGO-757"
+          "what": "The line does not say how old the panes are",
+          "reason": "The view is not told when the last output came."
         }
       ]
     },
@@ -7820,7 +7810,16 @@
         "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "what": "`Look again` and `Open Settings` instead of a button that sets it up",
+          "reason": "Desktop cannot install the core.",
+          "state": {
+            "kind": "noCore"
+          }
+        }
+      ]
     },
     {
       "board": "DeskStateEmptyWork",
@@ -7828,8 +7827,23 @@
         "kind": "loadingLong"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "state": {
+        "kind": "noSpace|emptySpace"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
     },
     {
       "board": "DeskFiles",
@@ -9760,6 +9774,80 @@
       "board": "BrandField",
       "state": {
         "shape": "galaxy|mark"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "EmptyArt",
+      "state": {
+        "shape": "mark|terminal|computer"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/EmptyArt.tsx#EmptyArt"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
+    },
+    {
+      "board": "EmptyArt",
+      "state": {
+        "shape": "power|folder|tasks|page|design"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "StateMark",
+      "state": {
+        "platform": "desk",
+        "state": "needs|working|done|idle"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/StateMark.tsx#StateMark"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
+    },
+    {
+      "board": "StateMark",
+      "state": {
+        "platform": "ios",
+        "state": "needs|working|done|idle"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "StateMark",
+      "state": {
+        "platform": "android",
+        "state": "needs|working|done|idle"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "platform": "desktop",
+        "state": "invitation|overQuota|accessRequest|transfer|explainerRequest|update"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "platform": "web",
+        "state": "invitation|overQuota|accessRequest|transfer|explainerRequest|update"
       },
       "platform": "web",
       "target": {},

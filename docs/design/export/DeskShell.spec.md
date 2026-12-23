@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:64be04c3647ce2dd`
+- Source hash: `sha256:e3d535d70954eaa9`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -26,7 +26,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `sidebarOver` | boolean | true / false | false |
 | `keys` | enum | none / sidebar / list | "none" |
 | `tucked` | boolean | true / false | false |
-| `home` | data | — | — |
+| `tabs` | enum | several / one / many / list | "several" |
+| `agentSort` | enum | need / space | "need" |
 | `tabCreateOpen` | boolean | true / false | false |
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
@@ -67,9 +68,11 @@ Manifest records (`docs/design/manifest.json`):
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
 | platform=web | web | not-started | 1 |
-| width=medium / narrow, platform=desktop | desktop | not-started | 0 |
-| width=narrow, sidebarOver=true, platform=desktop | desktop | not-started | 0 |
+| width=medium / narrow, platform=desktop | desktop | partial | 0 |
+| width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
+| tabs=several / one / many / list, platform=desktop | desktop | partial | 1 |
+| agentSort=need / space, platform=desktop | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):
 
@@ -143,14 +146,30 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, keys=sidebar | light | `DeskShell/platform-desktop__keys-sidebar.light.png` |
 | platform=desktop, keys=list | dark | `DeskShell/platform-desktop__keys-list.dark.png` |
 | platform=desktop, keys=list | light | `DeskShell/platform-desktop__keys-list.light.png` |
+| platform=desktop, tabs=several | dark | `DeskShell/platform-desktop__tabs-several.dark.png` |
+| platform=desktop, tabs=several | light | `DeskShell/platform-desktop__tabs-several.light.png` |
+| platform=desktop, tabs=one | dark | `DeskShell/platform-desktop__tabs-one.dark.png` |
+| platform=desktop, tabs=one | light | `DeskShell/platform-desktop__tabs-one.light.png` |
+| platform=desktop, tabs=many | dark | `DeskShell/platform-desktop__tabs-many.dark.png` |
+| platform=desktop, tabs=many | light | `DeskShell/platform-desktop__tabs-many.light.png` |
+| platform=desktop, tabs=list | dark | `DeskShell/platform-desktop__tabs-list.dark.png` |
+| platform=desktop, tabs=list | light | `DeskShell/platform-desktop__tabs-list.light.png` |
+| platform=desktop, agentSort=need | dark | `DeskShell/platform-desktop__agentSort-need.dark.png` |
+| platform=desktop, agentSort=need | light | `DeskShell/platform-desktop__agentSort-need.light.png` |
+| platform=desktop, agentSort=space | dark | `DeskShell/platform-desktop__agentSort-space.dark.png` |
+| platform=desktop, agentSort=space | light | `DeskShell/platform-desktop__agentSort-space.light.png` |
 
 ## Shared components
 
+- **StateMark** (theme={{theme}}, state={{r.state}})
+- **StateMark** (theme={{theme}}, state={{t.state}})
+- **StateMark** (theme={{theme}}, state={{m.state}})
 - **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}})
+- **EmptyArt** (theme={{theme}}, shape={{workEmpty.shape}})
 
 ## Token
 
-`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -165,67 +184,62 @@ Only semantic elements, control flow (if / each) and component references are ke
   - aside aria-label=“Sidebar”
     - button aria-label=“Search” type=“button” title=“Search ⌘K”
       - svg
-    - nav aria-label=“Home, Bots and computers”
-      - each `{{groups}}` as `g`
-        - section aria-label=“{{g.label}}”
-          - if `{{g.hasHead}}`
-            - “{{g.label}}”
-            - if `{{g.addLabel}}`
-              - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
-                - svg
-          - each `{{g.rows}}` as `r`
-            - a aria-label=“{{r.name}}” aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}” title=“{{r.tip}}”
-              - if `{{r.dots}}`
-                - svg
-              - if `{{r.img}}`
-                - img
-              - if `{{r.icon}}`
-                - svg
-              - “{{r.name}}”
-              - if `{{r.hover}}` “{{r.hover}}”
-              - if `{{r.extra}}` “{{r.extra}}”
-              - if `{{r.isNeeds}}`
-                - span role=“img” aria-label=“Needs you”
-              - if `{{r.isWork}}`
-                - span role=“img” aria-label=“In progress”
+    - nav aria-label=“Bots, Spaces and agents”
+      - each `{{regions}}` as `region`
+        - each `{{region.groups}}` as `g`
+          - section aria-label=“{{g.label}}”
+            - if `{{g.hasHead}}`
+              - if `{{g.folds}}`
+                - button aria-expanded=“{{g.expanded}}” type=“button”
+                  - “{{g.label}}”
+                  - “{{g.count}}”
+                  - if `{{g.tail}}`
+                    - span role=“img” aria-label=“{{g.tailLabel}}”
+                      - svg
                   - svg
-              - if `{{r.isSnoozed}}`
-                - svg role=“img” aria-label=“Reminder set”
-              - if `{{r.unread}}` “Unread”
-            - if `{{r.hasMenu}}`
-              - div role=“menu” aria-label=“{{r.name}}”
-                - each `{{rowMenu}}` as `rm`
-                  - button role=“menuitem” type=“button”
+              - if `{{g.title}}`
+                - “{{g.title}}”
+                - “{{g.total}}”
+                - if `{{g.note}}` “{{g.note}}”
+              - if `{{g.addLabel}}`
+                - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
+                  - svg
+            - each `{{g.rows}}` as `r`
+              - a aria-label=“{{r.name}}” aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}” title=“{{r.tip}}”
+                - if `{{r.dots}}`
+                  - svg
+                - if `{{r.img}}`
+                  - img
+                - if `{{r.icon}}`
+                  - svg
+                - if `{{r.mark}}`
+                  - svg
+                - if `{{r.lead}}`
+                  - “{{r.lead}}”
+                  - “·”
+                - “{{r.name}}”
+                - if `{{r.hover}}` “{{r.hover}}”
+                - if `{{r.extra}}` “{{r.extra}}”
+                - if `{{r.tail}}`
+                  - span role=“img” aria-label=“{{r.tailLabel}}”
                     - svg
-                    - “{{rm.label}}”
-                    - “{{rm.note}}”
-            - if `{{r.hasAdd}}`
-              - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
-                - svg
-            - if `{{r.hasCreate}}`
-              - div role=“menu” aria-label=“{{r.addLabel}}”
-                - button role=“menuitem” type=“button”
+                - if `{{r.chevron}}`
                   - svg
-                  - “New agent”
-                  - “⌘N”
-                - button role=“menuitem” type=“button”
+                - if `{{r.state}}`
+                  - component **StateMark**
+                - if `{{r.isSnoozed}}`
+                  - svg role=“img” aria-label=“Reminder set”
+                - if `{{r.unread}}` “Unread”
+              - if `{{r.hasMenu}}`
+                - div role=“menu” aria-label=“{{r.name}}”
+                  - each `{{rowMenu}}` as `rm`
+                    - button role=“menuitem” type=“button”
+                      - svg
+                      - “{{rm.label}}”
+                      - “{{rm.note}}”
+              - if `{{r.hasAdd}}`
+                - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
                   - svg
-                  - “Terminal”
-                  - “⌘T”
-                - button role=“menuitem” type=“button”
-                  - svg
-                  - “New terminal…”
-                - button role=“menuitem” type=“button”
-                  - svg
-                  - “New scratch terminal”
-                  - “{{scratchNote}}”
-                - div role=“separator”
-                - button role=“menuitem” type=“button”
-                  - svg
-                  - “New worktree…”
-                - button role=“menuitem” type=“button”
-                  - svg
-                  - “Open worktree…”
     - button type=“button”
       - if `{{hasAccount}}` “Z”
       - if `{{noAccount}}`
@@ -241,18 +255,84 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{footLinks}}` as `f`
       - a aria-label=“{{f.name}}” aria-current=“{{f.current}}” title=“{{f.name}}”
         - svg
+        - if `{{f.waits}}`
+          - span role=“img” aria-label=“{{f.waits}}”
 - if `{{sidebarOver}}`
 - main
+  - if `{{hasTabs}}`
+    - div role=“tablist” aria-label=“Tabs of {{tabSpace}}”
+      - each `{{tabs}}` as `t`
+        - div role=“presentation”
+          - if `{{t.on}}`
+            - svg
+            - svg
+          - button role=“tab” aria-selected=“{{t.selected}}” type=“button” title=“{{t.tip}}”
+            - if `{{t.img}}`
+              - img
+            - if `{{t.glyph}}`
+              - svg
+            - “{{t.name}}”
+            - if `{{t.state}}`
+              - component **StateMark**
+          - if `{{t.on}}`
+            - button aria-label=“Close {{t.name}}” type=“button” title=“Close ⌘W”
+              - svg
+    - if `{{hasMoreTabs}}`
+      - button aria-label=“{{moreTabsLabel}}” aria-expanded=“{{moreTabsOpen}}” type=“button” title=“{{moreTabsLabel}}”
+        - if `{{moreTabsTail}}`
+          - svg
+        - “{{moreTabsCount}}”
+        - svg
+      - if `{{moreTabsOpen}}`
+        - div role=“menu” aria-label=“{{moreTabsLabel}}”
+          - each `{{moreTabs}}` as `m`
+            - button role=“menuitem” type=“button”
+              - img
+              - “{{m.name}}”
+              - if `{{m.state}}`
+                - component **StateMark**
+    - button aria-label=“New in {{tabSpace}}” aria-expanded=“{{createOpen}}” type=“button” title=“New in {{tabSpace}} ⌘T”
+      - svg
+    - if `{{createOpen}}`
+      - div role=“menu” aria-label=“New in {{tabSpace}}”
+        - each `{{createMenu}}` as `c`
+          - if `{{c.rule}}`
+            - div role=“separator”
+          - if `{{c.head}}`
+            - div role=“presentation” “{{c.head}}”
+          - if `{{c.label}}`
+            - button role=“menuitem” type=“button”
+              - if `{{c.img}}`
+                - img
+              - if `{{c.fill}}`
+                - svg
+              - if `{{c.icon}}`
+                - svg
+              - “{{c.label}}”
+              - “{{c.note}}”
+    - if `{{stripFiles}}`
+      - button aria-label=“Files” aria-pressed=“{{railPressed}}” type=“button” title=“Files of {{tabSpace}}”
+        - svg
   - each `{{panes}}` as `p`
     - component **PaneCard**
   - if `{{hasWorkEmpty}}`
     - section aria-label=“{{workEmpty.title}}”
+      - if `{{workEmpty.shape}}`
+        - component **EmptyArt**
       - h2 “{{workEmpty.title}}”
       - p “{{workEmpty.detail}}”
       - if `{{workEmpty.hasPrimary}}`
         - button type=“button” “{{workEmpty.primary}}”
       - if `{{workEmpty.hasSecondary}}`
         - button type=“button” “{{workEmpty.secondary}}”
+      - if `{{emptyChoices}}`
+        - each `{{emptyChoices}}` as `c`
+          - button type=“button”
+            - if `{{c.img}}`
+              - img
+            - if `{{c.icon}}`
+              - svg
+            - “{{c.label}}”
   - if `{{notice}}`
     - div role=“status”
       - if `{{notice.busy}}`
@@ -272,23 +352,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sidebar”
 - “Search”
 - “Search ⌘K”
-- “Home, Bots and computers”
-- “Needs you”
-- “In progress”
+- “Bots, Spaces and agents”
+- “·”
 - “Reminder set”
 - “Unread”
-- “New agent”
-- “⌘N”
-- “Terminal”
-- “⌘T”
-- “New terminal…”
-- “New scratch terminal”
-- “New worktree…”
-- “Open worktree…”
 - “Z”
 - “This computer needs attention”
 - “Settings”
 - “Settings ⌘,”
+- “Tabs of {{tabSpace}}”
+- “Close {{t.name}}”
+- “Close ⌘W”
+- “New in {{tabSpace}}”
+- “New in {{tabSpace}} ⌘T”
+- “Files”
+- “Files of {{tabSpace}}”
 
 ### Script (default data and state-switched copy)
 
@@ -297,7 +375,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
 - “M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z”
 - “M4 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16”
-- “M3 10.500 12 3l9 7.500M5.500 9v10a1.500 1.500 0 0 0 1.500 1.500h10a1.500 1.500 0 0 0 1.500-1.500V9M10 20.500v-6h4v6”
 - “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
 - “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
 - “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
@@ -305,7 +382,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 12h14M12 5v14”
 - “M18 6 6 18M6 6l12 12”
 - “M5 12h.01M12 12h.01M19 12h.01”
+- “M4 6h9M4 12h6M4 18h4M17 5v14M13.500 15.500 17 19l3.500-3.500”
+- “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8M18 10c0 3-3 4-6 4”
 - “m9 18 6-6-6-6”
+- “m6 9 6 6 6-6”
 - “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2”
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16”
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16”
@@ -316,6 +396,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M20 6 9 17l-5-5”
 - “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
 - “M”
+- “0Z”
+- “radial-gradient(circle, currentColor”
+- “px, transparent”
+- “px) 0”
+- “needs you”
+- “need you”
 - “Claude Code”
 - “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
 - “Codex”
@@ -356,33 +442,63 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explainers”
 - “Workspaces”
 - “Make the sidebar remember which folders are open”
-- “Home”
+- “tree-add tree-add-on”
 - “MacBook Pro”
 - “Offline for 12 minutes”
 - “Mac mini”
-- “Sentry on-call”
-- “PR acceptance”
+- “Write the release notes for 0.42”
+- “Fix the flaky relay reconnect test”
+- “整理设计评审里的待办事项”
+- “Move the pairing page to the new dialog”
+- “Update dependencies”
+- “Check the Android build”
+- “Explain the layout machine”
+- “Trim the desktop bundle”
 - “Reading powermetrics needs sudo.”
 - “Review MR 769”
+- “Check GitHub Runner”
 - “Metrics API”
 - “Add an index to the orders table”
 - “Iris”
 - “Checkout error 8F21”
+- “Sentry on-call”
 - “Run e2e regression”
 - “e2e shard 2”
 - “Compare API docs”
+- “Terminal”
+- “⌘T”
+- “Start an agent”
+- “OpenCode”
+- “Not installed”
+- “M16 6H8v12h8V6zm4 16H4V2h16v20z”
+- “New terminal…”
+- “New scratch terminal”
+- “Running”
+- “⌘J”
+- “New worktree…”
+- “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8m0-4h6m5-5v10m-5-5h10”
+- “Open worktree…”
+- “M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z”
 - “New Space on”
 - “Offline”
+- “New Space”
 - “New in”
+- “PR acceptance”
 - “Paused”
 - “New Bot”
 - “Sign in to create Bots”
-- “Go to”
-- “Home ⌘N”
-- “Pinned”
+- “Snoozed”
+- “Needs you”
+- “Done”
+- “Working”
+- “Idle”
 - “Bots”
-- “Computers”
-- “Add computer”
+- “Spaces”
+- “New Space or computer”
+- “Agents”
+- “Sorted by Space”
+- “Sorted by what needs you”
+- “Pinned”
 - “Unpin”
 - “Pin”
 - “Mark as unread”
@@ -393,10 +509,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “thing needs you”
 - “things need you”
 - “Sign in”
+- “more tabs”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr)”
 - “minmax(0, 1fr) minmax(0, 1fr)”
 - “Show sidebar”
 - “Hide sidebar”
-- “Running”
-- “⌘J”

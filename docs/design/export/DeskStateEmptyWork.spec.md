@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:aeb7dd23dceb884b`
+- Source hash: `sha256:bad2c8bcfa7c1858`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,15 +16,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | loading / loadingLong / noCore | "loading" |
+| `kind` | enum | loading / loadingLong / noCore / noSpace / emptySpace | "loading" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | kind=loading | desktop | partial | 0 |
-| kind=noCore | desktop | partial | 0 |
-| kind=loadingLong | desktop | not-started | 0 |
+| kind=noCore | desktop | partial | 1 |
+| kind=loadingLong | desktop | partial | 0 |
+| kind=noSpace / emptySpace | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 
@@ -36,10 +37,14 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 | kind=noCore | light | `DeskStateEmptyWork/kind-noCore.light.png` |
 | kind=loadingLong | dark | `DeskStateEmptyWork/kind-loadingLong.dark.png` |
 | kind=loadingLong | light | `DeskStateEmptyWork/kind-loadingLong.light.png` |
+| kind=noSpace | dark | `DeskStateEmptyWork/kind-noSpace.dark.png` |
+| kind=noSpace | light | `DeskStateEmptyWork/kind-noSpace.light.png` |
+| kind=emptySpace | dark | `DeskStateEmptyWork/kind-emptySpace.dark.png` |
+| kind=emptySpace | light | `DeskStateEmptyWork/kind-emptySpace.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
+- **DeskShell** (theme={{theme}}, bots={{bots}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
 
 ## Token
 
@@ -62,8 +67,13 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Set up this computer to run agents”
-- “Sigo adds a small helper that keeps your terminals running, also when the window is closed.”
+- “Put your agents to work”
+- “A Space is a folder where they keep working after you close Sigo.”
+- “New Space”
+- “What’s next in sigo?”
+- “Start an agent, or open a terminal.”
+- “Get this computer ready for agents”
+- “Your terminals will keep running when you close the window.”
 - “Set up”
 - “Your terminals take longer than usual”
 - “What is running is not affected.”

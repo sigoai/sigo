@@ -215,14 +215,14 @@ body{margin:0}
     </ul>
 
     <section id="how" class="wh-tile wh-ink sd-dark wh-how" aria-labelledby="wh-how">
-      <div class="wh-shot" aria-hidden="true"><div><dc-import name="DeskHome" theme="dark" state="needsYou" hint-size="1440px,900px"></dc-import></div></div>
+      <div class="wh-shot" aria-hidden="true"><div><dc-import name="DeskShell" theme="dark" claude-view="chat" hint-size="1440px,900px"></dc-import></div></div>
       <div class="wh-how-text">
         <p class="wh-label">How it works</p>
         <h2 id="wh-how" class="wh-h2">Hand it off. <span>Answer when called.</span></h2>
         <p class="wh-sub">Sigo turns around the one thing that waits for you. Everything else keeps running.</p>
         <ul class="wh-counts" aria-label="Across your computers right now">
           <li><strong class="wh-attention">3</strong>Needs you</li>
-          <li><strong class="wh-active">3</strong>In progress</li>
+          <li><strong class="wh-active">3</strong>Working</li>
           <li><strong class="wh-done">4</strong>Done today</li>
         </ul>
       </div>
@@ -235,7 +235,7 @@ body{margin:0}
           <h3 class="wh-h3">Hand it off</h3>
           <p class="wh-p">Say what you want, where it runs and who does it. One message starts the agent.</p>
         </div>
-        <div role="img" aria-label="The message field on Home, aimed at the Space sigo on MacBook Pro">
+        <div role="img" aria-label="The first message to a new agent, in the Space sigo on MacBook Pro">
           <div class="wh-pane">
             <p class="wh-ask">Fix the failing check on main</p>
             <div class="wh-row">
@@ -247,7 +247,6 @@ body{margin:0}
           <ul class="wh-hints">
             <li>Fix the failing check</li>
             <li>Explain this repo to me</li>
-            <li>Try it with three agents</li>
           </ul>
         </div>
       </article>
@@ -433,8 +432,8 @@ class Component extends DCLogic {
       ...cta,
       trays: [
         { computer: 'MacBook Pro', icon: laptop, title: 'SIGO-13 wrap-up', line: '? Mark the Android items as unverified and move on to done?', status: 'Needs you · 12 min', tone: 'wh-attention' },
-        { computer: 'Mac mini', icon: desktop, title: 'Sentry on-call', line: 'Tracing checkout error 8F21', status: 'In progress · 6 min', tone: 'wh-active' },
-        { computer: 'vps-tokyo', icon: server, title: 'Metrics API', line: 'cargo test --package api', status: 'In progress · 23 min', tone: 'wh-active' }
+        { computer: 'Mac mini', icon: desktop, title: 'Sentry on-call', line: 'Tracing checkout error 8F21', status: 'Working · 6 min', tone: 'wh-active' },
+        { computer: 'vps-tokyo', icon: server, title: 'Metrics API', line: 'cargo test --package api', status: 'Working · 23 min', tone: 'wh-active' }
       ],
       facts: [
         { icon: 'M2.5 3.5h11v9h-11zM5 6.5 7 8l-2 1.5M8.5 10H11', title: 'Real terminals', text: 'Agents run unmodified in real terminals. If it runs in a terminal, it runs in Sigo.' },

@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:a308a08258860326`
+- Source hash: `sha256:8059e8ea8bf61fa7`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 720 × 720
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error | "question" |
+| `state` | enum | question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error | "question" |
 | `textSize` | enum | 12 / 14 / 18 | "14" |
 | `requestMode` | data | — | — |
 | `plan` | data | — | — |
@@ -38,7 +38,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=plan | desktop | partial | 0 |
 | state=result, textSize=14 | desktop | implemented | 1 |
 | state=described | desktop | partial | 0 |
-| state=next / home | desktop | partial | 0 |
+| state=next / last | desktop | partial | 0 |
 | state=longOptions / notSent / answeredElsewhere / queued / loadingLong | desktop | not-started | 0 |
 | state=result, textSize=12 / 18 | desktop | not-started | 0 |
 | state=result, textSize=12 / 14 / 18 | web | not-started | 0 |
@@ -77,8 +77,8 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | state=described | light | `ChatThread/state-described.light.png` |
 | state=next | dark | `ChatThread/state-next.dark.png` |
 | state=next | light | `ChatThread/state-next.light.png` |
-| state=home | dark | `ChatThread/state-home.dark.png` |
-| state=home | light | `ChatThread/state-home.light.png` |
+| state=last | dark | `ChatThread/state-last.dark.png` |
+| state=last | light | `ChatThread/state-last.light.png` |
 | state=longOptions | dark | `ChatThread/state-longOptions.dark.png` |
 | state=longOptions | light | `ChatThread/state-longOptions.light.png` |
 | state=notSent | dark | `ChatThread/state-notSent.dark.png` |
@@ -168,7 +168,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - each `{{ideas}}` as `i`
     - button type=“button” “{{i}}”
 - if `{{side}}`
-  - section aria-label=“In progress”
+  - section aria-label=“Working”
     - each `{{side}}` as `b`
       - button aria-expanded=“{{b.open}}” type=“button”
         - “{{b.name}}”
@@ -178,7 +178,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{i.done}}`
           - svg role=“img” aria-label=“Done”
         - if `{{i.runs}}`
-          - span role=“img” aria-label=“In progress” “⠹”
+          - span role=“img” aria-label=“Working” “⠹”
         - if `{{i.waits}}`
         - “{{i.text}}”
         - “{{i.note}}”
@@ -226,7 +226,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Loading the conversation”
 - “What should we work on?”
 - “Claude Code is ready in sigo, on the branch feat/sigo-13.”
-- “In progress”
+- “Working”
 - “Done”
 - “Next step”
 - “Needs you”
@@ -256,8 +256,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Both reviews found nothing that blocks the merge. I am running the full check now.”
 - “Next: Iris”
 - “⇧⌘J”
-- “Back to Home”
-- “⌘N”
 - “Open a pull request”
 - “Explain it to me”
 - “Still waiting for MacBook Pro”

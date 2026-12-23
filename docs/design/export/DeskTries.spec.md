@@ -3,7 +3,7 @@
 # Desktop · Several agents on one task (DeskTries)
 
 - Source: [DeskTries.dc.html](../DeskTries.dc.html)
-- Source hash: `sha256:9af3d076e3b71939`
+- Source hash: `sha256:c81b46627fe1b4d1`
 - Page title: Desktop · Several agents on one task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -42,9 +42,10 @@ State screenshots (run `pnpm design:render DeskTries` into `docs/design/export/D
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, home=true, inbox={{inbox}})
+- **DeskShell** (theme={{theme}}, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{kept.who}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{t.who}}, size=20)
+- **StateMark** (theme={{theme}}, state=working)
 
 ## Token
 
@@ -77,8 +78,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{t.needs}}`
               - span role=“img” aria-label=“Needs you”
             - if `{{t.runs}}`
-              - span role=“img” aria-label=“In progress”
-                - svg
+              - component **StateMark**
           - p “{{t.text}}”
           - if `{{t.facts}}`
             - each `{{t.facts}}` as `f`
@@ -127,7 +127,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo”
 - “Results”
 - “Needs you”
-- “In progress”
 - “+{{f.added}}”
 - “−{{f.removed}}”
 - “Result”

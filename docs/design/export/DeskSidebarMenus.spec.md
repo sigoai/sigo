@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:8e6651c6ab43b353`
+- Source hash: `sha256:d74b638e84130833`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 900
@@ -32,11 +32,11 @@ State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/e
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, size=16)
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-ground`, `--surface-popover`
+`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-violet`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -51,6 +51,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - a
           - if `{{r.icon}}`
             - svg
+          - if `{{r.dots}}`
+            - svg
           - if `{{r.img}}`
             - img
           - if `{{r.letter}}` “{{r.letter}}”
@@ -62,9 +64,13 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{c.items}}` as `m`
           - if `{{m.sep}}`
             - div role=“separator”
+          - if `{{m.head}}` “{{m.head}}”
           - if `{{m.label}}`
             - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
-              - svg
+              - if `{{m.icon}}`
+                - svg
+              - if `{{m.who}}`
+                - component **MarkIcon**
               - “{{m.label}}”
               - “{{m.note}}”
               - if `{{m.isChecked}}`
@@ -110,18 +116,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
 - “M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9”
 - “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
+- “M”
+- “0Z”
 - “Offline”
 - “Computer”
 - “Its settings are on its page in Settings”
 - “MacBook Pro”
 - “New Space”
-- “⇧⌘N”
+- “⌘N”
 - “Rename”
 - “Show in My computers”
 - “Computer settings…”
 - “Space”
 - “Folder actions, then worktrees; the menu opens where you click”
-- “SIGO-13 wrap-up”
 - “Open in Finder”
 - “Copy path”
 - “New worktree…”
@@ -131,27 +138,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline: what it can’t do stays, with the reason”
 - “Offline for 12 minutes”
 - “+ of a Space”
-- “Click. The + of a computer makes a Space”
-- “New agent”
-- “⌘N”
+- “Click. The same as the + after the tabs”
 - “Terminal”
 - “⌘T”
+- “Start an agent”
+- “Claude Code”
+- “Codex”
+- “Antigravity”
 - “New terminal…”
 - “New scratch terminal”
 - “⌘J”
 - “New in sigo”
 - “Agent”
-- “The same under a Bot, a Space or Pinned”
-- “Audit terminal shortcuts”
+- “The same on its tab”
+- “sigo · Audit terminal shortcuts”
 - “Pin”
 - “Mark as unread”
 - “Remind in 1 hour”
 - “Mute”
 - “Push only”
 - “Bots label”
-- “The Computers label has only its +, Add computer”
+- “The Spaces label has only its +, New Space or computer”
 - “Bots”
-- “Computers”
+- “Spaces”
 - “New Bot”
 - “Hide from sidebar”
 - “Account”

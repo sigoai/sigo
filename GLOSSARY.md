@@ -226,25 +226,25 @@ A file that differs from `HEAD` in a worktree: added, modified, or deleted. The 
 _Avoid_: Dirty file, diff (for the file itself)
 
 **Agent write**:
-A recent change to a file inside a Files root while an agent working there is `In progress`. Shown as a dot on the row and a tint on the lines just written.
+A recent change to a file inside a Files root while an agent there is `Working`. Shown as a dot on the row and a tint on the lines just written.
 _Avoid_: Live edit, agent edit lock
 
 ### Inbox & attention
 
 **Agent state**:
-The work status explicitly reported by an agent running inside a terminal: **`Needs you`**, **`In progress`**, **`Done`**, **`Idle`**, and **`Error`**. Sigo only relays what the program reports and never infers agent state from screen text; terminals that never report a status are ordinary terminals.
-_Avoid_: Waiting for you, Waiting on you, Working, Completed (as canonical agent state labels)
+The work status explicitly reported by an agent running inside a terminal: **`Needs you`**, **`Working`**, **`Done`**, **`Idle`**, and **`Error`**. Sigo only relays what the program reports and never infers agent state from screen text; terminals that never report a status are ordinary terminals.
+_Avoid_: Waiting for you, Waiting on you, In progress (that is a Task or Project status), Completed (as canonical agent state labels)
 
 **Agent limit**:
 One rolling allowance window of an agent's vendor subscription on an environment, such as the 5-hour session window or the weekly window: how much is used, when it resets, and when the agent last reported it. Sigo shows only what the agent itself reports on that environment, per environment and agent, and never merges environments that may share a vendor account. A **Bot** that relies on an agent whose limit is used up waits until that limit resets ([ADR-0053](./docs/adr/0053-agent-limits-from-agent-reported-local-channels.md)).
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `In progress`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `Working`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `Working`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Home**:
-The first page of the desktop app: what waits for me as one stack of cards, a message field to hand something off, and my computers with what runs on them. `Inbox` stays the name of that list on mobile ([Design Decision 0169](./docs/design/decisions/0169-one-main-line-and-home.md)).
+The first tab of the phone and tablet app: what waits for me, the longest wait as a card that is answered there. The desktop app has no Home: its sidebar lists what needs me under `Agents` ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
 _Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
 
 **Done**:
@@ -587,7 +587,7 @@ An individual agent session executing work for a Task - a terminal and its agent
 _Avoid_: Worker, execution record
 
 **Decision card**:
-A structured prompt in a bot conversation (also surfaced on `Home` and in `Inbox`) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
 
 **Settings card**:

@@ -18,7 +18,7 @@ body{margin:0}
 .bdc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- What a Bot asks for, in its conversation, which only its owner sees; a Task shows its result by itself (DeskTaskDetail). The same card as on Home (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
+<!-- What a Bot asks for, in its conversation, which only its owner sees; a Task shows its result by itself (DeskTaskDetail). The same card on every platform (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
 <section aria-label="{{ariaLabel}}" data-kind="{{kind}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
 
   <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
@@ -223,7 +223,7 @@ class Component extends DCLogic {
       : 'height: 32px; flex: none; gap: 8px; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; background: ' + (filled ? 'var(--fill-primary)' : 'var(--fill-regular)') + ';')
       + ' display: flex; align-items: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; color: ' + (filled ? 'var(--fg-on-primary)' : 'var(--fg)') + ';';
 
-    // Words shared with Home and the phone (rules/sample-data.md)
+    // Words shared with the phone (rules/sample-data.md)
     const long = state === 'longOptions';
     const cards = {
       question: { what: 'Waiting for reply', time: '3m', title: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', options: long ? ['Fix only Safari now, and make a separate task for Chrome with what was found so far', 'Fix both together, even if it takes until tomorrow'] : ['Only Safari', 'Both'] },

@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:9bc60880188b5e5f`
+- Source hash: `sha256:ef44fc3214a716b9`
 - Page title: Desktop · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / where / options / notInstalled / starting / failed | desktop | not-started | 0 |
+| state=ready / where / options / notInstalled / starting / failed | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskNewTerminal` into `docs/design/export/DeskNewTerminal/`, 2×, not committed):
 

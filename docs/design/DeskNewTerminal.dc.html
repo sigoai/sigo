@@ -86,7 +86,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
       </button>
       <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="error" role="alert">{{problem}}</p></sc-if>
       <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
-        <!-- Native NSMenu on macOS (decision 0156): the same list as on Home, and a new worktree of the chosen Space at the end -->
+        <!-- Native NSMenu on macOS (decision 0156): every Space under its computer, and a new worktree of the chosen Space at the end -->
         <div role="menu" class="menu" aria-label="Where it runs" style="position: absolute; z-index: 2; top: 62px; left: 0; width: 100%">
           <sc-for list="{{menu}}" as="m" hint-placeholder-count="9">
             <sc-if value="{{m.head}}" hint-placeholder-val="{{ false }}"><div class="{{m.cls}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>{{m.head}}<span class="note">{{m.note}}</span></div></sc-if>

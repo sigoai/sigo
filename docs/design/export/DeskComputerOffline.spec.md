@@ -3,7 +3,7 @@
 # Desktop · Startup recovery (DeskComputerOffline)
 
 - Source: [DeskComputerOffline.dc.html](../DeskComputerOffline.dc.html)
-- Source hash: `sha256:b1c05304cf6fb737`
+- Source hash: `sha256:f870c043abeef2c5`
 - Page title: Desktop · This computer is not running
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -58,12 +58,12 @@ The template has no copy.
 ### Script (default data and state-switched copy)
 
 - “Sigo is turned off on this computer”
-- “Turn it on to open your terminals here and to reach them from your phone.”
+- “Turn it on to use your terminals here and on your phone.”
 - “Turn on”
 - “Sigo could not start on this computer”
-- “It tried four times. Your files are not affected, and saved conversations can go on.”
+- “Your files and saved conversations are not affected.”
 - “Try again”
 - “Copy details”
 - “Update Sigo to open your terminals”
-- “The app is older than what runs your terminals. The update takes a minute, and your agents keep running.”
+- “It takes a minute, and your agents keep running.”
 - “Update Sigo”

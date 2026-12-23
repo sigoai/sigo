@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:41fd95e8e12bc209`
+- Source hash: `sha256:76cb36f975202413`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -243,11 +243,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No key”
 - “Goes to the terminal”
 - “Off in this keyboard layout”
-- “Home”
-- “⌘N”
 - “Next that needs you”
 - “⇧⌘J”
 - “Command palette”
+- “New Space”
+- “⌘N”
 - “New terminal”
 - “⌘T”
 - “New Scratch Terminal”

@@ -130,7 +130,7 @@ class Component extends DCLogic {
       note: state === 'badAddress' ? 'This address is not complete. It needs four numbers, or a name such as example.com.' : 'Add a colon and a number, such as :2222, if it does not use port 22.',
       noteClass: state === 'badAddress' ? 'error' : 'hint',
       go: buttons[0] ?? '', second: buttons[1] ?? '', key: buttons.length ? '\u2318\u23ce' : '', goClass: 'btn primary',
-      toast: open ? null : { text: 'vps-tokyo is added', detail: 'service-api and relay are in the sidebar', action: 'New agent', kbd: '\u2318N' }
+      toast: open ? null : { text: 'vps-tokyo is added', detail: 'service-api and relay are in the sidebar', action: 'New agent\u2026' }
     };
   }
 }

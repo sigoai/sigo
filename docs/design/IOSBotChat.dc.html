@@ -143,7 +143,7 @@ class Component extends DCLogic {
     const sheet = {
       tasks: { title: 'Tasks', text: '', action: '', groups: [
         { label: 'Needs you', rows: [{ name: 'Orders page is slow', line: 'Add an index to the orders table?', needs: true }] },
-        { label: 'In progress', rows: [{ name: 'Release notes for 0.2.0', line: 'Reading 14 merged pull requests', runs: true }] },
+        { label: 'Working', rows: [{ name: 'Release notes for 0.2.0', line: 'Reading 14 merged pull requests', runs: true }] },
         { label: 'Done', rows: [{ name: 'Fix the Safari pay click', line: 'You accepted it', time: '2d' }, { name: 'Retire the old payment SDK', line: 'You accepted it', time: 'Dec 18' }] }] },
       model: { title: 'Model', text: 'What Iris thinks with, also in its routines.', action: 'Add provider', groups: [{ label: '', rows: [
         state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },

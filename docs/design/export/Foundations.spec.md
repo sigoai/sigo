@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:062db0d55999d79d`
+- Source hash: `sha256:abdebc1a06175a61`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3024
@@ -36,14 +36,16 @@ State screenshots (run `pnpm design:render Foundations` into `docs/design/export
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, quiet={{m.off}}, size=16)
+- **StateMark** (theme={{theme}}, state={{m.state}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=claude, size=18)
 - **MarkIcon** (theme={{theme}}, platform=ios, who=claude, size=26)
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
+- **StateMark** (theme={{theme}}, platform=ios, size=16, state=working)
 - **PhoneTabs** (theme={{theme}}, platform=ios, tab=home, badge=3)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-grouped`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-grouped`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
@@ -100,10 +102,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - each `{{marks}}` as `m`
     - component **MarkIcon**
     - “{{m.text}}”
-    - if `{{m.needs}}`
-      - span role=“img” aria-label=“Needs you”
-    - if `{{m.runs}}`
-      - span role=“img” aria-label=“In progress” “⠹”
+    - if `{{m.state}}`
+      - component **StateMark**
     - “{{m.note}}”
   - h3 “Fields”
   - each `{{fields}}` as `f`
@@ -145,7 +145,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{r.needs}}`
       - span role=“img” aria-label=“Needs you”
     - if `{{r.runs}}`
-      - span role=“img” aria-label=“In progress” “⠹”
+      - component **StateMark**
     - if `{{r.time}}` “{{r.time}}”
     - “{{r.line}}”
   - component **PhoneTabs**
@@ -177,9 +177,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove”
 - “Create”
 - “State marks”
-- “Needs you”
-- “In progress”
-- “⠹”
 - “Fields”
 - “Menu”
 - “Agent”
@@ -197,6 +194,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Split left, and reopen closed tab. The other 44 already matched the keymap.”
 - “Open a pull request”
 - “Explain it to me”
+- “Needs you”
 
 ### Script (default data and state-switched copy)
 
@@ -210,6 +208,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “An error, or it destroys something”
 - “The focus, ticks, a phone button”
+- “Working”
+- “Done”
+- “Idle, a ring”
 - “The one filled button”
 - “Other buttons and options”
 - “The selected row”
@@ -237,6 +238,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Review MR 769”
 - “Audit terminal shortcuts”
 - “PR acceptance”
+- “Metrics API”
 - “Offline”
 - “Name”
 - “Checkout redesign”

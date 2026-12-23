@@ -7,6 +7,8 @@ date: 2026-12-23
 
 # 0174 Options are equal, and answered where they can be read: nothing stands out, the first card of the phone's Inbox takes the answer, Home hands a delivery over to review, and nobody rewrites the agent's words
 
+> Partly superseded by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): the desktop has no Home, so the focus goes to the question of the tab that opens.
+
 > 2026-12-23, the owner agreed to all five recommendations that came out of writing [the rules for answering](../rules/answering.md).
 
 ## Background

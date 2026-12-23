@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:fad09f5de534ec90`
+- Source hash: `sha256:6c39cfd21069b9c0`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -107,10 +107,11 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{card.who}}, letter={{card.letter}}, size=26)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-hair`, `--status-attention`, `--surface-card`
+`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fill-primary`, `--fill-strong`, `--line-hair`, `--status-attention`, `--surface-card`
 
 ## Structure
 
@@ -167,7 +168,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{r.needs}}`
           - span role=“img” aria-label=“Needs you”
         - if `{{r.runs}}`
-          - span role=“img” aria-label=“In progress” “⠹”
+          - component **StateMark**
         - if `{{r.time}}` “{{r.time}}”
         - “{{r.line}}”
 
@@ -184,8 +185,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark as read”
 - “Later”
 - “Needs you”
-- “In progress”
-- “⠹”
 
 ### Script (default data and state-switched copy)
 
@@ -236,7 +235,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is private. Leen would be able to read it and add comments.”
 - “Allow”
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “Two wrong shortcuts are fixed · +38 −12”
 - “Review MR 769”

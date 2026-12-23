@@ -206,10 +206,9 @@ class Component extends DCLogic {
     const unset = isWeb && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
     const row = (name, key, sub = '', tone = '') => ({ name, key, sub: conflicts ? sub : '', size: conflicts && sub ? 'two' : '', tone, plain: true, editing: false });
     const rows = [
-      row('Home', isWeb ? 'No key' : '⌘N', '', isWeb ? 'word' : ''),
       row('Next that needs you', '⇧⌘J'),
       row('Command palette', '⌘K'),
-      ...(isWeb ? [] : [row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
+      ...(isWeb ? [] : [row('New Space', '⌘N'), row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
       row('Split right', '⌘D', "Instead of the browser's bookmark"),
       row('Split down', '⇧⌘D', "Instead of the browser's bookmark all tabs"),
       { ...row('Collapse sidebar', none ?? (isWeb ? 'No key' : '⌘B'), '', none || isWeb ? 'word' : ''), plain: !editing, editing },
@@ -218,7 +217,7 @@ class Component extends DCLogic {
       // Opens the test in TerminalKeyboardAccess: the old key stays until a new one is tested and saved
       row('Leave the terminal', unset ? 'Set a key' : isWeb ? 'Ctrl+Shift+F9' : '⇧Esc', '', unset ? 'fix' : ''),
       ...(isWeb ? [] : [row('Bigger terminal text', '⌘+ or ⌘=')])
-    ].filter((r) => state !== 'position' || !['Home', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
+    ].filter((r) => state !== 'position' || !['New Space', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       rows, conflictsOpen: String(conflicts), conflictToggle: conflicts ? 'Hide' : 'Show',

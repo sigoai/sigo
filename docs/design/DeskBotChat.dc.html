@@ -41,7 +41,7 @@ body{margin:0}
         <div style="{{s.mine}}">{{talk.ask}}</div>
         <p style="{{s.p}}">{{talk.first}}</p>
         <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="{{talk.work}}" hint-size="100%,20px"></dc-import>
-        <!-- What was settled stays as one line; the card that still waits is whole, and has the keyboard focus when it was opened from Home (rule A7) -->
+        <!-- What was settled stays as one line; the card that still waits is whole, and has the keyboard focus when it was opened because it needs you (rule A16) -->
         <sc-if value="{{talk.settled}}" hint-placeholder-val="{{ true }}">
           <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="delivery" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
         </sc-if>
@@ -137,7 +137,7 @@ class Component extends DCLogic {
     const page = {
       notLoaded: ['This conversation did not load', 'The Cloud computer did not reply. Iris may still be working.', 'Try again'],
       updateNeeded: ['Update Sigo to talk to Iris', 'The Cloud computer already has a newer version. Nothing is lost.', 'Update Sigo'],
-      deleted: ['Iris was deleted', 'It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.', 'Back to Home']
+      deleted: ['Iris was deleted', 'It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.', 'Close']
     }[state];
     const loading = state === 'loading' || state === 'loadingLong';
     const model = ['noModel', 'notInstalled', 'signIn', 'limitReached', 'keyRejected'].includes(state) ? state : '';
@@ -145,7 +145,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline ? 'Mac mini' : undefined,
-      // Iris waits for an answer in most states; while it works, its dot is gone and the number beside Home is one less
+      // Iris waits for an answer in most states; while it works, its red dot is gone
       inbox: state === 'working' ? { answered: ['Add an index to the orders table'] } : null,
       bot, talk: loading || page ? null : talks[state] ?? { ...pay, ...orders }, loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,

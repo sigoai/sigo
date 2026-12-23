@@ -3,7 +3,7 @@
 # iOS · Computers (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:e604aeb8bc6f0be1`
+- Source hash: `sha256:effc929ac2a1bc93`
 - Page title: Phone · Computers
 - Group: iOS
 - Preview size: 390 × 844
@@ -51,7 +51,9 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 
 ## Shared components
 
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 - **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=computers, badge={{badge}})
 
 ## Token
@@ -94,7 +96,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{p.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{p.runs}}`
-            - span role=“img” aria-label=“In progress” “⠹”
+            - component **StateMark**
         - each `{{p.rows}}` as `r`
           - button aria-label=“{{r.label}}” type=“button”
             - if `{{r.who}}`
@@ -105,7 +107,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.needs}}`
               - span role=“img” aria-label=“Needs you”
             - if `{{r.runs}}`
-              - span role=“img” aria-label=“In progress” “⠹”
+              - component **StateMark**
             - if `{{r.time}}` “{{r.time}}”
             - “{{r.line}}”
 - header aria-label=“Computers bar”
@@ -129,8 +131,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Hand something off and it starts on this computer. You can also open a terminal yourself.”
 - “New terminal”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “Computers bar”
 - “Search”
 - “Add computer”
@@ -138,7 +138,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
 - “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”

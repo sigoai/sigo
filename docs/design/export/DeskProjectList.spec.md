@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:a000f61e8d0d083c`
+- Source hash: `sha256:7f6c88847807f97a`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,6 +59,7 @@ State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/ex
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=projects, menu=closed, workspace={{workspace}}, primary={{primary}}, guest={{guest}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lead.who}}, letter={{r.lead.letter}}, size=20)
+- **EmptyArt** (theme={{theme}}, shape=folder)
 
 ## Token
 
@@ -94,8 +95,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
   - if `{{empty}}`
     - section aria-label=“No Projects yet”
-      - h2 “No Projects yet”
-      - p “A Project gathers the Tasks for one goal. Bots read its brief before they start on one.”
+      - component **EmptyArt**
+      - h2 “What are you working toward?”
+      - p “A Project gathers the Tasks for one goal, with a brief Bots read first.”
       - button type=“button” “New Project”
 
 ## Copy
@@ -105,7 +107,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Projects”
 - “Lead: {{r.lead.name}}”
 - “No Projects yet”
-- “A Project gathers the Tasks for one goal. Bots read its brief before they start on one.”
+- “What are you working toward?”
+- “A Project gathers the Tasks for one goal, with a brief Bots read first.”
 - “New Project”
 
 ### Script (default data and state-switched copy)

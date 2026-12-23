@@ -64,7 +64,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
             </span>
             <span class="end">{{r.end}}</span>
             <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="display: grid; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin" style="flex: none"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></span></sc-if>
+            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
           </div>
         </sc-for>
       </sc-for>
@@ -123,7 +123,7 @@ class Component extends DCLogic {
       empty: () => [
         { label: 'Needs you', rows: [row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: '12m' }), row(who('iris'), 'Iris', 'Add an index to the orders table?', { needs: true, end: '9m' }), row(who('agy'), 'Computer slowdown check', 'sigo', { needs: true, end: '4m' })] },
         { label: 'Recent', rows: [row(who('claude'), 'Audit terminal shortcuts', 'sigo', { end: '1h' }), row(who('codex'), 'Review MR 769', 'edgex-web', { runs: true }), row(icon('folder'), 'explainers', 'Mac mini')] },
-        { label: 'Actions', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('phone', 'Add phone\u2026'), act('gear', 'Settings', '\u2318,')] }
+        { label: 'Actions', rows: [act('edit', 'New agent\u2026'), act('shell', 'Terminal', '\u2318T'), act('phone', 'Add phone\u2026'), act('gear', 'Settings', '\u2318,')] }
       ],
       results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }],
       inside: () => [{ rows: [row(who('claude'), 'SIGO-13 wrap-up', '', { needs: true, end: '\u23181' }), row(who('agy'), 'Computer slowdown check', '', { needs: true, end: '\u23182' }), row(who('claude'), 'Audit terminal shortcuts', '', { end: '\u23183' }), row(who('shell'), 'pnpm dev:web', '', { runs: true, end: '\u23184' })] }],
@@ -131,11 +131,11 @@ class Component extends DCLogic {
       'pane-name': () => [{ rows: [row(who('codex'), 'Review MR 769', 'Auth refactor in edgex-web', { found: true, runs: true, end: 'Agent' }), row(task, 'CRIT-12 Auth expires during checkout', 'Design Crit', { end: 'Task' })] }],
       'pane-commands': () => [
         { label: 'SIGO-13 wrap-up', rows: [act('pencil', 'Rename'), act('splitRight', 'Split right', '\u2318D'), act('splitDown', 'Split down', '\u21e7\u2318D'), act('changes', 'Changes', '+46 \u221212'), act('clip', 'Insert file\u2026', '\u21e7\u2318O')] },
-        { label: 'sigo', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('branchNew', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
+        { label: 'sigo', rows: [act('edit', 'New agent\u2026'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('branchNew', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
       ],
       'labels-mixed': () => [{ rows: [row(label('label-blue'), 'Checkout', 'Payments', { end: '3 open Tasks' }), row(task, 'PAY-40 Safari checkout fixes', 'Payments', { end: 'Task' }), row(task, 'PAY-37 Checkout button redesign', 'Payments', { end: 'Task' })] }],
       'labels-similar': () => [{ rows: [row(label('label-red'), 'Bug', 'Payments', { end: '4 open Tasks' }), row(label('label-yellow'), 'Bugs', 'Design Crit', { end: 'No open Tasks' }), row(label('label-violet'), 'Bug that needs reproduction on a physical iPhone or iPad', 'Payments', { end: '1 open Task' })] }],
-      'labels-empty': () => [{ label: ' ', about: 'Nothing here is called \u201cStripe v2\u201d.', rows: [row(icon('edit'), 'Hand \u201cStripe v2\u201d to an agent', 'opens Home with these words', { plain: true })] }],
+      'labels-empty': () => [{ label: ' ', about: 'Nothing here is called \u201cStripe v2\u201d.', rows: [] }],
       explainers: () => [{ rows: [row(icon('page'), 'Who controls a feature flag', 'acme-app', { end: 'Explainer' }), row(icon('page'), 'How a terminal reaches your phone', 'Only one device controls the terminal at a time', { found: true, end: 'Explainer' }), row(task, 'CRIT-9 Let support control a refund', 'Design Crit', { end: 'Task' })] }]
     };
     groups.actions = groups.results; groups['spaces-switching'] = groups.spaces;
@@ -148,7 +148,7 @@ class Component extends DCLogic {
       groups: groups[view]().map((g) => ({ label: '', about: '', ...g })),
       listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 276px;' : ''),
       menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('window', 'Open in new window', '\u2318\u23ce'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')],
-      hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': ['\u23ce Hand off'], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
+      hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': [], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
       leave: { actions: 'esc Back', 'spaces-switching': 'esc Cancel' }[view] ?? (query ? 'esc Clear' : ['inside', 'spaces', 'pane-commands'].includes(view) ? '\u232b Search everything' : 'esc Close')
     };
   }

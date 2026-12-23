@@ -88,7 +88,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- Nothing was said yet: the same question and the same ideas as on Home, and what is already chosen, in one line -->
+    <!-- Nothing was said yet: a question, three ideas, and what is already chosen, in one line -->
     <sc-if value="{{fresh}}" hint-placeholder-val="{{ false }}">
       <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 40px; text-align: center">
         <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="claude" size="32" hint-size="32px,32px"></dc-import>
@@ -102,11 +102,11 @@ body{margin:0}
   <div style="{{s.dock}}">
     <!-- What goes on besides the text: the steps of this turn, and agents in the background. One line each; the one that is open shows its list -->
     <sc-if value="{{side}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="In progress" style="{{s.side}}">
+      <section aria-label="Working" style="{{s.side}}">
         <sc-for list="{{side}}" as="b" hint-placeholder-count="2">
           <button type="button" class="ct-quiet" aria-expanded="{{b.open}}" style="{{s.sideRow}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{b.name}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.now}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
           <sc-for list="{{b.items}}" as="i" hint-placeholder-count="0">
-            <div style="{{i.style}}"><span style="width: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{i.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{i.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="{{s.spin}}">&#x2839;</span></sc-if><sc-if value="{{i.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 5px; height: 5px; border-radius: var(--radius-capsule); background: var(--line-control)"></span></sc-if></span><span style="flex: 1; min-width: 0">{{i.text}}</span><span style="{{i.noteStyle}}">{{i.note}}</span></div>
+            <div style="{{i.style}}"><span style="width: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{i.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{i.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Working" style="{{s.spin}}">&#x2839;</span></sc-if><sc-if value="{{i.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 5px; height: 5px; border-radius: var(--radius-capsule); background: var(--line-control)"></span></sc-if></span><span style="flex: 1; min-width: 0">{{i.text}}</span><span style="{{i.noteStyle}}">{{i.note}}</span></div>
           </sc-for>
         </sc-for>
       </section>
@@ -133,7 +133,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","described","longOptions","terminalOnly","notSent","answeredElsewhere","next","home","working","plan","agents","queued","result","older","newMessages","sent","loading","loadingLong","notStarted","unavailable","error"],"default":"question"},"textSize":{"editor":"enum","options":["12","14","18"],"default":"14"},"requestMode":{"editor":null},"plan":{"editor":null},"next":{"editor":null},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":720,"height":720}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","described","longOptions","terminalOnly","notSent","answeredElsewhere","next","last","working","plan","agents","queued","result","older","newMessages","sent","loading","loadingLong","notStarted","unavailable","error"],"default":"question"},"textSize":{"editor":"enum","options":["12","14","18"],"default":"14"},"requestMode":{"editor":null},"plan":{"editor":null},"next":{"editor":null},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":720,"height":720}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -141,7 +141,7 @@ class Component extends DCLogic {
     const bare = !!this.props.bare;
     const { requestMode = 'options', plan = 'none', next = 'none' } = this.props;
     const passed = next !== 'none' ? next : plan === 'done' ? 'result' : plan === 'open' ? 'plan' : { terminal: 'terminalOnly', question: 'described', longOptions: 'longOptions', notSent: 'notSent' }[requestMode] ?? 'question';
-    // question, described (options with explanations), longOptions, terminalOnly, notSent, answeredElsewhere: the agent waits. next, home: answered here, and something else waits or nothing does.
+    // question, described (options with explanations), longOptions, terminalOnly, notSent, answeredElsewhere: the agent waits. next: answered here, and something else waits; last: nothing else does, so there is no next step.
     // working, plan (its steps are open), agents (others work in the background), queued (a message waits): the agent works. result: a finished turn with changes. The rest has no conversation on the screen, or only a part of it
     const state = this.props.state ?? passed;
     const size = Number(this.props.textSize ?? 14) + 1, line = Math.round(size * 1.6);
@@ -161,14 +161,14 @@ class Component extends DCLogic {
     const slow = { when: 'Today, 9:31', ask: 'Why is this Mac so slow today?', first: [g('The processor is busy, but no app says why. I am looking one level deeper.')], work: 'Ran 5 commands', says: 'The next command measures power per process. macOS asks for your password before it runs.' };
     const talks = { longOptions: auditAsks, terminalOnly: slow, result: auditDone };
     const alone = ['sent', 'loading', 'loadingLong', 'notStarted', 'unavailable', 'error'].includes(state);
-    const answered = state === 'next' || state === 'home';
+    const answered = state === 'next' || state === 'last';
     const busy = ['working', 'plan', 'agents', 'queued'].includes(state);
     const talk = alone ? null : { list: null, listTitle: '', ...(talks[state] ?? sigo), ...(busy ? { says: 'Both reviews found nothing that blocks the merge. I am running the full check now.', list: null } : {}) };
 
     const capsule = (filled, h) => 'height: ' + h + 'px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 ' + (h - 18) + 'px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; font-size: ' + (h > 28 ? 13 : 12) + 'px; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const step = (text, key, o = {}) => ({ text, key, dot: !!o.dot, style: capsule(o.first, 32) });
     // Buttons after a finished turn send their words to the agent, nothing more
-    const steps = { next: [step('Next: Iris', '⇧⌘J', { dot: true })], home: [step('Back to Home', '⌘N')], result: [step('Open a pull request', '1', { first: true }), step('Explain it to me', '2')] }[state] ?? null;
+    const steps = { next: [step('Next: Iris', '⇧⌘J', { dot: true })], result: [step('Open a pull request', '1', { first: true }), step('Explain it to me', '2')] }[state] ?? null;
     const problems = {
       loadingLong: ['Still waiting for MacBook Pro', 'The conversation is read from there. The terminal shows the same work.', 'Open terminal'],
       unavailable: ['Chat cannot show this agent yet', 'This version of Claude Code is newer than Sigo knows. In the terminal everything works.', 'Open terminal'],

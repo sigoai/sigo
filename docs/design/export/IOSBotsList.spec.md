@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:fe8102c3770e0655`
+- Source hash: `sha256:5c2cc0008dcacfb7`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -52,11 +52,12 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=40)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 - **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, badge={{badge}})
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
@@ -82,7 +83,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{r.needs}}`
           - span role=“img” aria-label=“Needs you”
         - if `{{r.runs}}`
-          - span role=“img” aria-label=“In progress” “⠹”
+          - component **StateMark**
         - if `{{r.time}}` “{{r.time}}”
         - “{{r.line}}”
   - if `{{loading}}`
@@ -112,8 +113,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris goes on tomorrow. With more cloud time it goes on now.”
 - “See plans”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “A Bot watches something for you”
 - “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
 - “New Bot”
@@ -123,7 +122,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “Iris”
 - “Paused until tomorrow”

@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:0730c55f95ca1cbf`
+- Source hash: `sha256:faefd2809ee647f7`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -64,11 +64,11 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 
 ## Shared components
 
-Does not reference shared components.
+- **StateMark** (theme={{theme}}, state=working)
 
 ## Token
 
-`--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -107,7 +107,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
-            - span role=“img” aria-label=“In progress” “⠹”
+            - component **StateMark**
           - if `{{r.button}}`
             - button type=“button” “{{r.button}}”
           - if `{{r.toggle}}`
@@ -155,8 +155,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+{{r.diff.add}}”
 - “−{{r.diff.del}}”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “No tasks yet”
 - “Tell Iris what to do. Each thing it takes on shows up here.”
 - “Write to Iris”
@@ -171,7 +169,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Add an index to the orders table”
 - “SIDE-12 · 9m”
-- “In progress”
+- “Working”
 - “Make the checkout page open faster”
 - “SIDE-13 · measuring”
 - “Let two coupons work together”

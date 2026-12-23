@@ -62,7 +62,7 @@ body{margin:0}
 /* One notice at the bottom center: a sentence and at most one button (rule M8) */
 .xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
 .xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
-/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+/* An agent asks or has something to show: a card at the bottom of its own pane, one look for every such card (rule M7) */
 .xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
 .xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
@@ -74,7 +74,7 @@ body{margin:0}
 <div class="xs">
   <sc-if value="{{search}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskPalette" theme="{{theme}}" explainer-results="true" hint-size="100%,900px"></dc-import></sc-if>
   <sc-if value="{{card}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskExplainerReader" theme="{{theme}}" view="ready" card="{{noCard}}" asking="{{asking}}" publish-line="{{publishLine}}" hint-size="100%,900px"></dc-import>
-  <!-- The agent waits for an answer: its row has the red dot, and the same card is on Home. It never takes the focus -->
+  <!-- The agent waits for an answer: its row has the red dot. It never takes the focus -->
   <section class="xs-ask" role="region" aria-labelledby="en-title"><div class="xs-grow"><h2 id="en-title">{{card.title}}</h2><p>{{card.text}}</p><sc-if value="{{card.problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin-top: 8px; color: var(--danger)">{{card.problem}}</p></sc-if><div style="display: flex; gap: 8px; margin-top: 16px"><button type="button" class="xs-btn big main">{{card.yes}}</button><button type="button" class="xs-btn big soft">{{card.no}}</button></div></div><span class="xs-thumb" data-content><div style="transform: scale(0.1462)"><dc-import name="ExplainerPage" theme="{{theme}}" sample="terminal" hint-size="1040px,640px"></dc-import></div></span></section></sc-if>
 </div>
 </div>

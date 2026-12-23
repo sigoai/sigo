@@ -3,7 +3,7 @@
 # iOS · Search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:36294ef18f38be92`
+- Source hash: `sha256:7addb17827394761`
 - Page title: Phone · Search
 - Group: iOS
 - Preview size: 390 × 844
@@ -51,10 +51,11 @@ State screenshots (run `pnpm design:render IOSSearch` into `docs/design/export/I
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter=, quiet={{r.off}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-floating`, `--fg`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fill-key-active`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--fg`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fill-key-active`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
@@ -75,7 +76,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
-            - span role=“img” aria-label=“In progress” “⠹”
+            - component **StateMark**
           - “{{r.line}}”
   - if `{{foot}}`
     - p role=“status” “{{foot}}”
@@ -111,8 +112,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Search results”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “Nothing found”
 - “No agent, Space, Bot, Task or setting has “{{query}}” in its name.”
 - “Hand it off”
@@ -126,7 +125,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17z”
 - “M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z”
 - “Needs you”
-- “In progress”
+- “Working”
 - “login redirect”
 - “Audit terminal shortcuts”
 - “Agent · sigo”

@@ -987,18 +987,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskStateEmptyWork",
-      "file": "kind-noCore.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskStateEmptyWork",
-      "file": "kind-noCore.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
       "board": "DeskWorktrees",
       "file": "mode-new.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
@@ -1007,18 +995,6 @@
     {
       "board": "DeskWorktrees",
       "file": "mode-new.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskWorktrees",
-      "file": "mode-open.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskWorktrees",
-      "file": "mode-open.light.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
       "status": "over-threshold"
     },

@@ -3,7 +3,7 @@
 # Desktop · Add remote machine (DeskAddMachine)
 
 - Source: [DeskAddMachine.dc.html](../DeskAddMachine.dc.html)
-- Source hash: `sha256:67e95e8150d70cb1`
+- Source hash: `sha256:fba794efb50e9606`
 - Page title: Desktop · Add a server
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -150,5 +150,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “btn primary”
 - “vps-tokyo is added”
 - “service-api and relay are in the sidebar”
-- “New agent”
-- “⌘N”
+- “New agent…”
