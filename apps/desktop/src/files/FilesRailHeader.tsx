@@ -44,6 +44,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             testID="files-tab-files"
             role="tab"
             accessibilityLabel="Files"
+            accessibilityState={{ selected: props.isFilesTab() }}
             class="h-[28px] px-[9px] flex-row items-center gap-1.5 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
             onPress={() => props.onSelectTab("files")}
           >
@@ -62,7 +63,8 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
           <View
             testID="files-tab-changes"
             role="tab"
-            accessibilityLabel={`Changes, ${props.slice().changesFileCount} files`}
+            accessibilityLabel={`Changes, ${formatFileCount(props.slice().changesFileCount)}`}
+            accessibilityState={{ selected: props.isChangesTab() }}
             class="h-[28px] px-[9px] flex-row items-center gap-1.5 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
             onPress={() => props.onSelectTab("changes")}
           >
@@ -162,7 +164,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             role="status"
             class="shrink-0 px-3 pb-1.5 text-(--text-label) text-fg-subtle select-none"
           >
-            Showing the first 2,000
+            {`Showing the first ${props.slice().filterLimit.toLocaleString("en-US")}`}
           </Text>
         ) : null
       }

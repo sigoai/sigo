@@ -11,8 +11,8 @@ use tokio::sync::Notify;
 
 use super::{
     Arc, BTreeMap, BTreeSet, Backoff, CancellationToken, Duration, EnvironmentClientError,
-    FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget, OFFLINE, ShellFilesPort,
-    codes, files_error_message, has_code, is_missing, is_offline, is_transient,
+    FileFreshness, FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget,
+    ShellFilesPort, codes, files_error_message, has_code, is_missing, is_offline, is_transient,
 };
 
 pub(super) type LiveRootId = u64;
@@ -417,7 +417,7 @@ impl FilesProjection {
         for (_, file) in guard.root_files(id) {
             file.set_live_agent(None);
             if file.slice.has_content() {
-                file.slice.freshness = String::from(OFFLINE);
+                file.slice.freshness = FileFreshness::Offline;
             }
             file.publish();
         }

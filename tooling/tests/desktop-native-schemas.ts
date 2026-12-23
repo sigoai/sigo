@@ -44,9 +44,6 @@ export const shellSnapshotSchema = z.object({
   terminalFontSizePx: z.number().optional(),
   terminalOptionAsAlt: z.string().optional(),
   secureKeyboardEntry: z.boolean().optional(),
-  filePeekOpen: z.boolean().optional(),
-  filePeekPath: z.string().optional(),
-  filePeekCanOpenExternally: z.boolean().optional(),
   panes: z.array(paneSummarySchema),
 });
 

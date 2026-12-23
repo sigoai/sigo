@@ -896,7 +896,7 @@ async fn a_lost_connection_keeps_everything_and_recovers_by_itself() {
     assert_eq!(names(&proj), ["apps", "README.md"]);
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("offline", FIRST_TEXT)
     );
 
@@ -912,7 +912,7 @@ async fn a_lost_connection_keeps_everything_and_recovers_by_itself() {
     assert_eq!(names(&proj), ["apps", "README.md", "new.rs"]);
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("live", "while offline\n")
     );
     assert_eq!(port.watches(), (2, 1));
@@ -946,6 +946,9 @@ async fn files_opened_while_the_computer_is_away_load_when_it_is_back() {
 async fn a_deleted_file_keeps_its_last_content_until_it_is_back() {
     let port = FakeFilesPort::new();
     let proj = projection(&port, true);
+    open_rail(&proj).await;
+    open_peek(&proj, "src/b.rs").await;
+    assert!(proj.file_peek_snapshot().can_pin_as_pane);
     let (_, pane) = open_pane(&proj, "src/b.rs");
     settle().await;
     *port.text.lock().unwrap() = None;
@@ -954,15 +957,16 @@ async fn a_deleted_file_keeps_its_last_content_until_it_is_back() {
     settle().await;
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("deleted", FIRST_TEXT)
     );
+    assert!(!proj.file_peek_snapshot().can_pin_as_pane);
     port.write("back\n");
     port.send_change("src/b.rs", FilesWatchEventKindInfo::Create);
     settle().await;
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("live", "back\n")
     );
 }
@@ -1141,6 +1145,20 @@ async fn a_file_pane_shows_its_content_kind_and_diff() {
         let slice = pane.borrow_clone();
         assert_eq!((slice.kind.as_str(), slice.content.as_str()), (shown, ""));
     }
+}
+
+#[test]
+fn only_a_file_on_this_computer_opens_externally() {
+    let mut root = FakeFilesPort::new().root();
+    let mut slice = FilePeekSlice::default();
+    slice.enter_root(&root, "a.rs", true);
+    assert!(slice.can_open_externally);
+    slice.enter_root(&root, "a.rs", false);
+    assert!(!slice.can_open_externally);
+    // A Remote machine has its files elsewhere, also when this computer reaches it.
+    root.is_machine_target = true;
+    slice.enter_root(&root, "a.rs", true);
+    assert!(!slice.can_open_externally);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1426,7 +1444,10 @@ async fn a_deleted_or_unreachable_file_has_no_marked_lines() {
         }
         settle().await;
         let shown = pane.borrow_clone();
-        assert_eq!(shown.freshness, if offline { "offline" } else { "deleted" });
+        assert_eq!(
+            shown.freshness.label(),
+            if offline { "offline" } else { "deleted" }
+        );
         assert_eq!(shown.content, "a\nB\nc\n");
         assert_eq!(shown.written_lines, []);
     }
@@ -1465,7 +1486,7 @@ async fn a_large_image_of_a_remote_machine_comes_whole_from_the_computer() {
     port.send_change("shot.png", FilesWatchEventKindInfo::Delete);
     settle().await;
     let shown = pane.borrow_clone();
-    assert_eq!(shown.freshness, "deleted");
+    assert_eq!(shown.freshness.label(), "deleted");
     assert_eq!(shown.image_id, Some(other));
     proj.close_file_pane(id);
     assert_eq!(proj.file_image(other), None);
@@ -1519,7 +1540,7 @@ async fn a_link_to_a_file_of_an_offline_computer_keeps_the_file_that_is_open() {
     port.drop_connection(true);
     settle().await;
     let shown = proj.file_peek_snapshot();
-    assert_eq!(shown.freshness, "offline");
+    assert_eq!(shown.freshness.label(), "offline");
     assert!(!proj.open_linked_file(target(), "/Users/dev/sigo/docs/guide.md"));
     settle().await;
     assert_eq!(proj.file_peek_snapshot(), shown);

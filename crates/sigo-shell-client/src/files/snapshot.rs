@@ -22,8 +22,11 @@ const RESAVE: Duration = Duration::from_mins(5);
 /// How often the age of an offline tree is worded again.
 const AGE_TICK: Duration = Duration::from_secs(30);
 
-/// Structure, Git marks and expansion of one Files root. Persisted: a change of its serialized
-/// form needs a new version of the store.
+/// Version of the serialized form of [`FilesTreeSnapshot`]: raise it with every change of that
+/// form. A device deletes a snapshot of another version.
+pub const FILES_SNAPSHOT_VERSION: u32 = 1;
+
+/// Structure, Git marks and expansion of one Files root. Persisted, see [`FILES_SNAPSHOT_VERSION`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilesTreeSnapshot {

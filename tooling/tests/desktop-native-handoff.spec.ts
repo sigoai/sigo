@@ -286,7 +286,9 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
       .poll(async () => (await getHandoffState()).focusReportsSent, { timeout: 10_000 })
       .toBeGreaterThan(0);
 
-    await desktop.client.call("handoff.lockScreen");
+    const glance = handoffStateSchema.parse(await desktop.client.call("handoff.lockScreen"));
+    // Only a person who is away can hand off, so without this nothing below would be checked.
+    expect(glance).toMatchObject({ away: true, handoffActive: false });
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect(handoff()).toBeUndefined();
     await desktop.client.call("handoff.unlockScreen");

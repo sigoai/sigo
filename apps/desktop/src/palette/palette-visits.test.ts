@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot, WebSurfaceSnapshot } from "sigo-native";
+import { z } from "zod";
 
 import {
   makeFixtureLayoutSnapshot,
@@ -98,24 +99,26 @@ function walk(places: readonly Parameters<typeof front>[0][], stored = "") {
 }
 
 function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForItemKeys>[1] = []) {
-  const request = JSON.parse(
-    buildPaletteQueryRequestJson({
-      query: "",
-      stack: [],
-      actionsOpen: false,
-      quickSwitchPhase: "idle",
-      selectedId: "",
-      layout: undefined,
-      effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
-      memory: loadPaletteMemory(memoryJson),
-      favorites: loadPaletteFavorites(""),
-      webResults,
-      currentIds: [],
-      signedIn: true,
-      sidebarCollapsed: false,
-      explainerReady: false,
-    }),
-  ) as { recentIds: string[] };
+  const request = z.object({ recentIds: z.array(z.string()) }).parse(
+    JSON.parse(
+      buildPaletteQueryRequestJson({
+        query: "",
+        stack: [],
+        actionsOpen: false,
+        quickSwitchPhase: "idle",
+        selectedId: "",
+        layout: undefined,
+        effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+        memory: loadPaletteMemory(memoryJson),
+        favorites: loadPaletteFavorites(""),
+        webResults,
+        currentIds: [],
+        signedIn: true,
+        sidebarCollapsed: false,
+        explainerReady: false,
+      }),
+    ),
+  );
   return request.recentIds;
 }
 

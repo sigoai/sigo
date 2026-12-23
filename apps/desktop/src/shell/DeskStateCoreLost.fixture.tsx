@@ -120,9 +120,6 @@ const shellSnap = signal<ShellSnapshot>({
   terminalCopyOnSelect: false,
   secureKeyboardEntry: false,
   secureKeyboardEntryManual: false,
-  filePeekOpen: false,
-  filePeekPath: "",
-  filePeekCanOpenExternally: false,
   panes: [
     {
       paneId: "p1",
@@ -249,6 +246,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   activeTabId: "tab-1",
   focusedPaneId: "p1",
   zoomedPaneId: "",
+  focusDirections: [],
   spaces: [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }],
   tabs: [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }],
   activeTreeJson: "",
@@ -275,7 +273,6 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   worktreePicker: {
     open: false,
     mode: "open",
-    loading: false,
     query: "",
     error: "",
     sourceCommonDir: "",

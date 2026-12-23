@@ -12,9 +12,10 @@ use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
     AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
     CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget,
-    PaneContent, PaneResizeSave, PaneResizeSession, PeekSession, PeekStackFrame, SplitChildSize,
-    SplitDirection, TerminalLaunch, ThemeMode, UndoToastState, VersionedLayoutDocument,
-    WindowChromeMetrics, WorkbenchSceneMachine, apply_topic_patch, capture_closed_entry,
+    PaneContent, PaneResizeSave, PaneResizeSession, PaneResizeStop, PeekSession, PeekStackFrame,
+    SplitChildSize, SplitDirection, TerminalLaunch, ThemeMode, UndoToastState,
+    VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine, apply_topic_patch,
+    capture_closed_entry,
 };
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
@@ -50,8 +51,9 @@ pub struct LayoutSceneView {
     pub peek: Option<PeekSession>,
     pub divider_drag: Option<DividerDragSession>,
     pub pane_resize: Option<PaneResizeSession>,
-    /// How often a layout change from elsewhere ended Resize mode, and the pane it was on last.
-    pub pane_resize_stop: (u32, String),
+    pub pane_resize_stop: PaneResizeStop,
+    /// Where the focus can move from the focused pane.
+    pub focus_directions: Vec<SplitDirection>,
     pub undo_toast: Option<UndoToastState>,
     pub closed_history_len: usize,
     pub chrome: WindowChromeMetrics,
@@ -2213,10 +2215,16 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         peek: machine.peek().cloned(),
         divider_drag: machine.divider_drag().cloned(),
         pane_resize: machine.pane_resize().cloned(),
-        pane_resize_stop: {
-            let (count, pane_id) = machine.pane_resize_stop();
-            (count, pane_id.to_owned())
-        },
+        pane_resize_stop: machine.pane_resize_stop().clone(),
+        focus_directions: [
+            SplitDirection::Left,
+            SplitDirection::Right,
+            SplitDirection::Up,
+            SplitDirection::Down,
+        ]
+        .into_iter()
+        .filter(|direction| machine.pane_toward(*direction).is_some())
+        .collect(),
         undo_toast: machine.undo_toast().cloned(),
         closed_history_len: machine.closed_history().len(),
         chrome: machine.chrome_metrics(),
@@ -2575,6 +2583,7 @@ mod tests {
         let view = client.snapshot();
         let waiting = view.waiting_pane_ids[0].as_str();
         assert_eq!(view.focused_pane_id.as_deref(), Some(waiting));
+        assert_eq!(view.focus_directions, [SplitDirection::Left]);
         assert_eq!(
             client
                 .focus_pane_direction(SplitDirection::Left)
@@ -3270,7 +3279,7 @@ mod tests {
         client.save_pane_resize(save).await.unwrap();
         let view = client.snapshot();
         assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
-        assert_eq!(view.pane_resize_stop.0, 0);
+        assert_eq!(view.pane_resize_stop.count, 0);
         assert!((share(&client) - before - 0.1).abs() < 1e-6);
 
         // Escape sends nothing.
@@ -3290,7 +3299,7 @@ mod tests {
         ));
         let view = client.snapshot();
         assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
-        assert_eq!(view.pane_resize_stop.0, 1);
+        assert_eq!(view.pane_resize_stop.count, 1);
         client.shutdown().await;
     }
 

@@ -187,12 +187,6 @@ pub struct ShellSnapshot {
     pub secure_keyboard_entry: bool,
     /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
     pub secure_keyboard_entry_manual: bool,
-    /// Whether File Peek is open (`DP-083`, `DP-084`).
-    pub file_peek_open: bool,
-    /// Resolved path currently shown in File Peek (empty when closed).
-    pub file_peek_path: String,
-    /// Whether File Peek permits "Open externally" (true only for local files, `DP-083`).
-    pub file_peek_can_open_externally: bool,
     /// Mounted terminal panes rendered by `sigo.pane` components.
     pub panes: Vec<PaneSummarySnapshot>,
 }
@@ -220,9 +214,6 @@ impl Default for ShellSnapshot {
             terminal_copy_on_select: false,
             secure_keyboard_entry: false,
             secure_keyboard_entry_manual: false,
-            file_peek_open: false,
-            file_peek_path: String::new(),
-            file_peek_can_open_externally: false,
             panes: Vec::new(),
         }
     }

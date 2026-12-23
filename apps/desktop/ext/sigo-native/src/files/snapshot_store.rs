@@ -14,11 +14,12 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_shell_client::{BoxFuture, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot};
+use sigo_shell_client::{
+    BoxFuture, FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
+};
 
 use crate::shortcuts::write_private_file;
 
-const VERSION: u32 = 1;
 const MAX_ROOTS: usize = 20;
 const DIRECTORY: &str = "files-snapshots";
 
@@ -112,7 +113,7 @@ impl FilesSnapshotStore {
         let raw = fs::read(&path).ok()?;
         let stored = serde_json::from_slice::<StoredSnapshot>(&raw).ok();
         let snapshot = stored
-            .filter(|stored| stored.version == VERSION)
+            .filter(|stored| stored.version == FILES_SNAPSHOT_VERSION)
             .map(|stored| stored.snapshot)
             .filter(|snapshot| file_name(scope, snapshot) == name);
         if snapshot.is_none() {
@@ -130,7 +131,7 @@ impl FilesSnapshotStore {
             }
         }
         let content = serde_json::to_string(&StoredSnapshot {
-            version: VERSION,
+            version: FILES_SNAPSHOT_VERSION,
             snapshot,
         })?;
         write_private_file(&self.dir.join(name), &content)?;

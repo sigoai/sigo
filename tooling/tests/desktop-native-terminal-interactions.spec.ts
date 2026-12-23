@@ -274,15 +274,19 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect(fileClick.outcome?.kind).toBe("filePeek");
     expect(fileClick.outcome?.target).toBe(localArtifact);
 
-    // Opening the file is covered by real clicks in desktop-native-external-open.spec.ts.
-    expect(await ux.filePeek()).toMatchObject({ peek: { canOpenExternally: true } });
-
-    // Remote machine File Peek MUST NOT offer Open externally (DP-083).
-    await ux.setRemoteMachine("pane-0", true);
-    await ux.clickLink("pane-0", srcCol + 2, linkRow);
-    expect(await ux.filePeek()).toMatchObject({ peek: { canOpenExternally: false } });
+    // What File Peek shows for it. Opening the file is covered by real clicks in
+    // desktop-native-external-open.spec.ts, and a file of a Remote machine, which has no such
+    // action (DP-083), by the tests of `FilesProjection`.
+    const { client } = session;
+    const peekSchema = z.object({
+      peek: z.object({ resolvedPath: z.string(), canOpenExternally: z.boolean() }),
+    });
+    await expect
+      .poll(async () => peekSchema.parse(await client.call("files.snapshot")).peek, {
+        timeout: 10_000,
+      })
+      .toEqual({ resolvedPath: localArtifact, canOpenExternally: true });
     await ux.filePeek("close");
-    await ux.setRemoteMachine("pane-0", false);
 
     // NT-07 clear: alt-screen switch clears Kitty placements cleanly.
     writeFileSync(outputFile, "\x1b[?1049hALT_ACTIVE\r\n");

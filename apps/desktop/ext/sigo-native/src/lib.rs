@@ -2149,7 +2149,7 @@ impl SigoShortcuts {
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
-    /// menu, and Command palette `New terminal...`).
+    /// menu, and Command palette `New terminal`).
     #[expect(
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"

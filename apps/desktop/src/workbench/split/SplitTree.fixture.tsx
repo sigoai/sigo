@@ -50,6 +50,7 @@ function makeLayout(
     activeTabId: "tb-1",
     focusedPaneId: "p1",
     zoomedPaneId,
+    focusDirections: [],
     spaces: [{ id: "sp-1", name: "Main", folder: "/tmp", tabCount: 1, active: true }],
     tabs: [{ id: "tb-1", name: "Tab 1", paneCount: panes.length, available: true, active: true }],
     panes: [...panes],
@@ -82,7 +83,6 @@ function makeLayout(
     worktreePicker: {
       open: false,
       mode: "open",
-      loading: false,
       query: "",
       error: "",
       sourceCommonDir: "",

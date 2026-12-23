@@ -24,7 +24,7 @@ pub use sigo_layout_machine::{
     DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, DividerDragSession, LayoutIntent, LayoutModel,
     MIN_PANE_SIZE, MovePaneTarget, MovePaneZone, NewWorktreeSpec, OUTER_DROP_EDGE_BAND,
     PANE_DRAG_START_THRESHOLD, PANE_EDGE_DROP_FRACTION, PANE_GAP, PaneContent, PaneDropQuery,
-    PaneDropTarget, PaneNode, PaneResizeDivider, PaneResizeSave, PaneResizeSession,
+    PaneDropTarget, PaneNode, PaneResizeDivider, PaneResizeSave, PaneResizeSession, PaneResizeStop,
     PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, ResolvedDropZone, SolvedDividerRect,
     SolvedLayoutGeometry, SolvedPaneRect, SpaceModel, SplitAxis, SplitChildSize, SplitDirection,
     SplitNode, StageRect, StageSize, TabModel, TerminalLaunch, ThemeMode, UndoToastState,

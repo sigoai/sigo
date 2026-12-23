@@ -53,9 +53,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const isOpen = computed(() => props.peek().open);
   const isWide = computed(() => props.wide === true || (props.windowWidth?.() ?? 1440) >= 1600);
   const isDeleted = computed(() => props.peek().freshness === "deleted");
-  const canPin = computed(
-    () => props.peek().canPinAsPane && !isDeleted() && props.peek().kind !== "binary",
-  );
+  const canPin = computed(() => props.peek().canPinAsPane);
   const tabs = computed(() => fileViewTabs(props.peek()));
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
@@ -339,6 +337,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                         testID={`file-peek-tab-${tab().id}`}
                         role="tab"
                         accessibilityLabel={tab().label}
+                        accessibilityState={{ selected: activeMode() === tab().id }}
                         class={
                           activeMode() === tab().id
                             ? "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"

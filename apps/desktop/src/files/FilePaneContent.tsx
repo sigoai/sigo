@@ -121,6 +121,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
                       testID={`file-pane-tab-${tab().id}-${props.paneId}`}
                       role="tab"
                       accessibilityLabel={tab().label}
+                      accessibilityState={{ selected: viewMode() === tab().id }}
                       class={
                         viewMode() === tab().id
                           ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"

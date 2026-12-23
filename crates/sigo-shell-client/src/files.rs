@@ -32,8 +32,8 @@ use tokio_util::sync::CancellationToken;
 pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
 pub use self::snapshot::{
-    FILES_SNAPSHOT_MAX_ROWS, FilesDirSnapshot, FilesSnapshotCache, FilesSnapshotQuery,
-    FilesTreeSnapshot,
+    FILES_SNAPSHOT_MAX_ROWS, FILES_SNAPSHOT_VERSION, FilesDirSnapshot, FilesSnapshotCache,
+    FilesSnapshotQuery, FilesTreeSnapshot,
 };
 use self::views::OpenFile;
 pub use self::views::{FileRequest, FileViewId};
@@ -43,9 +43,6 @@ use crate::ports::{BoxFuture, SliceReceiver, SliceSlot};
 
 /// The largest image Host serves. It shortens text on its own, whatever this asks for.
 const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
-const LIVE: &str = "live";
-const DELETED: &str = "deleted";
-const OFFLINE: &str = "offline";
 const CHANGES_LOADING: &str = "loading";
 /// The most hits Host sends for one search (`FILES_SEARCH_MAX_RESULTS` in `sigo-files`).
 const SEARCH_LIMIT: u32 = 2_000;
@@ -125,6 +122,8 @@ pub struct FilesRailSlice {
     pub filter_total_matches: Option<u64>,
     /// `entries` holds only the first of those matches.
     pub filter_truncated: bool,
+    /// The most matches that are listed.
+    pub filter_limit: u32,
     pub selected_path: Option<String>,
     pub entries: Vec<FilesRailEntrySlice>,
     pub changes: Vec<FilesChangeEntrySlice>,
@@ -159,6 +158,7 @@ impl Default for FilesRailSlice {
             filter_query: String::new(),
             filter_total_matches: None,
             filter_truncated: false,
+            filter_limit: SEARCH_LIMIT,
             selected_path: None,
             entries: Vec::new(),
             changes: Vec::new(),
@@ -167,6 +167,29 @@ impl Default for FilesRailSlice {
             changes_added: 0,
             changes_removed: 0,
             error: None,
+        }
+    }
+}
+
+/// Whether the content is what the computer has now, or the last version read before the file or
+/// the connection was lost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileFreshness {
+    #[default]
+    Live,
+    Deleted,
+    Offline,
+}
+
+impl FileFreshness {
+    /// The name in view models.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Deleted => "deleted",
+            Self::Offline => "offline",
         }
     }
 }
@@ -195,9 +218,7 @@ pub struct FilePeekSlice {
     pub is_markdown: bool,
     /// `"text"` | `"image"` | `"binary"` | `"loading"` | `"error"`.
     pub kind: String,
-    /// `"live"` | `"deleted"` | `"offline"`: whether the content is what the computer has now, or
-    /// the last version read before the file or the connection was lost.
-    pub freshness: String,
+    pub freshness: FileFreshness,
     pub mime: String,
     pub content: String,
     /// Names the bytes of an image for [`FilesProjection::file_image`]. Other bytes, other id.
@@ -237,7 +258,7 @@ impl Default for FilePeekSlice {
             has_diff: false,
             is_markdown: false,
             kind: String::from("text"),
-            freshness: String::from(LIVE),
+            freshness: FileFreshness::Live,
             mime: String::new(),
             content: String::new(),
             image_id: None,
@@ -1132,6 +1153,7 @@ fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
         filter_query: state.filter_query.clone(),
         filter_total_matches: state.search.as_ref().map(|search| search.total_matches),
         filter_truncated: state.search.as_ref().is_some_and(|search| search.truncated),
+        filter_limit: SEARCH_LIMIT,
         selected_path: state.selected_path.clone(),
         entries,
         changes,

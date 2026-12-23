@@ -6,7 +6,7 @@ import type { LayoutShellSnapshot } from "sigo-native";
  * Desktop title for the dialog-opening `new-terminal` Command. The trailing ellipsis follows the
  * macOS convention for commands that open a dialog before acting (`DeskNewTerminal`).
  */
-export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
+export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal…";
 
 /**
  * Catalog Commands the NSH workbench does not implement: names of splits, which the window no longer
@@ -25,22 +25,11 @@ export const NATIVE_DESKTOP_COMMAND_IDS: readonly NativeDesktopCommandId[] =
   DESKTOP_COMMAND_IDS.filter(isNativeDesktopCommand);
 
 const FOCUS_DIRECTIONS = {
-  "focus-pane-left": [-1, 0],
-  "focus-pane-right": [1, 0],
-  "focus-pane-up": [0, -1],
-  "focus-pane-down": [0, 1],
+  "focus-pane-left": "left",
+  "focus-pane-right": "right",
+  "focus-pane-up": "up",
+  "focus-pane-down": "down",
 } as const;
-
-/** Whether some pane has its center on that side of the focused pane, as the layout client decides it. */
-function hasPaneToward(layout: LayoutShellSnapshot, [dx, dy]: readonly [number, number]): boolean {
-  const panes = layout.stagePanes ?? [];
-  const focused = panes.find((pane) => pane.paneId === layout.focusedPaneId);
-  // Without solved positions, or with only the zoomed pane on the stage, the layout client decides.
-  if (!focused || layout.zoomedPaneId) return layout.panes.length > 1;
-  const along = (pane: (typeof panes)[number]) =>
-    dx * (pane.x + pane.width / 2) + dy * (pane.y + pane.height / 2);
-  return panes.some((pane) => along(pane) > along(focused) + 1);
-}
 
 /** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
 function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot): boolean {
@@ -102,7 +91,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "focus-pane-right":
     case "focus-pane-up":
     case "focus-pane-down":
-      return hasPaneToward(layout, FOCUS_DIRECTIONS[action]);
+      return layout.focusDirections.includes(FOCUS_DIRECTIONS[action]);
     default:
       return true;
   }
@@ -134,7 +123,7 @@ export type TerminalCreationRoute =
 /**
  * Routes terminal-creation Commands:
  * - `new-tab` (`Cmd+T`) keeps the direct `createTab` behavior for parity.
- * - `new-terminal` (application menu and Command palette `New terminal...`) opens the
+ * - `new-terminal` (application menu and Command palette `New terminal…`) opens the
  *   `DeskNewTerminal` dialog for the active Space, and is unavailable without one.
  */
 export function routeTerminalCreationCommand(

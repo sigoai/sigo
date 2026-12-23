@@ -58,7 +58,9 @@ export interface FilesRailSliceVm {
   /** Every file that matches the filter, `null` without an answer to a query. */
   readonly filterTotalMatches: number | null;
   /** `entries` holds only the first 2,000 of those matches. */
+  /** Whether more files match than `filterLimit`, the most that are listed. */
   readonly filterTruncated: boolean;
+  readonly filterLimit: number;
   readonly selectedPath: string | null;
   readonly entries: readonly FilesRailEntrySliceVm[];
   readonly changes: readonly FilesChangeEntrySliceVm[];
@@ -91,8 +93,8 @@ export interface FilePeekSliceVm {
   readonly hasDiff: boolean;
   readonly isMarkdown: boolean;
   readonly kind: string;
-  /** `live` | `deleted` | `offline`: is the content current, or the last version read. */
-  readonly freshness: string;
+  /** Is the content current, or the last version read. */
+  readonly freshness: "live" | "deleted" | "offline";
   readonly mime: string;
   readonly content: string;
   /** Names the bytes of an image for `SigoFiles.fileImage`. Other bytes, other id. */

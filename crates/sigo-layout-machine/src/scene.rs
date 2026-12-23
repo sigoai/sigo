@@ -16,7 +16,7 @@ use crate::model::{
     AgentState, LayoutModel, NormalizedRect, PaneContent, PaneNode, SpaceModel, SplitAxis,
     SplitChildSize, SplitDirection, SplitNode, TabModel, VersionedLayoutDocument, normalize_weight,
 };
-use crate::pane_resize::{PaneResizeSave, PaneResizeSession};
+use crate::pane_resize::{PaneResizeSave, PaneResizeSession, PaneResizeStop};
 
 /// Maximum closed entries kept in the Reopen Closed history stack.
 pub const MAX_CLOSED_HISTORY: usize = 20;
@@ -327,8 +327,7 @@ pub struct WorkbenchSceneMachine {
     peek: Option<PeekSession>,
     divider_drag: Option<DividerDragSession>,
     pane_resize: Option<PaneResizeSession>,
-    /// How often Resize mode ended because the layout changed underneath it, and the pane it was on.
-    pane_resize_stop: (u32, String),
+    pane_resize_stop: PaneResizeStop,
     closed_history: Vec<ClosedEntry>,
     undo_toast: Option<UndoToastState>,
     /// Last `seq` handed to a notice; never reused within this machine.
@@ -360,7 +359,7 @@ impl WorkbenchSceneMachine {
             peek: None,
             divider_drag: None,
             pane_resize: None,
-            pane_resize_stop: (0, String::new()),
+            pane_resize_stop: PaneResizeStop::default(),
             closed_history: Vec::new(),
             undo_toast: None,
             undo_toast_seq: 0,
@@ -600,6 +599,13 @@ impl WorkbenchSceneMachine {
 
     /// Moves keyboard focus to the nearest pane in `direction` within the active tab.
     pub fn focus_pane_direction(&mut self, direction: SplitDirection) -> Option<String> {
+        let target_id = self.pane_toward(direction)?;
+        self.focus_pane(&target_id).then_some(target_id)
+    }
+
+    /// The nearest pane in `direction` from the focused one, within the active tab.
+    #[must_use]
+    pub fn pane_toward(&self, direction: SplitDirection) -> Option<String> {
         let tab = self.active_tab()?;
         let current_id = self.focused_pane_id()?;
         let mut rects = Vec::new();
@@ -632,8 +638,7 @@ impl WorkbenchSceneMachine {
                 best = Some((score, id.clone()));
             }
         }
-        let target_id = best?.1;
-        self.focus_pane(&target_id).then_some(target_id)
+        best.map(|(_, id)| id)
     }
 
     /// Cycles focus linearly (`delta = +1` next pane, `-1` previous pane) within the active tab.
@@ -739,15 +744,17 @@ impl WorkbenchSceneMachine {
         self.pane_resize.as_ref()
     }
 
-    /// How often a layout change from elsewhere ended Resize mode, and the pane it was on last.
     #[must_use]
-    pub fn pane_resize_stop(&self) -> (u32, &str) {
-        (self.pane_resize_stop.0, &self.pane_resize_stop.1)
+    pub const fn pane_resize_stop(&self) -> &PaneResizeStop {
+        &self.pane_resize_stop
     }
 
     fn stop_pane_resize(&mut self) {
         if let Some(resize) = self.pane_resize.take() {
-            self.pane_resize_stop = (self.pane_resize_stop.0.wrapping_add(1), resize.pane_id);
+            self.pane_resize_stop = PaneResizeStop {
+                count: self.pane_resize_stop.count.wrapping_add(1),
+                pane_id: resize.pane_id,
+            };
         }
     }
 

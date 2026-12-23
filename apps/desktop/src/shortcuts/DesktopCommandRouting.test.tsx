@@ -41,7 +41,7 @@ test("desktop command titles mark the dialog-opening new-terminal command", () =
   );
 });
 
-test("native application menu and Command palette expose New terminal...", () => {
+test("native application menu and Command palette expose New terminal…", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
 
   const menuItems = buildDesktopMenuItems(effective, {
@@ -52,7 +52,7 @@ test("native application menu and Command palette expose New terminal...", () =>
     menuGeneration: 1,
   });
   const menuNewTerminal = menuItems.find((item) => item.id === "new-terminal");
-  expect(menuNewTerminal?.title).toBe("New terminal...");
+  expect(menuNewTerminal?.title).toBe("New terminal…");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
   expect(menuNewTab?.title).toBe("New terminal on its own");
@@ -70,7 +70,7 @@ test("native application menu and Command palette expose New terminal...", () =>
 
   const paletteCommands = buildRustCommandInputs(undefined, effective, false, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
-  expect(paletteNewTerminal?.title).toBe("New terminal...");
+  expect(paletteNewTerminal?.title).toBe("New terminal…");
   expect(paletteNewTerminal?.kind).toBe("command");
 });
 
@@ -223,19 +223,15 @@ test("the palette says what an unavailable Command needs", () => {
   expect(alone.get("command-palette")).toBe(null);
 
   const [first] = single.panes;
-  const [rect] = single.stagePanes ?? [];
   const [firstTab] = single.tabs;
-  if (!first || !rect || !firstTab) throw new Error("the fixture has one pane");
+  if (!first || !firstTab) throw new Error("the fixture has one pane");
   const split = {
     ...single,
     closedHistoryLen: 1,
     // Both terminals are in one split, and each has its own place in the Space.
     tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
-    stagePanes: [
-      { ...rect, width: 477 },
-      { ...rect, paneId: "p2", x: 483, width: 477 },
-    ],
+    focusDirections: ["right"],
   };
   const beside = reasons(split);
   expect(beside.get("focus-pane-right")).toBe(null);

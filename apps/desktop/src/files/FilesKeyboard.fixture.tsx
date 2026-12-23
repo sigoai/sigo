@@ -84,6 +84,7 @@ const navigation: FilesNavigation = {
   },
   openFile: (path, mode) => {
     const binary = path.endsWith(".bin");
+    const deleted = path.endsWith("legacy.tsx");
     rail.set({ ...rail(), selectedPath: path });
     peek.set({
       ...makeFixtureFilePeekSlice(binary ? "binary" : "file"),
@@ -92,7 +93,8 @@ const navigation: FilesNavigation = {
       path,
       name: path.split("/").at(-1) ?? path,
       resolvedPath: `/Users/dev/sigo/${path}`,
-      freshness: path.endsWith("legacy.tsx") ? "deleted" : "live",
+      freshness: deleted ? "deleted" : "live",
+      canPinAsPane: !binary && !deleted,
     });
   },
   closePeek: () => peek.set({ ...peek(), open: false }),

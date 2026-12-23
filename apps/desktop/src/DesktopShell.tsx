@@ -112,7 +112,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
-  // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
+  // menu, Command palette `New terminal…`, and shortcut bindings for `new-terminal`).
   let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
   effect(() => {
     const snap = props.shortcuts?.();

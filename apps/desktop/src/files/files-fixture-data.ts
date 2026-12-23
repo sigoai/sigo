@@ -335,7 +335,7 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
     sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
     isLocal: true,
     canOpenExternally: true,
-    canPinAsPane: !isPane && state !== "error" && state !== "binary",
+    canPinAsPane: !isPane && !["error", "binary", "gone"].includes(state),
     liveAgent: state === "file" ? "claude" : null,
     writtenLines: state === "file" ? [{ start: 5, end: 6 }] : [],
     originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,

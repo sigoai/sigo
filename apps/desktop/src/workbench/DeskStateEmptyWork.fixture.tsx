@@ -63,9 +63,6 @@ const shellSnap = signal<ShellSnapshot>({
   terminalCopyOnSelect: false,
   secureKeyboardEntry: false,
   secureKeyboardEntryManual: false,
-  filePeekOpen: false,
-  filePeekPath: "",
-  filePeekCanOpenExternally: false,
   panes: [],
 });
 

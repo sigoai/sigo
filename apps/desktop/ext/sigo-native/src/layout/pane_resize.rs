@@ -40,7 +40,6 @@ pub struct PaneResizeDividerVm {
 
 impl PaneResizeVm {
     pub(super) fn from_view(view: &LayoutSceneView) -> Self {
-        let (stopped_id, stopped_pane_id) = view.pane_resize_stop.clone();
         let resize = view
             .pane_resize
             .as_ref()
@@ -64,8 +63,8 @@ impl PaneResizeVm {
                     }
                 })
                 .collect(),
-            stopped_id,
-            stopped_pane_id,
+            stopped_id: view.pane_resize_stop.count,
+            stopped_pane_id: view.pane_resize_stop.pane_id.clone(),
         }
     }
 }

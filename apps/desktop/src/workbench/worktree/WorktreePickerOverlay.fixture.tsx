@@ -33,7 +33,6 @@ const layout = signal<LayoutShellSnapshot>({
   worktreePicker: {
     open: true,
     mode: boot.mode,
-    loading: false,
     query: "",
     error: "",
     sourceCommonDir: "/Users/dev/Code/sigo/.git",
