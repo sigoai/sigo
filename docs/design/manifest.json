@@ -1268,7 +1268,17 @@
         "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "usage"
+          },
+          "what": "Usage is a ring at the end of the settings row whenever the agent reported its limits, and its card has a title with the time of the report. The board shows words only when a limit is nearly used up, and a card without a title.",
+          "reason": "Decision 0119 section 1 asks for the ring and this card, and no later decision replaces it. The board was redrawn without one.",
+          "ticket": "SIGO-1226"
+        }
+      ]
     },
     {
       "board": "ChatComposer",

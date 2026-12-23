@@ -11,8 +11,10 @@ import {
   SigoScratch,
   SigoShortcuts,
   SigoShell,
+  SigoUpdater,
   SigoWebSurface,
   type TerminalCommandQueue,
+  type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -21,7 +23,11 @@ import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
-import { buildApplicationMenuTree } from "./application-menu.ts";
+import {
+  buildApplicationMenuTree,
+  updateMenuItem,
+  type UpdateMenuActions,
+} from "./application-menu.ts";
 import { runComponentCommand } from "./command-handlers.ts";
 import {
   routeTerminalCreationCommand,
@@ -44,6 +50,7 @@ export interface DesktopShortcutsBootstrapProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
+  readonly updater?: Accessor<UpdaterSnapshot>;
   /** Workbench commands pressed while a native terminal owned the keyboard. */
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
@@ -258,6 +265,17 @@ function zoomPage(action: DesktopPageZoom): void {
   if (focusedWindow()?.id !== SETTINGS_WINDOW_ID) SigoWebSurface.zoomPage(action);
 }
 
+const updateMenuActions: UpdateMenuActions = {
+  check: () => {
+    // The answer shows in Settings, as it does for the menu bar item.
+    openSettings("general");
+    void SigoUpdater.checkForUpdates(true);
+  },
+  download: () => void SigoUpdater.downloadUpdate(),
+  openDownloadPage: () => void SigoUpdater.openDownloadUrl(),
+  installAndRestart: () => void SigoUpdater.installAndRestart(),
+};
+
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
  * - Generates NSH `keymap.bind(...)` registrations from `@sigo/commands` + `@sigo/keymap`
@@ -353,6 +371,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
             runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { enabled: webContentVisible(), onZoom: zoomPage },
+          props.updater ? { updateItem: updateMenuItem(props.updater(), updateMenuActions) } : {},
         ),
       );
     } catch {

@@ -1,6 +1,7 @@
 import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
+import type { ChatUsageVm } from "../chat-usage.ts";
 import { ChatComposer } from "../ChatComposer.tsx";
 import type { AgentConfigOptionVm, ComposerAttachmentVm, SlashCommandVm } from "../types.ts";
 
@@ -166,6 +167,17 @@ const attachments: ComposerAttachmentVm[] =
       ]
     : [];
 
+const usage: ChatUsageVm | null =
+  state === "usage"
+    ? {
+        updated: "Updated 2 min ago",
+        windows: [
+          { name: "5-hour limit", short: "5-hour", usedPercent: 34, resets: "Resets 3:40 PM" },
+          { name: "Weekly limit", short: "weekly", usedPercent: 82, resets: "Resets Mon, 9:00 AM" },
+        ],
+      }
+    : null;
+
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} title="ChatComposer" defaultSize={FIXTURE_SIZE}>
     <View class="flex-1 justify-end bg-surface-card">
@@ -187,6 +199,8 @@ mount(() => (
         fileCandidates={() => files}
         attachments={() => attachments}
         detailMode={() => "normal"}
+        usage={() => usage}
+        initialUsageOpen={state === "usage"}
         nextStep={() => "none"}
         takesKeys={() => true}
         nextName={() => ""}
