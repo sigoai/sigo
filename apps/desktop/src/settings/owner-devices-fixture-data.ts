@@ -64,7 +64,6 @@ export function makeComputersFixture(
   return {
     signedIn: true,
     quota: 3,
-    filter: "all",
     activeEnvironmentId: "env-local",
     activeSpaceId: "",
     activePaneId: "",

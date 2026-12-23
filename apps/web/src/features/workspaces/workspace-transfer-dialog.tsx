@@ -316,7 +316,7 @@ export function TransferOwnershipDialog({
               <Button
                 type="button"
                 size="small"
-                variant="accent"
+                variant="primary"
                 disabled={!selected || createTransfer.isPending}
                 loading={createTransfer.isPending}
                 className="h-7.5 rounded-capsule px-3.5 text-body font-semibold"

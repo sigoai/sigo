@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("Appearance changes both windows and remembers preferences when Settings reopens", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.waitFor("id:desktop-shell-root");
-  await app.press("id:desk-sidebar-settings-button");
+  await app.press("id:sidebar-settings");
   await app.press("id:desk-settings-nav-appearance");
   await app.waitFor("id:desk-settings-page-appearance");
 
@@ -31,17 +31,19 @@ test("Appearance changes both windows and remembers preferences when Settings re
   await app.press("id:desk-settings-nav-models");
   await app.waitFor("id:desk-settings-page-models");
 
-  // The sidebar's Add phone opens its page in the same window, signed in or not.
-  await app.press("id:sidebar-footer-add-phone");
-  await app.waitFor("id:desk-settings-page-add-phone");
+  // The sidebar opens a section in the same window.
+  await app.press("id:sidebar-account-button");
+  await app.waitFor("id:desktop-account-sign-in");
   expect(app.windowIds()).toEqual(["main", "settings"]);
+  // The native side keeps the window open for the next test.
+  await app.window("settings").pressClose();
 });
 
 test("the main window is out of focus only while Settings is in front of it", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.waitFor("id:desktop-shell-root");
   expect(app.shows("id:desk-behind-settings")).toBe(false);
-  await app.press("id:desk-sidebar-settings-button");
+  await app.press("id:sidebar-settings");
   await app.waitFor("id:desk-behind-settings");
 
   // Using the main window brings it forward, and Settings stays open.

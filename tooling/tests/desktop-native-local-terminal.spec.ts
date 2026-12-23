@@ -197,6 +197,9 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     const loadBefore = loadavg()[0] ?? 0;
     let expectedHex = "61620d03";
     const samplesMs: number[] = [];
+    // A split pane is narrow enough to wrap the line of keys.
+    const paneText = async () =>
+      (await session!.client.paneGridText("pane-0")).text.replaceAll("\n", "");
     for (let i = 0; i < 23; i++) {
       const ch = "abcdefghij"[i % 10]!;
       expectedHex += ch.charCodeAt(0).toString(16);
@@ -208,10 +211,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
         text: ch,
       });
       await expect
-        .poll(async () => (await session!.client.paneGridText("pane-0")).text, {
-          timeout: 5_000,
-          intervals: [5],
-        })
+        .poll(paneText, { timeout: 5_000, intervals: [5] })
         .toContain(`KEYS[${expectedHex}]`);
       const elapsed = performance.now() - t0;
       if (i >= 3) samplesMs.push(elapsed);
@@ -252,9 +252,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
       text: "z",
     });
     expectedHex += "7a";
-    await expect
-      .poll(async () => (await session!.client.paneGridText("pane-0")).text, { timeout: 10_000 })
-      .toContain(`KEYS[${expectedHex}]`);
+    await expect.poll(paneText, { timeout: 10_000 }).toContain(`KEYS[${expectedHex}]`);
     await new Promise((r) => setTimeout(r, 200));
     const hiddenAfter = (await session.client.paneMetrics("pane-0")).renderCount;
     expect(hiddenAfter).toBe(hiddenBefore);
@@ -401,6 +399,8 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
     const coreSocket = join(root, "herdr-core", "default.sock");
     core = await startCore(join(root, "core"), "nsh-reopen", coreSocket);
+    // Only a terminal in a Space is drawn, and a pane takes control once it is measured (ADR-0095).
+    await seedSinglePaneSpace(coreSocket, "t7");
 
     // Launch #1 (offline): discover local core, verify input, and edit layout to add a terminal.
     session = await launchNativeDesktop(root, {
@@ -430,9 +430,8 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     const firstProbePid = (await core.probe()).pid;
     expect(firstProbePid).toBeGreaterThan(0);
 
-    // Seed a Space containing `t7` and edit it via LayoutService/EditLayout (CreateLocalTerminal),
-    // verifying layout persistence alongside the existing running probe.
-    await seedSinglePaneSpace(coreSocket, "t7");
+    // Edit the Space via LayoutService/EditLayout (CreateLocalTerminal), verifying layout persistence
+    // alongside the existing running probe.
     await session.client.dispatchIntent({
       type: "createLocalTerminal",
       command: "echo sigo_layout_edit_ok; sleep 5",

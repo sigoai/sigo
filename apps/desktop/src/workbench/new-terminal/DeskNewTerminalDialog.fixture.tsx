@@ -26,7 +26,6 @@ setColorScheme(theme);
 const open = signal(true);
 const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
-  filter: "all",
   signedIn: true,
   activeEnvironmentId: "local",
   activeSpaceId: "space-1",
@@ -57,6 +56,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           linked: false,
           highestAgentState: "In progress",
           tabCount: 1,
+          terminals: [],
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",

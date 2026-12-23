@@ -102,7 +102,7 @@ export function ApprovalBanner({
       </Button>
       <Button
         type="button"
-        variant="accent"
+        variant="primary"
         size="small"
         disabled={pending}
         onClick={() => onApprove(request.deviceId)}

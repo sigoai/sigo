@@ -24,7 +24,6 @@ import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 const BUTTON_VARIANTS = [
-  "accent",
   "primary",
   "secondary",
   "float",
@@ -62,7 +61,7 @@ function ButtonGallery() {
       </GalleryState>
       <GalleryState title="Disabled and loading">
         <Button disabled>Disabled</Button>
-        <Button variant="accent" disabled>
+        <Button variant="primary" disabled>
           Disabled
         </Button>
         <Button loading>Saving</Button>
@@ -233,7 +232,7 @@ function KbdGallery() {
       </GalleryState>
       <GalleryState title="Capsule and plain variants">
         <Kbd variant="capsule">Shift+Escape</Kbd>
-        <Button type="button" variant="accent" size="small" className="gap-1.5">
+        <Button type="button" variant="primary" size="small" className="gap-1.5">
           Create
           <Kbd variant="plain">⌘↵</Kbd>
         </Button>

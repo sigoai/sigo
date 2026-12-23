@@ -4,7 +4,7 @@
 
 /**
  * Button visual semantic variants.
- * `accent` is the solid brand-accent fill (accent + accent-foreground): emphasized button on web, default primary CTA on mobile.
+ * `accent` is the solid brand-accent fill (accent + accent-foreground), the default primary CTA on mobile. Web and Desktop use `primary` (decision 0170).
  */
 export const BUTTON_VARIANTS = [
   "accent",

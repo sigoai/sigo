@@ -30,7 +30,9 @@ type PlatformDefaults = readonly [
 
 // Each column is declared independently. Commas separate chords for the same action; an empty column means no default binding.
 export const DESKTOP_DEFAULTS = {
-  "new-space": ["workbench", "Meta+n", "Ctrl+Shift+n", "Ctrl+Shift+n"],
+  // Home is where new work starts (decision 0169), so it has the key for "new".
+  home: ["workbench", "Meta+n", "", ""],
+  "new-space": ["workbench", "Meta+Shift+n", "Ctrl+Shift+n", "Ctrl+Shift+n"],
   "new-tab": ["space", "Meta+t", "Ctrl+Shift+t", "Ctrl+Shift+t"],
   "new-terminal": ["space", "", "", ""],
   "split-right": ["tab", "Meta+d", "Ctrl+Shift+o", "Ctrl+Shift+o"],
@@ -87,8 +89,8 @@ export const DESKTOP_DEFAULTS = {
   "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
   "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
-  // No default chord: Cmd+J belongs to toggle-scratch. Reach it from the Inbox/pane "Next" buttons or the palette.
-  "next-attention": ["workbench", "", "", ""],
+  // Cmd+J belongs to toggle-scratch. The desktop app is macOS only, so other platforms get no chord.
+  "next-attention": ["workbench", "Meta+Shift+j", "", ""],
   copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
   paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],
   "font-increase": [

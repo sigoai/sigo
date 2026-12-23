@@ -12,6 +12,9 @@ import {
 } from "../../terminal/index.ts";
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 
+/** The text lines up with the name in the title row above it (`PaneCard.dc.html`). */
+const PANE_TERMINAL_PADDING = { x: 24, top: 4, bottom: 20 };
+
 export interface PaneChromeBodyProps {
   readonly paneId: string;
   readonly surface: Accessor<PaneFocusSurface>;
@@ -64,6 +67,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 visible={props.showTerminal()}
                 focused={props.focused() && props.showTerminal()}
+                padding={PANE_TERMINAL_PADDING}
                 backgroundToken={props.surface}
               />
               {() =>
@@ -100,6 +104,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 terminalId={props.terminalId}
                 active={props.showChat}
+                focused={props.focused}
                 theme={props.theme}
                 fontSizePx={props.fontSizePx}
                 onSwitchToTerminal={props.onSwitchToTerminal}

@@ -62,7 +62,27 @@ export interface StatusIndicatorProps {
   readonly reducedMotionOverride?: boolean;
   /** When true, always renders a 6px dot (used for aggregated Space/worktree dots). */
   readonly dotOnly?: boolean;
+  /** Gray work mark, for the sidebar and Home, where red is the only color (decision 0168). */
+  readonly quiet?: boolean;
   readonly testID?: string;
+}
+
+/** The 7px red dot: something needs you (decision 0168). */
+export function AttentionDot(props: {
+  readonly accessibilityLabel?: string;
+  readonly class?: string;
+  readonly testID?: string;
+}) {
+  return (
+    <View
+      {...(props.testID !== undefined && { testID: props.testID })}
+      accessible={true}
+      role="image"
+      accessibilityLabel={props.accessibilityLabel ?? "Needs you"}
+      class={`w-[7px] h-[7px] shrink-0 rounded-(--radius-capsule) bg-status-attention ${props.class ?? ""}`}
+      style={{ pointerEvents: "none" }}
+    />
+  );
 }
 
 /**
@@ -121,7 +141,11 @@ export function StatusIndicator(props: StatusIndicatorProps) {
                 accessible={true}
                 role="image"
                 accessibilityLabel="In progress"
-                class="w-[6px] h-[6px] shrink-0 rounded-(--radius-capsule) bg-status-active"
+                class={
+                  props.quiet
+                    ? "w-[6px] h-[6px] shrink-0 rounded-(--radius-capsule) bg-fg-subtle"
+                    : "w-[6px] h-[6px] shrink-0 rounded-(--radius-capsule) bg-status-active"
+                }
               />
             );
           }
@@ -131,7 +155,11 @@ export function StatusIndicator(props: StatusIndicatorProps) {
               accessible={true}
               role="image"
               accessibilityLabel="In progress"
-              class="text-(--text-caption) leading-none text-status-active select-none"
+              class={
+                props.quiet
+                  ? "text-(--text-caption) leading-none text-fg-subtle select-none"
+                  : "text-(--text-caption) leading-none text-status-active select-none"
+              }
             >
               {() => currentBrailleGlyph()}
             </Text>

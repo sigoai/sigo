@@ -110,7 +110,7 @@ export function BotModelFixCard({
               className={cn(
                 buttonVariants({
                   size: "small",
-                  variant: action.primary ? "accent" : "secondary",
+                  variant: action.primary ? "primary" : "secondary",
                 }),
                 "no-underline",
               )}
@@ -122,7 +122,7 @@ export function BotModelFixCard({
               key={action.label}
               type="button"
               size="small"
-              variant={action.primary ? "accent" : "secondary"}
+              variant={action.primary ? "primary" : "secondary"}
               data-slot={`bot-model-fix-${action.kind}`}
               disabled={action.kind === busyAction}
               onClick={() => onAction(action)}

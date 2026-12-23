@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / delivery / terminalOnly / writing / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue, width=wide | desktop | not-started | 0 |
-| state=result / update / calm / agents / target / offline / loading / firstUse / noAgent, width=wide | desktop | not-started | 0 |
+| state=needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / terminalOnly / writing, width=wide | desktop | partial | 1 |
+| state=delivery / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue, width=wide | desktop | not-started | 0 |
+| state=result / calm / agents / target / offline / firstUse, width=wide | desktop | partial | 2 |
+| state=update / loading / noAgent, width=wide | desktop | not-started | 0 |
 | state=needsYou / calm, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/DeskHome/`, 2×, not committed):
@@ -43,12 +45,12 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=answeredElsewhere, width=wide | light | `DeskHome/state-answeredElsewhere__width-wide.light.png` |
 | state=notSent, width=wide | dark | `DeskHome/state-notSent__width-wide.dark.png` |
 | state=notSent, width=wide | light | `DeskHome/state-notSent__width-wide.light.png` |
-| state=delivery, width=wide | dark | `DeskHome/state-delivery__width-wide.dark.png` |
-| state=delivery, width=wide | light | `DeskHome/state-delivery__width-wide.light.png` |
 | state=terminalOnly, width=wide | dark | `DeskHome/state-terminalOnly__width-wide.dark.png` |
 | state=terminalOnly, width=wide | light | `DeskHome/state-terminalOnly__width-wide.light.png` |
 | state=writing, width=wide | dark | `DeskHome/state-writing__width-wide.dark.png` |
 | state=writing, width=wide | light | `DeskHome/state-writing__width-wide.light.png` |
+| state=delivery, width=wide | dark | `DeskHome/state-delivery__width-wide.dark.png` |
+| state=delivery, width=wide | light | `DeskHome/state-delivery__width-wide.light.png` |
 | state=many, width=wide | dark | `DeskHome/state-many__width-wide.dark.png` |
 | state=many, width=wide | light | `DeskHome/state-many__width-wide.light.png` |
 | state=invitation, width=wide | dark | `DeskHome/state-invitation__width-wide.dark.png` |
@@ -65,8 +67,6 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=pastDue, width=wide | light | `DeskHome/state-pastDue__width-wide.light.png` |
 | state=result, width=wide | dark | `DeskHome/state-result__width-wide.dark.png` |
 | state=result, width=wide | light | `DeskHome/state-result__width-wide.light.png` |
-| state=update, width=wide | dark | `DeskHome/state-update__width-wide.dark.png` |
-| state=update, width=wide | light | `DeskHome/state-update__width-wide.light.png` |
 | state=calm, width=wide | dark | `DeskHome/state-calm__width-wide.dark.png` |
 | state=calm, width=wide | light | `DeskHome/state-calm__width-wide.light.png` |
 | state=agents, width=wide | dark | `DeskHome/state-agents__width-wide.dark.png` |
@@ -75,10 +75,12 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=target, width=wide | light | `DeskHome/state-target__width-wide.light.png` |
 | state=offline, width=wide | dark | `DeskHome/state-offline__width-wide.dark.png` |
 | state=offline, width=wide | light | `DeskHome/state-offline__width-wide.light.png` |
-| state=loading, width=wide | dark | `DeskHome/state-loading__width-wide.dark.png` |
-| state=loading, width=wide | light | `DeskHome/state-loading__width-wide.light.png` |
 | state=firstUse, width=wide | dark | `DeskHome/state-firstUse__width-wide.dark.png` |
 | state=firstUse, width=wide | light | `DeskHome/state-firstUse__width-wide.light.png` |
+| state=update, width=wide | dark | `DeskHome/state-update__width-wide.dark.png` |
+| state=update, width=wide | light | `DeskHome/state-update__width-wide.light.png` |
+| state=loading, width=wide | dark | `DeskHome/state-loading__width-wide.dark.png` |
+| state=loading, width=wide | light | `DeskHome/state-loading__width-wide.light.png` |
 | state=noAgent, width=wide | dark | `DeskHome/state-noAgent__width-wide.dark.png` |
 | state=noAgent, width=wide | light | `DeskHome/state-noAgent__width-wide.light.png` |
 | state=needsYou, width=narrow | dark | `DeskHome/state-needsYou__width-narrow.dark.png` |

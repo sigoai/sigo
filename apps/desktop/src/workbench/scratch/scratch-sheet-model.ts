@@ -1,6 +1,8 @@
 import { MOTION_DURATION, MOTION_EASING } from "@sigo/design-tokens";
 import type { ScratchSnapshot } from "sigo-native";
 
+import { resolveWorkArea } from "../../shell/narrow-window.ts";
+
 /** Stage/grid bounds (points) measured by `DesktopShell` in window coordinates. */
 export interface ScratchStageBounds {
   readonly x: number;
@@ -129,16 +131,11 @@ export function resolveScratchFallbackGrid(input: {
   readonly viewportHeight: number;
   readonly sidebarCollapsed: boolean;
 }): ScratchStageBounds | undefined {
-  if (input.viewportWidth <= 0 || input.viewportHeight <= 0) return undefined;
-  const sidebarInline = input.sidebarCollapsed ? 0 : 264;
-  const padding = 6;
-  const titleBarHeight = 44;
-  const x = sidebarInline + padding;
-  const y = titleBarHeight;
-  const width = Math.max(0, input.viewportWidth - x - padding);
-  const height = Math.max(0, input.viewportHeight - y - padding);
-  if (width <= 0 || height <= 0) return undefined;
-  return { x, y, width, height };
+  return resolveWorkArea({
+    width: input.viewportWidth,
+    height: input.viewportHeight,
+    sidebarInline: !input.sidebarCollapsed,
+  });
 }
 
 /** Whether the logical focus target belongs to the Scratch surface. */

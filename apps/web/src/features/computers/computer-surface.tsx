@@ -100,7 +100,7 @@ export function ComputerRouteBody() {
           </p>
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             disabled={authorize.isPending}
             onClick={() => authorize.mutate()}
           >
@@ -125,7 +125,7 @@ export function ComputerRouteBody() {
             {copy.canRetry && (
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 disabled={authorize.isPending}
                 onClick={() => authorize.mutate()}
               >

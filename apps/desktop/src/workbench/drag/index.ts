@@ -1,5 +1,4 @@
 export {
-  type CachedTabRect,
   DROP_OVERLAY_INSET,
   DROP_ZONE_HYSTERESIS_PX,
   dropZoneAccessibilityLabel,
@@ -17,18 +16,13 @@ export {
   resolveStageDropZone,
   sameDropTarget,
   type StageRect,
-  type TabBarDropRects,
 } from "./pane-drag-model.ts";
 export {
   activePaneDrag,
   activeStageDropZone,
-  activeTabDropHighlight,
   beginPaneDragSession,
-  cachedTabBarDropRects,
   cancelPaneDragIfVersionChanged,
   clearPaneDragSession,
-  registerTabBarDropMeasurer,
-  type TabBarDropHighlight,
 } from "./pane-drag-store.ts";
 export { PaneDragGhost, type PaneDragGhostProps } from "./PaneDragGhost.tsx";
 export {
