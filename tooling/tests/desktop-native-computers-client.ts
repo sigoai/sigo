@@ -47,7 +47,6 @@ export type ComputerEntry = z.infer<typeof computerEntrySchema>;
 export const computersSnapshotSchema = z.object({
   signedIn: z.boolean(),
   quota: z.number(),
-  filter: z.string(),
   activeEnvironmentId: z.string(),
   activeSpaceId: z.string(),
   activePaneId: z.string(),
@@ -98,10 +97,6 @@ export class ComputersAutomationClient {
       .object({ linked: z.boolean() })
       .parse(await this.rpc.call("computers.linkLocalDaemon"));
     return res.linked;
-  }
-
-  async setFilter(filter: string): Promise<ComputersSnapshot> {
-    return computersSnapshotSchema.parse(await this.rpc.call("computers.setFilter", { filter }));
   }
 
   async retry(environmentId: string): Promise<ComputersSnapshot> {

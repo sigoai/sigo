@@ -168,7 +168,7 @@ function UiPrimitivesFixture() {
             testID="tab-chat"
             onPress={() => activeTab.set("chat")}
           >
-            <Icon name="message-square" size="sm" tone="muted" />
+            <Icon name="message-circle" size="sm" tone="muted" />
             <Text class="select-none">Chat</Text>
           </Tab>
         </Tabs>

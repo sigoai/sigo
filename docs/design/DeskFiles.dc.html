@@ -26,7 +26,7 @@ body{margin:0}
   <!-- Files rail: a card of its own at the right of the panes (decision 0168). Two views, Files and Changes, as two words in its header. -->
   <aside aria-label="Files" style="position: absolute; top: 8px; right: 8px; bottom: 8px; width: 264px; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 8px 8px 4px; border-radius: var(--radius-card); box-shadow: 0 0 0 .5px var(--line); background: var(--surface-pane); overflow: hidden">
     <header style="height: 44px; flex: none; display: flex; align-items: center; padding: 0 0 0 3px">
-      <!-- Two views of the same folder, Files and Changes, as tabs with an icon and a label; the selected one sits on a fill. Changes is its own list, not a filter on the tree. -->
+      <!-- Two views of the same folder, Files and Changes, as two words with an icon; the selected one is darker, with no fill. Changes is its own list, not a filter on the tree. -->
       <div role="tablist" aria-label="Right rail view" style="display: flex; align-items: center; gap: 2px">
         <button type="button" role="tab" aria-selected="{{filesTabOn}}" aria-label="Files" title="Files" style="{{tabFiles}}">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>

@@ -1,7 +1,8 @@
 import { type Accessor, Text, View } from "nsh";
 import { DiffView } from "nsh/base";
 
-import { Button, Icon } from "../ui/index.ts";
+import { Button, CapsuleButton, Icon } from "../ui/index.ts";
+import { isShortRequest, isTerminalOnly, optionText } from "./next-step.ts";
 import type { OperationApprovalVm, PermissionPromptVm } from "./types.ts";
 
 function patchHeight(patch: string): number {
@@ -19,8 +20,8 @@ export interface ChatRequestCardProps {
 }
 
 /**
- * Embedded RequestCard rendered inside the floating Composer frame (`RequestCard.dc.html`,
- * decisions 0057, 0116, 0117, 0119, 0148, ADR-0086).
+ * RequestCard (`RequestCard.dc.html`, decisions 0057, 0116, 0117, 0119, 0148, 0169, ADR-0086): a
+ * question with short options sits right above the message field, any other inside its frame.
  *
  * Covers:
  * - Permission & question options (`requestMode=options|question`)
@@ -152,7 +153,8 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
           );
         }
 
-        const isTerminalOnly = perm.multiple || perm.options.length === 0;
+        const terminalOnly = isTerminalOnly(perm);
+        const short = isShortRequest(perm);
         const waitedText = perm.waitedLabel
           ? perm.waitedLabel
           : perm.header && perm.header !== "Waiting for reply"
@@ -163,16 +165,20 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
           <View
             testID="chat-permission-card"
             accessibilityLabel="Waiting for reply"
-            class="gap-2 px-1 py-1"
+            class={short ? "gap-2" : "gap-2 px-1 py-1"}
           >
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-(--text-label) font-medium text-fg-subtle">{waitedText}</Text>
-              {perm.source.length > 0 ? (
-                <Text class="text-(--text-caption) text-fg-subtle">{perm.source}</Text>
-              ) : null}
-            </View>
+            {short ? null : (
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-(--text-label) font-medium text-fg-subtle">{waitedText}</Text>
+                {perm.source.length > 0 ? (
+                  <Text class="text-(--text-caption) text-fg-subtle">{perm.source}</Text>
+                ) : null}
+              </View>
+            )}
 
-            <Text class="text-(--text-body-xl) font-medium text-fg">{perm.question}</Text>
+            <Text class={`text-(--text-body-xl) font-medium text-fg ${short ? "px-1" : ""}`}>
+              {perm.question}
+            </Text>
 
             {perm.command ? (
               <View class="rounded-(--radius-row) border border-line-hair bg-surface-card px-2.5 py-1.5">
@@ -194,7 +200,22 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
               </View>
             ) : null}
 
-            {isTerminalOnly ? (
+            {short ? (
+              <View role="group" accessibilityLabel="Options" class="flex-row flex-wrap gap-2">
+                {perm.options.map((opt, idx) => (
+                  <CapsuleButton
+                    testID={`chat-perm-option-${opt.keys.join("-")}`}
+                    size="lg"
+                    tone={idx === 0 ? "primary" : "filled"}
+                    label={optionText(opt)}
+                    keys={String(idx + 1)}
+                    accessibilityLabel={`Pick ${idx + 1}: ${optionText(opt)}`}
+                    disabled={isBusy}
+                    onPress={() => props.onAnswer(perm.entryId, opt.keys, opt.label)}
+                  />
+                ))}
+              </View>
+            ) : terminalOnly ? (
               <View class="gap-2">
                 <Text class="text-(--text-label) text-fg-subtle">
                   This one can only be answered in the terminal
@@ -214,12 +235,12 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
             ) : (
               <View accessibilityLabel="Options" class="gap-0.5">
                 {perm.options.map((opt, idx) => {
-                  const keycap = opt.keys[0] ?? String(idx + 1);
+                  const keycap = String(idx + 1);
                   return (
                     <View
                       testID={`chat-perm-option-${opt.keys.join("-")}`}
                       role="button"
-                      accessibilityLabel={`Pick ${keycap}: ${opt.label}`}
+                      accessibilityLabel={`Pick ${keycap}: ${optionText(opt)}`}
                       class={
                         idx === 0
                           ? "min-h-[32px] flex-row items-start gap-2.5 rounded-(--radius-row) bg-fill-hover px-2 py-1.5 hover:bg-fill-selected cursor-default"
@@ -235,7 +256,7 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                         <Text class="font-mono text-(--text-caption) text-fg-subtle">{keycap}</Text>
                       </View>
                       <View class="flex-1 gap-0.5">
-                        <Text class="text-(--text-body-lg) text-fg">{opt.label}</Text>
+                        <Text class="text-(--text-body-lg) text-fg">{optionText(opt)}</Text>
                         {opt.description ? (
                           <Text class="text-(--text-label) text-fg-subtle">{opt.description}</Text>
                         ) : null}

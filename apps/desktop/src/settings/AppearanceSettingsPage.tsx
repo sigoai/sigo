@@ -88,11 +88,11 @@ export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
 
       <TerminalTextSettings snapshot={props.snapshot} theme={props.theme} />
 
-      <SettingsRow title="Compact sidebar and tabs">
+      <SettingsRow title="Compact sidebar">
         <SettingsSwitch
           testID="desk-settings-compact"
           checked={density() === "compact"}
-          accessibilityLabel="Compact sidebar and tabs"
+          accessibilityLabel="Compact sidebar"
           onChange={(compact) => {
             density.set(compact ? "compact" : "comfortable");
             save();

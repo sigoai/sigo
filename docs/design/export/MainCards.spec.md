@@ -28,11 +28,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, drag=none | desktop | partial | 0 |
-| claudeView=chat | desktop | not-started | 0 |
-| drag=right / swap | desktop | not-started | 0 |
-| claudeView=chat, chat=asking / finished / next / last | desktop | not-started | 0 |
-| tucked=true / false | desktop | not-started | 0 |
-| requestMode=question | desktop | not-started | 0 |
+| claudeView=chat | desktop | partial | 0 |
+| drag=right / swap | desktop | partial | 0 |
+| claudeView=chat, chat=asking / finished / next / last | desktop | partial | 0 |
+| tucked=true / false | desktop | partial | 0 |
+| requestMode=question | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render MainCards` into `docs/design/export/MainCards/`, 2×, not committed):
 

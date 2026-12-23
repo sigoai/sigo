@@ -1,9 +1,9 @@
 /** Commands whose state lives in a mounted component instead of a native controller. */
 export type ComponentCommandId =
+  | "next-attention"
   | "toggle-files"
   | "toggle-right-panel"
-  | "rename-pane"
-  | "rename-tab";
+  | "rename-pane";
 
 /** Runs the command, or returns `false` when this component is not its current target. */
 export type ComponentCommandHandler = () => boolean;

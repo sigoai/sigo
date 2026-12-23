@@ -40,8 +40,6 @@ export type {
   DiffPreviewLine,
   DiffPreviewSlice,
 } from "./formatters.ts";
-export { PaneViewToggle } from "./PaneViewToggle.tsx";
-export type { PaneViewToggleProps } from "./PaneViewToggle.tsx";
 export { parseConversationSnapshot, parseViewModeMap, reconcileChatRows } from "./types.ts";
 export type {
   AgentConfigChoiceVm,

@@ -187,13 +187,8 @@ pub async fn handle_workbench_deep_link(
         .map(|entry| entry.environment_id);
 
     match &target {
-        WorkbenchDeepLink::Open => {}
-        WorkbenchDeepLink::Computer { environment_id } => {
-            let is_local = local_env_id.as_deref() == Some(environment_id.as_str());
-            if !is_local {
-                let _ = computers.set_filter(environment_id);
-            }
-        }
+        // The sidebar lists every computer, so the window alone is the target (Decision 0168).
+        WorkbenchDeepLink::Open | WorkbenchDeepLink::Computer { .. } => {}
         WorkbenchDeepLink::Space {
             environment_id,
             core_id,
@@ -208,7 +203,6 @@ pub async fn handle_workbench_deep_link(
                     })
                     .await;
             } else {
-                let _ = computers.set_filter(environment_id);
                 let _ = computers
                     .open_terminal(OpenComputerTerminalRequest {
                         environment_id: environment_id.clone(),
@@ -238,7 +232,6 @@ pub async fn handle_workbench_deep_link(
                     })
                     .await;
             } else {
-                let _ = computers.set_filter(environment_id);
                 let _ = computers
                     .open_terminal(OpenComputerTerminalRequest {
                         environment_id: environment_id.clone(),

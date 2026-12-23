@@ -67,7 +67,7 @@ Manifest records (`docs/design/manifest.json`):
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
 | drag=none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
-| requestMode=question | desktop | not-started | 0 |
+| requestMode=question | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 

@@ -109,7 +109,6 @@ fn make_inbox_entry(
 #[test]
 fn space_naming_worktree_nesting_and_computer_metadata() {
     let projection = WorkbenchProjection::new();
-    projection.set_computer_filter("all");
 
     let account_env = AccountEnvironment {
         id: String::from("env-mac"),
@@ -282,7 +281,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
 }
 
 #[test]
-fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
+fn agent_state_strictly_from_inbox() {
     let projection = WorkbenchProjection::new();
     projection.upsert_computer(ComputerMetadataInput {
         environment_id: String::from("env-1"),
@@ -377,15 +376,7 @@ fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
     assert!(pane_shell.exited);
     assert_eq!(pane_shell.exit_code, Some(0));
 
-    // TabBar uses SIGO-1102 `tab_display_title`: zoomed agent live title gets ` Z` suffix.
-    let tab_bar = projection.tab_bar();
-    assert_eq!(tab_bar.tabs.len(), 2);
-    assert_eq!(tab_bar.tabs[0].title, "Refactor projection Z");
-    assert_eq!(tab_bar.tabs[0].agent_state, None);
-    assert_eq!(tab_bar.tabs[1].title, "zsh");
-    assert_eq!(tab_bar.tabs[1].agent_state, None);
-
-    // Once InboxService reports `Needs you`, `AgentState` appears on PaneChrome, TabBar, and Space.
+    // Once InboxService reports `Needs you`, `AgentState` appears on PaneChrome and Space.
     let mut entry = make_inbox_entry(
         "env-1",
         "core-1",
@@ -414,10 +405,6 @@ fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
         Some("Approve shell command?")
     );
     assert_eq!(
-        projection.tab_bar().tabs[0].agent_state.as_deref(),
-        Some("Needs you")
-    );
-    assert_eq!(
         projection.sidebar_spaces().computers[0].spaces[0]
             .highest_agent_state
             .as_deref(),
@@ -430,7 +417,6 @@ fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
 #[test]
 fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     let projection = WorkbenchProjection::new();
-    projection.set_computer_filter("all");
 
     projection.upsert_computer(ComputerMetadataInput {
         environment_id: String::from("env-local"),
@@ -860,14 +846,12 @@ fn zero_notifications_on_unrelated_updates() {
     let mut rx_window = projection.subscribe_window_chrome();
     let mut rx_spaces = projection.subscribe_sidebar_spaces();
     let mut rx_inbox = projection.subscribe_sidebar_inbox();
-    let mut rx_tabs = projection.subscribe_tab_bar();
     let mut rx_pane1 = projection.subscribe_pane_chrome("pane-1");
     let mut rx_pane2 = projection.subscribe_pane_chrome("pane-2");
     let mut rx_palette = projection.subscribe_palette_index();
     let _ = rx_window.borrow_and_update_clone();
     let _ = rx_spaces.borrow_and_update_clone();
     let _ = rx_inbox.borrow_and_update_clone();
-    let _ = rx_tabs.borrow_and_update_clone();
     let _ = rx_pane1.borrow_and_update_clone();
     let _ = rx_pane2.borrow_and_update_clone();
     let _ = rx_palette.borrow_and_update_clone();
@@ -875,7 +859,6 @@ fn zero_notifications_on_unrelated_updates() {
     let n_window = projection.window_chrome_notifications();
     let n_spaces = projection.sidebar_spaces_notifications();
     let n_inbox = projection.sidebar_inbox_notifications();
-    let n_tabs = projection.tab_bar_notifications();
     let n_pane1 = projection.pane_chrome_notifications("pane-1");
     let n_pane2 = projection.pane_chrome_notifications("pane-2");
     let n_palette = projection.palette_index_notifications();
@@ -901,13 +884,11 @@ fn zero_notifications_on_unrelated_updates() {
     assert!(!rx_window.has_changed());
     assert!(!rx_spaces.has_changed());
     assert!(!rx_inbox.has_changed());
-    assert!(!rx_tabs.has_changed());
     assert!(!rx_palette.has_changed());
     assert_eq!(projection.pane_chrome_notifications("pane-1"), n_pane1);
     assert_eq!(projection.window_chrome_notifications(), n_window);
     assert_eq!(projection.sidebar_spaces_notifications(), n_spaces);
     assert_eq!(projection.sidebar_inbox_notifications(), n_inbox);
-    assert_eq!(projection.tab_bar_notifications(), n_tabs);
     assert_eq!(projection.palette_index_notifications(), n_palette);
 
     // 2. Re-applying identical pane-2 runtime emits ZERO notifications everywhere.
@@ -933,7 +914,6 @@ fn zero_notifications_on_unrelated_updates() {
     assert_eq!(projection.sidebar_inbox_notifications(), n_inbox + 1);
     assert!(!rx_window.has_changed());
     assert!(!rx_spaces.has_changed());
-    assert!(!rx_tabs.has_changed());
     assert!(!rx_pane1.has_changed());
     assert!(!rx_pane2.has_changed());
     assert!(!rx_palette.has_changed());
@@ -972,7 +952,6 @@ impl ShellInboxStreamPort for FakeInboxStream {
 #[tokio::test]
 async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
     let projection = WorkbenchProjection::new();
-    projection.set_computer_filter("all");
     projection.upsert_computer(ComputerMetadataInput {
         environment_id: String::from("env-remote"),
         name: String::from("Remote Mac"),

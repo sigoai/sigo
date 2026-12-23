@@ -1,5 +1,14 @@
 import type { Accessor } from "../nsh/index.d.ts";
-import type { AgentAvailabilityVm } from "./tab-bar.d.ts";
+
+/** Which coding agents this computer has (`SigoLayout.agentAvailability()`). */
+export type AgentPresetAvailability = "available" | "missing" | "unspecified";
+
+export interface AgentAvailabilityVm {
+  readonly claude: AgentPresetAvailability | (string & {});
+  readonly codex: AgentPresetAvailability | (string & {});
+  readonly opencode: AgentPresetAvailability | (string & {});
+  readonly antigravity: AgentPresetAvailability | (string & {});
+}
 
 export interface PaneSummarySnapshot {
   readonly paneId: string;
@@ -62,6 +71,8 @@ export interface SigoShellModule {
   runtimeReady(): boolean;
   automationEnabled(): boolean;
   reduceTransparency(): boolean;
+  /** Asks for files or folders and returns their paths, empty when the person cancels. */
+  choosePaths(): Promise<string[]>;
 }
 
 export interface SpaceSummaryVm {
@@ -408,7 +419,6 @@ export interface SigoInboxModule {
     expiresAtMs: number,
   ): Promise<boolean>;
   refresh(): Promise<InboxSnapshotVm>;
-  nextNeedsYou(): Promise<InboxJumpResultVm>;
   openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
   markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
   toggleCollapsed(): Promise<InboxSnapshotVm>;

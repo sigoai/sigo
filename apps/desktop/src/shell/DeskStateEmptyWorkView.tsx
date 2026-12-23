@@ -2,16 +2,12 @@ import { type Accessor, computed, Text, View } from "nsh";
 
 import { Button } from "../ui/index.ts";
 
-export type EmptyWorkKind = "loading" | "noTerminals" | "noCore";
+export type EmptyWorkKind = "loading" | "noCore";
 
 const emptyWorkCopy = {
   loading: {
     heading: "Loading terminals",
     body: "Connecting to this computer and loading its workbench.",
-  },
-  noTerminals: {
-    heading: "No terminals yet",
-    body: "Terminals run on this computer and keep running when you close Sigo.",
   },
   noCore: {
     heading: "herdr-core not found",
@@ -21,7 +17,6 @@ const emptyWorkCopy = {
 
 export interface DeskStateEmptyWorkViewProps {
   readonly kind: EmptyWorkKind | Accessor<EmptyWorkKind>;
-  readonly onNewTerminal?: () => void;
   readonly onFindAgain?: () => void;
   readonly onOpenSettings?: () => void;
 }
@@ -29,8 +24,8 @@ export interface DeskStateEmptyWorkViewProps {
 /**
  * Empty workbench Main Stage surface (`DeskStateEmptyWork.dc.html`, `DP-012`, `DP-013`, SIGO-1104).
  *
- * Always renders inside the persistent `DeskShell` Main Stage while the 44px TitleBar and
- * 264px Sidebar remain mounted and interactive.
+ * One card in the Main Stage; the sidebar stays mounted and usable. With a core and no terminals,
+ * Home is shown instead (decision 0169).
  */
 export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
   const resolvedKind = computed<EmptyWorkKind>(() =>
@@ -43,27 +38,29 @@ export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
       testID="desk-state-empty-work"
       role="region"
       accessibilityLabel={copy().heading}
-      class="flex-1 items-center justify-center p-6 bg-surface-pane rounded-(--radius-card) corner-squircle"
+      class="flex-1 items-center justify-center p-8 bg-surface-pane"
     >
-      <View class="max-w-[420px] flex-col gap-3 p-6">
+      <View class="w-full max-w-[420px] flex-col items-center gap-1.5">
         <Text
           testID="desk-state-empty-work-heading"
-          class="text-(--text-title) font-semibold text-fg"
+          class="text-(--text-body-lg) font-semibold text-fg"
         >
           {() => copy().heading}
         </Text>
-        <Text testID="desk-state-empty-work-body" class="text-(--text-body) text-fg-muted">
+        <Text
+          testID="desk-state-empty-work-body"
+          class="text-(--text-body) text-fg-muted text-center"
+        >
           {() => copy().body}
         </Text>
-        <View class="flex-row items-center gap-2 pt-1">
-          {() => {
-            const kind = resolvedKind();
-            if (kind === "loading") return null;
-            return kind === "noCore" ? (
+        <View class="flex-row items-center gap-2 pt-3.5">
+          {() =>
+            resolvedKind() === "noCore" ? (
               <>
                 <Button
                   testID="empty-work-find-again"
                   variant="primary"
+                  size="sm"
                   label="Find again"
                   accessibilityLabel="Find local core again"
                   {...(props.onFindAgain ? { onPress: props.onFindAgain } : {})}
@@ -71,22 +68,14 @@ export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
                 <Button
                   testID="empty-work-choose-core"
                   variant="secondary"
+                  size="sm"
                   label="Choose core in Settings"
                   accessibilityLabel="Choose core in Settings"
                   {...(props.onOpenSettings ? { onPress: props.onOpenSettings } : {})}
                 />
               </>
-            ) : (
-              <Button
-                testID="empty-work-new-terminal"
-                variant="primary"
-                icon="terminal"
-                label="New terminal"
-                accessibilityLabel="New terminal"
-                {...(props.onNewTerminal ? { onPress: props.onNewTerminal } : {})}
-              />
-            );
-          }}
+            ) : null
+          }
         </View>
       </View>
     </View>

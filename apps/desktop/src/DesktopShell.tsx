@@ -1,10 +1,12 @@
 import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
+import { Application } from "nsh/desktop";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
   type ComputersSnapshot,
   type FilePeekSliceVm,
   type FilesRailSliceVm,
+  type InboxDeviceApproval,
   type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
   type ScratchSnapshot,
@@ -16,7 +18,6 @@ import {
   SigoFiles,
   SigoLayout,
   SigoShortcuts,
-  type TabBarSliceVm,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
   type WindowChromeSliceVm,
@@ -28,24 +29,36 @@ import {
   DeskOverlayRoot,
   resolveMainStageSlots,
   resolveRightRailSlot,
-  resolveSidebarSlots,
-  resolveTitleBarSlots,
 } from "./desktop-shell-slots.tsx";
+import {
+  createHomeDraft,
+  createHomeStore,
+  type HomeActions,
+  HomePage,
+  nativeHomeActions,
+  nextAsk,
+  watchDeviceApprovals,
+} from "./home/index.ts";
 import { openSettings } from "./settings/index.ts";
 import {
+  CARD_GAP,
   type CoreLostPhase,
-  DEFAULT_RIGHT_RAIL_WIDTH,
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
   type DeskShellSlots,
   DeskSidebarDrawer,
-  DeskTitleBar,
+  DeskSidebarToggle,
   type EmptyWorkKind,
   type MainStageMode,
+  resolveLeadInset,
   resolveNarrowWindowLayout,
+  resolveWorkArea,
 } from "./shell/index.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
+import { countNeedsYou, DeskSidebar } from "./sidebar/index.ts";
+import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
+import type { PaneFiles } from "./workbench/chrome/PaneTitleRow.tsx";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 
 export interface DesktopShellProps {
@@ -54,7 +67,6 @@ export interface DesktopShellProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
-  readonly tabBar?: Accessor<TabBarSliceVm>;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
   readonly filesRail?: Accessor<FilesRailSliceVm>;
   readonly filePeek?: Accessor<FilePeekSliceVm>;
@@ -68,40 +80,25 @@ export interface DesktopShellProps {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
+  /** Asks for the devices that wait for approval on this computer. */
+  readonly loadDeviceApprovals?: () => Promise<InboxDeviceApproval[]>;
+  /** Replaces native calls of Home in tests and fixtures. */
+  readonly homeActions?: Partial<HomeActions>;
   readonly slots?: DeskShellSlots;
 }
 
-/** Computes pane-grid bounds inside the 44px titlebar/resizable rail shell (`DeskShell.dc.html`). */
-function resolveStageBounds(
-  shellWidth: number,
-  shellHeight: number,
-  sidebarInlineWidth: number,
-  rightRailInlineWidth: number,
-): ScratchStageBounds | undefined {
-  const padding = 6;
-  const titleBarHeight = 44;
-  const x = sidebarInlineWidth + padding;
-  const y = titleBarHeight;
-  const width = shellWidth - sidebarInlineWidth - rightRailInlineWidth - padding * 2;
-  const height = shellHeight - titleBarHeight - padding;
-  if (width <= 0 || height <= 0) return undefined;
-  return { x, y, width, height };
-}
-
 /**
- * Single persistent native `DeskShell` (`DeskShell.dc.html`, Decisions 0058 / 0158 / 0159,
+ * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0169,
  * `DU-001`, `DU-002`, SIGO-1104).
  *
- * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
- * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / demand-allocated Web surface --
- * hidden after first open, never unmounted while the window is open), optional Right Rail slot,
- * and Overlay root.
+ * The sidebar, a work area of cards (panes, Home, a Web page, or what is missing), an optional
+ * Files card and the overlay root. There is no top bar. Panes and the Web surface are hidden,
+ * never unmounted, while the window is open.
  */
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
-  const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
   const newTerminalOpen = signal(false);
   const shellSize = signal({ width: 0, height: 0 });
 
@@ -131,6 +128,7 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
   const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
+  const homeActive = computed(() => props.webSurface?.().presentation.kind === "home");
   const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const narrowLayout = computed(() =>
@@ -139,44 +137,7 @@ export function DesktopShell(props: DesktopShellProps) {
       sidebarUserCollapsed: sidebarUserCollapsed(),
       sidebarManualOverlayOpen: sidebarManualOverlayOpen(),
       rightRailOpen: rightRailOpen(),
-      rightRailWidth: rightRailWidth(),
     }),
-  );
-
-  const sidebarMode = computed(() => narrowLayout().sidebarMode);
-  const rightRailMode = computed(() =>
-    webSurfaceActive() || recovering() ? "closed" : narrowLayout().rightRailMode,
-  );
-  const stageBounds = computed<ScratchStageBounds | undefined>(() => {
-    const size = shellSize();
-    if (size.width <= 0 || size.height <= 0) return undefined;
-    const layout = narrowLayout();
-    return resolveStageBounds(
-      size.width,
-      size.height,
-      layout.sidebarInlineWidth,
-      layout.rightRailInlineWidth,
-    );
-  });
-
-  // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
-  effect(() => {
-    if (!narrowLayout().sidebarAutoCollapsed && sidebarManualOverlayOpen()) {
-      sidebarManualOverlayOpen.set(false);
-    }
-  });
-
-  const resolvedTheme = computed<"dark" | "light">(() => {
-    const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
-    return raw === "light" ? "light" : "dark";
-  });
-
-  const activeSpaceName = computed(
-    () =>
-      props.windowChrome?.().activeSpaceName ||
-      props.tabBar?.().spaceName ||
-      props.layout?.().spaces.find((s) => s.active)?.name ||
-      "Space",
   );
 
   const hasWorkbench = computed(
@@ -194,27 +155,55 @@ export function DesktopShell(props: DesktopShellProps) {
     return "connected";
   });
 
-  const emptyWorkKind = computed<EmptyWorkKind>(() => {
-    if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
-    if (
+  const emptyWorkKind = computed<EmptyWorkKind>(() =>
+    props.computerSnapshot?.().corePhase === "not_found" ? "noCore" : "loading",
+  );
+  const loading = computed(
+    () =>
       props.snapshot().connectionState !== "connected" ||
-      (props.layout && !props.layout().connected)
-    ) {
-      return "loading";
-    }
-    return "noTerminals";
-  });
+      Boolean(props.layout && !props.layout().connected),
+  );
+
+  const dimWorkbench = computed(() => corePhase() === "warning" || corePhase() === "reconnecting");
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
     if (recovering()) return "recovery";
-    if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
-    if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
-    if (!hasWorkbench()) return "emptyWork";
+    if (emptyWorkKind() === "noCore") return "emptyWork";
+    if (dimWorkbench()) return "coreLost";
+    if (homeActive()) return "home";
+    if (!hasWorkbench()) return loading() ? "emptyWork" : "home";
     return "workbench";
   });
 
-  const dimWorkbench = computed(() => corePhase() === "warning" || corePhase() === "reconnecting");
+  const sidebarMode = computed(() => narrowLayout().sidebarMode);
+  const paneArea = computed(() => {
+    const mode = activeStageMode();
+    return mode === "workbench" || mode === "coreLost";
+  });
+  const rightRailMode = computed(() => (paneArea() ? narrowLayout().rightRailMode : "closed"));
+  const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
+  const stageBounds = computed<ScratchStageBounds | undefined>(() => {
+    const size = shellSize();
+    if (size.width <= 0 || size.height <= 0) return undefined;
+    return resolveWorkArea({
+      ...size,
+      sidebarInline: sidebarMode() === "inline",
+      rightRailInlineWidth: narrowLayout().rightRailInlineWidth,
+    });
+  });
+
+  // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
+  effect(() => {
+    if (!narrowLayout().sidebarAutoCollapsed && sidebarManualOverlayOpen()) {
+      sidebarManualOverlayOpen.set(false);
+    }
+  });
+
+  const resolvedTheme = computed<"dark" | "light">(() => {
+    const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
+    return raw === "light" ? "light" : "dark";
+  });
 
   const handleToggleSidebar = () => {
     if (narrowLayout().sidebarAutoCollapsed) {
@@ -232,11 +221,7 @@ export function DesktopShell(props: DesktopShellProps) {
     rightRailOpen.set(next);
     if (props.filesRail) {
       const envId = props.windowChrome?.().activeEnvironmentId || "local";
-      const spaceId =
-        props.windowChrome?.().activeSpaceId ||
-        props.tabBar?.().spaceId ||
-        props.layout?.().activeSpaceId ||
-        "";
+      const spaceId = props.windowChrome?.().activeSpaceId || props.layout?.().activeSpaceId || "";
       try {
         SigoFiles.setRailOpen(next, envId, spaceId);
       } catch {
@@ -246,7 +231,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleToggleRightRail = () => {
-    if (!webSurfaceActive()) setRightRailOpenState(!rightRailOpen());
+    if (paneArea()) setRightRailOpenState(!rightRailOpen());
   };
 
   // Files is the only right rail surface, so both commands toggle it.
@@ -280,7 +265,6 @@ export function DesktopShell(props: DesktopShellProps) {
     fullScreen,
     sidebarMode,
     rightRailMode,
-    activeSpaceName,
     activeStageMode,
     onToggleSidebar: handleToggleSidebar,
     onToggleRightRail: handleToggleRightRail,
@@ -288,54 +272,57 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSearch: handleOpenSearch,
   };
 
-  const activeSpaceId = computed(
-    () =>
-      props.windowChrome?.().activeSpaceId ||
-      props.tabBar?.().spaceId ||
-      props.layout?.().activeSpaceId ||
-      "",
-  );
-
-  const viewerPresence = computed(
-    () => props.tabBar?.().viewerPresence || props.windowChrome?.().viewerPresence || "",
-  );
-
-  const directoryFreshness = computed(
-    () =>
-      props.tabBar?.().directoryFreshness || props.windowChrome?.().directoryFreshness || "fresh",
-  );
-
-  const activeWebRoute = computed(() =>
-    webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "",
-  );
-
-  const resolvedTitleBarSlots = resolveTitleBarSlots({
-    customSlots: props.slots?.titleBar,
-    activeSpaceId,
-    activeSpaceName,
-    viewerPresence,
-    directoryFreshness,
-    tabBar: props.tabBar,
-    layout: props.layout,
-    scratch: props.scratch,
-    onOpenNewTerminal: handleOpenNewTerminal,
+  const homeActions: HomeActions = { ...nativeHomeActions, ...props.homeActions };
+  const homeStore = createHomeStore({
+    inbox: props.sidebarInbox,
+    bots: props.sidebarBots,
+    spaces: props.sidebarSpaces,
+    devices: watchDeviceApprovals(props.loadDeviceApprovals),
+    send: homeActions.send,
   });
-
-  const resolvedSidebarSlots = resolveSidebarSlots({
-    customSlots: props.slots?.sidebar,
-    sidebarBots: props.sidebarBots,
-    sidebarSpaces: props.sidebarSpaces,
-    sidebarInbox: props.sidebarInbox,
-    computers: props.computers,
-    activeWebRoute,
-    webSurface: props.webSurface,
-    resolvedTheme,
-    onOpenSettings: openSettings,
-    onOpenAddPhone: () => openSettings("add-phone"),
-    onOpenAccountAndDevices: () => openSettings("account"),
-    onOpenComputer: () => openSettings("general"),
-    computerNotice: () => hasComputerNotice(props.computerSnapshot?.()),
+  const homeDraft = createHomeDraft();
+  // An answer that Home holds back is sent when the person leaves (decision 0173).
+  // Sleep needs nothing: the agent sleeps with this computer, and the timer goes on after it.
+  effect(() => {
+    if (activeStageMode() !== "home") void homeStore.flush();
   });
+  cleanup(Application.on("quit", homeStore.flush));
+  const homeCovered = computed(
+    () =>
+      newTerminalOpen() || Boolean(props.scratch?.().open) || Boolean(props.layout?.().peek.open),
+  );
+
+  cleanup(
+    registerComponentCommand("next-attention", () => {
+      const layout = props.layout?.();
+      const here = layout?.peek.open
+        ? layout.peek.terminalId
+        : paneArea()
+          ? layout?.panes.find((pane) => pane.focused)?.terminalId
+          : "";
+      const next = nextAsk(homeStore.cards(), here ?? "");
+      if (next) homeActions.open(next.source, props.sidebarBots?.());
+      else if (needsYou()) nativeSidebarActions.openHome();
+      return true;
+    }),
+  );
+
+  const needsYou = computed(() => countNeedsYou(homeStore.inbox(), homeStore.deviceCount()) > 0);
+
+  const paneFiles: PaneFiles = {
+    open: () => rightRailMode() !== "closed",
+    toggle: handleToggleRightRail,
+    showChanges: () => {
+      setRightRailOpenState(true);
+      SigoFiles.setRailTab("changes");
+    },
+    changes: () => {
+      const rail = props.filesRail?.();
+      if (!rail || rail.changesFileCount === 0) return null;
+      if (rail.spaceId !== props.sidebarSpaces?.().activeSpaceId) return null;
+      return { added: rail.changesAdded, removed: rail.changesRemoved };
+    },
+  };
 
   const resolvedMainStageSlots = resolveMainStageSlots({
     customSlots: props.slots?.mainStage,
@@ -345,15 +332,24 @@ export function DesktopShell(props: DesktopShellProps) {
     webSurface: props.webSurface,
     emptyWorkKind,
     corePhase,
-    onNewTerminal: handleOpenNewTerminal,
+    sidebarSpaces: props.sidebarSpaces,
+    files: props.filesRail || props.slots?.rightRail ? paneFiles : undefined,
+    home: () => (
+      <HomePage
+        store={homeStore}
+        draft={homeDraft}
+        spaces={() => props.sidebarSpaces?.()}
+        bots={() => props.sidebarBots?.()}
+        actions={homeActions}
+        covered={homeCovered}
+      />
+    ),
     onOpenSettings: openSettings,
   });
 
   const resolvedRightRailSlot = resolveRightRailSlot({
     customSlot: props.slots?.rightRail,
     filesRail: props.filesRail,
-    width: rightRailWidth,
-    onWidthChange: (nextWidth) => rightRailWidth.set(nextWidth),
   });
 
   return (
@@ -369,18 +365,38 @@ export function DesktopShell(props: DesktopShellProps) {
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
-            slots={resolvedSidebarSlots}
             onDismissOverlay={() => sidebarManualOverlayOpen.set(false)}
-          />
+          >
+            {(ctx) =>
+              props.slots?.sidebar ? (
+                props.slots.sidebar(ctx)
+              ) : props.sidebarSpaces ? (
+                <DeskSidebar
+                  spaces={props.sidebarSpaces}
+                  stageMode={activeStageMode}
+                  computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
+                  onOpenNewTerminal={handleOpenNewTerminal}
+                  deviceApprovals={homeStore.deviceCount}
+                  {...(props.sidebarInbox ? { inbox: () => homeStore.inbox() } : {})}
+                  {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
+                  {...(props.computers ? { computers: props.computers } : {})}
+                  {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+                  {...(props.layout ? { layout: props.layout } : {})}
+                  {...(props.account ? { account: props.account } : {})}
+                  {...(props.scratch ? { scratch: props.scratch } : {})}
+                />
+              ) : null
+            }
+          </DeskSidebarDrawer>
 
           <DeskMainStage
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
             webPeekActive={webPeekActive}
-            hiddenWorkbenchRailWidth={() =>
-              webSurfaceActive() || recovering() ? narrowLayout().rightRailInlineWidth : 0
-            }
+            hiddenWorkbenchRailWidth={() => (paneArea() ? 0 : narrowLayout().rightRailInlineWidth)}
+            leftInset={() => (sidebarMode() === "inline" ? 0 : CARD_GAP)}
+            leadInset={leadInset}
             recovery={() =>
               props.computerSnapshot ? (
                 <StartupRecoveryView
@@ -390,18 +406,15 @@ export function DesktopShell(props: DesktopShellProps) {
                 />
               ) : null
             }
-            webHeaderInset={() => (sidebarMode() === "inline" ? 0 : fullScreen() ? 52 : 120)}
           />
 
           <DeskRightRailHost
             mode={rightRailMode}
-            inlineWidth={() => narrowLayout().rightRailInlineWidth}
-            overlayWidth={() => narrowLayout().rightRailOverlayWidth}
             onClose={() => setRightRailOpenState(false)}
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
         </View>
-        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
+        <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
 
         <DeskOverlayRoot
           overlays={props.slots?.overlays}

@@ -1,11 +1,11 @@
 import type {
   ComputerSnapshot,
+  InboxEntrySliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
-  TabBarSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -184,7 +184,6 @@ export function makeFixtureWindowChrome(theme: "dark" | "light" = "dark"): Windo
     viewerPresence: "",
     reducedMotion: true,
     signedIn: false,
-    computerFilter: "this",
     themePreference: theme === "light" ? "light" : "dark",
     theme,
     density: "comfortable",
@@ -193,7 +192,6 @@ export function makeFixtureWindowChrome(theme: "dark" | "light" = "dark"): Windo
 
 export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   return {
-    filter: "this",
     signedIn: false,
     activeEnvironmentId: "local",
     activeSpaceId: "space-1",
@@ -224,6 +222,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             linked: false,
             highestAgentState: "In progress",
             tabCount: 1,
+            terminals: [],
             active: true,
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
@@ -249,29 +248,54 @@ export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
   };
 }
 
-export function makeFixtureTabBar(): TabBarSliceVm {
+export function makeFixtureInboxEntry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
   return {
     environmentId: "local",
-    spaceId: "space-1",
+    computerName: "MacBook Pro",
+    computerOffline: false,
     spaceName: "sigo",
-    activeTabId: "tab-1",
-    viewerPresence: "",
-    directoryFreshness: "fresh",
-    tabs: [
-      {
-        id: "tab-1",
-        title: "claude",
-        explicitName: null,
-        paneCount: 1,
-        active: true,
-        zoomed: false,
-        available: true,
-        programKey: "claude",
-        programName: "Claude Code",
-        isAgent: true,
-        agentState: "In progress",
-      },
-    ],
+    coreId: "core",
+    terminalId: "t1",
+    group: "Needs you",
+    state: "Needs you",
+    title: "Fix the login test",
+    agent: "claude",
+    kind: "",
+    message: null,
+    progress: null,
+    cwd: "",
+    parentCoreId: null,
+    parentTerminalId: null,
+    depth: 0,
+    unread: true,
+    muted: false,
+    snoozed: false,
+    pinned: false,
+    since: 0,
+    turn: 1,
+    request: null,
+    permission: null,
+    ...over,
+  };
+}
+
+/** An agent that waits for one of `options`, numbered from 1. */
+export function makeFixtureQuestion(
+  question: string,
+  options: readonly string[],
+  over: Partial<InboxEntrySliceVm>,
+): InboxEntrySliceVm {
+  const base = makeFixtureInboxEntry(over);
+  const { environmentId, coreId, terminalId } = base;
+  return {
+    ...base,
+    request: { environmentId, coreId, terminalId, createdAt: 1, turn: 1, blockedAt: 2 },
+    permission: {
+      question,
+      command: null,
+      options: options.map((text, index) => ({ key: String(index + 1), text })),
+      escape: null,
+    },
   };
 }
 

@@ -42,8 +42,8 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=none, plan=done | desktop | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | partial | 0 |
 | status=open, activity=agents, plan=done | desktop | partial | 0 |
-| next=none / next / home | desktop | not-started | 0 |
-| requestMode=question | desktop | not-started | 0 |
+| next=none / next / home | desktop | partial | 0 |
+| requestMode=question | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 

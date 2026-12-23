@@ -18,7 +18,7 @@ Centered 560px native NSH modal `Dialog` for creating a terminal in a chosen Com
 ## Variants
 
 - Program presets: `claude`, `codex`, `opencode`, `shell` (with `Last used` and `Not installed` subtitles).
-- Placement modes: `New tab` (`createTab`), `Split right` (`createSplit` right), `Split below` (`createSplit` down).
+- Placement modes: `On its own` (`createTab`), `Split right` (`createSplit` right), `Split below` (`createSplit` down).
 
 ## States
 
@@ -32,7 +32,7 @@ Centered 560px native NSH modal `Dialog` for creating a terminal in a chosen Com
 
 ## Tokens
 
-- `surface-card`, `fill-scrim`, `fill-regular`, `fill-hover`, `fill-selected`, `fill-segment`, `fill-segment-on`, `accent`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `fg-on-accent`, `line-hair`, `danger`, `radius-panel`, `radius-card`, `radius-capsule`, `radius-row`, `radius-inner`, `text-title`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
+- `surface-card`, `fill-scrim`, `fill-regular`, `fill-hover`, `fill-selected`, `fill-segment`, `fill-segment-on`, `fill-primary`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `fg-on-accent`, `line-hair`, `danger`, `radius-panel`, `radius-card`, `radius-capsule`, `radius-row`, `radius-inner`, `text-title`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
 
 ## Accessibility
 

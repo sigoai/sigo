@@ -13,8 +13,7 @@ use sigo_environment_client::{
     ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
 };
 use sigo_layout_client::{
-    LayoutSceneView, PaneContent, PaneNode, SpaceModel, TabLabelTerminalInfo, TabModel,
-    TabTerminalProgramInfo, group_spaces_by_worktree, tab_display_title,
+    LayoutSceneView, PaneContent, PaneNode, SpaceModel, group_spaces_by_worktree,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use tokio_util::sync::CancellationToken;
@@ -31,8 +30,8 @@ use crate::slices::{
     PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
     PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
     RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
-    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarWorkspaceItemSlice,
-    TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
+    SidebarWorkspaceItemSlice, ThemePreference, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -405,7 +404,6 @@ struct ProjectionState {
     connection_state: String,
     reduced_motion: bool,
     signed_in: bool,
-    computer_filter: String,
     theme_preference: ThemePreference,
     resolved_theme: ResolvedTheme,
     density: Density,
@@ -434,7 +432,6 @@ impl Default for ProjectionState {
             connection_state: String::from("disconnected"),
             reduced_motion: false,
             signed_in: false,
-            computer_filter: String::from("this"),
             theme_preference: ThemePreference::System,
             resolved_theme: ResolvedTheme::Dark,
             density: Density::Comfortable,
@@ -460,7 +457,6 @@ struct ProjectionInner {
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
-    tab_bar: SliceSlot<TabBarSlice>,
     pane_chromes: Mutex<BTreeMap<String, SliceSlot<PaneChromeSlice>>>,
     palette_index: SliceSlot<PaletteIndexSlice>,
 }
@@ -488,7 +484,6 @@ impl WorkbenchProjection {
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
                 sidebar_inbox: SliceSlot::new(SidebarInboxSlice::default()),
-                tab_bar: SliceSlot::new(TabBarSlice::default()),
                 pane_chromes: Mutex::new(BTreeMap::new()),
                 palette_index: SliceSlot::new(PaletteIndexSlice::default()),
             }),
@@ -650,21 +645,6 @@ impl WorkbenchProjection {
     }
 
     #[must_use]
-    pub fn tab_bar(&self) -> TabBarSlice {
-        self.inner.tab_bar.current()
-    }
-
-    #[must_use]
-    pub fn subscribe_tab_bar(&self) -> SliceReceiver<TabBarSlice> {
-        self.inner.tab_bar.subscribe()
-    }
-
-    #[must_use]
-    pub fn tab_bar_notifications(&self) -> u64 {
-        self.inner.tab_bar.notification_count()
-    }
-
-    #[must_use]
     pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSlice {
         let mut guard = self
             .inner
@@ -772,15 +752,6 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Sets the active Computer filter (`"this"`, `"all"`, or `<environment_id>`).
-    pub fn set_computer_filter(&self, filter: impl Into<String>) {
-        {
-            let mut state = self.lock_state();
-            state.computer_filter = filter.into();
-        }
-        self.recompute_all();
-    }
-
     /// Sets the active Environment / Space / Tab / Pane focus selection.
     pub fn set_active_selection(
         &self,
@@ -857,12 +828,11 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Returns the list of online Computer `environment_id`s currently within the active filter
-    /// that should maintain an active Inbox stream subscription.
+    /// Returns the online Computer `environment_id`s that keep an Inbox stream subscription.
     #[must_use]
     pub fn inbox_subscription_targets(&self) -> Vec<String> {
         let state = self.lock_state();
-        filtered_computer_ids(&state)
+        ordered_computer_ids(&state)
             .into_iter()
             .filter(|env_id| state.computers.get(env_id).is_some_and(|c| c.meta.online))
             .collect()
@@ -1058,7 +1028,6 @@ impl WorkbenchProjection {
 
     fn recompute_all(&self) {
         let state = self.lock_state();
-        let in_scope_ids = filtered_computer_ids(&state);
 
         // 1. Build per-computer Space display names, terminal -> space maps, and SidebarSpacesSlice.
         let mut space_names_by_env: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
@@ -1069,7 +1038,6 @@ impl WorkbenchProjection {
         let mut palette_spaces: Vec<PaletteSpaceItem> = Vec::new();
         let mut palette_terminals: Vec<PaletteTerminalItem> = Vec::new();
 
-        // Palette always indexes all known computers; SidebarSpaces respects `computer_filter`.
         let ordered_all_ids = ordered_computer_ids(&state);
         for env_id in &ordered_all_ids {
             let Some(record) = state.computers.get(env_id) else {
@@ -1148,36 +1116,33 @@ impl WorkbenchProjection {
                 }
             }
 
-            if in_scope_ids.contains(env_id) {
-                let remote_machines = project_remote_machines(record);
-                computer_groups.push(ComputerGroupSlice {
-                    environment_id: record.meta.environment_id.clone(),
-                    name: record.meta.name.clone(),
-                    is_self: record.meta.is_self,
-                    status: record.meta.status.clone(),
-                    online: record.meta.online,
-                    service_online: record.meta.service_online,
-                    last_seen_at_ms: record.meta.last_seen_at_ms,
-                    latency_ms: record.meta.latency_ms,
-                    status_message: record.meta.status_message.clone(),
-                    can_create: record.meta.can_create,
-                    can_remove: record.meta.can_remove,
-                    freshness: record.freshness.label().to_owned(),
-                    spaces: grouped.spaces,
-                    remote_machines,
-                });
-            }
+            let remote_machines = project_remote_machines(record);
+            computer_groups.push(ComputerGroupSlice {
+                environment_id: record.meta.environment_id.clone(),
+                name: record.meta.name.clone(),
+                is_self: record.meta.is_self,
+                status: record.meta.status.clone(),
+                online: record.meta.online,
+                service_online: record.meta.service_online,
+                last_seen_at_ms: record.meta.last_seen_at_ms,
+                latency_ms: record.meta.latency_ms,
+                status_message: record.meta.status_message.clone(),
+                can_create: record.meta.can_create,
+                can_remove: record.meta.can_remove,
+                freshness: record.freshness.label().to_owned(),
+                spaces: grouped.spaces,
+                remote_machines,
+            });
         }
 
         let sidebar_spaces_slice = SidebarSpacesSlice {
-            filter: state.computer_filter.clone(),
             signed_in: state.signed_in,
             active_environment_id: state.active_environment_id.clone(),
             active_space_id: state.active_space_id.clone(),
             computers: computer_groups,
         };
 
-        // 2. Build unified SidebarInboxSlice across in-scope Computers (online + offline preserved).
+        // 2. Build the unified SidebarInboxSlice across all Computers (online + offline preserved).
         let space_name_maps: BTreeMap<String, BTreeMap<String, String>> = terminal_space_by_env
             .iter()
             .map(|(env_id, m)| {
@@ -1190,7 +1155,7 @@ impl WorkbenchProjection {
             })
             .collect();
         let empty_map = BTreeMap::new();
-        let inbox_sources: Vec<ComputerInboxSource<'_>> = in_scope_ids
+        let inbox_sources: Vec<ComputerInboxSource<'_>> = ordered_all_ids
             .iter()
             .filter_map(|env_id| {
                 let record = state.computers.get(env_id)?;
@@ -1218,7 +1183,7 @@ impl WorkbenchProjection {
 
         // Merge read-only Bot Inbox entries into the unified Inbox slice when signed in.
         if state.signed_in {
-            merge_bot_inbox_entries(&state, &in_scope_ids, &mut inbox_slice);
+            merge_bot_inbox_entries(&state, &ordered_all_ids, &mut inbox_slice);
         }
 
         // Build SidebarBotsSlice and palette Bots/Workspaces entries (independent of sigo.webview).
@@ -1242,7 +1207,7 @@ impl WorkbenchProjection {
             })
             .collect();
 
-        // 3. Build TabBarSlice, PaneChromeSlices, and WindowChromeSlice for the active Environment.
+        // 3. Build PaneChromeSlices and WindowChromeSlice for the active Environment.
         let active_record = state.computers.get(&state.active_environment_id);
         let active_computer_name = active_record
             .map(|r| r.meta.name.clone())
@@ -1255,12 +1220,8 @@ impl WorkbenchProjection {
             .cloned()
             .unwrap_or_default();
 
-        let (tab_bar_slice, pane_slices, active_viewer_presence) = project_active_tab_and_panes(
-            active_record,
-            &state,
-            &active_space_name,
-            &active_freshness,
-        );
+        let (active_tab_id, pane_slices, active_viewer_presence) =
+            project_active_tab_and_panes(active_record, &state);
 
         let window_chrome_slice = WindowChromeSlice {
             window_title: state.window_title.clone(),
@@ -1268,14 +1229,13 @@ impl WorkbenchProjection {
             active_computer_name,
             active_space_id: state.active_space_id.clone(),
             active_space_name,
-            active_tab_id: tab_bar_slice.active_tab_id.clone(),
+            active_tab_id,
             active_pane_id: state.active_pane_id.clone(),
             connection_state: state.connection_state.clone(),
             directory_freshness: active_freshness,
             viewer_presence: active_viewer_presence,
             reduced_motion: state.reduced_motion,
             signed_in: state.signed_in,
-            computer_filter: state.computer_filter.clone(),
             theme_preference: state.theme_preference,
             theme: state.resolved_theme,
             density: state.density,
@@ -1298,7 +1258,6 @@ impl WorkbenchProjection {
         self.inner.sidebar_spaces.publish(sidebar_spaces_slice);
         self.inner.sidebar_bots.publish(sidebar_bots_slice);
         self.inner.sidebar_inbox.publish(inbox_slice);
-        self.inner.tab_bar.publish(tab_bar_slice);
         self.inner.palette_index.publish(palette_slice);
 
         let mut pane_slots = self
@@ -1360,28 +1319,6 @@ fn ordered_computer_ids(state: &ProjectionState) -> Vec<String> {
     ids
 }
 
-fn filtered_computer_ids(state: &ProjectionState) -> Vec<String> {
-    let all = ordered_computer_ids(state);
-    match state.computer_filter.as_str() {
-        "all" => all,
-        "this" => {
-            let self_ids: Vec<String> = all
-                .iter()
-                .filter(|id| state.computers.get(*id).is_some_and(|r| r.meta.is_self))
-                .cloned()
-                .collect();
-            if self_ids.is_empty() && !state.active_environment_id.is_empty() {
-                all.into_iter()
-                    .filter(|id| *id == state.active_environment_id)
-                    .collect()
-            } else {
-                self_ids
-            }
-        }
-        specific => all.into_iter().filter(|id| id == specific).collect(),
-    }
-}
-
 struct ProjectedSpacesResult {
     spaces: Vec<SidebarSpaceSlice>,
     space_name_by_id: BTreeMap<String, String>,
@@ -1413,6 +1350,7 @@ fn project_computer_spaces(
         .iter()
         .map(|s| (s.id.as_str(), s))
         .collect();
+    let terminal_lookup = record.terminal_lookup();
 
     let mut space_name_by_id = BTreeMap::new();
     let mut terminal_space_by_id = BTreeMap::new();
@@ -1427,6 +1365,7 @@ fn project_computer_spaces(
             .unwrap_or_default();
 
         let mut highest_agent: Option<String> = None;
+        let mut terminals = Vec::new();
         if let Some(space) = space_model {
             for tab in &space.tabs {
                 for pane in tab.panes() {
@@ -1437,6 +1376,14 @@ fn project_computer_spaces(
                         );
                         let state_from_inbox =
                             agent_state_for_terminal(&record.inbox_entries, &layout.core_id, tid);
+                        terminals.extend(terminal_lookup.get(tid).and_then(|(core, term)| {
+                            sidebar_terminal(
+                                core,
+                                term,
+                                pane.title.as_deref(),
+                                state_from_inbox.is_some(),
+                            )
+                        }));
                         highest_agent =
                             higher_agent_state(highest_agent, state_from_inbox.as_deref());
                     }
@@ -1471,6 +1418,7 @@ fn project_computer_spaces(
                 && entry.space_id == active_space_id,
             folder,
             checkout_path,
+            terminals,
         });
     }
 
@@ -1479,6 +1427,36 @@ fn project_computer_spaces(
         space_name_by_id,
         terminal_space_by_id,
     }
+}
+
+/// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
+fn sidebar_terminal(
+    core: &ProjectedCoreDirectoryInfo,
+    term: &ProjectedTerminalInfo,
+    pane_title: Option<&str>,
+    in_inbox: bool,
+) -> Option<SidebarTerminalSlice> {
+    let program = term.program.as_ref();
+    let is_agent = in_inbox || program.is_some_and(|p| p.agent);
+    let running = term.state == "live" && program.is_some_and(|p| p.key != "shell");
+    if term.scratch.is_some() {
+        return None;
+    }
+    let title = pane_title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map_or_else(
+            || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
+            str::to_owned,
+        );
+    Some(SidebarTerminalSlice {
+        core_id: core.core_id.clone(),
+        terminal_id: term.terminal_id.clone(),
+        title,
+        program_key: program.map(|p| p.key.clone()).unwrap_or_default(),
+        is_agent,
+        resting: !(is_agent || running),
+    })
 }
 
 fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSlice> {
@@ -1549,29 +1527,16 @@ fn non_empty_title(title: &str, name: Option<&str>, fallback: &str) -> String {
     fallback.to_owned()
 }
 
+/// The active tab, every pane of the active Space, and who else watches the active tab.
 fn project_active_tab_and_panes(
     active_record: Option<&ComputerRecord>,
     state: &ProjectionState,
-    active_space_name: &str,
-    active_freshness: &str,
-) -> (TabBarSlice, BTreeMap<String, PaneChromeSlice>, String) {
+) -> (String, BTreeMap<String, PaneChromeSlice>, String) {
     let Some(record) = active_record else {
-        return (TabBarSlice::default(), BTreeMap::new(), String::new());
+        return (String::new(), BTreeMap::new(), String::new());
     };
     let Some(layout) = &record.layout else {
-        return (
-            TabBarSlice {
-                environment_id: record.meta.environment_id.clone(),
-                space_id: state.active_space_id.clone(),
-                space_name: active_space_name.to_owned(),
-                active_tab_id: state.active_tab_id.clone(),
-                viewer_presence: String::new(),
-                directory_freshness: active_freshness.to_owned(),
-                tabs: Vec::new(),
-            },
-            BTreeMap::new(),
-            String::new(),
-        );
+        return (state.active_tab_id.clone(), BTreeMap::new(), String::new());
     };
 
     let term_lookup = record.terminal_lookup();
@@ -1583,19 +1548,7 @@ fn project_active_tab_and_panes(
         .or_else(|| layout.model.spaces.first());
 
     let Some(space) = active_space else {
-        return (
-            TabBarSlice {
-                environment_id: record.meta.environment_id.clone(),
-                space_id: String::new(),
-                space_name: String::new(),
-                active_tab_id: String::new(),
-                viewer_presence: String::new(),
-                directory_freshness: active_freshness.to_owned(),
-                tabs: Vec::new(),
-            },
-            BTreeMap::new(),
-            String::new(),
-        );
+        return (String::new(), BTreeMap::new(), String::new());
     };
 
     let active_tab_id = if !state.active_tab_id.is_empty()
@@ -1606,31 +1559,12 @@ fn project_active_tab_and_panes(
         space.tabs.first().map(|t| t.id.clone()).unwrap_or_default()
     };
 
-    let mut tabs_out: Vec<TabItemSlice> = Vec::with_capacity(space.tabs.len());
     let mut pane_slices: BTreeMap<String, PaneChromeSlice> = BTreeMap::new();
     let mut viewer_presence = String::new();
 
     for tab in &space.tabs {
         let is_active_tab = tab.id == active_tab_id;
         let panes = tab.panes();
-        let tab_zoomed = is_active_tab
-            && layout
-                .zoomed_pane_id
-                .as_deref()
-                .is_some_and(|zid| panes.iter().any(|p| p.id == zid));
-
-        let tab_item = build_tab_item(
-            tab,
-            &panes,
-            is_active_tab,
-            tab_zoomed,
-            record,
-            layout,
-            &term_lookup,
-            state,
-        );
-        tabs_out.push(tab_item);
-
         let solo = panes.len() == 1;
         for pane in panes {
             let slice = build_pane_chrome(
@@ -1649,111 +1583,7 @@ fn project_active_tab_and_panes(
         }
     }
 
-    let tab_bar = TabBarSlice {
-        environment_id: record.meta.environment_id.clone(),
-        space_id: space.id.clone(),
-        space_name: active_space_name.to_owned(),
-        active_tab_id,
-        viewer_presence: viewer_presence.clone(),
-        directory_freshness: active_freshness.to_owned(),
-        tabs: tabs_out,
-    };
-
-    (tab_bar, pane_slices, viewer_presence)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
-fn build_tab_item(
-    tab: &TabModel,
-    panes: &[&PaneNode],
-    active: bool,
-    zoomed: bool,
-    record: &ComputerRecord,
-    layout: &LayoutSceneView,
-    term_lookup: &BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
-    state: &ProjectionState,
-) -> TabItemSlice {
-    let mut pane_addresses: Vec<String> = Vec::new();
-    let mut label_terminals: Vec<TabLabelTerminalInfo> = Vec::new();
-    let mut primary_program: Option<(String, String, bool)> = None;
-    let mut highest_agent_state: Option<String> = None;
-    let mut any_available = panes.is_empty();
-
-    for pane in panes {
-        match &pane.content {
-            PaneContent::Terminal { terminal_id } => {
-                pane_addresses.push(terminal_id.clone());
-                let dir_entry = term_lookup.get(terminal_id).copied();
-                if dir_entry.is_some() {
-                    any_available = true;
-                }
-                let coalesced = state.coalescer.published(&pane.id);
-                let live_title = coalesced
-                    .and_then(|c| c.title.as_deref())
-                    .or_else(|| dir_entry.map(|(_, t)| t.title.as_str()))
-                    .or(pane.title.as_deref())
-                    .unwrap_or("")
-                    .to_owned();
-                let program = dir_entry.and_then(|(_, t)| t.program.as_ref());
-                if let Some(prog) = program
-                    && (primary_program.is_none()
-                        || (prog.agent && primary_program.as_ref().is_some_and(|p| !p.2)))
-                {
-                    primary_program = Some((prog.key.clone(), prog.name.clone(), prog.agent));
-                }
-                label_terminals.push(TabLabelTerminalInfo {
-                    address: terminal_id.clone(),
-                    title: live_title,
-                    program: program.map(|p| TabTerminalProgramInfo {
-                        key: p.key.clone(),
-                        name: p.name.clone(),
-                        agent: p.agent,
-                    }),
-                });
-                let core_id =
-                    dir_entry.map_or(layout.core_id.as_str(), |(c, _)| c.core_id.as_str());
-                let inbox_state =
-                    agent_state_for_terminal(&record.inbox_entries, core_id, terminal_id);
-                highest_agent_state =
-                    higher_agent_state(highest_agent_state, inbox_state.as_deref());
-            }
-            PaneContent::File { path } => {
-                any_available = true;
-                pane_addresses.push(path.clone());
-            }
-            PaneContent::Empty => {
-                any_available = true;
-            }
-        }
-    }
-
-    let title = tab_display_title(
-        tab.name.as_deref(),
-        &pane_addresses,
-        &label_terminals,
-        zoomed,
-    );
-    let (program_key, program_name, is_agent) = match primary_program {
-        Some((k, n, a)) => (Some(k), Some(n), a),
-        None => (None, None, false),
-    };
-
-    TabItemSlice {
-        id: tab.id.clone(),
-        title,
-        explicit_name: tab.name.clone(),
-        pane_count: u32::try_from(panes.len()).unwrap_or(u32::MAX),
-        active,
-        zoomed,
-        available: any_available,
-        program_key,
-        program_name,
-        is_agent,
-        agent_state: highest_agent_state,
-    }
+    (active_tab_id, pane_slices, viewer_presence)
 }
 
 fn build_pane_chrome(
@@ -2371,5 +2201,40 @@ mod scratch_palette_projection_tests {
         let snapshot = format!("{index:?}");
         assert!(snapshot.contains("normal-term"));
         assert!(!snapshot.contains("scratch-term"));
+    }
+    #[test]
+    fn space_terminals_rest_unless_they_are_agents_or_run_something() {
+        let core = ProjectedCoreDirectoryInfo {
+            core_id: "core-1".into(),
+            name: "core-1".into(),
+            machine: None,
+            freshness: DirectoryFreshnessKind::Fresh,
+            terminals: Vec::new(),
+        };
+        let listed = |key: &str, agent: bool, state: &str, in_inbox: bool| {
+            let mut term = terminal("t1", None);
+            term.state = state.into();
+            term.program = Some(ProjectedTerminalProgramInfo {
+                key: key.into(),
+                name: key.into(),
+                agent,
+            });
+            sidebar_terminal(&core, &term, None, in_inbox).map(|row| (row.is_agent, row.resting))
+        };
+        assert_eq!(listed("shell", false, "live", false), Some((false, true)));
+        assert_eq!(
+            listed("program", false, "live", false),
+            Some((false, false))
+        );
+        assert_eq!(
+            listed("program", false, "finished", false),
+            Some((false, true))
+        );
+        assert_eq!(
+            listed("claude", true, "finished", false),
+            Some((true, false))
+        );
+        // An agent the program table does not know still has an Inbox entry.
+        assert_eq!(listed("shell", false, "live", true), Some((true, false)));
     }
 }

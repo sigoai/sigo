@@ -108,7 +108,7 @@ pub use crate::projection::{
     PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm,
     PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
     SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
-    SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm, WindowChromeSliceVm,
+    SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -568,6 +568,18 @@ impl SigoShell {
         }
     }
 
+    /// Asks for files or folders and returns their paths, empty when the person cancels.
+    pub async fn choose_paths() -> Vec<String> {
+        #[cfg(target_os = "macos")]
+        {
+            appkit::open_panel::choose_paths().await
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Vec::new()
+        }
+    }
+
     /// Reports whether the test-only automation seam feature is compiled into this binary.
     pub fn automation_enabled() -> bool {
         cfg!(feature = "automation")
@@ -706,9 +718,14 @@ async fn dispatch_desktop_layout_intent(
     web_surface: &WebSurfaceController,
     intent: LayoutShellIntent,
 ) -> Result<LayoutShellSnapshot, ShellError> {
-    use LayoutShellIntent::{ClosePane, CloseTab, FocusTerminal, OpenPeek, SelectSpace, SelectTab};
+    use LayoutShellIntent::{
+        ClosePane, CloseTab, CreateAgentTab, CreateSpace, CreateTab, EnterWorktree,
+        EnterWorktreeBranch, FocusTerminal, OpenPeek, SelectSpace, SelectTab,
+    };
 
     enum Target {
+        /// Something new, which its intent also puts in front.
+        Created,
         Space(String),
         Tab(String),
         Terminal(String),
@@ -723,6 +740,11 @@ async fn dispatch_desktop_layout_intent(
         return Ok(layout.snapshot());
     }
     let navigation = match &intent {
+        CreateSpace { .. }
+        | CreateTab { .. }
+        | CreateAgentTab { .. }
+        | EnterWorktree { .. }
+        | EnterWorktreeBranch { .. } => Some(Target::Created),
         SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
         SelectTab { tab_id, .. } => Some(Target::Tab(tab_id.clone())),
         FocusTerminal { terminal_id } => Some(Target::Terminal(terminal_id.clone())),
@@ -733,6 +755,7 @@ async fn dispatch_desktop_layout_intent(
     let updated = layout.dispatch_intent_async(intent).await?;
     if let Some((epoch, target)) = navigation {
         let selected = match target {
+            Target::Created => true,
             Target::Space(id) => !id.is_empty() && updated.active_space_id == id,
             Target::Tab(id) => !id.is_empty() && updated.active_tab_id == id,
             Target::Terminal(id) => {
@@ -780,6 +803,27 @@ impl SigoLayout {
             })
             .await??;
         Ok(updated)
+    }
+
+    /// Goes to the terminal at `position` (from 1) of the Space in front, or to its last one for
+    /// `0`. Nothing happens when there is none.
+    pub async fn focus_terminal_at(position: u32) -> Result<(), ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        let web_surface = active.web_surface.clone();
+        let Some(terminal_id) =
+            layout.space_terminal_id(usize::try_from(position).unwrap_or(usize::MAX))
+        else {
+            return Ok(());
+        };
+        active
+            .runtime
+            .run_tracked(async move {
+                let intent = LayoutShellIntent::FocusTerminal { terminal_id };
+                dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
+            })
+            .await??;
+        Ok(())
     }
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
@@ -1397,17 +1441,6 @@ impl SigoComputers {
             }
         });
         Ok(active.computers.snapshot())
-    }
-
-    /// Updates and persists the sidebar computer filter (`"this"`, `"all"`, or an environment ID).
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn set_filter(filter: String, _cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
-        let active = root()?;
-        let updated = active.computers.set_filter(&filter);
-        Ok(updated)
     }
 
     /// Retries a refused or offline remote computer (`DP-032`).
@@ -2255,24 +2288,6 @@ impl SigoInbox {
         Ok(active.inbox.snapshot())
     }
 
-    /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
-    pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
-        let active = root()?;
-        let inbox = active.inbox.clone();
-        let web = active.web_surface.clone();
-        active
-            .runtime
-            .run_tracked(async move {
-                let epoch = web.begin_workbench_navigation();
-                let result = inbox.next_needs_you_async().await?;
-                if result.jumped {
-                    web.complete_workbench_navigation(epoch);
-                }
-                Ok(result)
-            })
-            .await?
-    }
-
     /// Jumps to and focuses an Inbox entry's pane (or opens Terminal Peek if unplaced) and marks read.
     pub async fn open_entry(
         core_id: String,
@@ -2294,7 +2309,38 @@ impl SigoInbox {
             .await?
     }
 
-    /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    /// Answers the question of a Home card with the keys of an option. `"Sent"` when it was
+    /// pressed; any other status means the question is no longer there.
+    pub async fn reply(
+        core_id: String,
+        terminal_id: String,
+        created_at: f64,
+        turn: f64,
+        blocked_at: f64,
+        keys_json: String,
+    ) -> Result<String, ShellError> {
+        let keys: Vec<String> = serde_json::from_str(&keys_json)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid reply keys: {err}")))?;
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                inbox
+                    .reply_async(
+                        core_id,
+                        terminal_id,
+                        numeric::u64_from_f64(created_at),
+                        numeric::u64_from_f64(turn),
+                        numeric::u64_from_f64(blocked_at),
+                        keys,
+                    )
+                    .await
+            })
+            .await?
+    }
+
+    /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`, `unpin`).
     pub fn mark_entry(
         core_id: String,
         terminal_id: String,
@@ -2499,6 +2545,11 @@ impl SigoWebSurface {
         let active = root()?;
         let updated = active.web_surface.close_tab(&tab_id);
         Ok(updated)
+    }
+
+    /// Shows the native Home page (decision 0169).
+    pub fn show_home(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        Ok(root()?.web_surface.show_home())
     }
 
     /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
@@ -2809,22 +2860,6 @@ impl SigoProjection {
             drop(spawn(async move {
                 while rx.changed().await.is_ok() {
                     let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
-    }
-
-    /// Returns a read-only equality-checked accessor for the active Space TabBar slice.
-    pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
-        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_tab_bar();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
                     sig.set(next);
                 }
             }));

@@ -1,6 +1,8 @@
 import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
+import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
+import { registerComponentCommand } from "../../shortcuts/command-handlers.ts";
 import { ChatPane } from "../ChatPane.tsx";
 import type { ChatRowVm, ConversationSnapshotVm } from "../types.ts";
 
@@ -34,7 +36,10 @@ export const FIXTURE_SIZE = { width: 640, height: 620 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { requestMode: "options", status: "open", activity: "none", plan: "none" },
+  { requestMode: "question", status: "open", activity: "none", plan: "none" },
   { requestMode: "terminal", status: "open", activity: "none", plan: "none" },
+  { status: "open", next: "next" },
+  { status: "open", next: "home" },
   { status: "loading" },
   { status: "notStarted" },
   { status: "unavailable" },
@@ -59,6 +64,8 @@ interface ThreadState {
   readonly requestMode: string;
   readonly activity: string;
   readonly plan: string;
+  /** What waits after an answer: `none` was given yet, `next` somebody, `home` nobody. */
+  readonly next: string;
   readonly loadingOlder: boolean;
   readonly jumpToLatest: boolean;
 }
@@ -72,6 +79,7 @@ async function readState(): Promise<ThreadState> {
         requestMode: "options",
         activity: "none",
         plan: "none",
+        next: "none",
         loadingOlder: false,
         jumpToLatest: false,
       };
@@ -82,6 +90,7 @@ async function readState(): Promise<ThreadState> {
       requestMode: typeof p.requestMode === "string" ? p.requestMode : "options",
       activity: typeof p.activity === "string" ? p.activity : "none",
       plan: typeof p.plan === "string" ? p.plan : "none",
+      next: typeof p.next === "string" ? p.next : "none",
       loadingOlder: p.loadingOlder === true || p.loadingOlder === "true",
       jumpToLatest: p.jumpToLatest === true || p.jumpToLatest === "true",
     };
@@ -92,6 +101,7 @@ async function readState(): Promise<ThreadState> {
       requestMode: "options",
       activity: "none",
       plan: "none",
+      next: "none",
       loadingOlder: false,
       jumpToLatest: false,
     };
@@ -153,7 +163,11 @@ const snapshot: ConversationSnapshotVm = {
         ]
       : [],
   activePermission:
-    isOpen && st.plan !== "open" && st.plan !== "done" && st.activity === "none"
+    isOpen &&
+    st.plan !== "open" &&
+    st.plan !== "done" &&
+    st.activity === "none" &&
+    st.next === "none"
       ? {
           entryId: "req-1",
           source: "inbox",
@@ -165,15 +179,26 @@ const snapshot: ConversationSnapshotVm = {
           options:
             st.requestMode === "terminal"
               ? []
-              : [
-                  { label: "Mark as unverified, advance to done", description: null, keys: ["1"] },
-                  {
-                    label: "Wait for me to finish testing on Android",
-                    description: null,
-                    keys: ["2"],
-                  },
-                  { label: "Other reply...", description: null, keys: ["3"] },
-                ],
+              : st.requestMode === "question"
+                ? [
+                    {
+                      label: "Mark as unverified, advance to done",
+                      description:
+                        "Android checks stay open as unverified items; the ticket moves to done now.",
+                      keys: ["1"],
+                    },
+                    {
+                      label: "Wait for Android testing",
+                      description:
+                        "Keep the ticket in review until observing, take control and input are tested on a device.",
+                      keys: ["2"],
+                    },
+                  ]
+                : [
+                    { label: "1. Mark as unverified", description: null, keys: ["1"] },
+                    { label: "2. Wait for Android", description: null, keys: ["2"] },
+                    { label: "3. Other reply...", description: null, keys: ["3"] },
+                  ],
           escapeKey: null,
           multiple: st.requestMode === "terminal",
           settled: false,
@@ -317,7 +342,7 @@ const snapshot: ConversationSnapshotVm = {
     normalizedStatus === "error"
       ? "ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'"
       : null,
-  streaming: isSent || st.activity !== "none",
+  streaming: isSent || st.activity !== "none" || st.next !== "none",
   hasOlder: st.loadingOlder,
   loadingOlder: st.loadingOlder,
   reopenCount: 0,
@@ -333,6 +358,28 @@ const snapshot: ConversationSnapshotVm = {
 
 const snapSignal = signal<ConversationSnapshotVm>(snapshot);
 
+const waiting =
+  st.next === "next"
+    ? {
+        ...makeFixtureSidebarInbox(),
+        entries: [
+          makeFixtureInboxEntry({
+            terminalId: "t2",
+            title: "Computer slowdown check",
+            state: "Needs you",
+            group: "Needs you",
+          }),
+        ],
+      }
+    : undefined;
+
+/** Keeps what the pane sends, for the tests. */
+const log = (line: string) => void Storage.setItem("chat_log", line);
+registerComponentCommand("next-attention", () => {
+  log("next");
+  return true;
+});
+
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} title="ChatThread" defaultSize={FIXTURE_SIZE}>
     <View class="flex-1 bg-surface-pane">
@@ -344,6 +391,9 @@ mount(() => (
         fontSizePx={() => 15}
         onSwitchToTerminal={() => {}}
         fixtureSnapshot={snapSignal}
+        fixtureInbox={() => waiting}
+        fixtureSend={log}
+        initialAnswered={st.next !== "none"}
         initialJumpToLatest={st.jumpToLatest}
         initialLiveExpanded={st.activity === "agents"}
       />

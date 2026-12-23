@@ -14,7 +14,8 @@ import type { EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
 /**
  * Component-state matrix fixture for `DeskStateEmptyWork` (`docs/design/DeskStateEmptyWork.dc.html`).
  *
- * Renders the real persistent `DesktopShell` with `DeskStateEmptyWorkView` in the Main Stage.
+ * Renders the real persistent `DesktopShell` with `DeskStateEmptyWorkView` in the Main Stage, or
+ * Home when only the terminals are missing.
  * Captured via `nsh test --target macos` using `app.window("fixture").screenshot()` (see
  * `apps/desktop/scripts/capture-fixtures.mjs`).
  */
@@ -28,7 +29,7 @@ export const FIXTURE_STATES = [
   { kind: "noCore" },
 ] as const;
 
-async function readFixtureKind(): Promise<EmptyWorkKind> {
+async function readFixtureKind(): Promise<EmptyWorkKind | "noTerminals"> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
     if (!raw) return "noTerminals";
@@ -81,14 +82,12 @@ const windowChrome = signal<WindowChromeSliceVm>({
   viewerPresence: "",
   reducedMotion: true,
   signedIn: false,
-  computerFilter: "this",
   themePreference: "system",
   theme: "dark",
   density: "comfortable",
 });
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
-  filter: "this",
   signedIn: false,
   activeEnvironmentId: "local",
   activeSpaceId: "",
@@ -163,7 +162,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: 1440, height: 900 }}
   >
     {() => (

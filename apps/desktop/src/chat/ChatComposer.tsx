@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 
 import { Button, Icon, Popover } from "../ui/index.ts";
 import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
+import { ChatNextStep } from "./ChatNextStep.tsx";
 import { ChatRequestCard } from "./ChatRequestCard.tsx";
 import { ChatBackgroundStrip, ChatTaskBoard } from "./ChatTurnBlocks.tsx";
 import {
@@ -11,6 +12,7 @@ import {
   detectCompletionTrigger,
   filterCompletions,
 } from "./formatters.ts";
+import type { NextStep } from "./next-step.ts";
 import type {
   AgentConfigOptionVm,
   BackgroundWorkVm,
@@ -41,8 +43,15 @@ export interface ChatComposerProps {
   readonly fileCandidates?: Accessor<readonly string[]>;
   readonly attachments?: Accessor<readonly ComposerAttachmentVm[]>;
   readonly detailMode: Accessor<ChatDetailMode>;
+  /** What the row right above the message field offers (decision 0169). */
+  readonly nextStep: Accessor<NextStep>;
+  readonly nextName: Accessor<string>;
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (replaceDraft: boolean) => void;
+  /** Sends these words and leaves the draft alone. */
+  readonly onSay: (words: string) => void;
+  readonly onNext: () => void;
+  readonly onHome: () => void;
   readonly onDismissDraftConflict: () => void;
   readonly onStop: () => void;
   readonly onAnswerPermission: (entryId: string, keys: readonly string[], label: string) => void;
@@ -114,6 +123,22 @@ export function ChatComposer(props: ChatComposerProps) {
 
   const uploadingCount = computed(
     () => (props.attachments?.() ?? []).filter((a) => a.uploading).length,
+  );
+
+  const requestInBox = computed(
+    () =>
+      props.nextStep() !== "ask" &&
+      (props.activePermission() !== null || (props.activeApproval?.() ?? null) !== null),
+  );
+  const request = () => (
+    <ChatRequestCard
+      permission={props.activePermission}
+      {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
+      answering={props.answering}
+      onAnswer={props.onAnswerPermission}
+      {...(props.onDecideApproval !== undefined && { onDecideApproval: props.onDecideApproval })}
+      onOpenTerminal={props.onOpenTerminal}
+    />
   );
 
   return (
@@ -198,6 +223,16 @@ export function ChatComposer(props: ChatComposerProps) {
         );
       }}
 
+      <ChatNextStep
+        step={props.nextStep}
+        request={request}
+        nextName={props.nextName}
+        disabled={props.sending}
+        onSay={props.onSay}
+        onNext={props.onNext}
+        onHome={props.onHome}
+      />
+
       <ChatCompletionMenu
         trigger={activeTrigger}
         items={completions}
@@ -214,16 +249,7 @@ export function ChatComposer(props: ChatComposerProps) {
               : "rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line p-2 gap-2"
           }
         >
-          <ChatRequestCard
-            permission={props.activePermission}
-            {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
-            answering={props.answering}
-            onAnswer={props.onAnswerPermission}
-            {...(props.onDecideApproval !== undefined && {
-              onDecideApproval: props.onDecideApproval,
-            })}
-            onOpenTerminal={props.onOpenTerminal}
-          />
+          {() => (requestInBox() ? request() : null)}
 
           {() => {
             const attached = props.attachments?.() ?? [];

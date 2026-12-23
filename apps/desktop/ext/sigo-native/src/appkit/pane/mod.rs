@@ -42,10 +42,10 @@ use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::{
-    LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
+    GridPadding, LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
 };
 pub(crate) use crate::appkit::pane::submitter::GpuContext;
-use crate::numeric::saturating_u32;
+use crate::numeric::{narrow_f32, saturating_u16};
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
 pub(crate) const NAME: &str = "sigo.pane";
@@ -316,9 +316,15 @@ impl NativeComponent for PaneComponent {
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
             "padding" => {
-                let points = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
-                self.shared
-                    .set_padding(saturating_u32(points.min(f64::from(u16::MAX))));
+                let points = |side: &str| {
+                    let side = value.and_then(|padding| padding.get(side));
+                    saturating_u16(narrow_f32(side.and_then(JsonValue::as_f64).unwrap_or(0.0)))
+                };
+                self.shared.set_padding(GridPadding {
+                    x: points("x"),
+                    top: points("top"),
+                    bottom: points("bottom"),
+                });
             }
             "paneId" => {
                 if let Some(id) = value.and_then(JsonValue::as_str) {

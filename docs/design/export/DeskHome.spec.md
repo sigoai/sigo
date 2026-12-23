@@ -22,8 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
-| state=result / update / calm / agents / target / offline / firstUse | desktop | not-started | 0 |
+| state=needsYou / longOptions / guardrail / answered / terminalOnly / notSent | desktop | partial | 1 |
+| state=result / calm / agents / target / offline / firstUse | desktop | partial | 2 |
+| state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/DeskHome/`, 2×, not committed):
 
@@ -41,20 +42,8 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=terminalOnly | light | `DeskHome/state-terminalOnly.light.png` |
 | state=notSent | dark | `DeskHome/state-notSent.dark.png` |
 | state=notSent | light | `DeskHome/state-notSent.light.png` |
-| state=invitation | dark | `DeskHome/state-invitation.dark.png` |
-| state=invitation | light | `DeskHome/state-invitation.light.png` |
-| state=overQuota | dark | `DeskHome/state-overQuota.dark.png` |
-| state=overQuota | light | `DeskHome/state-overQuota.light.png` |
-| state=accessRequest | dark | `DeskHome/state-accessRequest.dark.png` |
-| state=accessRequest | light | `DeskHome/state-accessRequest.light.png` |
-| state=transfer | dark | `DeskHome/state-transfer.dark.png` |
-| state=transfer | light | `DeskHome/state-transfer.light.png` |
-| state=explainerRequest | dark | `DeskHome/state-explainerRequest.dark.png` |
-| state=explainerRequest | light | `DeskHome/state-explainerRequest.light.png` |
 | state=result | dark | `DeskHome/state-result.dark.png` |
 | state=result | light | `DeskHome/state-result.light.png` |
-| state=update | dark | `DeskHome/state-update.dark.png` |
-| state=update | light | `DeskHome/state-update.light.png` |
 | state=calm | dark | `DeskHome/state-calm.dark.png` |
 | state=calm | light | `DeskHome/state-calm.light.png` |
 | state=agents | dark | `DeskHome/state-agents.dark.png` |
@@ -65,6 +54,18 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=offline | light | `DeskHome/state-offline.light.png` |
 | state=firstUse | dark | `DeskHome/state-firstUse.dark.png` |
 | state=firstUse | light | `DeskHome/state-firstUse.light.png` |
+| state=invitation | dark | `DeskHome/state-invitation.dark.png` |
+| state=invitation | light | `DeskHome/state-invitation.light.png` |
+| state=overQuota | dark | `DeskHome/state-overQuota.dark.png` |
+| state=overQuota | light | `DeskHome/state-overQuota.light.png` |
+| state=accessRequest | dark | `DeskHome/state-accessRequest.dark.png` |
+| state=accessRequest | light | `DeskHome/state-accessRequest.light.png` |
+| state=transfer | dark | `DeskHome/state-transfer.dark.png` |
+| state=transfer | light | `DeskHome/state-transfer.light.png` |
+| state=explainerRequest | dark | `DeskHome/state-explainerRequest.dark.png` |
+| state=explainerRequest | light | `DeskHome/state-explainerRequest.light.png` |
+| state=update | dark | `DeskHome/state-update.dark.png` |
+| state=update | light | `DeskHome/state-update.light.png` |
 
 ## Shared components
 

@@ -12,8 +12,7 @@
 use proptest::prelude::*;
 
 use crate::geometry::{
-    COMPACT_GAP_PANE_THRESHOLD, COMPACT_PANE_GAP, MIN_PANE_SIZE, STANDARD_PANE_GAP, StageRect,
-    StageSize, minimum_stage_size, solve_layout_geometry,
+    MIN_PANE_SIZE, PANE_GAP, StageRect, StageSize, minimum_stage_size, solve_layout_geometry,
 };
 use crate::model::{PaneContent, PaneNode, SplitAxis, SplitNode};
 
@@ -118,12 +117,7 @@ proptest! {
         let solved = solve_layout_geometry(&root, stage, None);
 
         // 1. Canonical gap rule.
-        let expected_gap = if next_pane > COMPACT_GAP_PANE_THRESHOLD {
-            COMPACT_PANE_GAP
-        } else {
-            STANDARD_PANE_GAP
-        };
-        prop_assert!((solved.gap - expected_gap).abs() < EPS);
+        prop_assert!((solved.gap - PANE_GAP).abs() < EPS);
         prop_assert_eq!(solved.panes.len(), next_pane);
 
         // 2. Containment within [0, stage.width] x [0, stage.height] and non-negative dimensions.

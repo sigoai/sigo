@@ -2,6 +2,8 @@ import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { FilesRailSliceVm } from "sigo-native";
 
+import { CARD_GAP, RIGHT_RAIL_WIDTH } from "../shell/index.ts";
+import { CARD_CLASS } from "../ui/index.ts";
 import { makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
 import { FilesRail } from "./FilesRail.tsx";
 
@@ -41,24 +43,22 @@ async function readBootState(): Promise<{
 
 const boot = await readBootState();
 const railSlice = signal<FilesRailSliceVm>(makeFixtureFilesRailSlice(boot.files));
-const railWidth = signal(288);
 
 mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="DeskFiles Fixture"
     defaultSize={FIXTURE_SIZE}
-    titleBar={{ style: "hidden", height: 44 }}
+    titleBar={{ style: "hidden", height: 60 }}
   >
     <View class="flex-1 flex-row bg-surface-ground overflow-hidden">
       <View class="flex-1 bg-surface-pane m-2 rounded-(--radius-panel)" />
-      <View class="h-full shrink-0" style={{ width: railWidth() }}>
+      <View
+        class={`m-2 ml-0 shrink-0 bg-surface-pane ${CARD_CLASS}`}
+        style={{ width: RIGHT_RAIL_WIDTH - CARD_GAP }}
+      >
         <FilesRail
           slice={railSlice}
-          mode={() => "inline"}
-          width={railWidth}
-          onWidthChange={(w) => railWidth.set(w)}
-          onClose={() => undefined}
           onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
           onSelectPath={(path) => railSlice.set({ ...railSlice(), selectedPath: path })}
           onTogglePin={() => railSlice.set({ ...railSlice(), pinned: !railSlice().pinned })}

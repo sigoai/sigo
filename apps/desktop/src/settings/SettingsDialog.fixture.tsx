@@ -128,7 +128,6 @@ const accountSnap = signal<AccountSnapshot>({
 const computersSnap = signal<ComputersSnapshot>({
   signedIn: boot.signedIn,
   quota: 5,
-  filter: "all",
   activeEnvironmentId: "env-local",
   activeSpaceId: "space-sigo",
   activePaneId: "pane-1",

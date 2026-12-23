@@ -14,7 +14,6 @@ test("DeskFiles right rail toggles Files/Changes tabs, filter, and keyboard sele
 
   expect(app.shows("id:desk-files-rail")).toBe(true);
   expect(app.shows("id:files-tree-list")).toBe(true);
-  expect(app.shows("id:files-rail-resize-handle")).toBe(true);
 
   // Switch to Changes tab
   await app.press("id:files-tab-changes");

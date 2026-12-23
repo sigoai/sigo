@@ -99,7 +99,7 @@ impl Density {
     }
 }
 
-/// Window-level shell chrome slice (title, active selection, connection status, filter).
+/// Window-level shell chrome slice (title, active selection, connection status).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowChromeSlice {
@@ -115,8 +115,6 @@ pub struct WindowChromeSlice {
     pub viewer_presence: String,
     pub reduced_motion: bool,
     pub signed_in: bool,
-    /// `"this"` | `"all"` | `<environment_id>`.
-    pub computer_filter: String,
     /// Persisted appearance theme preference: `"system"` | `"light"` | `"dark"`.
     pub theme_preference: ThemePreference,
     /// Resolved shell theme: `"dark"` | `"light"`.
@@ -140,12 +138,24 @@ impl Default for WindowChromeSlice {
             viewer_presence: String::new(),
             reduced_motion: false,
             signed_in: false,
-            computer_filter: String::from("this"),
             theme_preference: ThemePreference::System,
             theme: ResolvedTheme::Dark,
             density: Density::Comfortable,
         }
     }
+}
+
+/// One agent or terminal of a Space, in layout order (Decision 0168).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarTerminalSlice {
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub program_key: String,
+    pub is_agent: bool,
+    /// A shell at its prompt, or a program that ended: the title menu lists it, the sidebar does not.
+    pub resting: bool,
 }
 
 /// One Space row inside a Computer group in the sidebar, with canonical naming and linked worktree
@@ -177,6 +187,7 @@ pub struct SidebarSpaceSlice {
     pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
+    pub terminals: Vec<SidebarTerminalSlice>,
 }
 
 /// One Remote machine (`hc machine` target) grouped under its host Computer in the sidebar.
@@ -222,27 +233,13 @@ pub struct ComputerGroupSlice {
 }
 
 /// Sidebar Spaces slice grouped by Computer and Remote machine with linked-worktree nesting.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarSpacesSlice {
-    /// `"this"` | `"all"` | `<environment_id>`.
-    pub filter: String,
     pub signed_in: bool,
     pub active_environment_id: String,
     pub active_space_id: String,
     pub computers: Vec<ComputerGroupSlice>,
-}
-
-impl Default for SidebarSpacesSlice {
-    fn default() -> Self {
-        Self {
-            filter: String::from("this"),
-            signed_in: false,
-            active_environment_id: String::new(),
-            active_space_id: String::new(),
-            computers: Vec::new(),
-        }
-    }
 }
 
 /// Active agent reply request metadata preserved on an Inbox entry.
@@ -399,42 +396,6 @@ pub struct SidebarInboxSlice {
     pub entries: Vec<InboxEntrySlice>,
     pub approvals: Vec<OperationApprovalSlice>,
     pub handoff: Option<InboxHandoffSlice>,
-}
-
-/// One Tab item in the active Space's TabBar slice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
-)]
-pub struct TabItemSlice {
-    pub id: String,
-    /// Canonical display title computed by `sigo_layout_client::tab_display_title`.
-    pub title: String,
-    pub explicit_name: Option<String>,
-    pub pane_count: u32,
-    pub active: bool,
-    pub zoomed: bool,
-    pub available: bool,
-    pub program_key: Option<String>,
-    pub program_name: Option<String>,
-    pub is_agent: bool,
-    /// Canonical agent state strictly from `InboxService`, or `None` when not in Inbox.
-    pub agent_state: Option<String>,
-}
-
-/// Active Space TabBar slice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TabBarSlice {
-    pub environment_id: String,
-    pub space_id: String,
-    pub space_name: String,
-    pub active_tab_id: String,
-    pub viewer_presence: String,
-    pub directory_freshness: String,
-    pub tabs: Vec<TabItemSlice>,
 }
 
 /// Per-pane chrome slice keyed by `pane_id`.

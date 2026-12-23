@@ -9,10 +9,10 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 ## Structure
 
-- The pane or host provides the body background. In the workbench, the title bar and Chat share the pane's focused, unfocused, or solo surface (decision 0138).
+- The pane or host provides the body background. In the workbench, the title row and Chat share the surface of the card (decisions 0138 and 0168).
 - Centered max-width 720px reading column inside a virtualized `<List>` with zero per-row local signals.
 - Body text uses `text-(--text-body-xl)` (15/24); user messages align right in `rounded-(--radius-bubble)` (`24px`) `bg-fill-regular` bubbles (queued messages at 55% opacity with `Queued` label).
-- Bottom stack shares the 720px reading column: pinned `ChatTaskBoard`, `ChatBackgroundStrip`, and floating `ChatComposer` with embedded `ChatRequestCard`.
+- Bottom stack shares the 720px reading column: pinned `ChatTaskBoard`, `ChatBackgroundStrip`, and floating `ChatComposer` with embedded `ChatRequestCard`. When something comes next, `ChatNextStep` stands above the composer (decision 0169).
 
 ## Variants
 
@@ -29,19 +29,21 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 - `plan`: none / open / folded / done
 - `next`: none / next / home
 
+A question with at most three short answers shows them as buttons with their number keys. Longer answers are rows, so no word is cut. Both are in `ChatRequestCard`.
+
 ## Props mapping
 
-| Board          | Code                                                         | Notes                                                                      |
-| -------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `requestMode`  | `ConversationSnapshotVm.activePermission` / `activeApproval` | Rendered inside `ChatComposer` via `ChatRequestCard`                       |
-| `status`       | `ConversationSnapshotVm.status`                              | Drives `ChatStatusNotice` vs virtualized `<List>`                          |
-| `loadingOlder` | `ConversationSnapshotVm.loadingOlder`                        | Renders top `<List>` status header                                         |
-| `jumpToLatest` | `awayFromBottom` / `initialJumpToLatest`                     | Centered floating capsule pill over list bottom                            |
-| `activity`     | `ConversationSnapshotVm.liveActivity` / `backgroundItems`    | Drives `ChatLiveActivityRow` and `ChatBackgroundStrip`                     |
-| `plan`         | `ConversationSnapshotVm.activePlan`                          | Drives `ChatTaskBoard` (auto-folds on open request)                        |
-| `onTerminal`   | `ChatPaneProps.onSwitchToTerminal`                           | Visibility-only switch back to `sigo.pane`                                 |
-| `bare`         | Embedded inside `TerminalPaneView`                           | Native pane surface provides the card frame                                |
-| `next`         | None yet (Decision 0169)                                     | What comes next, above the message field: `Next: <name>` or `Back to Home` |
+| Board          | Code                                                         | Notes                                                                                                   |
+| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `ConversationSnapshotVm.activePermission` / `activeApproval` | Rendered inside `ChatComposer` via `ChatRequestCard`                                                    |
+| `status`       | `ConversationSnapshotVm.status`                              | Drives `ChatStatusNotice` vs virtualized `<List>`                                                       |
+| `loadingOlder` | `ConversationSnapshotVm.loadingOlder`                        | Renders top `<List>` status header                                                                      |
+| `jumpToLatest` | `awayFromBottom` / `initialJumpToLatest`                     | Centered floating capsule pill over list bottom                                                         |
+| `activity`     | `ConversationSnapshotVm.liveActivity` / `backgroundItems`    | Drives `ChatLiveActivityRow` and `ChatBackgroundStrip`                                                  |
+| `plan`         | `ConversationSnapshotVm.activePlan`                          | Drives `ChatTaskBoard` (auto-folds on open request)                                                     |
+| `onTerminal`   | `ChatPaneProps.onSwitchToTerminal`                           | Visibility-only switch back to `sigo.pane`                                                              |
+| `bare`         | Embedded inside `PaneChrome`                                 | Native pane surface provides the card frame                                                             |
+| `next`         | `resolveNextStep` and `ChatNextStep`                         | Above the message field: two things to say about a finished turn, else `Next: <name>` or `Back to Home` |
 
 ## Tokens
 
@@ -55,6 +57,7 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 - All status views (`loading`, `notStarted`, `unavailable`, `error`) expose `role="status"` and descriptive `accessibilityLabel`.
 - Every interactive control carries `role="button"` and `accessibilityLabel`.
+- Number keys answer the question or the finished turn while no field has the keyboard and the message is empty, from 600 ms after it came up. A held key counts once (decision 0173). `⇧⌘J` opens the next one that waits.
 - `Ctrl+O` toggles Normal/Detailed mode with `when: "always"` while the Chat pane is active.
 
 ## Do not
