@@ -16,34 +16,18 @@ body{margin:0}
 </style>
 </helmet>
 <div style="width: 100%; height: 900px">
-  <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" dim-main="{{dimPanes}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskShell" theme="{{theme}}" dim-main="{{dimPanes}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"phase":{"editor":"enum","options":["connected","grace","reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"phase":{"editor":"enum","options":["reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const platform = this.props.platform ?? 'desktop';
+    // The terminals of this computer stopped answering. The first second shows nothing. reconnecting = Sigo tries by itself; warning = it did not work for 10 seconds.
+    // Reconnect also starts again what runs the terminals, if that has stopped, and never ends an agent that is still running. Nothing else is asked: details are in Settings
     const phase = this.props.phase ?? 'reconnecting';
-    const dimPanes = phase === 'reconnecting' || phase === 'warning';
-    let notice = null;
-    if (phase === 'reconnecting') notice = { title: 'Reconnecting…', neutral: true };
-    if (phase === 'warning') {
-      notice = platform === 'desktop' ? {
-        title: "Can't reach local core",
-        detail: '~/.local/state/herdr/core.sock is not responding',
-        countdown: 'Retried 3 times, next in 8 s',
-        note: 'Below is the view from before the disconnect; input is disabled.',
-        primary: 'Retry',
-        secondary: 'Use another socket',
-        hint: [['Terminals run inside the core. If the core process itself has stopped, first check in a terminal with '], ['hc ls', 'code'], [' whether the terminal is still running.']],
-        link: 'View connection log'
-      } : {
-        title: 'Could not reconnect',
-        detail: 'Sigo will keep trying to reach this computer.',
-        primary: 'Retry'
-      };
-    }
-    return { theme: this.props.theme ?? 'dark', platform, dimPanes, notice };
+    const notice = phase === 'reconnecting' ? { title: 'Reconnecting to your terminals…', neutral: true }
+      : { title: 'Your terminals do not answer', detail: 'Your agents may still be running. What you see is from a minute ago.', primary: 'Reconnect' };
+    return { theme: this.props.theme ?? 'dark', dimPanes: true, notice };
   }
 }
 </script>

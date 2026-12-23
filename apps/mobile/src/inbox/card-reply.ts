@@ -13,6 +13,7 @@ import {
   type EnvironmentConnection,
 } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
+import { staleCopy } from "./quick-reply-view.ts";
 
 /**
  * Outcome of an inline card reply: sent, stale (not sent), verification failed (not sent), access revoked (definitely not sent),
@@ -26,6 +27,22 @@ export type CardReplyOutcome =
   | { kind: "forbidden" }
   | { kind: "refused" }
   | { kind: "unconfirmed" };
+
+/** What an outcome that did not reach the terminal says, wherever the key was pressed. */
+export function cardReplyProblem(outcome: Exclude<CardReplyOutcome, { kind: "sent" }>): string {
+  switch (outcome.kind) {
+    case "stale":
+      return `${staleCopy(outcome.stale, null).title}. Reply was not sent.`;
+    case "failed":
+      return "Could not reach this computer. Nothing was sent.";
+    case "forbidden":
+      return "This device can view this terminal but not type into it.";
+    case "refused":
+      return "Not sent: access revoked. Return to Spaces and reopen this computer.";
+    case "unconfirmed":
+      return "Could not confirm delivery. Open the terminal to check before retrying.";
+  }
+}
 
 /** 403 `control_denied`: the device may view this terminal but not send input to it (definitely not sent). */
 function isForbidden(error: unknown): boolean {

@@ -57,22 +57,22 @@ export function createKeyQueue(ctx: {
 
   function queueReconnectInput(bytes: readonly number[]) {
     if (!inputBlocked) return false;
-    const retained = resumeState.current;
     if (
-      retained?.href === link.href &&
-      retained.cursor &&
-      active &&
-      visible &&
-      !identityMismatch &&
-      !readingText &&
-      AppState.currentState === "active"
-    ) {
-      if (retained.uncertain)
-        setOperationError(
-          "Key input may not have been delivered. Check the terminal before trying again.",
-        );
-      else retained.queue.push(Uint8Array.from(bytes));
-    }
+      !active ||
+      !visible ||
+      identityMismatch ||
+      readingText ||
+      AppState.currentState !== "active"
+    )
+      return true;
+    const retained = resumeState.current;
+    if (retained?.href !== link.href || !retained.cursor)
+      setOperationError("Still connecting to the terminal. That key was not sent.");
+    else if (retained.uncertain)
+      setOperationError(
+        "Key input may not have been delivered. Check the terminal before trying again.",
+      );
+    else retained.queue.push(Uint8Array.from(bytes));
     return true;
   }
 

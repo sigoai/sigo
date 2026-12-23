@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo add remote machine</title>
+<title>Desktop · Add a server</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -12,282 +12,125 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-@keyframes ping { 0% { transform: scale(1); opacity: .85; } 45% { opacity: .45; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
 body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+/* The one dialog (rules D1 to D8) */
+.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.input{height:36px;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;outline:0;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);text-align:left}
+.input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.input::placeholder{color:var(--fg-subtle);opacity:1}
+.hint,.error{margin:0;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.error{color:var(--danger)}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.row{width:100%;height:36px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 12px;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg);text-align:left}
+.row:hover{background:var(--fill-hover)}
+.row.on{background:var(--fill-selected)}
+.step{display:flex;gap:12px;min-height:32px}
+.step .mark{width:16px;height:20px;flex:none;display:grid;place-items:center;color:var(--fg-subtle)}
+.step .now{font-weight:500;color:var(--fg)}
+.step .past{color:var(--fg-muted)}
+.step .next{color:var(--fg-subtle)}
 </style>
 </helmet>
-<!--
-  Entry: desktop sidebar Spaces section, next to the + on this computer's group header ("Add remote machine…", or in the group header menu).
-  Only the local owner sees it in the local workbench; trusted devices and phones do not. DeskShell does not draw this entry; only the dialog itself is drawn here.
-  Capability comes from herdr-core's `hc machine add [TARGET] [--name] [--install]`; the `--via` custom command is not exposed in the UI.
-  Background: DeskShell's machine list is hardcoded in the component (MacBook Pro, vps-tokyo) and machines cannot be injected or removed,
-  so the sidebar in the first five states already shows vps-tokyo. This is a component limit, not a sign it existed before adding.
-  At step=done the dialog closes and the scrim is removed; the online vps-tokyo group in the sidebar shows the machine as newly added,
-  and a confirmation card "Added vps-tokyo" sits where the dialog was.
--->
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+<!-- Computers, +, A server. A server is another machine reached with the person's own SSH keys; it needs no Sigo account of its own.
+     Choosing it is the only decision: Sigo connects, installs itself and starts, and stops only where a person is needed.
+     DeskShell always lists vps-tokyo, so the sidebar behind the dialog shows it before it is added; in the product it appears with state done -->
+<div class="{{themeClass}} page">
+  <div aria-hidden="{{hidden}}" class="behind">
+    <dc-import name="DeskShell" theme="{{theme}}" inbox="{{inbox}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
   </div>
-
-  <sc-if value="{{showDialog}}" hint-placeholder-val="{{ true }}">
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <section role="dialog" aria-modal="true" aria-labelledby="add-machine-title" style="position: absolute; left: 50%; top: 140px; width: min(560px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
-    <header style="display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 4px 22px">
-      <h2 id="add-machine-title" style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Add remote machine</h2>
-      <button type="button" aria-label="Close" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle); display: grid; place-items: center">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-      </button>
-    </header>
-
-    <!-- Pick / manual entry: form -->
-    <sc-if value="{{isForm}}" hint-placeholder-val="{{ true }}">
-    <div style="padding: 12px 22px 20px; display: flex; flex-direction: column; gap: 18px">
-      <div style="display: flex; flex-direction: column; gap: 10px">
-        <div role="tablist" aria-label="Add method" style="height: 34px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment); box-sizing: border-box">
-          <button type="button" role="tab" id="tab-pick" aria-controls="panel-pick" aria-selected="{{tabPick.selected}}" style="{{tabPick.style}}">Choose from SSH config</button>
-          <button type="button" role="tab" id="tab-manual" aria-controls="panel-manual" aria-selected="{{tabManual.selected}}" style="{{tabManual.style}}">Manual entry</button>
-        </div>
-
-        <sc-if value="{{isPick}}" hint-placeholder-val="{{ true }}">
-        <div role="tabpanel" id="panel-pick" aria-labelledby="tab-pick" style="display: flex; flex-direction: column; gap: 6px">
-          <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); box-sizing: border-box">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-            <label for="host-search" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search hosts</label>
-            <input id="host-search" type="search" placeholder="Search hosts or addresses" aria-controls="host-list" style="flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; outline: none">
-          </div>
-          <div role="listbox" id="host-list" aria-label="Hosts in ~/.ssh/config" style="display: flex; flex-direction: column; padding: 6px; border-radius: var(--radius-card); background: var(--fill-faint)">
-            <sc-for list="{{hosts}}" as="h" hint-placeholder-count="4">
-              <div role="option" aria-selected="{{h.selected}}" style="{{h.style}}">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"></rect><rect x="2" y="9" width="12" height="4.5" rx="1.2"></rect><path d="M4.5 4.75h.01M4.5 11.25h.01" stroke-width="2" stroke-linecap="round"></path></svg>
-                <span style="flex: none; font-weight: 500">{{h.name}}</span>
-                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">{{h.detail}}</span>
-                <sc-if value="{{h.isSelected}}" hint-placeholder-val="{{ false }}">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-                </sc-if>
-              </div>
-            </sc-for>
-          </div>
-          <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Read from <code style="font-family: var(--font-mono); font-size: 11px">~/.ssh/config</code>; wildcard hosts are not listed</span>
-        </div>
-        </sc-if>
-
-        <sc-if value="{{isManual}}" hint-placeholder-val="{{ false }}">
-        <div role="tabpanel" id="panel-manual" aria-labelledby="tab-manual" style="display: flex; flex-direction: column; gap: 6px">
-          <label for="target" style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">SSH address</label>
-          <input id="target" type="text" value="deploy@203.0.113.24:2222" placeholder="user@host[:port]" aria-describedby="target-hint" spellcheck="false" autocomplete="off" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font-family: var(--font-mono); font-size: 12px; box-sizing: border-box">
-          <span id="target-hint" style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Format <code style="font-family: var(--font-mono); font-size: 11px">user@host[:port]</code>, port defaults to 22</span>
-        </div>
-        </sc-if>
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="dialog" role="dialog" aria-modal="true" aria-label="{{title}}">
+    <h2>{{title}}</h2>
+    <p class="lead">{{lead}}</p>
+    <sc-if value="{{hosts}}" hint-placeholder-val="{{ true }}">
+      <div role="radiogroup" aria-label="Servers" style="display: flex; flex-direction: column; gap: 2px; margin: 16px -8px 0">
+        <sc-for list="{{hosts}}" as="h" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{h.on}}" class="{{h.cls}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01"></path></svg><span style="font-weight: 500">{{h.name}}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle)">{{h.address}}</span><span style="font-size: 12px; color: var(--fg-subtle)">{{h.note}}</span></button></sc-for>
+        <button type="button" class="row" style="color: var(--fg-muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 5v14M5 12h14"></path></svg>Another address…</button>
       </div>
-
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <label for="machine-name" style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Name <span style="font-weight: 400; color: var(--fg-subtle)">Optional, defaults to hostname</span></label>
-        <input id="machine-name" type="text" value="{{nameValue}}" placeholder="{{namePlaceholder}}" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; box-sizing: border-box">
-      </div>
-    </div>
-
-    <footer style="display: flex; align-items: center; gap: 8px; padding: 14px 22px 18px">
-      <span style="flex: 1; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Connects with your SSH keys and config</span>
-      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Cancel</button>
-      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">Add</button>
-    </footer>
     </sc-if>
-
-    <!-- Install confirm, connecting, failed: target machine summary above -->
-    <sc-if value="{{isProgressLike}}" hint-placeholder-val="{{ false }}">
-    <div style="padding: 12px 22px 20px; display: flex; flex-direction: column; gap: 16px">
-      <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-regular)">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"></rect><rect x="2" y="9" width="12" height="4.5" rx="1.2"></rect><path d="M4.5 4.75h.01M4.5 11.25h.01" stroke-width="2" stroke-linecap="round"></path></svg>
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-          <span style="font-weight: 600">vps-tokyo</span>
-          <span style="font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--fg-subtle)">deploy@203.0.113.24 · from ~/.ssh/config</span>
-        </span>
+    <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}">
+      <div class="field">
+        <label class="label" for="address">Address</label>
+        <input class="input focus" id="address" value="{{address}}" placeholder="name@address" aria-describedby="address-note">
+        <p id="address-note" class="{{noteClass}}">{{note}}</p>
       </div>
-
-      <!-- Install confirmation needed -->
-      <sc-if value="{{isInstall}}" hint-placeholder-val="{{ false }}">
-      <div style="display: flex; gap: 12px">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 12.5v1h11v-1"></path></svg>
-        <div style="display: flex; flex-direction: column; gap: 4px">
-          <p style="margin: 0; font-weight: 600">herdr-core is not on vps-tokyo; adding it installs 0.1.x to ~/.local/bin</p>
-          <p style="margin: 0; color: var(--fg-muted)">Installs only one <code style="font-family: var(--font-mono); font-size: 12px">hc</code> executable; no sudo needed, shell config unchanged.</p>
-        </div>
-      </div>
-      </sc-if>
-
-      <!-- Connecting / failed: progress steps -->
-      <sc-if value="{{hasSteps}}" hint-placeholder-val="{{ false }}">
-      <ol aria-label="Add progress" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px">
+    </sc-if>
+    <sc-if value="{{steps}}" hint-placeholder-val="{{ false }}">
+      <ol aria-label="Progress" style="margin: 20px 0 -8px; padding: 0; list-style: none">
         <sc-for list="{{steps}}" as="s" hint-placeholder-count="4">
-          <li aria-current="{{s.current}}" style="min-height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 4px">
-            <span style="width: 16px; height: 16px; flex: none; display: grid; place-items: center">
-              <sc-if value="{{s.isDone}}" hint-placeholder-val="{{ false }}">
-                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="var(--status-done)"></circle><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--surface-card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-              </sc-if>
-              <sc-if value="{{s.isRunning}}" hint-placeholder-val="{{ false }}">
-                <span aria-hidden="true" style="position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 6px; height: 6px; margin: 4px"><span style="position: absolute; inset: 0; border-radius: var(--radius-capsule); background: var(--status-active); opacity: .85; animation: ping 1.25s cubic-bezier(0, 0, 0.2, 1) infinite"></span><span style="position: relative; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></span>
-              </sc-if>
-              <sc-if value="{{s.isFailed}}" hint-placeholder-val="{{ false }}">
-                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="var(--danger)"></circle><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" fill="none" stroke="var(--fg-on-danger)" stroke-width="1.6" stroke-linecap="round"></path></svg>
-              </sc-if>
-              <sc-if value="{{s.isPending}}" hint-placeholder-val="{{ true }}">
-                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="var(--status-idle)" stroke-width="1.6"></circle></svg>
-              </sc-if>
+          <li class="step">
+            <span class="mark"><sc-if value="{{s.done}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{s.runs}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin" style="flex: none"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if><sc-if value="{{s.failed}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M18 6 6 18M6 6l12 12"></path></svg></sc-if></span>
+            <span style="flex: 1; min-width: 0; padding-bottom: 12px"><span class="{{s.cls}}">{{s.text}}</span>
+              <sc-if value="{{s.note}}" hint-placeholder-val="{{ false }}"><span style="display: block; margin-top: 2px; color: var(--fg-muted)">{{s.note}}</span></sc-if>
+              <sc-if value="{{s.code}}" hint-placeholder-val="{{ false }}"><span style="display: block; margin-top: 6px; font-family: var(--font-mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere">{{s.code}}</span></sc-if>
             </span>
-            <span style="{{s.labelStyle}}">{{s.label}}<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">, {{s.srState}}</span></span>
-            <span style="flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{s.detail}}</span>
           </li>
         </sc-for>
       </ol>
-      </sc-if>
-
-      <!-- Failed: cause, suggested fix, equivalent command -->
-      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
-      <div role="alert" style="display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--radius-card); background: var(--fill-regular)">
-        <div style="display: flex; gap: 10px">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--danger)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M8 1.8l6.5 11.4H1.5z"></path><path d="M8 6.3v3.2M8 11.4h.01" stroke-width="1.8"></path></svg>
-          <div style="display: flex; flex-direction: column; gap: 2px">
-            <span style="font-weight: 600">{{failTitle}}</span>
-            <span style="color: var(--fg-muted)">{{failDetail}}</span>
-          </div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <span id="equiv-cmd-label" style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Run the same operation in a terminal to see full output</span>
-          <code aria-labelledby="equiv-cmd-label" style="display: block; padding: 8px 12px; border-radius: var(--radius-card); background: var(--surface-terminal); color: var(--fg-terminal); font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{failCommand}}</code>
-        </div>
-      </div>
-      </sc-if>
-    </div>
-
-    <footer style="display: flex; align-items: center; gap: 8px; padding: 14px 22px 18px">
-      <span style="flex: 1"></span>
-      <sc-if value="{{isInstall}}" hint-placeholder-val="{{ false }}">
-        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Cancel</button>
-        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">Install and add</button>
-      </sc-if>
-      <sc-if value="{{isConnecting}}" hint-placeholder-val="{{ false }}">
-        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Cancel</button>
-        <button type="button" disabled aria-disabled="true" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-disabled); font: inherit; font-weight: 600">Adding…</button>
-      </sc-if>
-      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
-        <button type="button" style="height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.6"></rect><path d="M11 5V3.6A1.6 1.6 0 0 0 9.4 2H3.6A1.6 1.6 0 0 0 2 3.6v5.8A1.6 1.6 0 0 0 3.6 11H5"></path></svg>
-          Copy command
-        </button>
-        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">Retry</button>
-      </sc-if>
-    </footer>
     </sc-if>
+    <footer class="actions">
+      <button type="button" class="btn plain">Cancel</button>
+      <sc-if value="{{second}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn">{{second}}</button></sc-if>
+      <sc-if value="{{go}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{goClass}}">{{go}}<sc-if value="{{key}}" hint-placeholder-val="{{ true }}"><span class="key" aria-hidden="true">{{key}}</span></sc-if></button></sc-if>
+    </footer>
   </section>
-  </sc-if>
-
-  <!-- Success: dialog closed, sidebar vps-tokyo group online; a confirmation card stays where the dialog was -->
-  <sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
-  <div role="status" style="position: absolute; left: 50%; top: 140px; width: min(400px, calc(100% - 32px)); transform: translateX(-50%); display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 12px 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-lift), 0 0 0 .5px var(--line-hair); box-sizing: border-box">
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="8" cy="8" r="6.5" fill="var(--status-done)"></circle><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--surface-card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-    <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
-      <span style="font-weight: 600">Added vps-tokyo</span>
-      <span style="color: var(--fg-muted)">In the Spaces sidebar, now online</span>
-    </span>
-    <button type="button" aria-label="Close notice" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-    </button>
-  </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"step":{"editor":"enum","options":["pick","manual","install","connecting","failed","done"],"default":"pick"},"failure":{"editor":"enum","options":["auth","timeout","version"],"default":"auth"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["pick","address","badAddress","connecting","trust","installing","slow","refused","unreachable","outdated","full","done"],"default":"pick"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const step = this.props.step ?? 'pick';
-    // failure applies only when step=failed
-    const failure = this.props.failure ?? 'auth';
-    const isPick = step === 'pick';
-    const isManual = step === 'manual';
-    const isFailed = step === 'failed';
-
-    const tab = (on) => ({
-      selected: on ? 'true' : 'false',
-      style: 'flex: 1; border: 0; border-radius: var(--radius-capsule); font: inherit; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);')
-    });
-    // inset grouped: 0.5px hairlines between rows; selected row gets a radius-inner light gray background (card − 6 concentric, decision 0056)
-    const host = (name, detail, on, first) => ({
-      name, detail, selected: on ? 'true' : 'false', isSelected: on,
-      style: 'height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-inner); color: var(--fg);' + (on ? ' background: var(--fill-selected);' : first ? '' : ' box-shadow: inset 0 .5px 0 var(--line-hair);')
-    });
-    // Host name + HostName / User secondary info; addresses use documentation-reserved ranges
-    const hosts = [
-      host('vps-tokyo', '203.0.113.24 · deploy', true, true),
-      host('gpu-box', '10.0.0.12 · leen', false, true),
-      host('build-runner', 'ci.example.com:2222 · runner', false),
-      host('nas-home', '192.168.1.20 · admin', false)
-    ];
-
-    // Progress steps: done / running / failed / pending
-    const stepDefs = [
-      { key: 'ssh', label: 'Connect SSH' },
-      { key: 'hc', label: 'Check hc' },
-      { key: 'install', label: 'Install' },
-      { key: 'link', label: 'Link core' }
-    ];
-    const plans = {
-      connecting: { ssh: ['done', '203.0.113.24:22'], hc: ['done', 'hc not found'], install: ['running', 'herdr-core 0.1.x → ~/.local/bin'], link: ['pending', ''] },
-      auth: { ssh: ['failed', 'Auth failed'], hc: ['pending', ''], install: ['pending', ''], link: ['pending', ''] },
-      timeout: { ssh: ['failed', 'No response for 15 s'], hc: ['pending', ''], install: ['pending', ''], link: ['pending', ''] },
-      version: { ssh: ['done', '203.0.113.24:22'], hc: ['failed', 'Remote 0.2.0, local 0.1.4'], install: ['pending', ''], link: ['pending', ''] }
-    };
-    const plan = step === 'connecting' ? plans.connecting : isFailed ? plans[failure] ?? plans.auth : null;
-    const srText = { done: 'Done', running: 'In progress', failed: 'Failed', pending: 'Not started' };
-    const steps = plan ? stepDefs.map((d) => {
-      const [state, detail] = plan[d.key];
-      return {
-        label: d.label, detail,
-        current: state === 'running' || state === 'failed' ? 'step' : 'false',
-        isDone: state === 'done', isRunning: state === 'running', isFailed: state === 'failed', isPending: state === 'pending',
-        srState: srText[state],
-        labelStyle: 'flex: none;' + (state === 'pending' ? ' color: var(--fg-subtle);' : state === 'running' || state === 'failed' ? ' font-weight: 600;' : '')
-      };
-    }) : [];
-
-    const failures = {
-      auth: {
-        title: 'SSH authentication failed',
-        detail: 'deploy@203.0.113.24 rejected the login. Check the key, or run ssh once in a terminal first.',
-        command: 'hc machine add vps-tokyo'
-      },
-      timeout: {
-        title: 'Connection timed out',
-        detail: 'Could not connect to 203.0.113.24:22 within 15 s. Check the address, port and network, or confirm the remote machine is powered on.',
-        command: 'hc machine add vps-tokyo'
-      },
-      version: {
-        title: 'Version mismatch',
-        detail: 'herdr-core on vps-tokyo is 0.2.0, newer than local 0.1.4, so the protocols do not match. Upgrade local to 0.2.x, then retry.',
-        command: 'hc machine add vps-tokyo'
-      }
-    };
-    const fail = failures[failure] ?? failures.auth;
-
+    // pick = servers this computer already knows; address = none known, or another one; the rest is one list of four steps that stops where a person is needed:
+    // trust = the first contact, to compare the code; refused, unreachable, outdated and full each have the button that fixes it; done closes the dialog
+    const state = this.props.state ?? 'pick';
+    const typing = state === 'address' || state === 'badAddress', open = state !== 'done';
+    const host = (name, address, on) => ({ name, address, note: '', on: String(!!on), cls: 'row' + (on ? ' on' : '') });
+    const names = ['Connect to the server', 'Check that you know it', 'Install Sigo there', 'Add its Spaces'];
+    const at = {
+      connecting: [0], trust: [1, 'This is the first time. Compare this code with the one your provider shows.', 'SHA256:4mQ1 vT8k Zx0p Lr7c Hn3s Yb6d'],
+      installing: [2, 'In your home folder only. No administrator password is needed.'], slow: [2, 'This takes longer than usual: 9 of 38 MB. You can keep waiting.'],
+      refused: [0, 'vps-tokyo did not accept your key for the name deploy.'], unreachable: [0, 'vps-tokyo does not answer at 203.0.113.24. It may be off, or the address is wrong.'],
+      outdated: [2, 'vps-tokyo has Sigo 0.3.0 and this computer has 0.2.0. Update this computer, and adding goes on by itself.'], full: [2, 'vps-tokyo has 12 MB left, and Sigo needs 38 MB. Make room there, then try again.']
+    }[state];
+    const failed = ['refused', 'unreachable', 'outdated', 'full'].includes(state);
+    const steps = at ? names.map((text, i) => {
+      const now = i === at[0];
+      return { text, done: i < at[0], runs: now && !failed && state !== 'trust', failed: now && failed, cls: now ? 'now' : i < at[0] ? 'past' : 'next', note: now ? at[1] ?? '' : '', code: now ? at[2] ?? '' : '' };
+    }) : null;
+    const buttons = { pick: ['Add server'], address: ['Add server'], badAddress: ['Add server'], trust: ['Trust server'], refused: ['Choose key\u2026', 'Change address'], unreachable: ['Try again', 'Change address'], outdated: ['Update Sigo'], full: ['Try again'] }[state] ?? [];
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      showDialog: step !== 'done',
-      isForm: isPick || isManual,
-      isPick, isManual,
-      tabPick: tab(isPick), tabManual: tab(isManual),
-      hosts,
-      nameValue: isManual ? 'vps-tokyo' : '',
-      namePlaceholder: isManual ? '203.0.113.24' : 'vps-tokyo',
-      isProgressLike: step === 'install' || step === 'connecting' || isFailed,
-      isInstall: step === 'install',
-      isConnecting: step === 'connecting',
-      hasSteps: steps.length > 0,
-      steps,
-      isFailed,
-      failTitle: fail.title, failDetail: fail.detail, failCommand: fail.command,
-      isDone: step === 'done'
+      // The server is not in the sidebar before it is added
+      inbox: state === 'done' ? {} : { without: ['vps-tokyo'] },
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', open, hidden: String(open), typing, steps,
+      title: steps ? 'Adding vps-tokyo' : 'Add a server',
+      lead: steps ? 'deploy@203.0.113.24' : 'Sigo uses your SSH keys and installs itself there.',
+      hosts: state === 'pick' ? [host('vps-tokyo', 'deploy@203.0.113.24', true), host('gpu-box', 'zio@10.0.0.12'), host('build-runner', 'runner@ci.example.com')] : null,
+      address: state === 'badAddress' ? 'deploy@203.0.113' : 'deploy@203.0.113.24',
+      note: state === 'badAddress' ? 'This address is not complete. It needs four numbers, or a name such as example.com.' : 'Add a colon and a number, such as :2222, if it does not use port 22.',
+      noteClass: state === 'badAddress' ? 'error' : 'hint',
+      go: buttons[0] ?? '', second: buttons[1] ?? '', key: buttons.length ? '\u2318\u23ce' : '', goClass: 'btn primary',
+      toast: open ? null : { text: 'vps-tokyo is added', detail: 'service-api and relay are in the sidebar', action: 'New agent', kbd: '\u2318N' }
     };
   }
 }

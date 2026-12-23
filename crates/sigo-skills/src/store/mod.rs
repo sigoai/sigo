@@ -1,6 +1,4 @@
 //! SQLite WAL repository for `@sigo/skills` (`skill_*` tables inside `bots.sqlite`) using `sigo-store`.
-//!
-//! Mirrors `contexts/skills/src/infrastructure/{migrations,skill-store-*}.ts`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

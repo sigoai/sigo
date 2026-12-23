@@ -25,13 +25,13 @@ test("DTCG：六个 mode 组，整值引用写成同档别名，派生色落成 
     Object.keys(doc).filter((key) => !key.startsWith("$")),
     [...MODES],
   );
-  // Expected values copied from tokens.test.ts key-slot board values and board: line-focus follows accent, web dark muted text #A1A1AA.
+  // Expected values copied from tokens.test.ts key-slot board values and board: line-focus follows accent, web dark muted text #A9A9B2.
   assert.equal(doc["web-dark"]?.color?.["line-focus"]?.$value, "{web-dark.color.accent}");
   assert.deepEqual(doc["web-dark"]?.color?.["fg-muted"]?.$value, {
     colorSpace: "srgb",
-    components: [0.6314, 0.6314, 0.6667],
+    components: [0.6627, 0.6627, 0.698],
     alpha: 1,
-    hex: "#a1a1aa",
+    hex: "#a9a9b2",
   });
   assert.equal(doc["web-dark"]?.color?.["surface-glass"], undefined, "iOS 专用槽不进 web 档");
   assert.ok(doc["ios-dark"]?.color?.["surface-glass"]);

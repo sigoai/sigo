@@ -62,7 +62,7 @@ export function NewBotModelRow({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="h-7 flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-3 text-label font-medium text-accent transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-7 flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-3 text-label font-medium text-accent underline underline-offset-2 transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             {expanded ? "Done" : shown ? "Change" : "Choose…"}
           </button>
@@ -79,7 +79,7 @@ export function NewBotModelRow({
                 className={cn(
                   "h-7 cursor-pointer rounded-capsule border-0 px-3 text-label transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                   plan.codingPlan === shown?.codingPlan
-                    ? "bg-accent-dim font-semibold text-fg-on-accent-dim"
+                    ? "bg-accent font-semibold text-fg-on-accent"
                     : "bg-surface-popover font-medium text-fg-muted hover:text-fg",
                 )}
               >

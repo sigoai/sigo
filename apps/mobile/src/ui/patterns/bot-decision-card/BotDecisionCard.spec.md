@@ -5,7 +5,7 @@ component: apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#Bot
 
 # BotDecisionCard (iOS)
 
-Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspection (`IOSBotChat page=card`), and the mobile Queue (`IOSQueue`). Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) (`platform=ios`); desktop uses Web [BotDecisionCard](../../../../../web/src/ui/bot-decision-card.spec.md). Design decisions [0050](../../../../../../docs/design/decisions/0050-bot-chat-and-cards.md), [0053](../../../../../../docs/design/decisions/0053-mobile-bots.md), and [0057](../../../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md).
+Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspection (`IOSBotChat page=card`), and the mobile Queue (`IOSQueue`). Board [BotDecisionCard](../../../../../../docs/design/BotDecisionCard.dc.html) (`platform=ios`); Android is the same card (`platform=android`) with Roboto, radius 24, a 22 / 28 title in weight 500 and 48dp buttons; desktop uses Web [BotDecisionCard](../../../../../web/src/ui/bot-decision-card.spec.md). Design decisions [0050](../../../../../../docs/design/decisions/0050-bot-chat-and-cards.md), [0053](../../../../../../docs/design/decisions/0053-mobile-bots.md), and [0057](../../../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md).
 
 ## Structure
 
@@ -24,27 +24,25 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 
 ## States
 
-- `platform`: desk / ios
+- `platform`: desk / ios / android
 - `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / resolved / resolvedElsewhere / stale
-- `preview`: ready / unavailable / asleep
-- `viewer`: owner / reviewer / teammate
-- `cause`: task / model / interrupted (only on `failed` cards; decision 0122)
-- `focused`: true / false (always false on `ios`)
+- `state`: open / longOptions / note / notSent / resolved / resolvedElsewhere / stale
+- `preview`: ready / unavailable
+- `cause`: task / model / interrupted
+- `focused`: true / false
 
 ## Props mapping
 
-| Board      | Code              | Notes                                                                                                                                                                                                                                                                                                                 |
-| ---------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —                 | Separate Web and Mobile components; this component is always `ios`                                                                                                                                                                                                                                                    |
-| `kind`     | `card.kind`       | `question`, `guardrail`, `delivery`, `error`, `setting`                                                                                                                                                                                                                                                               |
-| `state`    | `card.status`     | `pending` -> `open`; `answered` -> `resolved` / `resolvedElsewhere`; `expired` / `superseded` -> `stale`                                                                                                                                                                                                              |
-| `preview`  | `proof.preview`   | `ready`, `unavailable`, `asleep` on `delivery` cards                                                                                                                                                                                                                                                                  |
-| `viewer`   | —                 | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                                                                   |
-| `cause`    | `payload.cause`   | `error` cards (decision 0122): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Host daemon resends the same message |
-| `focused`  | —                 | Desktop and Web only (decision 0173): the phone has no `⌘⏎`                                                                                                                                                                                                                                                           |
-| `taskId`   | `card.taskNumber` | Task id on delivery and question cards; will carry the Board key (`PAY-41`) once Boards land (ADR-0033)                                                                                                                                                                                                               |
-| `item`     | `card`            | Full `BotDecisionCardView` data object (`payload`, `taskNumber`, `answeredBy`, `staleReason`)                                                                                                                                                                                                                         |
+| Board      | Code                        | Notes                                                                                                                                                              |
+| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                                         |
+| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                        |
+| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longOptions`, `note` and `notSent` have no code yet |
+| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                        |
+| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                               |
+| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                              |
+| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                               |
+| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                        |
 
 ## Tokens
 
@@ -58,7 +56,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `fg-muted`: secondary metadata and summaries
 - `fg-subtle`: timestamps and keycaps
 - `fill-key`: option button surface
-- `accent`: primary action buttons and `"Open terminal"` links
+- `accent`: primary action buttons and underlined `"Open terminal"` links
 - `font-mono`: command snippets and task numbers
 
 ## Accessibility

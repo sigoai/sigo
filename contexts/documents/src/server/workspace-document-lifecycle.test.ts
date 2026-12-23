@@ -51,6 +51,7 @@ function createHarness(initialNow = 1_765_700_000_000) {
   };
 
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now,
     modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule(), observerModule],

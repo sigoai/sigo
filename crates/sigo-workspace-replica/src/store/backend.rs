@@ -6,7 +6,7 @@ use sigo_store::SqliteStore;
 use sigo_types::sync::MutexExt;
 
 use crate::schema::REPLICA_SCHEMA_PLAN;
-use crate::store::outbox;
+use crate::store::contract;
 
 #[derive(Clone)]
 pub(crate) enum StoreBackend {
@@ -25,7 +25,7 @@ impl StoreBackend {
         ));
         sigo_store::migrations::rehearse_and_apply(&probe, &mut conn, &REPLICA_SCHEMA_PLAN)?;
         conn.execute_batch("PRAGMA secure_delete = ON;")?;
-        outbox::upgrade_task_outbox_tx(&conn, now_ms)?;
+        contract::rebuild_for_contract(&mut conn, now_ms)?;
         Ok(Self::Memory(Arc::new(Mutex::new(Some(conn)))))
     }
 

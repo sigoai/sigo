@@ -5,6 +5,7 @@ import {
   formatBotRelativeTime,
   formatWorkedDuration,
   type BotConversationItem,
+  type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotProofMedia,
 } from "@sigo/bots/contract";
@@ -20,6 +21,7 @@ import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.t
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
+import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
@@ -86,6 +88,33 @@ export function BotChatTimeline({
     onOpenMedia,
   } = actions;
 
+  async function answerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
+    onNotice(null);
+    try {
+      const res = await conversation.answerCard(card.id, card.version, answer);
+      if (res.ok) return true;
+      onNotice(
+        res.reason === "expired"
+          ? "This request has expired."
+          : "Already handled on another device.",
+      );
+    } catch {
+      onNotice(DECISION_NOT_SENT);
+    }
+    return false;
+  }
+
+  async function replyCard(cardId: string, text: string) {
+    onNotice(null);
+    try {
+      await conversation.replyCard(cardId, text);
+      return true;
+    } catch {
+      onNotice(REPLY_NOT_SENT);
+      return false;
+    }
+  }
+
   return (
     <View className="flex-1">
       <FlashList
@@ -110,12 +139,6 @@ export function BotChatTimeline({
         ItemSeparatorComponent={BotTimelineGap}
         ListHeaderComponent={
           <View className="gap-3">
-            {notice !== null && (
-              <Callout tone="warning" alert testID="bot-chat-notice">
-                {notice}
-              </Callout>
-            )}
-
             {conversation.hasEarlierMessages && conversation.loadEarlierMessages && (
               <View className="items-center pb-1">
                 <Button
@@ -183,7 +206,7 @@ export function BotChatTimeline({
                     onPress={onOpenBotSettings}
                     hitSlop={8}
                   >
-                    <Text className="text-label font-medium text-accent">View</Text>
+                    <Text className="text-label font-medium text-accent underline">View</Text>
                   </Pressable>
                 </View>
               </View>
@@ -263,18 +286,8 @@ export function BotChatTimeline({
                   timeLabel={formatBotRelativeTime(card.createdAt, now)}
                   pending={conversation.answeringCardId === card.id}
                   previewBusy={conversation.previewBusy}
-                  onAnswer={(answer) => {
-                    void conversation.answerCard(card.id, card.version, answer).then((res) => {
-                      if (!res.ok) {
-                        onNotice(
-                          res.reason === "expired"
-                            ? "This request has expired."
-                            : "Already handled on another device.",
-                        );
-                      }
-                    });
-                  }}
-                  onReply={(text) => void conversation.replyCard(card.id, text)}
+                  onAnswer={(answer) => answerCard(card, answer)}
+                  onReply={(text) => replyCard(card.id, text)}
                   {...(bot && { botName: bot.name })}
                   onOpenModelSettings={onOpenBotSettings}
                   {...(terminalRef && {
@@ -318,6 +331,14 @@ export function BotChatTimeline({
           );
         }}
       />
+      {/* Outside the list, so a failed send or answer is on screen wherever the chat is scrolled. */}
+      {notice !== null && (
+        <View className="px-3 pt-1.5">
+          <Callout tone="warning" alert testID="bot-chat-notice">
+            {notice}
+          </Callout>
+        </View>
+      )}
       {!timeline.atLatest && (
         <View className="items-center">
           <Button

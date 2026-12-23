@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, test } from "vitest";
 import {
   DEFAULT_CACHE_BIN,
   NSH_VERSION,
+  WHY_REBUILD_CARGO_LOG,
   automationNshConfig,
+  nshEnvironment,
   testEnvironment,
 } from "../../apps/desktop/scripts/nsh-cli.mjs";
 import {
@@ -610,5 +612,28 @@ test("nsh test runs on throwaway state without the developer's core, account or 
     SIGO_STATE_DIR: "/tmp/run/state",
     SIGO_TEST_DATA_DIR: "/tmp/run/data",
     SIGO_MANAGE_HOST_DAEMON: "0",
+  });
+});
+
+describe("rebuild diagnosis switch", () => {
+  test("leaves the environment untouched unless SIGO_NSH_WHY_REBUILD is 1", () => {
+    for (const env of [{ PATH: "/bin" }, { PATH: "/bin", SIGO_NSH_WHY_REBUILD: "true" }]) {
+      assert.equal(nshEnvironment(env), env);
+    }
+  });
+
+  test("runs NSH verbose with cargo's fingerprint log", () => {
+    assert.deepEqual(nshEnvironment({ PATH: "/bin", SIGO_NSH_WHY_REBUILD: "1" }), {
+      PATH: "/bin",
+      SIGO_NSH_WHY_REBUILD: "1",
+      NSH_VERBOSE: "1",
+      CARGO_LOG: WHY_REBUILD_CARGO_LOG,
+    });
+  });
+
+  test("keeps a CARGO_LOG the developer already set", () => {
+    const env = nshEnvironment({ SIGO_NSH_WHY_REBUILD: "1", CARGO_LOG: "cargo=debug" });
+    assert.equal(env.CARGO_LOG, "cargo=debug");
+    assert.equal(env.NSH_VERBOSE, "1");
   });
 });

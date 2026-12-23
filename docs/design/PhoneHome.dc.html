@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Phone Home</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Home on the phone (decision 0177): the same line as Desktop Home (0169). The title says how things are, the longest wait is one full card that takes the answer, everything else is a row -->
+<div class="{{themeClass}}" style="{{root}}">
+  <h1 style="{{s.title}}">{{title}}</h1>
+  <sc-if value="{{stale}}" hint-placeholder-val="{{ false }}">
+    <p role="status" style="{{s.stale}}">{{stale}}</p>
+  </sc-if>
+
+  <!-- What waits longest. The first card shows its whole question and every option in full, and is answered here (rules A1, A2, A5) -->
+  <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
+  <article aria-label="{{card.name}}" style="{{s.card}}">
+    <header style="display: flex; align-items: center; gap: 10px">
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{card.who}}" letter="{{card.letter}}" size="26" hint-size="26px,26px"></dc-import>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="{{s.name}}">{{card.name}}</span>
+        <span style="{{s.place}}"><sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="color: var(--status-attention); font-weight: 600">Guardrail</span> · </sc-if>{{card.place}}</span>
+      </span>
+      <time style="{{s.time}}">{{card.time}}</time>
+    </header>
+    <h2 style="{{s.ask}}">{{card.ask}}</h2>
+    <p style="{{s.about}}">{{card.about}}</p>
+    <sc-if value="{{card.diff}}" hint-placeholder-val="{{ false }}"><p style="{{s.diff}}">{{card.diff.files}} <span style="color: var(--fg-diff-added)">+{{card.diff.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{card.diff.removed}}</span></p></sc-if>
+    <sc-if value="{{card.problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{card.problem}}</p></sc-if>
+    <sc-if value="{{card.settled}}" hint-placeholder-val="{{ false }}">
+      <!-- The first answer wins on every device: the card stays for a moment, says who answered and what, then leaves (rule A13) -->
+      <p role="status" style="{{s.settled}}"><span style="color: var(--fg-muted)">{{card.settled}}</span><span>{{card.choice}}</span></p>
+    </sc-if>
+    <sc-if value="{{card.options}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px">
+        <sc-for list="{{card.options}}" as="o" hint-placeholder-count="2"><button type="button" style="{{s.option}}">{{o}}</button></sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{card.actions}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Actions" style="{{s.actions}}">
+        <sc-for list="{{card.actions}}" as="a" hint-placeholder-count="1"><button type="button" style="{{a.style}}">{{a.text}}</button></sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{card.quiet}}" hint-placeholder-val="{{ true }}">
+      <footer style="display: flex; justify-content: space-between; margin: 4px -10px -8px">
+        <sc-for list="{{card.quiet}}" as="q" hint-placeholder-count="2"><button type="button" style="{{s.quiet}}">{{q}}</button></sc-for>
+      </footer>
+    </sc-if>
+  </article>
+  </sc-if>
+
+  <!-- Everything else, one row each: what waits next, what to look at, what runs -->
+  <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+    <section aria-label="{{g.label}}" style="{{s.group}}">
+      <h2 style="{{s.label}}">{{g.label}}</h2>
+      <div style="{{s.list}}">
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+          <div style="position: relative; overflow: hidden">
+            <sc-if value="{{r.swiped}}" hint-placeholder-val="{{ false }}">
+              <!-- A swipe never answers: it holds harmless actions only (rule A9) -->
+              <div style="position: absolute; top: 0; right: 0; bottom: 0; display: flex">
+                <button type="button" style="{{s.swipeRead}}">Mark as read</button>
+                <button type="button" style="{{s.swipeLater}}">Later</button>
+              </div>
+            </sc-if>
+            <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
+              <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="24" hint-size="24px,24px"></dc-import>
+              <span style="{{r.body}}">
+                <span style="display: flex; align-items: center; gap: 8px">
+                  <span style="{{r.nameStyle}}">{{r.name}}</span>
+                  <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
+                  <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if>
+                  <sc-if value="{{r.time}}" hint-placeholder-val="{{ true }}"><time style="{{s.time}}">{{r.time}}</time></sc-if>
+                </span>
+                <span style="{{r.lineStyle}}">{{r.line}}</span>
+              </span>
+            </button>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    // One card in front per state, the same people, questions and numbers as Desktop Home. answered: the next card has moved up; swiped: a row's harmless actions; long: many rows and long names
+    const state = this.props.state ?? 'needsYou';
+    const handoff = this.props.handoff === true || this.props.handoff === 'true';
+
+    const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', ask: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', options: ['Mark as unverified', 'Wait for Android'] };
+    const iris = { who: 'iris', name: 'Iris', guardrail: true, place: 'Cloud computer', time: '9m', ask: 'Add an index to the orders table?', about: 'Production writes need your approval.', actions: ['Review'], quiet: ['Later'] };
+    const slowdown = { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Waiting for an answer in the terminal', about: 'Reading powermetrics needs sudo.', actions: ['Open'], quiet: ['Later'] };
+    const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro', time: '1h', ask: 'Two wrong shortcuts are fixed', about: 'Split left, and reopen closed tab. The other 44 already matched the keymap.', diff: { files: '2 files', added: 38, removed: 12 }, actions: ['Open a pull request', 'Explain it to me'], stack: true };
+    const cards = {
+      needsYou: sigo, answered: iris, long: sigo,
+      longOptions: { ...sigo, ask: 'Two shortcuts differ from the keymap. Which one is right?', about: 'Split left, and reopen closed tab.', name: 'Audit terminal shortcuts', time: '14m', options: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'] },
+      guardrail: iris,
+      terminalOnly: slowdown,
+      delivery: { who: 'iris', name: 'Iris', place: 'Cloud computer', time: '18m', ask: 'The Safari pay click is fixed', about: 'Safari 17, Chrome and Firefox pass. VoiceOver needs your check.', diff: { files: '6 files', added: 142, removed: 38 }, actions: ['Review'], quiet: ['Later'] },
+      answeredElsewhere: { ...sigo, options: null, settled: 'Answered on MacBook Pro', choice: 'Mark as unverified', quiet: null },
+      notSent: { ...sigo, problem: 'Not sent. MacBook Pro did not reply.' },
+      noConnection: { ...sigo, options: null, quiet: ['Later', 'Open'] },
+      invitation: { who: 'person', letter: 'L', name: 'Leen', place: 'Workspace', time: '2m', ask: 'Join Payments?', about: 'Leen invited you as a Member. You will see its Tasks, Projects and Documents.', actions: ['Join', 'Decline'], quiet: ['Later'] },
+      accessRequest: { who: 'person', letter: 'K', name: 'Ken', place: 'Design Crit', time: '9m', ask: 'Let Ken into Design Crit?', about: 'Ken opened a link to a Task and asked to join as a Member.', actions: ['Approve', 'Decline'], quiet: ['Later'] },
+      explainerRequest: { who: 'person', letter: 'L', name: 'Leen', place: 'Explainer', time: '6m', ask: 'Let Leen read “How a terminal reaches your phone”?', about: 'It is private. Leen would be able to read it and add comments.', actions: ['Allow', 'Decline'], quiet: ['Later'] },
+      result: audit
+    };
+    const front = cards[state] ?? null;
+    const pad = 16, radius = ios ? 26 : 24;
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    const med = ios ? 600 : 500;
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const target = ios ? 50 : 48;
+    const s = {
+      title: 'margin: 0; ' + (ios ? 'padding: 4px 4px 14px; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: .004em;' : 'padding: 4px 4px 16px; font-size: 28px; line-height: 36px; font-weight: 400;'),
+      stale: 'margin: -8px 4px 14px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
+      card: 'box-sizing: border-box; display: flex; flex-direction: column; padding: 16px 18px 18px; border-radius: ' + radius + 'px; background: var(--surface-card);',
+      name: one + ' font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + ';',
+      place: one + ' font-size: 13px; line-height: 18px; color: var(--fg-muted);',
+      time: 'flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+      ask: 'margin: 14px 0 0; font-size: ' + (ios ? 20 : 22) + 'px; line-height: ' + (ios ? 26 : 28) + 'px; font-weight: ' + med + '; text-wrap: pretty;',
+      about: 'margin: 6px 0 0; font-size: ' + 16 + 'px; line-height: 22px; color: var(--fg-muted); text-wrap: pretty;',
+      diff: 'margin: 8px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+      problem: 'margin: 10px 0 0; font-size: 15px; line-height: 20px; color: var(--danger);',
+      settled: 'margin: 16px 0 0; display: flex; flex-direction: column; gap: 2px; font-size: 16px; line-height: 22px;',
+      // Options are the agent's own words: whole, and all alike
+      option: 'width: 100%; min-height: ' + target + 'px; box-sizing: border-box; padding: 13px 16px; border: 0; border-radius: 16px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500; text-align: left; overflow-wrap: anywhere;',
+      actions: 'display: flex; flex-direction: ' + (ios && front && front.stack ? 'column' : 'row') + '; gap: 8px; margin-top: 16px;',
+      quiet: 'height: 48px; padding: 0 10px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: ' + (ios ? 16 : 14) + 'px; font-weight: 500;',
+      group: 'display: flex; flex-direction: column;',
+      label: 'margin: 0; padding: 24px 4px 8px; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
+      list: 'overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
+      swipeRead: 'width: 84px; border: 0; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 13px; line-height: 17px; font-weight: 500;',
+      swipeLater: 'width: 84px; border: 0; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; line-height: 17px; font-weight: 500;'
+    };
+    const action = (first) => 'min-height: ' + target + 'px; flex: 1 1 auto; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + '; ' + (first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(--fg);');
+    const card = front && {
+      letter: '', guardrail: false, diff: null, problem: '', settled: '', choice: '', options: null, quiet: ['Later', 'Open'], ...front,
+      actions: front.actions ? front.actions.map((text, i) => ({ text, style: action(!i) })) : null
+    };
+
+    const row = (r, i, all) => {
+      const off = !!r.off;
+      return { letter: '', time: '', needs: false, runs: false, swiped: false, ...r, off,
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'In progress' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
+        style: 'position: relative; width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: var(--surface-card); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-168px);' : ''),
+        // The separator starts at the text and ends at the row's edge
+        body: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 11px 0; margin-right: -16px; padding-right: 16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
+        nameStyle: 'flex: 1; ' + one + ' font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
+        lineStyle: one + ' font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; color: var(--fg-muted);' + (off ? ' color: var(--fg-muted);' : '') };
+    };
+    const next = [
+      { key: 'sigo', who: 'claude', name: 'SIGO-13 wrap-up', line: 'Mark the Android items as unverified and move on to done?', needs: true },
+      { key: 'iris', who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true },
+      { key: 'slow', who: 'agy', name: 'Computer slowdown check', line: 'Reading powermetrics needs sudo.', needs: true }
+    ];
+    const done = [{ who: 'claude', name: 'Audit terminal shortcuts', line: 'Two wrong shortcuts are fixed · +38 −12', time: '1h' }];
+    const run = [
+      { who: 'codex', name: 'Review MR 769', line: 'Reading src/routes/orders.ts', runs: true, swiped: state === 'swiped' },
+      { who: 'sentry', name: 'Sentry on-call', line: 'Tracing checkout error 8F21', runs: true },
+      state === 'offline' ? { who: 'agy', name: 'Metrics API', line: 'vps-tokyo is offline · 12 min', off: true } : { who: 'agy', name: 'Metrics API', line: 'Running cargo test --package api', runs: true }
+    ];
+    const without = (...keys) => next.filter((n) => !keys.includes(n.key));
+    const waiting = { guardrail: without('iris', 'slow').concat(without('sigo', 'iris')), answered: without('sigo', 'iris'), terminalOnly: without('slow'), delivery: next, invitation: next, accessRequest: next, explainerRequest: next, result: [], calm: [], swiped: [], offline: [], answeredElsewhere: without('sigo') }[state]
+      ?? (state === 'longOptions' ? next : state === 'long' ? without('sigo').concat([
+        { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', line: 'Update the English text at the same time?', needs: true },
+        { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', line: 'Keep the old code screen for one more release?', needs: true }]) : without('sigo'));
+    const total = waiting.length + (front && state !== 'result' && state !== 'answeredElsewhere' ? 1 : 0);
+    const still = state === 'noConnection';
+    const quietRun = still ? run.map((r) => ({ ...r, runs: false, time: '' })) : run;
+    const groups = [
+      { label: 'Left open on MacBook Pro', rows: handoff ? [{ who: 'shell', name: 'zsh', line: 'edgex-web' }] : [] },
+      { label: 'Next', rows: waiting },
+      { label: 'To look at', rows: ['result', 'longOptions'].includes(state) ? [] : done },
+      { label: 'In progress', rows: quietRun }
+    ].filter((g) => g.rows.length).map((g) => ({ ...g, rows: g.rows.map(row) }));
+    return {
+      theme, platform, s, card, groups,
+      themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
+      root: 'box-sizing: border-box; padding: 0 ' + pad + 'px; background: transparent; color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
+      title: ['calm', 'swiped', 'offline'].includes(state) ? 'Nothing needs you' : state === 'result' ? '1 result to look at' : total + ' things need you',
+      stale: still ? 'No connection. This is from 2 minutes ago.' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

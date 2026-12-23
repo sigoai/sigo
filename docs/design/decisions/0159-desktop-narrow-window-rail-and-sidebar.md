@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0159 Desktop narrow-window rules: Files rail degrades to overlay first, then sidebar auto-collapses; TerminalPeek keeps Decision 0083 geometry
 
+> Amended by [M15](../rules/main-window.md) (2026-12-23): below 1080px a split shows one pane, and what lies over the page has a veil under it instead of a scrim. The widths stay.
+
 > 2026-12-20. Extends [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md), [Decision 0081](./0081-files-rail-peek-and-file-pane.md), [Decision 0082](./0082-pane-drag-rearrange.md), and confirms [Decision 0083](./0083-terminal-peek.md) (`SIGO-1101` / `SIGO-1114`).
 
 ## Background

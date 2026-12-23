@@ -20,6 +20,7 @@ async function startTaskStore() {
   const store = openNodeSqliteStore(":memory:");
   const accountId = "owner";
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [createProjectsWorkspaceModule(), createTasksWorkspaceModule()],
   });

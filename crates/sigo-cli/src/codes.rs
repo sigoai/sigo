@@ -50,12 +50,14 @@ pub enum ErrorCode {
     DocumentConflict,
     WaitTimeout,
     CloudWakeFailed,
+    /// The Service syncs Workspaces with another contract version (ADR-0090).
+    SyncContractMismatch,
 }
 
 impl ErrorCode {
     pub const fn exit_code(self) -> ExitCode {
         match self {
-            Self::Failed => ExitCode::Failed,
+            Self::Failed | Self::SyncContractMismatch => ExitCode::Failed,
             Self::Usage => ExitCode::Usage,
             Self::SignInRequired => ExitCode::SignInRequired,
             Self::AccountMismatch => ExitCode::AccountMismatch,

@@ -3,7 +3,7 @@
 # Desktop · Add provider (DeskAddProvider)
 
 - Source: [DeskAddProvider.dc.html](../DeskAddProvider.dc.html)
-- Source hash: `sha256:fb6419448c0ab1f4`
+- Source hash: `sha256:0d4b773b81fd70a1`
 - Page title: Desktop · Add provider
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -105,7 +105,7 @@ State screenshots (run `pnpm design:render DeskAddProvider` into `docs/design/ex
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -162,7 +162,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
       - if `{{fixLabel}}`
         - a “{{fixLabel}}”
-      - button type=“button” “{{submit}}”
+      - button type=“button”
+        - if `{{checking}}`
+          - svg
+        - “{{submit}}”
     - if `{{isCustom}}`
       - label “Server address”
       - input type=“url”
@@ -170,52 +173,51 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “API key”
         - “Optional”
       - input type=“password”
-      - “Speaks”
+      - “Works like”
       - button type=“button”
         - “OpenAI API”
         - svg
       - “Model”
-      - “The model must be able to call tools”
+      - “Bots need one that can use tools.”
       - button type=“button”
         - “qwen2.5-coder:32b”
         - svg
       - button type=“button” “Connect”
     - if `{{isDone}}`
-      - “Connected”
-      - “Iris can answer now”
-      - svg
-      - “Iris thinks with”
+      - p
+        - svg
+        - “The key works. PR acceptance can answer now.”
+      - “PR acceptance thinks with”
       - button type=“button”
         - “Claude Sonnet 5.5”
         - svg
-      - button type=“button” “Done”
+      - button type=“button” “Use this model”
     - if `{{isManage}}`
-      - “Status”
-      - “Working”
+      - “Used by”
+      - “PR acceptance”
       - “Key”
       - “••••4f2a”
+      - button type=“button” “Test it”
       - button type=“button” “Replace…”
-      - “Used by”
-      - “Iris, Atlas”
       - “Spending”
       - a
         - “Anthropic Console”
         - svg
-      - “Check the key again”
-      - button type=“button” “Check”
       - “Disconnect Anthropic”
       - button type=“button” “Disconnect…”
-      - p “The key is encrypted on MacBook Pro and only sent to api.anthropic.com”
+      - p “The key stays on MacBook Pro and is only sent to Anthropic.”
   - if `{{isDisconnect}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Disconnect Anthropic?”
-      - p “The key is deleted from MacBook Pro. Iris and Atlas need another model.”
-      - “They switch to”
+      - p “The key is deleted from MacBook Pro. PR acceptance needs another model to answer.”
+      - “PR acceptance switches to”
       - button type=“button”
         - “Codex”
         - svg
       - button type=“button” “Cancel”
-      - button type=“button” “Disconnect”
+      - button type=“button”
+        - “Disconnect”
+        - “⌘⏎”
 
 ## Copy
 
@@ -236,37 +238,34 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Server address”
 - “API key”
 - “Optional”
-- “Speaks”
+- “Works like”
 - “OpenAI API”
 - “Model”
-- “The model must be able to call tools”
+- “Bots need one that can use tools.”
 - “qwen2.5-coder:32b”
 - “Connect”
-- “Connected”
-- “Iris can answer now”
-- “Iris thinks with”
+- “The key works. PR acceptance can answer now.”
+- “PR acceptance thinks with”
 - “Claude Sonnet 5.5”
-- “Done”
-- “Status”
-- “Working”
+- “Use this model”
+- “Used by”
+- “PR acceptance”
 - “Key”
 - “••••4f2a”
+- “Test it”
 - “Replace…”
-- “Used by”
-- “Iris, Atlas”
 - “Spending”
 - “Anthropic Console”
-- “Check the key again”
-- “Check”
 - “Disconnect Anthropic”
 - “Disconnect…”
-- “The key is encrypted on MacBook Pro and only sent to api.anthropic.com”
+- “The key stays on MacBook Pro and is only sent to Anthropic.”
 - “Disconnect Anthropic?”
-- “The key is deleted from MacBook Pro. Iris and Atlas need another model.”
-- “They switch to”
+- “The key is deleted from MacBook Pro. PR acceptance needs another model to answer.”
+- “PR acceptance switches to”
 - “Codex”
 - “Cancel”
 - “Disconnect”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
@@ -279,45 +278,43 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
 - “Plans you already pay for”
 - “Claude Code”
-- “Sign in”
 - “Codex”
-- “Ready”
+- “Added”
 - “Antigravity”
 - “API keys”
 - “Anthropic”
-- “Connected”
 - “OpenAI”
 - “Google Gemini”
 - “OpenRouter”
 - “DeepSeek”
 - “Kimi”
 - “Your own server”
-- “Ollama, LM Studio, vLLM or a gateway”
+- “Ollama, LM Studio or another server”
 - “sk-or-v1-8f2c••••••••••••••••••••91d0”
 - “sk-ant-api03-Qm7x••••••••••••••••••••4f2a”
 - “This looks like an OpenRouter key.”
-- “Connect OpenRouter”
-- “MacBook Pro is trying the key with a one-word question”
-- “••••4f2a keeps working until the new key passes”
-- “Stays encrypted on MacBook Pro. Sigo's servers never see it”
+- “MacBook Pro is trying it with a one-word question.”
+- “••••4f2a keeps working until the new key does.”
+- “It stays on MacBook Pro. Sigo's servers never see it.”
 - “Anthropic didn't accept this key.”
-- “Check that you copied all of it”
+- “Check that you copied all of it.”
 - “Open Anthropic Console”
 - “This key has no credit left.”
-- “Add credit in Anthropic Console, then try again”
+- “Add some in Anthropic Console, then try again.”
 - “Add credit”
 - “Anthropic is busy.”
-- “Try again in a minute. Nothing was saved”
+- “Try again in a minute. The key is not saved yet.”
 - “This key can't use Claude Sonnet 5.5.”
-- “Raise your usage tier, then try again”
-- “The model answered but can't call tools.”
-- “Bots need that. A proxy in between may remove it”
-- “Couldn't reach api.anthropic.com.”
-- “Check the network, VPN or proxy on MacBook Pro”
+- “Raise its limit in Anthropic Console, then try again.”
+- “This model can talk but not act.”
+- “Bots need one that can use tools. Choose another model.”
+- “MacBook Pro can't reach Anthropic.”
+- “Check its network or VPN, then try again.”
 - “Add provider”
 - “Replace key”
 - “New key”
 - “API key”
+- “Use OpenRouter”
 - “Checking…”
 - “Replace”
 - “Try again”

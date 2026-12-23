@@ -31,8 +31,11 @@ vi.mock("../ui/index.ts", () => ({
 import { PaywallScreen } from "./paywall-screen.tsx";
 
 describe("PaywallScreen (IOSPaywall)", () => {
-  it("switches between Pro/Max and Yearly/Monthly and handles StoreKit unavailable feedback", async () => {
-    const onPurchase = vi.fn(async () => ({ kind: "unavailable" as const }));
+  it("switches between Pro/Max and Yearly/Monthly and sends the purchase through the channel", async () => {
+    const onPurchase = vi.fn(async () => ({
+      kind: "failed" as const,
+      message: "The App Store did not finish the purchase.",
+    }));
     const renderer = createRoot({ textComponentTypes: ["Text", "Button", "Callout"] });
     act(() =>
       renderer.render(
@@ -60,7 +63,29 @@ describe("PaywallScreen (IOSPaywall)", () => {
     });
     expect(onPurchase).toHaveBeenCalledTimes(1);
     const notice = renderer.container.queryAll(({ props }) => props.testID === "paywall-notice")[0];
-    expect(String(notice?.props.children)).toContain("App Store purchases are not configured");
+    expect(String(notice?.props.children)).toBe("The App Store did not finish the purchase.");
+
+    act(() => renderer.unmount());
+  });
+
+  it("offers no purchase and says why when this build has no purchase channel", () => {
+    const onDone = vi.fn();
+    const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
+    act(() => renderer.render(<PaywallScreen currentPlan="free" onDone={onDone} />));
+    const byId = (id: string) => renderer.container.queryAll(({ props }) => props.testID === id);
+
+    expect(byId("paywall-cta")).toHaveLength(0);
+    expect(byId("paywall-period-yearly")).toHaveLength(0);
+    expect(byId("paywall-period-monthly")).toHaveLength(0);
+    const tree = JSON.stringify(renderer.container.toJSON());
+    expect(tree).not.toContain("Apple Account");
+    expect(tree).toContain("You can't buy a plan in this version of Sigo yet.");
+
+    // What each plan includes stays browsable, and the one button closes the page.
+    act(() => byId("paywall-plan-segment")[0]?.props.onChange("max"));
+    expect(JSON.stringify(renderer.container.toJSON())).toContain("Up to 20 Bots and 200 Routines");
+    act(() => byId("paywall-done")[0]?.props.onPress());
+    expect(onDone).toHaveBeenCalledTimes(1);
 
     act(() => renderer.unmount());
   });
@@ -73,7 +98,10 @@ describe("PaywallScreen (IOSPaywall)", () => {
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "paywall-plan-segment"),
     ).toHaveLength(0);
-    const cta = renderer.container.queryAll(({ props }) => props.testID === "paywall-cta")[0];
+    expect(renderer.container.queryAll(({ props }) => props.testID === "paywall-cta")).toHaveLength(
+      0,
+    );
+    const cta = renderer.container.queryAll(({ props }) => props.testID === "paywall-done")[0];
     expect(cta?.props.children).toBe("Done");
 
     act(() => cta?.props.onPress());

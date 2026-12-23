@@ -26,7 +26,8 @@ export {
 export {
   createIndexedDbWorkspaceStorage,
   deleteWorkspaceSyncReplica,
-  WORKSPACE_SYNC_IDB_PREFIX,
+  eraseWorkspaceSyncReplicas,
+  supersededWorkspaceSyncDbNames,
   WORKSPACE_SYNC_IDB_VERSION,
   workspaceSyncDbName,
   type CreateIndexedDbWorkspaceStorageOptions,

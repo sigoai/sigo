@@ -7,7 +7,12 @@ const { handlers, platform } = vi.hoisted(() => ({
   platform: { current: "ios" } as { current: "ios" | "android" },
 }));
 
+const system = vi.hoisted(() => ({
+  alert: vi.fn(),
+  openNotificationSettings: vi.fn(async () => undefined),
+}));
 vi.mock("react-native", () => ({
+  Alert: { alert: system.alert },
   BackHandler: {
     addEventListener: vi.fn((_event: string, handler: () => boolean) => {
       const entry = { handler, active: true };
@@ -52,7 +57,7 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 }));
 vi.mock("./notification-status.ts", () => ({
   useNotificationStatus: () => "Notifications enabled",
-  openNotificationSettings: async () => undefined,
+  openNotificationSettings: system.openNotificationSettings,
 }));
 vi.mock("./preferences.ts", () => ({
   usePreferences: () => ({ doneOnlyWhenAway: false }),
@@ -80,6 +85,10 @@ vi.mock("./use-mobile-cloud-usage.ts", () => ({
 vi.mock("./models-screen.tsx", () => ({
   ModelsScreen: "ModelsScreen",
   useAccountModelsSummary: () => "Anthropic",
+}));
+const dictation = vi.hoisted(() => ({ available: true }));
+vi.mock("../bots/voice-dictation.ts", () => ({
+  systemDictationAvailable: () => dictation.available,
 }));
 vi.mock("./paywall-screen.tsx", () => ({
   PaywallScreen: "PaywallScreen",
@@ -340,6 +349,34 @@ it("displays Account sign-in provider, Plan, Models, Key bar, and Dictation and 
   lastSignInProviderStore.clear();
   terminalKeyBarPagesStore.clear();
   dictationModeStore.clear();
+});
+
+it("says when the system notification settings could not be opened", async () => {
+  const renderer = render(vi.fn());
+  const row = renderer.container.queryAll(
+    ({ props }) => props.testID === "settings-notification-status",
+  )[0];
+  await act(async () => row?.props.onPress());
+  expect(system.alert).not.toHaveBeenCalled();
+  system.openNotificationSettings.mockRejectedValueOnce(new Error("No settings"));
+  await act(async () => row?.props.onPress());
+  expect(system.alert).toHaveBeenCalledWith(
+    "Could not open notification settings",
+    "Open the system settings and allow notifications for Sigo.",
+  );
+  act(() => renderer.unmount());
+});
+
+it("hides the Dictation setting when this build has no system dictation", () => {
+  dictation.available = false;
+  const renderer = render(vi.fn());
+  const rows = (label: string) => renderer.container.queryAll(({ props }) => props.label === label);
+
+  expect(rows("Key bar")).toHaveLength(1);
+  expect(rows("Dictation")).toHaveLength(0);
+
+  act(() => renderer.unmount());
+  dictation.available = true;
 });
 
 it("pushes Account -> Confirm computer sign-in as a nested stack and triggers Sign out", () => {

@@ -1,6 +1,5 @@
 //! Untrusted content nonce fencing, canonical hashing, and pre-execution CapabilityGate
-//! matching `packages/bot-tooling/src/{untrusted-content,capability-gate}.ts` and
-//! `docs/bot-durable-turn-state-machine.md`.
+//! matching `docs/bot-durable-turn-state-machine.md`.
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};

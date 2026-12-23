@@ -1,16 +1,20 @@
 //! HTTP pull (`pull_workspace_replica`) and hibernating WebSocket live sync (`sync_workspace_replica`)
 //! built directly on `sigo_service_client::workspaces` with chunked staging for low peak memory.
 
+#[cfg(test)]
+mod tests;
+
 use std::time::Duration;
 
 use sigo_service_client::workspaces::{
-    SnapshotItemError, StreamedPullHeader, WorkspaceChangeOp, WorkspaceChangeRecord,
-    WorkspaceSyncEvent,
+    SnapshotItemError, StreamedPullHeader, WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceChangeOp,
+    WorkspaceChangeRecord, WorkspaceSyncEvent,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
 
+use crate::error::SyncContractMismatch;
 use crate::model::SyncResult;
 use crate::mutations::{
     ReplicaChange, ReplicaEntity, ReplicaValidationError, WorkspaceSyncMetadata,
@@ -32,14 +36,62 @@ pub(crate) struct ReplicaCredential {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PullOutcome {
-    Synced { mode: &'static str, seq: i64 },
+    Synced {
+        mode: &'static str,
+        seq: i64,
+    },
     Revoked,
     Unauthorized,
     Unavailable,
     Offline,
+    /// The Service sent a row this build cannot read. The replica keeps its last valid rows.
+    InvalidRow,
+    ContractMismatch(SyncContractMismatch),
 }
 
+/// Logs a row that failed validation. Rows are never skipped or completed with defaults, because a
+/// contract mismatch would then look like missing or wrong data (ADR-0090).
+fn log_invalid_row(
+    workspace_id: &str,
+    collection: &str,
+    entity_id: Option<&str>,
+    error: &ReplicaValidationError,
+) {
+    tracing::error!(
+        workspace_id,
+        collection,
+        entity_id,
+        contract_version = WORKSPACE_SYNC_CONTRACT_VERSION,
+        %error,
+        "unreadable Workspace sync row"
+    );
+}
+
+/// Parses one snapshot item, logging it when it does not match the contract.
+fn parse_snapshot_item(
+    workspace_id: &str,
+    collection: &str,
+    item: serde_json::Value,
+) -> Result<Option<ReplicaEntity>, ReplicaValidationError> {
+    let entity_id = item
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    parse_replica_entity(collection, item)
+        .inspect_err(|error| log_invalid_row(workspace_id, collection, entity_id.as_deref(), error))
+}
+
+/// Projects one change into the replica, logging it when it does not match the contract.
 fn project_change(
+    workspace_id: &str,
+    change: WorkspaceChangeRecord,
+) -> Result<Option<ReplicaChange>, ReplicaValidationError> {
+    let (collection, entity_id) = (change.collection.clone(), change.entity_id.clone());
+    read_change(change)
+        .inspect_err(|error| log_invalid_row(workspace_id, &collection, Some(&entity_id), error))
+}
+
+fn read_change(
     change: WorkspaceChangeRecord,
 ) -> Result<Option<ReplicaChange>, ReplicaValidationError> {
     if !is_replica_collection(&change.collection) {
@@ -96,55 +148,59 @@ pub(crate) async fn pull_workspace_replica(
 
         let mut staging_started = false;
         let mut staging_unavailable = false;
+        let mut invalid_row = false;
         let mut chunk: Vec<ReplicaEntity> = Vec::with_capacity(SNAPSHOT_CHUNK_BATCH);
 
         let pulled = tokio::select! {
-                    res = client.pull_workspace_streaming(
-                        credential.bearer.expose_secret(),
-                        workspace_id,
-                        since_seq,
-                        |collection, item| {
-                            if !is_replica_collection(collection) {
-                                return Ok(());
-                            }
-                            if !staging_started {
-                                match store.begin_snapshot_staging(&credential.scope, workspace_id) {
-                                    Ok(SyncResult::Ok) => staging_started = true,
-                                    Ok(SyncResult::Unavailable) => {
-                                        staging_unavailable = true;
-                                        return Err("workspace unavailable".into());
-                                    }
-                                    _ => return Err("staging failed".into()),
-                                }
-                            }
-                            if let Some(entity) = parse_replica_entity(collection, item)
-        .map_err(|err| SnapshotItemError::from(err.to_string()))? {
-                                chunk.push(entity);
-                                if chunk.len() >= SNAPSHOT_CHUNK_BATCH {
-                                    let batch = std::mem::replace(
-                                        &mut chunk,
-                                        Vec::with_capacity(SNAPSHOT_CHUNK_BATCH),
-                                    );
-                                    match store.stage_snapshot_chunk(&credential.scope, workspace_id, batch) {
-                                        Ok(SyncResult::Ok) => {}
-                                        Ok(SyncResult::Unavailable) => {
-                                            staging_unavailable = true;
-                                            return Err("workspace unavailable".into());
-                                        }
-                                        _ => return Err("stage chunk failed".into()),
-                                    }
-                                }
-                            }
-                            Ok(())
-                        },
-                    ) => res,
-                    _ = cancel.wait_for(|&v| v) => {
-                        if staging_started {
-                            let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
-                        }
-                        return PullOutcome::Offline;
+            res = client.pull_workspace_streaming(
+                credential.bearer.expose_secret(),
+                workspace_id,
+                since_seq,
+                |collection, item| {
+                    if !is_replica_collection(collection) {
+                        return Ok(());
                     }
-                };
+                    if !staging_started {
+                        match store.begin_snapshot_staging(&credential.scope, workspace_id) {
+                            Ok(SyncResult::Ok) => staging_started = true,
+                            Ok(SyncResult::Unavailable) => {
+                                staging_unavailable = true;
+                                return Err("workspace unavailable".into());
+                            }
+                            _ => return Err("staging failed".into()),
+                        }
+                    }
+                    let parsed = parse_snapshot_item(workspace_id, collection, item).map_err(|err| {
+                        invalid_row = true;
+                        SnapshotItemError::from(err.to_string())
+                    })?;
+                    if let Some(entity) = parsed {
+                        chunk.push(entity);
+                        if chunk.len() >= SNAPSHOT_CHUNK_BATCH {
+                            let batch = std::mem::replace(
+                                &mut chunk,
+                                Vec::with_capacity(SNAPSHOT_CHUNK_BATCH),
+                            );
+                            match store.stage_snapshot_chunk(&credential.scope, workspace_id, batch) {
+                                Ok(SyncResult::Ok) => {}
+                                Ok(SyncResult::Unavailable) => {
+                                    staging_unavailable = true;
+                                    return Err("workspace unavailable".into());
+                                }
+                                _ => return Err("stage chunk failed".into()),
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+            ) => res,
+            _ = cancel.wait_for(|&v| v) => {
+                if staging_started {
+                    let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
+                }
+                return PullOutcome::Offline;
+            }
+        };
 
         let pulled = match pulled {
             Ok(p) => p,
@@ -160,9 +216,15 @@ pub(crate) async fn pull_workspace_replica(
                 }
                 return PullOutcome::Revoked;
             }
+            Err(ServiceError::SyncContractMismatch { required_version }) => {
+                return PullOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             Err(_) => {
                 if staging_started {
                     let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
+                }
+                if invalid_row {
+                    return PullOutcome::InvalidRow;
                 }
                 if staging_unavailable {
                     return PullOutcome::Unavailable;
@@ -244,8 +306,8 @@ pub(crate) async fn pull_workspace_replica(
                 let mut gap = false;
                 for change in changes {
                     let change_seq = change.seq;
-                    let Ok(projected) = project_change(change) else {
-                        return PullOutcome::Offline;
+                    let Ok(projected) = project_change(workspace_id, change) else {
+                        return PullOutcome::InvalidRow;
                     };
                     match store.apply_delta(&credential.scope, workspace_id, change_seq, projected)
                     {
@@ -291,12 +353,15 @@ struct ActiveSnapshot {
 #[derive(Debug)]
 enum StreamOutcome {
     Closed,
+    /// Reconnecting would only receive the same unreadable row again.
+    InvalidRow,
+    ContractMismatch(SyncContractMismatch),
     Gap,
     Revoked,
 }
 
-/// Runs a persistent live WebSocket sync loop (`sigo-workspace-sync.v1`) for one Workspace until
-/// cancelled or revoked, streaming snapshot chunks directly into SQLite staging.
+/// Runs a persistent live WebSocket sync loop for one Workspace until cancelled, revoked, or refused
+/// for its contract version (the only `Err`; retrying cannot succeed before an update), streaming snapshot chunks directly into SQLite staging.
 pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
@@ -305,16 +370,17 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     on_roster_changed: F1,
     on_caught_up: F2,
     on_revoked: F3,
-) where
+) -> Result<(), SyncContractMismatch>
+where
     F1: Fn() + Send + Sync,
     F2: Fn() + Send + Sync,
     F3: Fn() + Send + Sync,
 {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
-        return;
+        return Ok(());
     };
     let Ok(client) = ServiceClient::new(origin) else {
-        return;
+        return Ok(());
     };
 
     let mut retry_ms = INITIAL_RETRY_MS;
@@ -348,26 +414,29 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
         .await;
 
         if *cancel.borrow() {
-            return;
+            return Ok(());
         }
 
         match outcome {
             StreamOutcome::Revoked => {
                 on_revoked();
-                return;
+                return Ok(());
             }
             StreamOutcome::Gap => {
                 require_snapshot = true;
             }
+            StreamOutcome::InvalidRow => return Ok(()),
+            StreamOutcome::ContractMismatch(mismatch) => return Err(mismatch),
             StreamOutcome::Closed => {}
         }
 
         tokio::select! {
             () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-            _ = cancel.wait_for(|&v| v) => return,
+            _ = cancel.wait_for(|&v| v) => return Ok(()),
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
     }
+    Ok(())
 }
 
 #[expect(
@@ -397,6 +466,9 @@ where
             Ok(Err(ServiceError::Forbidden { .. } | ServiceError::NotFound)) => {
                 return StreamOutcome::Revoked;
             }
+            Ok(Err(ServiceError::SyncContractMismatch { required_version })) => {
+                return StreamOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             _ => return StreamOutcome::Closed,
         },
         _ = cancel.wait_for(|&v| v) => return StreamOutcome::Closed,
@@ -425,10 +497,14 @@ where
             Err(ServiceError::Forbidden { .. } | ServiceError::NotFound) => {
                 break StreamOutcome::Revoked;
             }
+            Err(ServiceError::SyncContractMismatch { required_version }) => {
+                break StreamOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             Ok(None) | Err(_) => break StreamOutcome::Closed,
         };
 
         match event {
+            WorkspaceSyncEvent::Unknown => {}
             WorkspaceSyncEvent::SnapshotStart {
                 seq,
                 workspace_key,
@@ -465,9 +541,9 @@ where
                     continue;
                 }
                 let mut entities = Vec::with_capacity(items.len().min(SNAPSHOT_CHUNK_BATCH));
-                let mut parse_failed = false;
+                let mut failed = None;
                 for item in items {
-                    match parse_replica_entity(&collection, item) {
+                    match parse_snapshot_item(workspace_id, &collection, item) {
                         Ok(Some(entity)) => {
                             entities.push(entity);
                             if entities.len() >= SNAPSHOT_CHUNK_BATCH {
@@ -483,20 +559,20 @@ where
                                     ),
                                     Ok(SyncResult::Ok)
                                 ) {
-                                    parse_failed = true;
+                                    failed = Some(StreamOutcome::Closed);
                                     break;
                                 }
                             }
                         }
                         Ok(None) => {}
                         Err(_) => {
-                            parse_failed = true;
+                            failed = Some(StreamOutcome::InvalidRow);
                             break;
                         }
                     }
                 }
-                if parse_failed {
-                    break StreamOutcome::Closed;
+                if let Some(outcome) = failed {
+                    break outcome;
                 }
                 if !entities.is_empty()
                     && !matches!(
@@ -521,8 +597,8 @@ where
                     break StreamOutcome::Closed;
                 }
                 let change_seq = change.seq;
-                let Ok(projected) = project_change(change) else {
-                    break StreamOutcome::Closed;
+                let Ok(projected) = project_change(workspace_id, change) else {
+                    break StreamOutcome::InvalidRow;
                 };
                 match store.apply_delta(&credential.scope, workspace_id, change_seq, projected) {
                     Ok(SyncResult::Ok) => {}

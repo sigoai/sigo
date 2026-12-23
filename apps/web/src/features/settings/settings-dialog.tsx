@@ -146,7 +146,7 @@ export function DeskSettingsNav({
                 "inline-flex h-4.5 flex-none items-center rounded-capsule px-1.75 text-caption font-semibold",
                 accountCard.planBadge === "Free"
                   ? "bg-fill-strong text-fg-muted"
-                  : "bg-accent-dim text-accent",
+                  : "bg-accent text-fg-on-accent",
               )}
             >
               {accountCard.planBadge}
@@ -165,7 +165,7 @@ export function DeskSettingsNav({
           {...settingsLink(item, true)}
           {...(item === section && { "aria-current": "page" as const })}
           className={cn(
-            "flex h-7.5 flex-none items-center rounded-row px-2.5 text-body",
+            "flex h-7.5 flex-none items-center rounded-row px-2.5 text-body no-underline",
             item === section
               ? "bg-fill-selected font-medium text-fg"
               : "text-fg-muted hover:bg-fill-hover",

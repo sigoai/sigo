@@ -6,9 +6,10 @@ import {
   type ModelsPageQuickPick,
   type ReadinessTone,
 } from "@sigo/model-access/headless";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ProviderMarkIcon, ProviderMarkTile } from "../bots/add-provider/index.ts";
+import { openLink } from "../platform/open-link.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { FormScrollView, Icon } from "../ui/index.ts";
 
@@ -281,7 +282,7 @@ export function ModelsScreenSurface({
                           accessibilityLabel={rowAction.accessibilityLabel}
                           onPress={() => {
                             if (rowAction.kind === "add_credit" && rowAction.url) {
-                              void Linking.openURL(rowAction.url);
+                              void openLink(rowAction.url);
                               return;
                             }
                             onRowAction(computer.environmentId, row, rowAction);
@@ -297,12 +298,14 @@ export function ModelsScreenSurface({
                         </Pressable>
                       )}
 
-                      <Icon
-                        accessible={false}
-                        name="chevron-forward"
-                        size={13}
-                        color={colors.fgSubtle}
-                      />
+                      {rowPressable && (
+                        <Icon
+                          accessible={false}
+                          name="chevron-forward"
+                          size={13}
+                          color={colors.fgSubtle}
+                        />
+                      )}
                     </View>
                   );
                 })}

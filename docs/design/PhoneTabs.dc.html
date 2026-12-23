@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Phone tabs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Bottom of every root screen (decision 0177): the same three places as the Desktop sidebar, and handing something off, always in reach of the thumb -->
+<div class="{{themeClass}}" style="{{root}}">
+  <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
+    <!-- iOS: the system tab bar with its bottom accessory and its search tab (Liquid Glass) -->
+    <button type="button" style="{{s.accessory}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="color: var(--accent)"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button>
+    <div style="display: flex; justify-content: space-between; gap: 10px">
+      <nav aria-label="Main navigation" style="{{s.bar}}">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-label="{{t.label}}" aria-current="{{t.current}}" style="{{t.style}}"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg>{{t.text}}<sc-if value="{{t.badge}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.badge}}">{{t.badge}}</span></sc-if></button></sc-for>
+      </nav>
+      <button type="button" aria-label="Search" style="{{s.search}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button>
+    </div>
+  </sc-if>
+  <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
+    <!-- Android: Material 3 extended floating action button and navigation bar -->
+    <button type="button" style="{{s.fab}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button>
+    <nav aria-label="Main navigation" style="{{s.bar}}">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-label="{{t.label}}" aria-current="{{t.current}}" style="{{t.style}}"><span style="{{t.pill}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg><sc-if value="{{t.badge}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.badge}}">{{t.badge}}</span></sc-if></span>{{t.text}}</button></sc-for>
+    </nav>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["home","bots","computers"],"default":"home"},"badge":{"editor":null},"handoff":{"editor":"boolean","default":true},"$preview":{"width":390,"height":176}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const ios = (this.props.platform ?? 'ios') === 'ios';
+    const tab = this.props.tab ?? 'home';
+    const badge = String(this.props.badge ?? '3');
+    // handoff false: nowhere to hand it off to yet, no computer is connected
+    const handoff = !(this.props.handoff === false || this.props.handoff === 'false');
+    const glass = 'box-sizing: border-box; border: .5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating);';
+    const defs = [
+      ['home', 'Home', 'm3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500'],
+      ['bots', 'Bots', 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17zM12 8h.01M12 12h.01M12 16h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01'],
+      ['computers', 'Computers', 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20']
+    ];
+    const tabs = defs.map(([id, text, icon]) => {
+      const on = id === tab, count = id === 'home' && badge !== '0' && badge !== '' ? badge : '';
+      return { text, icon, badge: count, current: on ? 'page' : 'false', label: text + (count ? ', ' + count + ' need you' : ''),
+        pill: 'position: relative; width: 64px; height: 32px; display: grid; place-items: center; border-radius: 999px; background: ' + (on ? 'var(--accent-dim)' : 'transparent') + ';',
+        style: ios
+          ? 'position: relative; width: 88px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; border: 0; border-radius: 999px; background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (on ? 'var(--accent)' : 'var(--fg)') + '; font: inherit; font-size: 11px; line-height: 13px; font-weight: ' + (on ? 600 : 500) + ';'
+          : 'flex: 1; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; border: 0; background: transparent; color: ' + (on ? 'var(--fg)' : 'var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; font-weight: ' + (on ? 600 : 500) + ';' };
+    });
+    return {
+      ios, android: !ios, tabs,
+      themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
+      root: 'position: relative; box-sizing: border-box; background: ' + (ios ? 'linear-gradient(transparent, var(--surface-grouped) 60%)' : 'transparent') + '; color: var(--fg); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; ' + (ios ? "gap: 10px; padding: 20px 21px 28px; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
+      s: {
+        accessory: glass + ' width: 100%; height: 50px; display: ' + (handoff ? 'flex' : 'none') + '; align-items: center; gap: 10px; padding: 0 16px; border-radius: 999px; color: var(--fg-muted); font: inherit; font-size: 17px; line-height: 22px; text-align: left;',
+        bar: ios ? glass + ' height: 62px; display: flex; align-items: center; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0; background: var(--surface-card);',
+        search: glass + ' width: 62px; height: 62px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 999px; color: var(--fg);',
+        fab: 'align-self: flex-end; height: 56px; margin: 0 16px 16px; display: ' + (handoff ? 'flex' : 'none') + '; align-items: center; gap: 12px; padding: 0 20px 0 16px; border: 0; border-radius: 16px; background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--surface-card); color: var(--fg-on-accent-dim); box-shadow: var(--elevation-overlay); font: inherit; font-size: 14px; line-height: 20px; font-weight: 500;',
+        badge: 'position: absolute; top: ' + (ios ? 4 : 0) + 'px; left: ' + (ios ? 50 : 36) + 'px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

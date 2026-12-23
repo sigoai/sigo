@@ -3,7 +3,7 @@
 # Web · Public Explainer (WebExplainerPublic)
 
 - Source: [WebExplainerPublic.dc.html](../WebExplainerPublic.dc.html)
-- Source hash: `sha256:8e0751928ed06130`
+- Source hash: `sha256:c6e2b2e41911ff5d`
 - Page title: Web - Public Explainer page
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render WebExplainerPublic` into `docs/design
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-card`, `--surface-popover`
+`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-popover`
 
 ## Structure
 
@@ -67,24 +67,24 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Made with Sigo”
   - if `{{page}}`
     - “{{meta}}”
-    - “Content is not verified by Sigo”
+    - “Sigo does not check what pages say”
     - button type=“button” “Report”
 - if `{{report}}`
-  - section role=“dialog”
+  - section role=“dialog” aria-modal=“true”
     - h2 “What is wrong with this page?”
+    - p “Someone at Sigo looks at it. If it breaks the rules, the link is turned off.”
     - div role=“radiogroup”
-      - label “It pretends to be someone else”
-      - label “It shows private information”
-      - label “It is harmful or illegal”
-      - label “Something else”
-    - div role=“textbox” aria-label=“Details, optional” “Details (optional)”
+      - each `{{reasons}}` as `r`
+        - button role=“radio” aria-checked=“{{r.on}}” type=“button”
+          - “{{r.text}}”
+          - if `{{r.chosen}}`
+            - svg
     - button type=“button” “Cancel”
-    - button type=“button” “Send report”
+    - button type=“button”
+      - “Send report”
+      - kbd “⌘⏎”
 - if `{{reported}}`
-  - section role=“status”
-    - h2 “Thank you. We will look at it.”
-    - p “If the page breaks the rules, Sigo turns the link off.”
-    - button type=“button” “Close”
+  - div role=“status” “Thank you. We will look at it.”
 
 ## Copy
 
@@ -93,26 +93,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Page content”
 - “Sigo”
 - “Made with Sigo”
-- “Content is not verified by Sigo”
+- “Sigo does not check what pages say”
 - “Report”
 - “What is wrong with this page?”
-- “It pretends to be someone else”
-- “It shows private information”
-- “It is harmful or illegal”
-- “Something else”
-- “Details, optional”
-- “Details (optional)”
+- “Someone at Sigo looks at it. If it breaks the rules, the link is turned off.”
 - “Cancel”
 - “Send report”
+- “⌘⏎”
 - “Thank you. We will look at it.”
-- “If the page breaks the rules, Sigo turns the link off.”
-- “Close”
 
 ### Script (default data and state-switched copy)
 
 - “This link is turned off”
-- “Ask the person who sent it to you for a new one.”
+- “Ask whoever sent it to you.”
 - “This page was removed”
-- “It did not follow the rules for public pages on Sigo.”
-- “By Leen,”
-- “Dec 15, 2026”
+- “It broke the rules for public pages on Sigo.”
+- “By zio-314,”
+- “Dec 23, 2026”
+- “It pretends to be someone else”
+- “It shows something private”
+- “It is harmful or against the law”
+- “Something else”
