@@ -2,8 +2,8 @@ import {
   createProto,
   decodeProto,
   encodeProto,
+  EnvironmentExplainerReadySchema,
   StreamEnvironmentResponseSchema,
-  type MessageInit,
 } from "@sigo/daemon-protocol";
 import { committedVectors, fromHex, readVectors, toHex } from "@sigo/golden-vectors/io";
 import { describe, expect, test } from "vitest";
@@ -64,14 +64,19 @@ const EVENTS: readonly { name: string; expected: z.infer<typeof eventSchema> }[]
   },
 ];
 
-function encode(expected: z.infer<typeof eventSchema>): string {
-  const init: MessageInit<typeof StreamEnvironmentResponseSchema> = {
-    event: { case: "explainerReady", value: expected },
-  };
+function encode({ hasThumbnail, ...event }: z.infer<typeof eventSchema>): string {
   return toHex(
     encodeProto(
       StreamEnvironmentResponseSchema,
-      createProto(StreamEnvironmentResponseSchema, init),
+      createProto(StreamEnvironmentResponseSchema, {
+        event: {
+          case: "explainerReady",
+          value: createProto(EnvironmentExplainerReadySchema, {
+            ...event,
+            ...(hasThumbnail !== undefined && { hasThumbnail }),
+          }),
+        },
+      }),
     ),
   );
 }
