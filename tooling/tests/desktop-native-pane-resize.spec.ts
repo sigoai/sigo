@@ -30,9 +30,7 @@ const LETTERS: Readonly<Record<string, number>> = {
   a: 0,
   e: 14,
   i: 34,
-  m: 46,
   n: 45,
-  o: 31,
   p: 35,
   r: 15,
   s: 1,
@@ -145,12 +143,6 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
         )
         .toBe(true);
     };
-    const menuKeys = async (...keys: { text: string; keyCode: number }[]) => {
-      for (const key of keys) {
-        await client.call("test.window.menuKey", key);
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-    };
     /** Share of the left column in whole percent, from the split the workbench draws. */
     const share = async (splitId = "row", first = "p-left") => {
       const { stageDividers, stagePanes } = await snapshot();
@@ -171,19 +163,20 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
         .poll(async () => (await client.paneMetrics(LEFT)).controlState)
         .toBe("Controlled");
     };
-    /** Clicks the pane's menu button and picks More > Resize pane with the menu's own keys. */
+    /** Clicks the pane's menu button and chooses More > Resize pane in the native menu. */
     const openFromMenu = async () => {
+      // The click returns once the menu closed.
       const opening = client.call("test.window.clickElement", {
         testId: `pane-menu-trigger-${LEFT}`,
         throughApplication: true,
       });
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      await menuKeys(
-        ...letters("more"),
-        { text: "\uf703", keyCode: 124 },
-        ...letters("resi"),
-        KEY.enter,
-      );
+      await expect
+        .poll(() =>
+          client
+            .call("test.window.chooseMenuItem", { path: ["More", "Resize pane"] })
+            .catch((error: unknown) => String(error)),
+        )
+        .toEqual({ chosen: true });
       await opening;
       await expect.poll(resizing).toBe(LEFT);
     };

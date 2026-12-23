@@ -1,11 +1,19 @@
 //! AppKit input injection for packaged automation tests.
 
+use std::cell::RefCell;
+use std::ptr::NonNull;
+
+use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView,
+    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu,
+    NSMenuDidBeginTrackingNotification, NSResponder, NSView,
 };
-use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+use nsh_platform_macos::objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSPoint, NSProcessInfo, NSString,
+};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -46,20 +54,73 @@ fn key_event(
     )
 }
 
-/// Queues a key press for an open native menu, which reads the application's event queue itself.
-pub(crate) async fn post_menu_key(text: String, key_code: u16) {
+thread_local! {
+    /// The native menu that is open now, and the observer that finds it.
+    static OPEN_MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+    static MENU_OBSERVER: RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>> =
+        const { RefCell::new(None) };
+}
+
+/// Remembers each native menu as it opens, for [`choose_menu_item`].
+fn observe_menus() {
+    MENU_OBSERVER.with(|slot| {
+        if slot.borrow().is_some() {
+            return;
+        }
+        let opened = RcBlock::new(|notification: NonNull<NSNotification>| {
+            // SAFETY: AppKit passes a valid notification for the duration of the call.
+            let menu = unsafe { notification.as_ref() }
+                .object()
+                .and_then(|object| object.downcast::<NSMenu>().ok());
+            OPEN_MENU.with(|open| *open.borrow_mut() = menu);
+        });
+        // SAFETY: AppKit posts the notification on the main thread, where the block's state lives.
+        let observer = unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(NSMenuDidBeginTrackingNotification),
+                None,
+                None,
+                &opened,
+            )
+        };
+        *slot.borrow_mut() = Some(observer);
+    });
+}
+
+/// Chooses the item at the end of `path` (the labels of the submenus on the way, then its own) in
+/// the native menu that is open, as a click on it does, and closes the menu.
+pub(crate) async fn choose_menu_item(path: Vec<String>) -> Result<(), String> {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
-            if let Some(event) = key_event(kind, &text, NSEventModifierFlags::empty(), 0, key_code)
-            {
-                app.postEvent_atStart(&event, false);
+        let result = (|| {
+            let root = OPEN_MENU
+                .with(|open| open.borrow_mut().take())
+                .ok_or("no native menu is open")?;
+            let mut menu = root.clone();
+            for (depth, label) in path.iter().enumerate() {
+                let index = menu.indexOfItemWithTitle(&NSString::from_str(label));
+                let item = (index >= 0)
+                    .then(|| menu.itemAtIndex(index))
+                    .flatten()
+                    .ok_or_else(|| format!("the menu has no item {label:?}"))?;
+                if !item.isEnabled() {
+                    return Err(format!("the menu item {label:?} is disabled"));
+                }
+                if depth + 1 == path.len() {
+                    menu.performActionForItemAtIndex(index);
+                } else {
+                    menu = item
+                        .submenu()
+                        .ok_or_else(|| format!("{label:?} opens no submenu"))?;
+                }
             }
-        }
-        let _ = tx.send(());
+            root.cancelTracking();
+            Ok(())
+        })();
+        let _ = tx.send(result);
     });
-    let _ = rx.await;
+    rx.await
+        .unwrap_or_else(|_| Err(String::from("the app closed")))
 }
 
 /// Sends a test keystroke through AppKit to the window's current responder.
@@ -208,6 +269,7 @@ pub(crate) async fn element_label(test_id: String) -> Option<String> {
 pub(crate) async fn click_element(test_id: String, through_application: bool) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
+        observe_menus();
         let clicked = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
             let view = app

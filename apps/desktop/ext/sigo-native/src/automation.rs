@@ -77,7 +77,7 @@ const CAPABILITIES: &[&str] = &[
     "test.window.keyDown",
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
-    "test.window.menuKey",
+    "test.window.chooseMenuItem",
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
@@ -1649,17 +1649,15 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
         }
         #[cfg(target_os = "macos")]
-        "test.window.menuKey" => {
-            let text = params.get("text").and_then(Value::as_str);
-            let key_code = params
-                .get("keyCode")
-                .and_then(Value::as_u64)
-                .and_then(|code| u16::try_from(code).ok());
-            let (Some(text), Some(key_code)) = (text, key_code) else {
-                return RpcResponse::err(id, -32602, "expected key text and key code", None);
+        "test.window.chooseMenuItem" => {
+            let path: Vec<String> = match params.get("path").cloned().map(serde_json::from_value) {
+                Some(Ok(path)) => path,
+                _ => return RpcResponse::err(id, -32602, "expected the item labels as path", None),
             };
-            crate::appkit::pane::automation::post_menu_key(text.to_owned(), key_code).await;
-            RpcResponse::ok(id, json!({ "posted": true }))
+            match crate::appkit::pane::automation::choose_menu_item(path).await {
+                Ok(()) => RpcResponse::ok(id, json!({ "chosen": true })),
+                Err(message) => RpcResponse::err(id, -32000, message, None),
+            }
         }
         "shortcuts.dispatchKey" => {
             let event: ShortcutKeyEvent = match serde_json::from_value(params) {
