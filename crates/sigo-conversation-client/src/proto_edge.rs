@@ -8,8 +8,9 @@ use sigo_environment_client::{
 };
 use sigo_protocol::conversations::v1::{
     AnswerFailureReason, AnswerQuestion, ChannelRequest, ChannelResponse, CloseConversation,
-    ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ListCommands, LoadOlder,
-    MessageKind, NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
+    ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ImageCancel,
+    ImageFailureReason, ImageSlice as ProtoImageSlice, ListCommands, LoadOlder, MessageKind,
+    NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
     OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus,
     SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopFailureReason,
     StopTurn, ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
@@ -33,11 +34,11 @@ use crate::types::{
     AgentConfigChoice, AgentConfigMore, AgentConfigOption, AnswerFailureKind, ConfigFailureKind,
     ConversationAskDomain, ConversationAskOptionDomain, ConversationAskQuestionDomain,
     ConversationChannelCommand, ConversationChannelEvent, ConversationClientError,
-    ConversationEntryDomain, ConversationTarget, InboxAgentState, InboxPermissionDetail,
-    InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
-    InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone, PermissionOption,
-    PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, StopFailureKind, ToolHunkDomain,
-    ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
+    ConversationEntryDomain, ConversationTarget, ImageFailureKind, InboxAgentState,
+    InboxPermissionDetail, InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus,
+    InboxRequestToken, InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone,
+    PermissionOption, PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, StopFailureKind,
+    ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
 };
 
 /// Formats domain diff hunks into a valid unified diff patch accepted by NSH `<DiffView patch={...} />`.
@@ -495,6 +496,21 @@ fn encode_channel_command(command: ConversationChannelCommand) -> ChannelRequest
                 value,
             })),
         },
+        ConversationChannelCommand::Image { sub_id, slice } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::Image(ProtoImageSlice {
+                seq: slice.seq,
+                media_type: slice.media_type,
+                total: slice.total,
+                offset: slice.offset,
+                data: slice.data,
+                last: slice.last,
+            })),
+        },
+        ConversationChannelCommand::CancelImage { sub_id, seq } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::ImageCancel(ImageCancel { seq })),
+        },
     }
 }
 
@@ -565,6 +581,14 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
             seq: ev.seq,
             reason: map_config_failure(ev.reason),
         },
+        channel_response::Payload::ImageSaved(ev) => ConversationChannelEvent::ImageSaved {
+            seq: ev.seq,
+            path: ev.path,
+        },
+        channel_response::Payload::ImageFailed(ev) => ConversationChannelEvent::ImageFailed {
+            seq: ev.seq,
+            reason: map_image_failure(ev.reason),
+        },
         channel_response::Payload::Error(ev) => ConversationChannelEvent::Error {
             code: format!("ChannelError({})", ev.code),
         },
@@ -572,8 +596,6 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
             reason: format!("ChannelEnded({})", ev.reason),
         },
         channel_response::Payload::Display(_)
-        | channel_response::Payload::ImageSaved(_)
-        | channel_response::Payload::ImageFailed(_)
         | channel_response::Payload::Suggestion(_)
         | channel_response::Payload::Unsupported(_) => return None,
     })
@@ -882,9 +904,19 @@ fn map_config_failure(raw: i32) -> ConfigFailureKind {
     }
 }
 
+fn map_image_failure(raw: i32) -> ImageFailureKind {
+    match ImageFailureReason::try_from(raw).unwrap_or(ImageFailureReason::Unspecified) {
+        ImageFailureReason::Forbidden => ImageFailureKind::Forbidden,
+        ImageFailureReason::Invalid => ImageFailureKind::Invalid,
+        ImageFailureReason::Unavailable => ImageFailureKind::Unavailable,
+        ImageFailureReason::NotOpen => ImageFailureKind::NotOpen,
+        ImageFailureReason::Failed | ImageFailureReason::Unspecified => ImageFailureKind::Failed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use sigo_protocol::conversations::v1::StopFailedEvent;
+    use sigo_protocol::conversations::v1::{ImageFailedEvent, ImageSavedEvent, StopFailedEvent};
 
     use super::*;
 
@@ -911,6 +943,71 @@ mod tests {
                 panic!("expected StopFailed for {raw}, got {event:?}");
             };
             assert_eq!(reason, expected, "wire reason {raw}");
+        }
+    }
+
+    #[test]
+    fn image_messages_cross_the_protocol_edge() {
+        let slice = crate::types::ImageSlice {
+            seq: 3,
+            media_type: String::from("image/png"),
+            total: 5,
+            offset: 2,
+            data: vec![7, 8, 9],
+            last: true,
+        };
+        let request =
+            encode_channel_command(ConversationChannelCommand::Image { sub_id: 1, slice });
+        assert_eq!(
+            request,
+            ChannelRequest {
+                id: 1,
+                payload: Some(channel_request::Payload::Image(ProtoImageSlice {
+                    seq: 3,
+                    media_type: String::from("image/png"),
+                    total: 5,
+                    offset: 2,
+                    data: vec![7, 8, 9],
+                    last: true,
+                })),
+            }
+        );
+        let saved = map_channel_response(ChannelResponse {
+            id: 1,
+            payload: Some(channel_response::Payload::ImageSaved(ImageSavedEvent {
+                seq: 3,
+                path: String::from("'/tmp/a.png'"),
+            })),
+        });
+        assert_eq!(
+            saved,
+            Some(ConversationChannelEvent::ImageSaved {
+                seq: 3,
+                path: String::from("'/tmp/a.png'"),
+            })
+        );
+        // Wire numbers from `ImageFailureReason` in conversations.proto; 99 is a future value.
+        for (raw, reason) in [
+            (0, ImageFailureKind::Failed),
+            (1, ImageFailureKind::Forbidden),
+            (2, ImageFailureKind::Invalid),
+            (3, ImageFailureKind::Unavailable),
+            (4, ImageFailureKind::NotOpen),
+            (5, ImageFailureKind::Failed),
+            (99, ImageFailureKind::Failed),
+        ] {
+            let failed = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::ImageFailed(ImageFailedEvent {
+                    seq: 3,
+                    reason: raw,
+                })),
+            });
+            assert_eq!(
+                failed,
+                Some(ConversationChannelEvent::ImageFailed { seq: 3, reason }),
+                "wire reason {raw}"
+            );
         }
     }
 }

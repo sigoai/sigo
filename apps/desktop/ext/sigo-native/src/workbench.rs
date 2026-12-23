@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -25,10 +25,11 @@ use sigo_host_core::{
     restart_service, start_service,
 };
 use sigo_terminal_client::{
-    GridSize, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TakePolicy,
-    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
+    TakePolicy, TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
+use crate::bundled_runtime::{BundledRuntime, RuntimeSource, VerifiedRuntime};
 use crate::numeric::saturating_u16;
 use crate::runtime::ShellRuntime;
 use crate::state::{
@@ -188,6 +189,7 @@ struct WorkbenchInner {
     catalog: RwLock<Option<ActiveCatalog>>,
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
+    bundled_runtime: BundledRuntime,
     managed_daemon: Mutex<Option<ManagedDaemon>>,
     local_connect: tokio::sync::Mutex<Option<PathBuf>>,
     local_online: AtomicBool,
@@ -213,9 +215,17 @@ pub struct WorkbenchManager {
 }
 
 impl WorkbenchManager {
+    pub(crate) fn store(&self) -> &ShellStore {
+        &self.inner.store
+    }
+
     /// Creates a new workbench controller bound to `store`.
     #[must_use]
     pub fn new(store: ShellStore) -> Self {
+        Self::with_runtime(store, BundledRuntime::from_build())
+    }
+
+    pub(crate) fn with_runtime(store: ShellStore, bundled_runtime: BundledRuntime) -> Self {
         let (connected_core_tx, _) = watch::channel(None);
         let (environment_tx, _) = watch::channel(None);
         let initial_dir = default_local_state_dir();
@@ -230,6 +240,7 @@ impl WorkbenchManager {
                 catalog: RwLock::new(None),
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
+                bundled_runtime,
                 managed_daemon: Mutex::new(None),
                 local_connect: tokio::sync::Mutex::new(None),
                 local_online: AtomicBool::new(true),
@@ -259,6 +270,11 @@ impl WorkbenchManager {
             snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
         });
         wb
+    }
+
+    /// The bundled `sigo` runtime. Every process Desktop starts from it goes through this handle.
+    pub(crate) fn bundled_runtime(&self) -> &BundledRuntime {
+        &self.inner.bundled_runtime
     }
 
     /// Returns the terminal interaction controller (clipboard, settings, File Peek, Secure Input).
@@ -690,7 +706,7 @@ impl WorkbenchManager {
     }
 
     /// Starts automatic background local workbench discovery when a local Host daemon socket
-    /// already exists or `SIGO_HOST_DAEMON_BIN` is configured.
+    /// already exists or a runtime is available to start one.
     ///
     /// Leaves the default shell snapshot untouched when neither is present so skeleton tests
     /// (`App.test.tsx`, `desktop-native-smoke.spec.ts`) see initial defaults cleanly.
@@ -699,7 +715,11 @@ impl WorkbenchManager {
         let state_dir = self.state_dir();
         let socket_exists =
             resolve_local_socket_endpoint(&state_dir).is_ok_and(|ep| ep.path.exists());
-        let can_spawn_daemon = should_manage_daemon() && configured_daemon_bin().is_some();
+        let can_spawn_daemon = should_manage_daemon()
+            && self
+                .inner
+                .bundled_runtime
+                .is_present(RuntimeSource::BundleOrStore);
         if !socket_exists && !can_spawn_daemon {
             return;
         }
@@ -735,6 +755,17 @@ impl WorkbenchManager {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Binds an already started client, as a finished local connect does.
+    #[cfg(test)]
+    pub(crate) fn bind_environment(&self, env: EnvironmentClient) {
+        *self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(env.clone());
+        self.inner.environment_tx.send_replace(Some(env));
     }
 
     /// Returns the active local `EnvironmentClient`, if connected.
@@ -1251,10 +1282,6 @@ impl WorkbenchManager {
             ShellIntent::CloseFilePeek => {
                 self.inner.interactions.close_file_peek();
                 self.notify_file_peek_listener();
-                self.sync_store_snapshot()
-            }
-            ShellIntent::OpenFilePeekExternally => {
-                let _ = self.inner.interactions.open_file_peek_externally()?;
                 self.sync_store_snapshot()
             }
             ShellIntent::TakeControl { pane_id } => self.take_control_pane(&pane_id),
@@ -1789,10 +1816,7 @@ impl WorkbenchManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))??;
             if !registered {
-                let daemon_bin = configured_daemon_bin().ok_or_else(|| {
-                    ShellError::Workbench(String::from("Computer service is not available"))
-                })?;
-                self.ensure_managed_daemon_spawned(&daemon_bin, state_dir)?;
+                self.start_managed_daemon(state_dir, cancel).await?;
                 // Desktop can respawn its own child if startup fails. Registered services get one
                 // recovery request per outage so reconnect probes cannot continually restart them.
                 *recovery_attempt = None;
@@ -1853,9 +1877,27 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    /// Verifies the bundled runtime, then starts it as this app's own Host daemon.
+    async fn start_managed_daemon(
+        &self,
+        state_dir: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(), ShellError> {
+        // The signature check can take seconds, so going offline does not wait for it.
+        let runtime = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(self.interrupted_connect_error(cancel)),
+            verified = self.inner.bundled_runtime.verify(RuntimeSource::BundleOrStore) => verified?,
+        };
+        if !self.inner.local_online.load(Ordering::Acquire) {
+            return Err(self.interrupted_connect_error(cancel));
+        }
+        self.ensure_managed_daemon_spawned(&runtime, state_dir)
+    }
+
     fn ensure_managed_daemon_spawned(
         &self,
-        daemon_bin: &Path,
+        runtime: &VerifiedRuntime,
         state_dir: &Path,
     ) -> Result<(), ShellError> {
         let mut guard = self
@@ -1877,19 +1919,13 @@ impl WorkbenchManager {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700));
         }
-        let mut cmd = Command::new(daemon_bin);
-        cmd.args(["daemon", "run"])
-            .env("SIGO_DAEMON_HOST", "desktop")
-            .env("SIGO_STATE_DIR", state_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let child = cmd.spawn().map_err(|err| {
-            ShellError::Workbench(format!(
-                "failed to spawn managed Host daemon {}: {err}",
-                daemon_bin.display()
-            ))
-        })?;
+        let child = runtime
+            .command(state_dir)
+            .args(["daemon", "run"])
+            .spawn()
+            .map_err(|err| {
+                ShellError::Workbench(format!("failed to spawn managed Host daemon: {err}"))
+            })?;
         *guard = Some(ManagedDaemon {
             child,
             state_dir: state_dir.to_path_buf(),
@@ -2372,7 +2408,8 @@ impl WorkbenchManager {
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
 
-    /// Publishes stream-driven readiness changes even when the layout has not changed.
+    /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when
+    /// the layout has not changed. Row counts change with every line, so they do not publish.
     pub(crate) fn sync_visible_pane_input(&self, visible: &[String]) {
         let snapshots = self.inner.store.subscribe_snapshots();
         let changed = {
@@ -2387,6 +2424,9 @@ impl WorkbenchManager {
                             && published.control_state == live.control_state
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
+                            && published.at_bottom == live.at_bottom
+                            && published.history_boundary
+                                == history_boundary_label(live.history_boundary)
                     })
                 })
             })
@@ -2442,6 +2482,7 @@ impl WorkbenchManager {
                         viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
                         scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
                         at_bottom: vm.at_bottom,
+                        history_boundary: history_boundary_label(vm.history_boundary).to_owned(),
                         search_open: vm.search.open,
                         search_query: vm.search.query,
                         search_case_sensitive: vm.search.case_sensitive,
@@ -2491,10 +2532,6 @@ fn should_manage_daemon() -> bool {
         && std::env::var("SIGO_DESKTOP_DAEMON_MODE").as_deref() != Ok("external")
 }
 
-fn configured_daemon_bin() -> Option<PathBuf> {
-    crate::daemon_supervisor::resolve_bundled_daemon_bin()
-}
-
 fn recover_registered_service(state_dir: &Path, refused: bool) -> Result<bool, ShellError> {
     let recover = || {
         let registration = daemon_registration(state_dir)?;
@@ -2520,9 +2557,49 @@ fn recover_registered_service(state_dir: &Path, refused: bool) -> Result<bool, S
     })
 }
 
+/// Bridge label for the top of local history; empty while the view is anywhere else.
+fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
+    boundary.map_or("", HistoryBoundary::label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bundled_runtime::testing::FakeRuntime;
+
+    #[tokio::test]
+    async fn connecting_never_starts_a_runtime_that_fails_verification() {
+        let fake = FakeRuntime::new("exec sleep 30");
+        let workbench = WorkbenchManager::with_runtime(
+            ShellStore::new(),
+            BundledRuntime::enforcing(fake.executable(), |_| false),
+        );
+        let result = workbench
+            .start_managed_daemon(&fake.state_dir(), &CancellationToken::new())
+            .await;
+        assert!(
+            matches!(&result, Err(ShellError::Workbench(message)) if message.contains("Reinstall Sigo")),
+            "{result:?}"
+        );
+        assert!(workbench.managed_daemon_pid().is_none());
+        assert!(workbench.bundled_runtime().is_rejected());
+        assert_eq!(fake.recorded(), None);
+    }
+
+    #[tokio::test]
+    async fn connecting_starts_a_runtime_that_passes_verification() {
+        let fake = FakeRuntime::new("exec sleep 30");
+        let workbench = WorkbenchManager::with_runtime(
+            ShellStore::new(),
+            BundledRuntime::enforcing(fake.executable(), |_| true),
+        );
+        workbench
+            .start_managed_daemon(&fake.state_dir(), &CancellationToken::new())
+            .await
+            .expect("a trusted runtime starts");
+        assert_eq!(fake.wait_recorded().await, "desktop daemon run");
+        workbench.stop_managed_daemon_only().await;
+    }
 
     #[tokio::test]
     async fn going_offline_supersedes_a_queued_connection() {

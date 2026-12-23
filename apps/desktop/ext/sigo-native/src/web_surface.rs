@@ -25,10 +25,11 @@ use crate::account::AccountController;
 use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::page_zoom::{PageZoom, PageZoomLevel};
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
-use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
+use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
 use crate::window::WindowWorkGate;
 
@@ -84,6 +85,8 @@ pub struct WebSurfaceSnapshot {
     pub theme: String,
     pub resolved_theme: String,
     pub density: String,
+    /// Zoom of all Web content, from 50 to 200.
+    pub page_zoom_percent: u32,
     pub reduced_motion: bool,
     pub service_origin: String,
     pub account_id: String,
@@ -112,6 +115,7 @@ impl Default for WebSurfaceSnapshot {
             theme: "system".into(),
             resolved_theme: "dark".into(),
             density: "comfortable".into(),
+            page_zoom_percent: PageZoomLevel::default().percent(),
             reduced_motion: false,
             service_origin: String::new(),
             account_id: String::new(),
@@ -131,6 +135,26 @@ impl Default for WebSurfaceSnapshot {
 struct PersistedAppearance {
     theme: String,
     density: String,
+    /// Absent in files written before page zoom existed.
+    #[serde(default, deserialize_with = "PageZoomLevel::deserialize_or_default")]
+    page_zoom_percent: PageZoomLevel,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Appearance {
+    theme: BridgeThemePreference,
+    density: BridgeDensityPreference,
+    page_zoom: PageZoomLevel,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: BridgeThemePreference::System,
+            density: BridgeDensityPreference::Comfortable,
+            page_zoom: PageZoomLevel::default(),
+        }
+    }
 }
 
 struct WebSurfaceInner {
@@ -138,6 +162,7 @@ struct WebSurfaceInner {
     /// Set once by `start_watchers`; runs the host's timers.
     spawner: Option<RuntimeSpawner>,
     snapshot: WebSurfaceSnapshot,
+    page_zoom: PageZoomLevel,
     focus_generation: u64,
     navigation_epoch: u64,
     visits: VecDeque<Destination>,
@@ -292,19 +317,12 @@ fn appearance_file(data_dir: &Path) -> PathBuf {
     data_dir.join("appearance.json")
 }
 
-fn load_persisted_appearance(data_dir: &Path) -> (BridgeThemePreference, BridgeDensityPreference) {
-    let path = appearance_file(data_dir);
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return (
-            BridgeThemePreference::System,
-            BridgeDensityPreference::Comfortable,
-        );
-    };
-    let Ok(parsed) = serde_json::from_str::<PersistedAppearance>(&raw) else {
-        return (
-            BridgeThemePreference::System,
-            BridgeDensityPreference::Comfortable,
-        );
+fn load_persisted_appearance(data_dir: &Path) -> Appearance {
+    let Some(parsed) = std::fs::read_to_string(appearance_file(data_dir))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<PersistedAppearance>(&raw).ok())
+    else {
+        return Appearance::default();
     };
     let theme = match BridgeThemePreference::parse(&parsed.theme) {
         BridgeThemePreference::Unspecified => BridgeThemePreference::System,
@@ -314,10 +332,14 @@ fn load_persisted_appearance(data_dir: &Path) -> (BridgeThemePreference, BridgeD
         BridgeDensityPreference::Unspecified => BridgeDensityPreference::Comfortable,
         other => other,
     };
-    (theme, density)
+    Appearance {
+        theme,
+        density,
+        page_zoom: parsed.page_zoom_percent,
+    }
 }
 
-fn persist_appearance(data_dir: &Path, theme: &str, density: &str) {
+fn persist_appearance(data_dir: &Path, theme: &str, density: &str, page_zoom: PageZoomLevel) {
     let path = appearance_file(data_dir);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -325,6 +347,7 @@ fn persist_appearance(data_dir: &Path, theme: &str, density: &str) {
     let payload = PersistedAppearance {
         theme: theme.to_owned(),
         density: density.to_owned(),
+        page_zoom_percent: page_zoom,
     };
     if let Ok(json) = serde_json::to_string_pretty(&payload) {
         let _ = std::fs::write(path, json);
@@ -360,7 +383,11 @@ impl WebSurfaceController {
         shortcuts: ShortcutsController,
     ) -> Self {
         let data_dir = default_data_dir();
-        let (theme, density) = load_persisted_appearance(&data_dir);
+        let Appearance {
+            theme,
+            density,
+            page_zoom,
+        } = load_persisted_appearance(&data_dir);
         let reduced_motion = store.snapshot().is_ok_and(|s| s.reduced_motion);
         let account_snap = account.snapshot();
         let launch_system_browser = {
@@ -387,6 +414,7 @@ impl WebSurfaceController {
             theme: theme_str,
             resolved_theme: resolved,
             density: density_str,
+            page_zoom_percent: page_zoom.percent(),
             reduced_motion,
             service_origin: account_snap.service_origin,
             account_id: account_snap.account_id,
@@ -401,6 +429,7 @@ impl WebSurfaceController {
                 host: WebHost::default(),
                 spawner: None,
                 snapshot: initial,
+                page_zoom,
                 focus_generation: 0,
                 navigation_epoch: 0,
                 visits: VecDeque::from([Destination::Workbench]),
@@ -731,13 +760,29 @@ impl WebSurfaceController {
         });
     }
 
-    /// Validates an `http`/`https` URL and dispatches `ShellIntent::OpenExternal` (opening the
-    /// system browser outside automation).
+    /// Opens a page's `http`/`https` URL in the system browser.
     pub fn handle_external_navigation(&self, url: &str) -> Result<(), ShellError> {
-        validate_external_url(url)?;
-        let _ = self.store.dispatch(ShellIntent::OpenExternal {
-            url: url.to_owned(),
-        });
+        self.open_outside(
+            ShellIntent::OpenExternal {
+                url: url.to_owned(),
+            },
+            url,
+        )
+    }
+
+    /// Opens a link the user clicked in the page, which may also be `mailto:`.
+    pub fn handle_link_click(&self, url: &str) -> Result<(), ShellError> {
+        self.open_outside(
+            ShellIntent::OpenLink {
+                url: url.to_owned(),
+            },
+            url,
+        )
+    }
+
+    /// Validates `url` through `intent` and hands it to macOS outside automation.
+    fn open_outside(&self, intent: ShellIntent, url: &str) -> Result<(), ShellError> {
+        self.store.dispatch(intent)?;
         let should_launch = self
             .inner
             .lock()
@@ -1272,6 +1317,41 @@ impl WebSurfaceController {
         (focused, snap)
     }
 
+    /// Zooms the Web content a page or Peek shows. Returns `false` when none is visible.
+    pub fn zoom_page(&self, zoom: PageZoom) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.snapshot.presentation == WebSurfacePresentation::Workbench {
+            return false;
+        }
+        let next = guard.page_zoom.after(zoom);
+        if next != guard.page_zoom {
+            guard.page_zoom = next;
+            persist_appearance(
+                &guard.data_dir,
+                &guard.snapshot.theme,
+                &guard.snapshot.density,
+                next,
+            );
+            self.publish_locked(&mut guard);
+            // Queued under the lock, so the view receives the levels in order.
+            #[cfg(target_os = "macos")]
+            crate::appkit::webview::set_page_zoom(next);
+        }
+        true
+    }
+
+    /// The current zoom, for a Web view that is being built.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn page_zoom(&self) -> PageZoomLevel {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .page_zoom
+    }
+
     /// Updates theme, density, and/or reduced motion from either native shell or Web surface,
     /// persists to disk (`DP-118`), updates native `LayoutController` theme, and broadcasts
     /// `SyncPreferences` to the embedded Web surface.
@@ -1303,6 +1383,7 @@ impl WebSurfaceController {
                 &guard.data_dir,
                 &guard.snapshot.theme,
                 &guard.snapshot.density,
+                guard.page_zoom,
             );
             let next_theme = BridgeThemePreference::parse(&guard.snapshot.theme);
             let next_density = BridgeDensityPreference::parse(&guard.snapshot.density);
@@ -1862,6 +1943,7 @@ impl WebSurfaceController {
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
         guard.snapshot.host = guard.host.phase();
+        guard.snapshot.page_zoom_percent = guard.page_zoom.percent();
         guard.snapshot.revision = rev;
         let snap = guard.snapshot.clone();
         let _ = self.snapshot_tx.send_replace(snap.clone());
@@ -2014,10 +2096,35 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        persist_appearance(&dir, "light", "compact");
-        let (theme, density) = load_persisted_appearance(&dir);
-        assert_eq!(theme, BridgeThemePreference::Light);
-        assert_eq!(density, BridgeDensityPreference::Compact);
+        let page_zoom = PageZoomLevel::default().after(PageZoom::In);
+        persist_appearance(&dir, "light", "compact", page_zoom);
+        let light_compact = |page_zoom| Appearance {
+            theme: BridgeThemePreference::Light,
+            density: BridgeDensityPreference::Compact,
+            page_zoom,
+        };
+        assert_eq!(load_persisted_appearance(&dir), light_compact(page_zoom));
+
+        // A file without the zoom, or with an invalid one, keeps its theme and density.
+        for zoom in [
+            "",
+            r#","pageZoomPercent":"big""#,
+            r#","pageZoomPercent":null"#,
+            r#","pageZoomPercent":-10"#,
+            r#","pageZoomPercent":115"#,
+            r#","pageZoomPercent":900"#,
+        ] {
+            std::fs::write(
+                appearance_file(&dir),
+                format!(r#"{{"theme":"light","density":"compact"{zoom}}}"#),
+            )
+            .unwrap();
+            assert_eq!(
+                load_persisted_appearance(&dir),
+                light_compact(PageZoomLevel::default()),
+                "{zoom}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

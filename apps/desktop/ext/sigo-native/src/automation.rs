@@ -77,14 +77,22 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.keyDown",
     #[cfg(target_os = "macos")]
+    "test.applicationMenu.item",
+    #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
+    "test.ui",
+    #[cfg(target_os = "macos")]
     "test.window.clickElement",
+    #[cfg(target_os = "macos")]
+    "test.window.clickWebPage",
     #[cfg(target_os = "macos")]
     "test.window.elementText",
     "files",
     #[cfg(target_os = "macos")]
     "test.window.elementLabel",
+    #[cfg(target_os = "macos")]
+    "test.window.paste",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -102,6 +110,7 @@ const CAPABILITIES: &[&str] = &[
     "webview.eval",
     "webview.state",
     "webview.processId",
+    "webview.pageZoom",
     "webview.tabs",
     "webview.focus",
     "webview.appearance",
@@ -116,6 +125,7 @@ const CAPABILITIES: &[&str] = &[
     "devices",
     "test.keychain",
     "test.externalUrls",
+    "test.localFiles",
     "test.deepLink",
     "test.loginItem",
     "test.quitDialog",
@@ -780,20 +790,7 @@ async fn dispatch_method(
         "core.log" => match computer.get_core_log().await {
             Ok(entries) => RpcResponse::ok(
                 id,
-                json!({
-                    "entries": entries.into_iter().map(|e| json!({
-                        "atMs": e.at_ms,
-                        "kind": e.kind,
-                        "detail": e.detail,
-                        "scope": e.scope,
-                        "stage": e.stage,
-                        "code": e.code,
-                        "durationMs": e.duration_ms,
-                        "attempt": e.attempt,
-                        "generation": e.generation,
-                        "outcome": e.outcome,
-                    })).collect::<Vec<_>>(),
-                }),
+                json!({ "entries": crate::core_log::core_log_entries(entries) }),
             ),
             Err(err) => rpc_shell_error(id, &err),
         },
@@ -849,6 +846,13 @@ async fn dispatch_method(
             #[cfg(not(target_os = "macos"))]
             let pid = None::<i32>;
             RpcResponse::ok(id, json!({ "pid": pid }))
+        }
+        "webview.pageZoom" => {
+            #[cfg(target_os = "macos")]
+            let zoom = crate::appkit::webview::native_page_zoom().await;
+            #[cfg(not(target_os = "macos"))]
+            let zoom = None::<f64>;
+            RpcResponse::ok(id, json!({ "pageZoom": zoom }))
         }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
@@ -1313,6 +1317,10 @@ async fn dispatch_method(
             Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
             Err(err) => rpc_shell_error(id, &err),
         },
+        "test.localFiles.list" => match store.with_hooks(|h| h.local_file_opens.clone()) {
+            Ok(opens) => RpcResponse::ok(id, json!({ "opens": opens })),
+            Err(err) => rpc_shell_error(id, &err),
+        },
         "test.deepLink.inject" => {
             handle_inject_deep_link(id, params, layout, computers, web_surface).await
         }
@@ -1585,11 +1593,31 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "text": text }))
         }
         #[cfg(target_os = "macos")]
+        "test.applicationMenu.item" => {
+            let path: Vec<String> = params
+                .get("path")
+                .and_then(|path| serde_json::from_value(path.clone()).ok())
+                .unwrap_or_default();
+            let choose = params.get("choose").and_then(Value::as_bool) == Some(true);
+            let enabled =
+                crate::appkit::pane::automation::application_menu_item(path, choose).await;
+            RpcResponse::ok(id, json!({ "enabled": enabled }))
+        }
+        #[cfg(target_os = "macos")]
         "test.window.clickTerminal" => {
             let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected pane ID", None);
             };
-            let clicked = crate::appkit::pane::automation::click_terminal(pane_id.to_owned()).await;
+            let coordinate = |name| {
+                let value = params.get(name).and_then(Value::as_u64)?;
+                u16::try_from(value).ok()
+            };
+            let clicked = crate::appkit::pane::automation::click_terminal(
+                pane_id.to_owned(),
+                coordinate("col").zip(coordinate("row")),
+                crate::appkit::pane::automation::modifiers(&params),
+            )
+            .await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
@@ -1601,12 +1629,98 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
+        "test.window.clickWebPage" => {
+            let coordinate = |name| params.get(name).and_then(Value::as_f64);
+            let Some((x, y)) = coordinate("x").zip(coordinate("y")) else {
+                return RpcResponse::err(id, -32602, "expected page coordinates", None);
+            };
+            let clicked = crate::appkit::webview::click_page(x, y).await;
+            RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.ui.click" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct ClickParams {
+                test_id: String,
+                button: crate::appkit::ui_automation::MouseButton,
+            }
+            let params: ClickParams = match serde_json::from_value(params) {
+                Ok(params) => params,
+                Err(err) => {
+                    return RpcResponse::err(id, -32602, format!("invalid click: {err}"), None);
+                }
+            };
+            let clicked = crate::appkit::ui_automation::click(params.test_id, params.button).await;
+            RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.ui.visibleIds" => RpcResponse::ok(
+            id,
+            json!({ "ids": crate::appkit::ui_automation::visible_ids().await }),
+        ),
+        #[cfg(target_os = "macos")]
+        "test.ui.insertText" => {
+            let (Some(test_id), Some(text)) = (
+                params.get("testId").and_then(Value::as_str),
+                params.get("text").and_then(Value::as_str),
+            ) else {
+                return RpcResponse::err(id, -32602, "expected testId and text", None);
+            };
+            let inserted =
+                crate::appkit::ui_automation::insert_text(test_id.to_owned(), text.to_owned())
+                    .await;
+            RpcResponse::ok(id, json!({ "inserted": inserted }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.ui.openMenu" => RpcResponse::ok(
+            id,
+            json!({ "items": crate::appkit::ui_automation::open_menu().await }),
+        ),
+        #[cfg(target_os = "macos")]
+        "test.ui.chooseMenuItem" => {
+            let Some(title) = params.get("title").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected title", None);
+            };
+            let chosen = crate::appkit::ui_automation::choose_menu_item(title.to_owned()).await;
+            RpcResponse::ok(id, json!({ "chosen": chosen }))
+        }
+        #[cfg(target_os = "macos")]
         "test.window.elementLabel" => {
             let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected test ID", None);
             };
             let label = crate::appkit::pane::automation::element_label(test_id.to_owned()).await;
             RpcResponse::ok(id, json!({ "label": label }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.paste" => {
+            let text = |key: &str| params.get(key).and_then(Value::as_str);
+            let content = match (text("text"), text("pngPath"), text("filePath")) {
+                (Some(text), None, None) => {
+                    crate::appkit::pane::automation::PasteContent::Text(text.to_owned())
+                }
+                (None, Some(path), None) => match std::fs::read(path) {
+                    Ok(bytes) => crate::appkit::pane::automation::PasteContent::Png(bytes),
+                    Err(err) => return RpcResponse::err(id, -32000, err.to_string(), None),
+                },
+                (None, None, Some(path)) => {
+                    crate::appkit::pane::automation::PasteContent::File(path.to_owned())
+                }
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "expected one of text, pngPath, or filePath",
+                        None,
+                    );
+                }
+            };
+            let Some(test_id) = text("testId") else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let pasted = crate::appkit::pane::automation::paste(test_id.to_owned(), content).await;
+            RpcResponse::ok(id, json!({ "pasted": pasted }))
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {
@@ -1636,6 +1750,7 @@ async fn dispatch_method(
                 key_code,
                 expected_pane.to_owned(),
                 crate::appkit::pane::automation::modifiers(&params),
+                params.get("repeat").and_then(Value::as_bool) == Some(true),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))

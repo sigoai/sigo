@@ -13,12 +13,14 @@ import {
 import {
   type TerminalTargetVm,
   type LayoutShellSnapshot,
+  type ShellSnapshot,
   type SidebarInboxSliceVm,
   SigoInbox,
   SigoLayout,
+  SigoShell,
 } from "sigo-native";
 
-import { TerminalSurface } from "../../terminal/index.ts";
+import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
@@ -27,23 +29,16 @@ import {
   resolvePeekFooterHints,
   resolvePeekStrip,
 } from "./peek-model.ts";
+import { TerminalPeekBody } from "./TerminalPeekBody.tsx";
 
 export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
+  readonly snapshot: Accessor<ShellSnapshot>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed?: Accessor<boolean>;
   readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
   readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
 }
-
-const SKELETON_WIDTHS = [
-  "w-[260px]",
-  "w-[340px]",
-  "w-[420px]",
-  "w-[300px]",
-  "w-[220px]",
-  "w-[380px]",
-] as const;
 
 /**
  * Floating Terminal Peek overlay aligned with `TerminalPeek.dc.html` and Decision 0083
@@ -54,7 +49,23 @@ const SKELETON_WIDTHS = [
  */
 export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const peek = computed(() => props.layout().peek);
+  const open = computed(() => peek().open);
+  const loading = computed(() => peek().loading);
+  const menuOpen = computed(() => peek().menuOpen);
+  const controlled = computed(() => peek().controlMode === "Controlled" && !peek().exited);
+  const hasParent = computed(() => peek().parentTitle.length > 0);
+  const hasHelpers = computed(() => peek().helpers.length > 0);
+  const strip = computed(() => resolvePeekStrip(peek()));
+  const stripVisible = computed(() => strip().visible);
+  const hints = computed(() => resolvePeekFooterHints(peek()));
+  const pane = computed(() =>
+    props.snapshot().panes.find((entry) => entry.paneId === peek().paneId),
+  );
+  const searchOpen = computed(() => pane()?.searchOpen ?? false);
+  const searchFocused = signal(false);
+  const searchHoldsKeys = computed(() => searchOpen() && searchFocused());
   const pinPreviewActive = signal(false);
+  const surface = signal<PaneSurfaceHandle | undefined>(undefined);
   const opacityAnim = createAnimatedValue(props.layout().peek.open ? 1 : 0);
   let lastOpen = props.layout().peek.open;
 
@@ -68,12 +79,14 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     });
   };
 
+  const focusTerminal = () => surface()?.command("focus", {});
+
   effect(() => {
-    const open = peek().open;
-    if (open === lastOpen) return;
-    lastOpen = open;
-    if (!open) pinPreviewActive.set(false);
-    const target = open ? 1 : 0;
+    const next = open();
+    if (next === lastOpen) return;
+    lastOpen = next;
+    if (!next) pinPreviewActive.set(false);
+    const target = next ? 1 : 0;
     if (reduceMotion()) {
       opacityAnim.set(target);
     } else {
@@ -98,11 +111,18 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     });
   };
 
+  const closeSearch = () => {
+    void SigoShell.dispatch(
+      JSON.stringify({ type: "setPaneSearchOpen", paneId: peek().paneId, open: false }),
+    ).catch(() => {
+      // Non-fatal in standalone fixtures.
+    });
+    focusTerminal();
+  };
+
   // Decision 0083 keyboard shortcuts: Cmd+Enter always pins; Esc & Up/Down only while Observing.
   effect(() => {
-    const current = peek();
-    if (!current.open) return;
-    const controlled = current.controlMode === "Controlled" && !current.exited;
+    if (!open()) return;
     const disposers: Array<() => void> = [];
     const bind = (chord: string, fn: () => void) => {
       try {
@@ -114,8 +134,9 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
       }
     };
     bind("cmd+enter", () => dispatch({ type: "pinPeek", direction: "right" }));
-    if (!controlled) {
-      bind("escape", () => dispatch({ type: "closePeek" }));
+    // The search field keeps its own Escape and arrows.
+    if (!controlled() && !searchHoldsKeys()) {
+      bind("escape", () => (searchOpen() ? closeSearch() : dispatch({ type: "closePeek" })));
       bind("up", () => handleBrowse(-1));
       bind("down", () => handleBrowse(1));
     }
@@ -162,17 +183,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
       style={{ pointerEvents: "box-none" }}
     >
       {() => {
-        const current = peek();
-        if (!current.open) return null;
-        const controlled = current.controlMode === "Controlled" && !current.exited;
-        const strip = resolvePeekStrip(current);
-        const hints = resolvePeekFooterHints(current);
-        const canFit = !current.loading && !current.exited && !controlled;
+        if (!open()) return null;
 
         return (
           <View class="absolute inset-0" style={{ pointerEvents: "box-none" }}>
             {/* Transparent click-catcher outside the pane stage when controlled (no scrim per Decision 0083). */}
-            {controlled ? (
+            {controlled() ? (
               <View
                 testID="terminal-peek-outside-dismiss"
                 class="absolute inset-0 bg-transparent"
@@ -183,7 +199,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
             <View
               testID="terminal-peek-dialog"
               role="dialog"
-              accessibilityLabel={`${current.title || "Terminal"} peek`}
+              accessibilityLabel={`${peek().title || "Terminal"} peek`}
               class={`${insetClass()} flex-col bg-surface-modal border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
               style={{ opacity: opacityAnim }}
             >
@@ -197,38 +213,38 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   testID="terminal-peek-title"
                   class="text-(--text-body) font-semibold text-fg select-none truncate"
                 >
-                  {current.title}
+                  {peek().title}
                 </Text>
                 <View
                   testID="terminal-peek-status"
                   role="status"
                   class="flex-row items-center gap-1.5"
                 >
-                  <StatusIndicator state={current.agentState} dotOnly />
+                  <StatusIndicator state={peek().agentState} dotOnly />
                   <Text class="text-(--text-label) text-fg-muted select-none">
-                    {current.agentState}
+                    {peek().agentState}
                   </Text>
                 </View>
 
-                {current.parentTitle.length > 0 ? (
+                {hasParent() ? (
                   <View
                     testID="terminal-peek-parent-link"
                     role="button"
                     focusable
-                    accessibilityLabel={`Open parent ${current.parentTitle}`}
+                    accessibilityLabel={`Open parent ${peek().parentTitle}`}
                     class="h-[24px] flex-row items-center gap-1.5 px-1.5 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
                     onPress={() => dispatch({ type: "peekNavigateParent" })}
                   >
                     <Text class="text-(--text-label) text-fg-subtle">from</Text>
                     <Text class="text-(--text-label) text-fg-muted truncate">
-                      {current.parentTitle}
+                      {peek().parentTitle}
                     </Text>
                   </View>
                 ) : null}
 
                 <View class="flex-1" />
 
-                {controlled ? (
+                {controlled() ? (
                   <Text
                     testID="terminal-peek-viewer-label"
                     class="text-(--text-label) text-fg-subtle select-none"
@@ -255,7 +271,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   icon="more-horizontal"
                   size="md"
                   variant="ghost"
-                  selected={current.menuOpen}
+                  selected={peek().menuOpen}
                   accessibilityLabel="More actions"
                   testID="terminal-peek-more"
                   onPress={handleMoreActions}
@@ -272,7 +288,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
               </View>
 
               {/* Inline fallback menu for conformance & keyboard parity */}
-              {current.menuOpen ? (
+              {menuOpen() ? (
                 <View
                   testID="terminal-peek-menu"
                   role="menu"
@@ -283,13 +299,13 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                     testID="terminal-peek-copy-id"
                     role="menuitem"
                     focusable
-                    accessibilityLabel={`Copy terminal ID ${current.terminalId}`}
+                    accessibilityLabel={`Copy terminal ID ${peek().terminalId}`}
                     class="h-[28px] flex-row items-center gap-3 px-2 rounded-(--radius-inner) bg-fill-selected hover:bg-fill-hover cursor-default select-none"
                     onPress={() => dispatch({ type: "copyTerminalId" })}
                   >
                     <Text class="flex-1 text-(--text-body) text-fg">Copy terminal ID</Text>
                     <Text class="text-(--text-caption) font-mono text-fg-muted">
-                      {current.terminalId}
+                      {peek().terminalId}
                     </Text>
                     <Text class="text-(--text-caption) text-fg-subtle">Cmd+.</Text>
                   </View>
@@ -297,83 +313,39 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
               ) : null}
 
               {/* 28px Status strip */}
-              {strip.visible ? (
+              {stripVisible() ? (
                 <View
                   testID="terminal-peek-strip"
                   role="status"
                   class="h-[28px] flex-row items-center justify-between gap-2 px-3.5 border-b border-line-hair"
                 >
                   <Text class="flex-1 text-(--text-label) text-fg-muted select-none">
-                    {strip.text}
+                    {strip().text}
                   </Text>
-                  {strip.right.length > 0 ? (
+                  {strip().right.length > 0 ? (
                     <Text class="text-(--text-label) text-fg-subtle select-none">
-                      {strip.right}
+                      {strip().right}
                     </Text>
                   ) : null}
                 </View>
               ) : null}
 
-              {/* Body */}
-              <View class="relative flex-1 bg-surface-card overflow-hidden">
-                {current.loading ? (
-                  <View
-                    testID="terminal-peek-loading"
-                    role="status"
-                    accessibilityLabel="Connecting to the terminal"
-                    class="flex-col gap-3 px-4 pt-[18px]"
-                  >
-                    {SKELETON_WIDTHS.map((widthClass) => (
-                      <View
-                        class={`h-[8px] ${widthClass} rounded-(--radius-capsule) bg-fill-regular`}
-                      />
-                    ))}
-                    <Text class="text-(--text-label) text-fg-muted select-none">
-                      Connecting to the terminal
-                    </Text>
-                  </View>
-                ) : (
-                  <>
-                    <TerminalSurface
-                      paneId={current.paneId}
-                      visible={current.open}
-                      focused={controlled}
-                      minHeight={240}
-                    />
-                    {canFit ? (
-                      <View
-                        testID="terminal-peek-fit-toggle"
-                        role="button"
-                        focusable
-                        accessibilityLabel={
-                          current.fitMode === "fitted" ? "Actual size" : "Fit view"
-                        }
-                        class="absolute right-4 bottom-2 h-[28px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-surface-popover border border-line-hair hover:bg-fill-hover cursor-default select-none"
-                        onPress={() => dispatch({ type: "peekToggleFit" })}
-                      >
-                        <Text class="text-(--text-label) text-fg">
-                          {current.fitMode === "fitted" ? "Actual size" : "Fit view"}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </>
-                )}
+              <TerminalPeekBody
+                peek={peek}
+                pane={pane}
+                pinPreview={pinPreviewActive}
+                onSurface={(node) => surface.set(node)}
+                onFocusTerminal={focusTerminal}
+                onSearchFocusChange={(focused) => searchFocused.set(focused)}
+                onToggleFit={() => dispatch({ type: "peekToggleFit" })}
+              />
 
-                {pinPreviewActive() ? (
-                  <View
-                    testID="terminal-peek-drop-preview"
-                    class="absolute inset-y-2 right-2 w-1/2 rounded-(--radius-card) border-2 border-accent bg-accent-dim"
-                    style={{ pointerEvents: "none" }}
-                  />
-                ) : null}
-              </View>
-
-              {current.helpers.length > 0 ? (
+              {hasHelpers() ? (
                 <View
                   testID="terminal-peek-helpers"
                   class="flex-row flex-wrap items-center gap-2 px-3.5 py-1.5 border-t border-line-hair"
                 >
-                  {current.helpers.map((helper) => (
+                  {peek().helpers.map((helper) => (
                     <View
                       testID={`terminal-peek-helper-${helper.terminalId}`}
                       role="button"
@@ -399,7 +371,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                 testID="terminal-peek-footer"
                 class="h-[30px] flex-row items-center gap-3.5 px-3.5 border-t border-line-hair"
               >
-                {hints.map((hint) => (
+                {hints().map((hint) => (
                   <View class="flex-row items-center gap-1.5">
                     <View class="h-[18px] px-1.5 items-center justify-center rounded-(--radius-capsule) bg-fill-regular">
                       <Text class="text-(--text-caption) text-fg-muted select-none">
@@ -412,12 +384,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   </View>
                 ))}
                 <View class="flex-1" />
-                {!current.loading ? (
+                {!loading() ? (
                   <Text
                     testID="terminal-peek-dimensions"
                     class="text-(--text-caption) font-mono text-fg-subtle select-none"
                   >
-                    {`${current.cols}x${current.rows}`}
+                    {`${peek().cols}x${peek().rows}`}
                   </Text>
                 ) : null}
               </View>

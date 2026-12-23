@@ -104,6 +104,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
             props.layout && workbenchForeground() ? (
               <TerminalPeekOverlay
                 layout={props.layout}
+                snapshot={props.snapshot}
                 sidebarCollapsed={props.sidebarCollapsed}
                 {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
               />

@@ -30,7 +30,7 @@ use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
 use crate::projection::{InboxTargetVm, ShellProjectionController};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
-use crate::web_surface::{WebSurfaceController, WebSurfacePresentation};
+use crate::web_surface::WebSurfaceController;
 use crate::window::WindowWorkGate;
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 
@@ -1093,6 +1093,7 @@ mod tests {
     use sigo_environment_client::InboxMarkInfo;
 
     use super::*;
+    use crate::web_surface::WebSurfacePresentation;
 
     fn sample_entry(
         id: &str,

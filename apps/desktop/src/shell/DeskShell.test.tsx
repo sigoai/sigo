@@ -132,7 +132,7 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   expect(app.shows("id:home-page")).toBe(false);
 
   await app.press("id:btn-stage-core-lost");
-  await app.waitFor("Can't reach local core");
+  await app.waitFor("Your terminals do not answer");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   await app.press("id:btn-stage-workbench");
   expect(app.shows("Workbench mounts: 1")).toBe(true);

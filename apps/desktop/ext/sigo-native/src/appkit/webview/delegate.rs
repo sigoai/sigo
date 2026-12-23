@@ -5,8 +5,9 @@
 //! - Every `WKScriptMessage` MUST pass `policy::is_trusted_bridge_origin` (main frame + trusted
 //!   origin). Messages from sandboxed Explainer iframes or foreign origins are logged and dropped.
 //! - Main-frame and `target=_blank` navigations outside the configured origin are cancelled;
-//!   `http`/`https` URLs route to the external browser handler, while `file://`, `javascript:`,
-//!   `sigo://`, and `data:` are unconditionally rejected.
+//!   `http`/`https` URLs route to the external browser handler and clicked `mailto:` links to the
+//!   mail app, while `file://`, `javascript:`, `sigo://`, and `data:` are unconditionally rejected.
+//! - Camera and microphone requests are denied without a prompt.
 //! - JS dialogs (`alert`/`confirm`/`prompt`) and file pickers (`NSOpenPanel`) work natively and
 //!   auto-resolve cleanly when the automation seam is active so tests never hang on modal sheets.
 
@@ -130,13 +131,25 @@ define_class!(
                 .unwrap_or_default();
 
             let mode = self.ivars().origin_mode.borrow().clone();
-            match policy::classify_navigation(&url, is_main, is_new_window, &mode) {
+            match policy::classify_navigation(
+                &url,
+                is_main,
+                is_new_window,
+                is_link_activated(action),
+                &mode,
+            ) {
                 NavigationDecision::Allow => {
                     decide.call((1,));
                 }
                 NavigationDecision::CancelAndOpenExternal => {
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
                         let _ = web_surface.handle_external_navigation(&url);
+                    }
+                    decide.call((0,));
+                }
+                NavigationDecision::CancelAndOpenLink => {
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        let _ = web_surface.handle_link_click(&url);
                     }
                     decide.call((0,));
                 }
@@ -215,7 +228,7 @@ define_class!(
                 .map(|s| s.to_string())
                 .unwrap_or_default();
             let mode = self.ivars().origin_mode.borrow().clone();
-            match policy::classify_navigation(&url, true, true, &mode) {
+            match policy::classify_navigation(&url, true, true, is_link_activated(action), &mode) {
                 NavigationDecision::Allow => {
                     if let (Some(ns_url), Some(req_cls)) = (
                         NSURL::URLWithString(&NSString::from_str(&url)),
@@ -236,6 +249,11 @@ define_class!(
                         let _ = web_surface.handle_external_navigation(&url);
                     }
                 }
+                NavigationDecision::CancelAndOpenLink => {
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        let _ = web_surface.handle_link_click(&url);
+                    }
+                }
                 NavigationDecision::Cancel => {
                     tracing::warn!(url = %url, "blocked disallowed WKWebView target=_blank popup");
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
@@ -244,6 +262,18 @@ define_class!(
                 }
             }
             std::ptr::null_mut()
+        }
+
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn request_media_capture(
+            &self,
+            _web: &AnyObject,
+            _origin: &AnyObject,
+            _frame: &AnyObject,
+            capture_type: isize,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            decide.call((policy::media_capture_decision(capture_type),));
         }
 
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
@@ -378,6 +408,12 @@ impl SigoWebDelegate {
     }
 }
 
+fn is_link_activated(action: &AnyObject) -> bool {
+    // SAFETY: `WKNavigationAction.navigationType` returns a WKNavigationType (NSInteger).
+    let kind: isize = unsafe { msg_send![action, navigationType] };
+    kind == policy::NAVIGATION_TYPE_LINK_ACTIVATED
+}
+
 fn show_ns_alert(
     message: &str,
     has_cancel: bool,
@@ -439,4 +475,17 @@ fn web_title_string(web: &AnyObject) -> String {
     // SAFETY: WKWebView.title on main thread.
     let title: Option<Retained<NSString>> = unsafe { msg_send![web, title] };
     title.map(|t| t.to_string()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_platform_macos::objc2::{ClassType as _, sel};
+
+    use super::*;
+
+    #[test]
+    fn webkit_can_ask_the_delegate_about_media_capture() {
+        let selector = sel!(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:);
+        assert!(SigoWebDelegate::class().instance_method(selector).is_some());
+    }
 }

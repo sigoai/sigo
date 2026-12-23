@@ -212,7 +212,12 @@ export function ChatRowView(props: ChatRowViewProps) {
                   </Text>
                 ) : null}
                 {current.imageLabels && current.imageLabels.length > 0 ? (
-                  <View class="flex-row flex-wrap gap-1.5 pb-1">
+                  <View
+                    testID={`chat-message-images-${current.id}`}
+                    role="group"
+                    accessibilityLabel={current.imageLabels.join(", ")}
+                    class="flex-row flex-wrap gap-1.5"
+                  >
                     {current.imageLabels.map((imgLabel) => (
                       <View class="flex-row items-center gap-1 rounded-(--radius-inner) bg-fill-strong px-2 py-0.5">
                         <Icon name="image" size="xs" tone="muted" />
@@ -221,7 +226,9 @@ export function ChatRowView(props: ChatRowViewProps) {
                     ))}
                   </View>
                 ) : null}
-                <Text class="text-(--text-body-xl) text-fg">{current.text}</Text>
+                {current.text.length > 0 ? (
+                  <Text class="text-(--text-body-xl) text-fg">{current.text}</Text>
+                ) : null}
               </View>
               <View class="flex-row items-center gap-2 px-1">
                 {current.timestamp ? (

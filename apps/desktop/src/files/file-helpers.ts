@@ -41,6 +41,7 @@ export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   hasDiff: false,
   isMarkdown: false,
   kind: "text",
+  freshness: "live",
   mime: "",
   content: "",
   diffPatch: "",

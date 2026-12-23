@@ -1,4 +1,5 @@
 import type { DesktopCommandId } from "@sigo/keymap";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import type { MenuItem } from "nsh/desktop";
 import { expect, test } from "nsh/test";
 import type { NativeMenuItemVm } from "sigo-native";
@@ -41,7 +42,10 @@ function findViewScratch(menu: readonly MenuItem[]): ObjectMenuItem | undefined 
 test("application menu maps Scratch hidden/open/busy/disabled states and invokes the command", () => {
   const invoked: DesktopCommandId[] = [];
   const build = (item: NativeMenuItemVm) =>
-    buildApplicationMenuTree([item], (action) => invoked.push(action));
+    buildApplicationMenuTree([item], (action) => invoked.push(action), {
+      enabled: false,
+      onZoom: () => {},
+    });
 
   const hidden = findViewScratch(build(scratchItem()));
   expect(hidden?.disabled).toBe(false);
@@ -64,4 +68,29 @@ test("application menu maps Scratch hidden/open/busy/disabled states and invokes
   expect(offline?.disabled).toBe(true);
   // Disabled rows do not carry the foreground-active icon.
   expect(offline?.icon).toBeUndefined();
+});
+
+test("View zoom items show their shortcut as text and work only while Web content is visible", () => {
+  const zoomed: DesktopPageZoom[] = [];
+  const zoomItems = (enabled: boolean) => {
+    const menu = buildApplicationMenuTree([], () => {}, {
+      enabled,
+      onZoom: (action) => zoomed.push(action),
+    });
+    const view = menu.find((item) => isObjectMenuItem(item) && item.label === "View");
+    const submenu = isObjectMenuItem(view) ? (view.submenu ?? []) : [];
+    return submenu.filter(isObjectMenuItem).filter((item) => item.label !== undefined);
+  };
+
+  const visible = zoomItems(true);
+  expect(visible.map((item) => item.label)).toEqual([
+    "Actual Size  ⌘0",
+    "Zoom In  ⌘+",
+    "Zoom Out  ⌘-",
+  ]);
+  expect(visible.every((item) => item.shortcut === undefined && !item.disabled)).toBe(true);
+  for (const item of visible) item.onSelect?.();
+  expect(zoomed).toEqual(["reset", "in", "out"]);
+
+  expect(zoomItems(false).every((item) => item.disabled)).toBe(true);
 });

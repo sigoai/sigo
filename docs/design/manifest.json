@@ -95,7 +95,8 @@
     {
       "board": "DeskComputerService",
       "state": {
-        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop"
+        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop",
+        "login": "chosen|needsApproval|turnOnFailed|turnOffFailed|legacyItemKept"
       },
       "platform": "desktop",
       "target": {
@@ -2267,32 +2268,27 @@
     {
       "board": "DeskStateCoreLost",
       "state": {
-        "phase": "reconnecting|warning"
+        "phase": "reconnecting"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "phase": "warning"
-          },
-          "what": "A transport or pane-stream failure uses the short recovery card.",
-          "reason": "Socket selection and core connection logs only apply when the local core fails.",
-          "ticket": "SIGO-679"
-        },
-        {
-          "state": {
-            "phase": "warning"
-          },
-          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
-          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
-          "ticket": "SIGO-757"
-        }
-      ]
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "phase": "warning",
+        "log": "closed|entries|loading|empty|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "IOSInbox",
@@ -2936,7 +2932,7 @@
     {
       "board": "TerminalViewport",
       "state": {
-        "state": "latest|history|fit|original|fullscreen"
+        "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
       },
       "platform": "desktop",
       "target": {
@@ -2947,7 +2943,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "latest|history|fit|original|fullscreen"
+            "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
           },
           "what": "The terminal grid uses 8 points of padding on every edge",
           "reason": "The native workbench follows the Electron terminal spacing of 8 pixels on every edge. This also matches the alternate-screen sample."
@@ -2988,11 +2984,6 @@
           "what": "Shows the configured font size by default. The full-picture scale is kept until the next explicit fit; after fitting, 'Full picture' and 'Original size' are shown side by side.",
           "reason": "Design decision 0040 has been updated; the original board only shows the toggle button.",
           "ticket": "SIGO-272"
-        },
-        {
-          "what": "When the local VT scrolls to the top of history, a one-line read-only hint 'Already the earliest output kept by core' is centered at the top of the pane; it collapses when leaving the top, with no backfill entry",
-          "reason": "herdr-core only keeps about 2630 lines; the local side replayed more at mount, so no earlier output can be fetched (ADR-0028); the board has no such state, so for now a hint is made with surface-card and label text styles, pending a board addition.",
-          "ticket": "SIGO-301"
         }
       ]
     },
@@ -7967,7 +7958,7 @@
     {
       "board": "FilePeek",
       "state": {
-        "peek": "file|markdown|loading|gone|image|binary|oversized"
+        "peek": "file|markdown|loading|gone|image|binary|oversized|offline"
       },
       "platform": "desktop",
       "target": {
@@ -8048,7 +8039,7 @@
     {
       "board": "FilePeek",
       "state": {
-        "peek": "paneError"
+        "peek": "paneError|paneLoading|paneGone|paneBinary|paneImage|paneOffline"
       },
       "platform": "desktop",
       "target": {

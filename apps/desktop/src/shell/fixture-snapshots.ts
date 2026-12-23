@@ -1,6 +1,5 @@
 import type {
   ComputerSnapshot,
-  InboxEntrySliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
@@ -8,7 +7,6 @@ import type {
   SidebarSpacesSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
-  TerminalTargetVm,
 } from "sigo-native";
 
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
@@ -51,6 +49,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             viewerPresenceLabel: "",
             scrollbackRowsFromBottom: 0,
             atBottom: true,
+            historyBoundary: "",
             searchOpen: false,
             searchQuery: "",
             searchCaseSensitive: false,
@@ -249,59 +248,7 @@ export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
   };
 }
 
-export function makeFixtureInboxEntry({
-  environmentId = "local",
-  coreId = "core",
-  terminalId = "t1",
-  ...over
-}: Partial<InboxEntrySliceVm & TerminalTargetVm>): InboxEntrySliceVm {
-  return {
-    target: { kind: "terminal", environmentId, coreId, terminalId },
-    botAvatar: null,
-    computerName: "MacBook Pro",
-    computerOffline: false,
-    spaceName: "sigo",
-    group: "Needs you",
-    state: "Needs you",
-    title: "Fix the login test",
-    agent: "claude",
-    kind: "",
-    message: null,
-    progress: null,
-    cwd: "",
-    parentCoreId: null,
-    parentTerminalId: null,
-    depth: 0,
-    unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
-    since: 0,
-    turn: 1,
-    request: null,
-    permission: null,
-    ...over,
-  };
-}
-
-/** An agent that waits for one of `options`, numbered from 1. */
-export function makeFixtureQuestion(
-  question: string,
-  options: readonly string[],
-  over: Parameters<typeof makeFixtureInboxEntry>[0],
-): InboxEntrySliceVm {
-  const { environmentId = "local", coreId = "core", terminalId = "t1" } = over;
-  return {
-    ...makeFixtureInboxEntry(over),
-    request: { environmentId, coreId, terminalId, createdAt: 1, turn: 1, blockedAt: 2 },
-    permission: {
-      question,
-      command: null,
-      options: options.map((text, index) => ({ key: String(index + 1), text })),
-      escape: null,
-    },
-  };
-}
+export { makeFixtureInboxEntry, makeFixtureQuestion } from "./inbox-fixtures.ts";
 
 export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
   return {
@@ -332,6 +279,7 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     degradedModules: [],
     openAtLogin: false,
     loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
     startedHidden: false,
     windowOpen: true,
     trayStatus: corePhase === "connected" ? "Online" : "Offline",
@@ -355,6 +303,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     theme,
     resolvedTheme: theme,
     density: "comfortable",
+    pageZoomPercent: 100,
     reducedMotion: true,
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",

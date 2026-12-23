@@ -2,12 +2,11 @@ import { type Accessor, Text, View } from "nsh";
 import {
   type ComputerSnapshot,
   type DegradedModuleSnapshot,
-  SigoComputer,
   type UpdaterSnapshot,
 } from "sigo-native";
 
 import { SettingsButton, SettingsNotice, SettingsRow, SettingsSwitch } from "../ui/index.ts";
-import { describeReach, describeServiceProblem } from "./computer-format.ts";
+import { describeReach, describeServiceProblem, LOGIN_ITEM_NOTES } from "./computer-format.ts";
 import { createServiceActions } from "./service-actions.ts";
 
 export interface ComputerServiceCardProps {
@@ -20,6 +19,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
   const actions = createServiceActions(props.snapshot, props.updaterSnapshot);
   const problem = () => describeServiceProblem(props.snapshot(), props.updaterSnapshot?.());
   const reach = () => describeReach(props.snapshot());
+  const loginNote = () => LOGIN_ITEM_NOTES[props.snapshot().loginItemIssue];
 
   return (
     <View testID="desktop-computer-service" class="flex-col gap-[22px]">
@@ -69,12 +69,26 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
             onChange={(on) => void actions.run(on ? "goOnline" : "goOffline")}
           />
         </SettingsRow>
-        <SettingsRow title="Start at login">
+        <SettingsRow
+          title="Start at login"
+          description={loginNote()}
+          descriptionTestID="desktop-login-item-note"
+        >
+          {() =>
+            loginNote() ? (
+              <SettingsButton
+                testID="desktop-login-item-settings"
+                variant="fix"
+                label="Open Login Items"
+                onPress={() => void actions.openLoginItems()}
+              />
+            ) : null
+          }
           <SettingsSwitch
             testID="desk-settings-general-login-switch"
             checked={props.snapshot().openAtLogin}
             accessibilityLabel="Start at login"
-            onChange={(enabled) => void SigoComputer.setOpenAtLogin(enabled)}
+            onChange={(enabled) => void actions.setOpenAtLogin(enabled)}
           />
         </SettingsRow>
         {() =>

@@ -18,10 +18,12 @@ mod appkit;
 pub mod automation;
 #[cfg(feature = "automation")]
 mod automation_terminal;
+mod bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
 pub mod computers;
 pub mod confirm_dialog;
+pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
 pub mod files;
@@ -32,6 +34,7 @@ pub mod keychain;
 #[cfg(target_os = "macos")]
 mod launch;
 pub mod layout;
+pub mod local_files;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
@@ -39,7 +42,9 @@ pub mod models;
 pub mod native_metrics;
 mod numeric;
 pub mod owner_devices;
+pub mod page_zoom;
 pub mod power;
+pub mod presence;
 pub mod projection;
 pub mod runtime;
 pub mod scratch;
@@ -67,6 +72,7 @@ pub use crate::computers::{
     ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::core_log::CoreLogEntryVm;
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
@@ -87,7 +93,8 @@ pub use crate::layout::{
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
     WorktreeEntryVm, WorktreePickerVm,
 };
-pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+use crate::local_files::{LocalFileAction, LocalFileError};
+pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
@@ -99,7 +106,8 @@ use crate::owner_devices::OwnerDeviceAction;
 pub use crate::owner_devices::{
     OwnerDevice, OwnerDeviceApproval, OwnerDevices, RevokedOwnerDevice,
 };
-pub use crate::power::PowerMonitor;
+pub use crate::power::{PowerEventStream, PowerEvents, PowerMonitor};
+pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
     InboxAgentRequestSliceVm, InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm,
@@ -243,8 +251,15 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         shortcuts.attach_scratch(scratch.clone());
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
-        computer.start(&runtime, layout.clone(), scratch.clone());
+        let power_events = PowerEvents::system();
+        computer.start(
+            &runtime,
+            layout.clone(),
+            scratch.clone(),
+            power_events.subscribe(),
+        );
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
         handoff.start_auto_watch(&runtime);
         let projection = ShellProjectionController::new(
             store.clone(),
@@ -263,12 +278,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             projection.clone(),
         );
         inbox.start_auto_attach(&runtime);
-        let mut files = FilesController::new(
-            runtime.spawner(),
-            runtime.handle(),
-            computers.clone(),
-            workbench.clone(),
-        );
+        let mut files =
+            FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());
         {
             let files_for_peek = files.clone();
@@ -587,6 +598,14 @@ impl SigoShell {
     }
 
     /// Asks for files or folders and returns their paths, empty when the person cancels.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits the AppKit open panel on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn choose_paths() -> Vec<String> {
         #[cfg(target_os = "macos")]
         {
@@ -730,6 +749,11 @@ impl SigoNativeMetrics {
 /// (`SIGO-1053`, ADR-0087).
 #[module]
 pub struct SigoLayout;
+
+/// The failure code of a local file action for TSX, or `None` when macOS took the path.
+fn local_file_failure(result: Result<(), LocalFileError>) -> Option<String> {
+    result.err().map(|err| err.code().to_owned())
+}
 
 async fn dispatch_desktop_layout_intent(
     layout: &LayoutController,
@@ -1691,13 +1715,22 @@ impl SigoComputer {
     }
 
     /// Toggles "Start in the background at login" explicitly (`DP-020`).
-    pub fn set_open_at_login(
-        enabled: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<ComputerSnapshot, ShellError> {
+    pub async fn set_open_at_login(enabled: bool) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computer.set_login_item_manual(enabled);
-        Ok(updated)
+        let computer = active.computer.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                tokio::task::block_in_place(|| computer.set_login_item_manual(enabled))
+            })
+            .await
+    }
+
+    /// Opens Login Items in System Settings, where the user allows or removes Sigo.
+    pub fn open_login_items_settings(_cx: &mut ModuleCx) -> Result<(), ShellError> {
+        let computer = root()?.computer.clone();
+        computer.login_item().open_system_settings();
+        Ok(())
     }
 
     /// Switches the selected local `herdr-core` socket (`DP-010`).
@@ -1722,6 +1755,17 @@ impl SigoComputer {
             }
         }
         Ok(active.computer.snapshot())
+    }
+
+    /// Reads the Host daemon's connection log, oldest entry first.
+    pub async fn core_log() -> Result<Vec<CoreLogEntryVm>, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let entries = active
+            .runtime
+            .run_tracked(async move { computer.get_core_log().await })
+            .await??;
+        Ok(core_log::core_log_entries(entries))
     }
 
     /// Returns a read-only latest-value signal of the displayed tray menu projection (`DF-06`, SIGO-1143).
@@ -2213,6 +2257,33 @@ impl SigoChat {
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Uploads an image for a message to the terminal's computer. `upload_id` is the caller's name
+    /// for this upload in `cancelImage`.
+    pub async fn upload_image(
+        session_id: String,
+        upload_id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .upload_image(&session_id, upload_id, media_type, bytes)
+            .await;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Cancels an upload that has not finished.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn cancel_image(session_id: String, upload_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.cancel_image(&session_id, upload_id);
+        Ok(true)
+    }
+
     /// Clears a `HasDraft` conflict banner without sending.
     #[expect(
         clippy::needless_pass_by_value,
@@ -2502,6 +2573,18 @@ impl SigoWebSurface {
     /// Loads the Web surface host again after a slow or failed load.
     pub fn retry_load() -> Result<(), ShellError> {
         root()?.web_surface.retry_load();
+        Ok(())
+    }
+
+    /// Zooms the visible Web content; `action` is `"in"`, `"out"` or `"reset"`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn zoom_page(action: String) -> Result<(), ShellError> {
+        let zoom = page_zoom::PageZoom::from_action(&action)
+            .ok_or_else(|| ShellError::InvalidIntent(format!("unknown page zoom: {action}")))?;
+        root()?.web_surface.zoom_page(zoom);
         Ok(())
     }
 
@@ -2965,7 +3048,8 @@ impl SigoFiles {
     /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
     pub fn set_rail_open(open: bool, space_id: String) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.set_rail_open(open, space_id)
+        active.files.set_rail_open(open, space_id);
+        Ok(())
     }
 
     /// Switches the active right rail tab (`"files"` | `"changes"`).
@@ -3012,14 +3096,22 @@ impl SigoFiles {
     }
 
     /// Opens `FilePeek` for a path in the active root.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.open_file_peek(path, mode);
+        active.files.open_file_peek(&path, mode.as_deref());
         Ok(())
     }
 
     /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and
     /// core.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_file_from_chat(
         environment_id: String,
         core_id: String,
@@ -3029,7 +3121,7 @@ impl SigoFiles {
         let active = root()?;
         active
             .files
-            .open_file_from_chat(environment_id, core_id, path, diff_patch);
+            .open_file_from_chat(&environment_id, &core_id, &path, diff_patch.as_deref());
         Ok(())
     }
 
@@ -3059,44 +3151,71 @@ impl SigoFiles {
     }
 
     /// Opens the currently peeked local file in the default macOS application (`DP-083`).
-    pub fn open_file_peek_externally() -> Result<String, ShellError> {
-        let active = root()?;
-        active.files.open_file_peek_externally()
+    /// Resolves to a failure code, or `null` once macOS accepted the file.
+    pub async fn open_file_peek_externally() -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(files.open_file_peek_externally().await))
     }
 
-    /// Reveals a local file path in Finder.
+    /// Selects a local file or folder in Finder. Resolves to a failure code or `null`.
+    pub async fn reveal_in_finder(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(
+            files.run_local_file(LocalFileAction::Reveal, path).await,
+        ))
+    }
+
+    /// Opens a local folder itself in Finder. Resolves to a failure code or `null`.
+    pub async fn open_in_finder(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(
+            files
+                .run_local_file(LocalFileAction::OpenFolder, path)
+                .await,
+        ))
+    }
+
+    /// Opens the file of a `PaneContent::File` pane and returns its id. `environment_id` and
+    /// `core_id` are those of the scene that holds the pane. The file stays live until
+    /// `closeFilePane`.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn reveal_in_finder(path: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.reveal_in_finder(&path)
-    }
-
-    /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
-    /// the main thread. `environment_id` and `core_id` are those of the scene that holds the pane.
-    pub fn read_file_for_pane(
+    pub fn open_file_pane(
         environment_id: String,
         core_id: String,
         path: String,
-        _cx: &mut ModuleCx,
-    ) -> Signal<FilePeekSliceVm> {
-        let initial: FilePeekSliceVm =
-            sigo_shell_client::build_loading_file_slice("pane", &path, false).into();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active
-                .files
-                .read_file_for_pane(environment_id, core_id, path);
+    ) -> Result<u64, ShellError> {
+        let active = root()?;
+        Ok(active
+            .files
+            .open_file_pane(&environment_id, &core_id, &path))
+    }
+
+    /// The live slices of an open file pane.
+    pub fn file_pane(id: u64, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let slices = root()
+            .ok()
+            .and_then(|active| active.files.subscribe_file_pane(id));
+        let initial = slices
+            .as_ref()
+            .map(sigo_shell_client::SliceReceiver::borrow_clone);
+        let sig = signal(initial.unwrap_or_default().into());
+        if let Some(mut slices) = slices {
             drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilePeekSliceVm = rx.borrow_and_update().clone().into();
-                    sig.set(next);
+                while slices.changed().await.is_ok() {
+                    sig.set(slices.borrow_and_update_clone().into());
                 }
             }));
         }
         sig
+    }
+
+    /// Ends the reads and the subscription of a file pane.
+    pub fn close_file_pane(id: u64) -> Result<(), ShellError> {
+        root()?.files.close_file_pane(id);
+        Ok(())
     }
 }
 

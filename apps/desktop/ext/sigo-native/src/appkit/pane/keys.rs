@@ -255,7 +255,7 @@ fn key_input(event: &NSEvent) -> KeyInput<'static> {
 
 /// Canonical keystroke of `event`, matching NSH's own rule: the letter the layout types, the US
 /// digit row under Command or Control, and the US key where the layout types no ASCII.
-fn keystroke(event: &NSEvent) -> Option<String> {
+pub(crate) fn keystroke(event: &NSEvent) -> Option<String> {
     let flags = event.modifierFlags();
     let mut stroke = String::new();
     for (flag, name) in [

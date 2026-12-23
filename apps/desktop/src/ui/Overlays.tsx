@@ -79,7 +79,8 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette";
+/** `reading` only shows something: it has a close button and no Cancel (rules D1 and D4). */
+export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette" | "reading";
 
 export interface DialogProps {
   open?: boolean;
@@ -106,6 +107,7 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   confirm: "w-[380px] max-w-[92%] p-5 rounded-(--radius-panel)",
   wide: "w-[460px] max-w-[92%] p-5 rounded-(--radius-panel)",
   md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
+  reading: "w-[640px] max-w-[92%] p-6 rounded-(--radius-panel)",
   palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
 };
 
@@ -119,7 +121,7 @@ export function Dialog(props: DialogProps) {
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "md"];
     const surface =
-      props.size === "confirm" || props.size === "wide"
+      props.size === "confirm" || props.size === "wide" || props.size === "reading"
         ? "bg-surface-popover shadow-xl"
         : "bg-surface-modal";
     const base = `m-auto ${surface} border border-line corner-squircle ${size}`;

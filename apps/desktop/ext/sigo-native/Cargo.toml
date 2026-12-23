@@ -57,6 +57,7 @@ objc2-core-foundation = { workspace = true, features = [
   "CFArray",
   "CFAttributedString",
   "CFCGTypes",
+  "CFDictionary",
   "CFNumber",
   "CFString",
 ] }
@@ -65,7 +66,10 @@ objc2-core-graphics = { workspace = true, features = [
   "CGBitmapContext",
   "CGColorSpace",
   "CGContext",
+  "CGEventSource",
+  "CGEventTypes",
   "CGImage",
+  "CGSession",
 ] }
 objc2-core-text = { workspace = true, features = [
   "std",
@@ -89,3 +93,4 @@ objc2-quartz-core = { workspace = true, features = [
 
 [dev-dependencies]
 quircs = { workspace = true }
+tokio = { workspace = true, features = ["macros", "test-util"] }
