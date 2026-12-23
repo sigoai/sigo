@@ -3,45 +3,13 @@ import type {
   ComputerGroupSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarSpaceSliceVm,
-  SidebarSpacesSliceVm,
 } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
-
-export interface ComputerFilterOption {
-  readonly environmentId: string;
-  readonly name: string;
-  readonly isSelf: boolean;
-}
-
 export interface ComputerStatusInfo {
-  /** Inline status label shown next to the Computer name, or `null` when silent (e.g. online self). */
+  /** Words at the right of the row, or `null` when there is nothing to say. */
   readonly label: string | null;
-  /** Semantic tone for the status text. */
-  readonly tone: "subtle" | "attention" | "danger" | "done";
-  /** Whether to show an inline Retry action button. */
-  readonly showRetry: boolean;
-  /** Whether the Computer is visually offline/unreachable (softens Space tiles and rows). */
+  /** The computer cannot be reached: its rows go quiet. */
   readonly offlineVisual: boolean;
-}
-
-export interface SpaceRenderMeta {
-  readonly space: SidebarSpaceSliceVm;
-  /** True when a nested linked worktree row has another nested sibling immediately below it. */
-  readonly hasNextSibling: boolean;
-}
-
-/**
- * Extracts a single uppercase neutral letter for a Space's 18x18 tile (Decision 0055 / 0149).
- */
-export function spaceInitial(displayName: string): string {
-  const trimmed = displayName.trim();
-  if (trimmed.length === 0) return "S";
-  // Skip leading "~/" or "/" path prefixes when deriving an initial from a path-derived name.
-  const stripped = trimmed.replace(/^[~/\\]+/, "");
-  const source = stripped.length > 0 ? stripped : trimmed;
-  const firstAlnum = /[A-Za-z0-9]/.exec(source)?.[0] ?? source[0] ?? "S";
-  return firstAlnum.toUpperCase();
 }
 
 /**
@@ -82,17 +50,7 @@ export function formatApprovalCode(code: string | undefined): string | null {
   return digits;
 }
 
-/**
- * Resolves the inline status badge/text for a Computer group header (`SIGO-1105`).
- *
- * Rules:
- * - Online local computer (`isSelf && online && freshness !== "syncing"`): no dot, no status text.
- * - Syncing / connecting: `"Syncing"`.
- * - Refused: `"Unable to access"` + Retry.
- * - Pending approval: approval code (or `"Approval required"`).
- * - Cloud states: `"Sleeping"`, `"Waking..."`, `"Running"`.
- * - Offline: `"Offline N min"` (or `"Offline"`) + Retry when remote.
- */
+/** What a computer's row says about its connection, or `null` when it simply works. */
 export function resolveComputerStatusInfo(
   computer: ComputerGroupSliceVm,
   options?: {
@@ -106,8 +64,6 @@ export function resolveComputerStatusInfo(
   if (status === "refused") {
     return {
       label: "Unable to access",
-      tone: "danger",
-      showRetry: true,
       offlineVisual: true,
     };
   }
@@ -119,8 +75,6 @@ export function resolveComputerStatusInfo(
       : computer.statusMessage.trim() || "Approval required";
     return {
       label,
-      tone: "attention",
-      showRetry: false,
       offlineVisual: true,
     };
   }
@@ -128,8 +82,6 @@ export function resolveComputerStatusInfo(
   if (status === "sleeping" || status === "hibernated") {
     return {
       label: "Sleeping",
-      tone: "subtle",
-      showRetry: true,
       offlineVisual: true,
     };
   }
@@ -137,8 +89,6 @@ export function resolveComputerStatusInfo(
   if (status === "waking" || status === "starting") {
     return {
       label: "Waking...",
-      tone: "subtle",
-      showRetry: false,
       offlineVisual: false,
     };
   }
@@ -146,8 +96,6 @@ export function resolveComputerStatusInfo(
   if (status === "connecting" || freshness === "syncing") {
     return {
       label: "Syncing",
-      tone: "subtle",
-      showRetry: false,
       offlineVisual: false,
     };
   }
@@ -155,63 +103,15 @@ export function resolveComputerStatusInfo(
   if (!computer.online || status === "offline") {
     return {
       label: formatOfflineDuration(computer.lastSeenAtMs, options?.nowMs ?? Date.now()),
-      tone: "subtle",
-      showRetry: !computer.isSelf,
       offlineVisual: true,
     };
   }
 
-  if (status === "running" && !computer.isSelf) {
-    return {
-      label: "Running",
-      tone: "done",
-      showRetry: false,
-      offlineVisual: false,
-    };
-  }
-
-  // Online local computer (or online remote computer in normal state): keep header quiet.
+  // A computer that works says nothing.
   return {
     label: null,
-    tone: "subtle",
-    showRetry: false,
     offlineVisual: false,
   };
-}
-
-/**
- * Formats a linked worktree row label per `DeskShell.dc.html`:
- * if `displayName` matches the last segment of `branch`, show the full `branch`;
- * otherwise show `displayName`.
- */
-export function formatWorktreeLabel(space: SidebarSpaceSliceVm): string {
-  const branch = space.branch?.trim() ?? "";
-  const name = space.displayName.trim();
-  if (branch.length > 0) {
-    const tail = branch.split("/").pop() ?? "";
-    if (tail.length > 0 && tail === name) {
-      return branch;
-    }
-  }
-  return name.length > 0 ? name : branch || "Worktree";
-}
-
-/**
- * Formats the monospace behind-remote count (`↓N`), or `null` when up to date.
- */
-export function formatBehindCount(behind: number | null | undefined): string | null {
-  if (behind === null || behind === undefined || behind <= 0) return null;
-  return `↓${behind}`;
-}
-
-/**
- * Returns the visible non-default branch name for a main Space row (hides `main` / `master`).
- */
-export function visibleSpaceBranch(space: SidebarSpaceSliceVm): string | null {
-  const branch = space.branch?.trim() ?? "";
-  if (branch.length === 0 || space.isDefaultBranch) return null;
-  if (branch === "main" || branch === "master") return null;
-  return branch;
 }
 
 /**
@@ -220,108 +120,6 @@ export function visibleSpaceBranch(space: SidebarSpaceSliceVm): string | null {
 export function isGitCheckoutSpace(space: SidebarSpaceSliceVm | undefined): boolean {
   if (!space) return false;
   return Boolean((space.checkoutPath && space.checkoutPath.trim().length > 0) || space.branch);
-}
-
-/**
- * Computes elbow-guide tree metadata for a Computer's Space list so linked worktree rows
- * know whether to draw a vertical continuation line to a subsequent nested sibling.
- */
-export function computeSpaceTreeMeta(
-  spaces: readonly SidebarSpaceSliceVm[],
-): readonly SpaceRenderMeta[] {
-  return spaces.map((space, index) => {
-    if (!space.nested) {
-      return { space, hasNextSibling: false };
-    }
-    const next = spaces[index + 1];
-    const hasNextSibling = Boolean(
-      next && next.nested && next.parentSpaceId === space.parentSpaceId,
-    );
-    return { space, hasNextSibling };
-  });
-}
-
-/**
- * Resolves the label shown on the Computer filter pill in the Spaces header.
- */
-export function resolveFilterButtonLabel(
-  slice: SidebarSpacesSliceVm,
-  allComputers?: readonly ComputerFilterOption[],
-): string {
-  if (slice.filter === "this") return "This computer";
-  if (slice.filter === "all") return "All computers";
-  const fromAll = allComputers?.find((c) => c.environmentId === slice.filter);
-  if (fromAll) return fromAll.name;
-  const fromSlice = slice.computers.find((c) => c.environmentId === slice.filter);
-  if (fromSlice) return fromSlice.name;
-  return "All computers";
-}
-
-/**
- * Builds native `NSMenu` entries for the Spaces Computer filter (`SIGO-1105`).
- */
-export function buildComputerFilterMenuItems(
-  computers: readonly ComputerFilterOption[],
-  currentFilter: string,
-  onSelect: (filter: string) => void,
-): DesktopMenuEntry[] {
-  const items: DesktopMenuEntry[] = [
-    {
-      id: "filter-this",
-      label: "This computer",
-      checked: currentFilter === "this",
-      onSelect: () => onSelect("this"),
-    },
-    {
-      id: "filter-all",
-      label: "All computers",
-      checked: currentFilter === "all",
-      onSelect: () => onSelect("all"),
-    },
-  ];
-  if (computers.length > 0) {
-    items.push({ type: "separator" });
-    for (const comp of computers) {
-      items.push({
-        id: `filter-env-${comp.environmentId}`,
-        label: comp.isSelf ? `${comp.name} (This computer)` : comp.name,
-        checked: currentFilter === comp.environmentId,
-        onSelect: () => onSelect(comp.environmentId),
-      });
-    }
-  }
-  return items;
-}
-
-/**
- * Builds native `NSMenu` entries for right-clicking a Space row (`SIGO-1105`).
- */
-export function buildSpaceContextMenuItems(
-  space: SidebarSpaceSliceVm,
-  computer: ComputerGroupSliceVm,
-  actions: {
-    readonly onRename: () => void;
-    readonly onOpenInFinder: (path: string) => void;
-  },
-): DesktopMenuEntry[] {
-  const localPath = (space.checkoutPath ?? space.folder).trim();
-  const canOpenInFinder = computer.isSelf && localPath.length > 0;
-  return [
-    {
-      id: "space-rename",
-      label: "Rename",
-      icon: "pencil",
-      onSelect: actions.onRename,
-    },
-    canOpenInFinder
-      ? {
-          id: "space-open-in-finder",
-          label: "Open in Finder",
-          icon: "folder-open",
-          onSelect: () => actions.onOpenInFinder(localPath),
-        }
-      : null,
-  ];
 }
 
 /**
@@ -341,29 +139,31 @@ export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): 
   return { label: "", showNewSpace: true };
 }
 
+/** Codes that a pending computer asks the person to compare. */
+export function verificationCodes(
+  computers: readonly ComputerEntrySnapshot[],
+): ReadonlyMap<string, string> {
+  return new Map(
+    computers
+      .filter((computer) => computer.verificationCode.length > 0)
+      .map((computer) => [computer.environmentId, computer.verificationCode]),
+  );
+}
+
+export function currentTimeMs(): number {
+  return Date.now();
+}
+
 /**
- * Helper to extract filter options and verification code lookup from optional `ComputersSnapshot`.
+ * Formats a relative timestamp (e.g., `"Now"`, `"4m"`, `"1h"`, `"2d"`).
+ * Accepts either Unix milliseconds or Unix seconds.
  */
-export function buildComputerLookup(
-  computers: readonly ComputerEntrySnapshot[] | undefined,
-  sliceComputers: readonly ComputerGroupSliceVm[],
-): {
-  readonly filterOptions: readonly ComputerFilterOption[];
-  readonly verificationCodes: ReadonlyMap<string, string>;
-} {
-  const verificationCodes = new Map<string, string>();
-  const source = computers && computers.length > 0 ? computers : sliceComputers;
-  const filterOptions: ComputerFilterOption[] = source.map((c) => ({
-    environmentId: c.environmentId,
-    name: c.name,
-    isSelf: c.isSelf,
-  }));
-  if (computers) {
-    for (const comp of computers) {
-      if (comp.verificationCode.length > 0) {
-        verificationCodes.set(comp.environmentId, comp.verificationCode);
-      }
-    }
-  }
-  return { filterOptions, verificationCodes };
+export function formatRelativeTime(since: number, nowMs: number): string {
+  if (!Number.isFinite(since) || since <= 0) return "";
+  const sinceMs = since < 10_000_000_000 ? since * 1000 : since;
+  const mins = Math.floor(Math.max(0, nowMs - sinceMs) / 60_000);
+  if (mins < 1) return "Now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }

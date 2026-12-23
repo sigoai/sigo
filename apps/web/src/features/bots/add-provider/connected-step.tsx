@@ -165,7 +165,7 @@ export function AddProviderConnectedStep({
           type="button"
           data-slot="add-provider-done"
           onClick={onDone}
-          className="inline-flex h-8 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="inline-flex h-8 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-primary px-4 text-body font-semibold text-fg-on-primary transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           Done
         </button>

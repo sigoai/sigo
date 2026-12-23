@@ -4,7 +4,6 @@
 //! Zero async runtime, zero I/O, and no `unsafe`.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
@@ -43,13 +42,6 @@ pub enum PaneDropTarget {
         pane_id: String,
         zone: MovePaneZone,
     },
-    /// Move the dragged pane into another existing tab in the same Space.
-    Tab {
-        #[serde(rename = "tabId")]
-        tab_id: String,
-    },
-    /// Detach the dragged pane into a new tab in the same Space.
-    TabBarEmpty,
 }
 
 /// Resolved drop zone along with its stage-local highlight overlay rectangle.
@@ -60,22 +52,6 @@ pub struct ResolvedDropZone {
     pub highlight_rect: StageRect,
     pub is_swap: bool,
     pub is_outer: bool,
-}
-
-/// Cached bounding rectangle of a single tab capsule measured once at drag start.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CachedTabRect {
-    pub tab_id: String,
-    pub rect: StageRect,
-}
-
-/// Cached TabBar drop hit-test rectangles measured once when a pane drag starts.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TabBarDropRects {
-    pub bar_rect: StageRect,
-    pub tabs: Vec<CachedTabRect>,
 }
 
 /// JSON request payload for cross-bridge synchronous drop-zone hit-testing.
@@ -183,30 +159,6 @@ pub fn resolve_pane_drop_zone(
     })
 }
 
-/// Resolves a pane drag target over the TabBar using rectangles measured once at drag start.
-#[must_use]
-pub fn resolve_tab_bar_drop_target(
-    tab_bar: &TabBarDropRects,
-    source_tab_id: &str,
-    x: f64,
-    y: f64,
-) -> Option<PaneDropTarget> {
-    for tab in &tab_bar.tabs {
-        if tab.rect.contains(x, y) {
-            if tab.tab_id == source_tab_id {
-                return None;
-            }
-            return Some(PaneDropTarget::Tab {
-                tab_id: tab.tab_id.clone(),
-            });
-        }
-    }
-    if tab_bar.bar_rect.contains(x, y) {
-        return Some(PaneDropTarget::TabBarEmpty);
-    }
-    None
-}
-
 /// Computes the exact stage-local highlight rectangle for `target` matching `PaneCard.dc.html` and
 /// Decision 0082.
 #[must_use]
@@ -280,7 +232,6 @@ pub fn compute_drop_highlight_rect(
                 )),
             }
         }
-        PaneDropTarget::Tab { .. } | PaneDropTarget::TabBarEmpty => None,
     }
 }
 
@@ -440,7 +391,7 @@ mod tests {
 
     #[test]
     fn outer_24px_edges_take_priority_over_pane_zones_on_all_four_sides() {
-        let geom = two_pane_row(1006.0, 600.0);
+        let geom = two_pane_row(1008.0, 600.0);
 
         let left = resolve_pane_drop_zone(&geom, "p1", 2, 12.0, 300.0, None).unwrap();
         assert_eq!(
@@ -452,7 +403,7 @@ mod tests {
         assert!(left.is_outer);
         assert!(!left.is_swap);
         assert!((left.highlight_rect.x - 0.0).abs() < 1e-6);
-        assert!((left.highlight_rect.width - 1006.0 / 3.0).abs() < 1e-6);
+        assert!((left.highlight_rect.width - 1008.0 / 3.0).abs() < 1e-6);
 
         let right = resolve_pane_drop_zone(&geom, "p1", 2, 995.0, 300.0, None).unwrap();
         assert_eq!(
@@ -484,10 +435,10 @@ mod tests {
 
     #[test]
     fn target_pane_25_percent_edges_and_center_swap() {
-        let geom = two_pane_row(1006.0, 600.0);
-        // p2 rect is x=506..1006 (w=500, 25%=125), y=0..600 (h=600, 25%=150).
+        let geom = two_pane_row(1008.0, 600.0);
+        // p2 rect is x=508..1008 (w=500, 25%=125), y=0..600 (h=600, 25%=150).
 
-        let left = resolve_pane_drop_zone(&geom, "p1", 2, 506.0 + 40.0, 300.0, None).unwrap();
+        let left = resolve_pane_drop_zone(&geom, "p1", 2, 508.0 + 40.0, 300.0, None).unwrap();
         assert_eq!(
             left.target,
             PaneDropTarget::Pane {
@@ -498,7 +449,7 @@ mod tests {
         assert!(!left.is_swap);
         assert!((left.highlight_rect.width - (250.0 - 9.0)).abs() < 1e-6);
 
-        let right = resolve_pane_drop_zone(&geom, "p1", 2, 1006.0 - 40.0, 300.0, None).unwrap();
+        let right = resolve_pane_drop_zone(&geom, "p1", 2, 1008.0 - 40.0, 300.0, None).unwrap();
         assert_eq!(
             right.target,
             PaneDropTarget::Pane {
@@ -536,16 +487,16 @@ mod tests {
         assert!(center.is_swap);
         assert_eq!(
             center.highlight_rect,
-            StageRect::new(512.0, 6.0, 488.0, 588.0)
+            StageRect::new(514.0, 6.0, 488.0, 588.0)
         );
     }
 
     #[test]
     fn splits_smaller_than_96px_degrade_to_center_swap() {
-        // Stage width 366 => each pane is 180px wide. (180 - 6)/2 = 87px < 96px -> no H split.
-        // Stage height 180 => (180 - 6)/2 = 87px < 96px -> no V split.
-        let geom = two_pane_row(366.0, 180.0);
-        // p2 rect is x=186..366 (w=180), y=0..180 (h=180).
+        // Stage width 368 => each pane is 180px wide. (180 - 8)/2 = 86px < 96px -> no H split.
+        // Stage height 180 => (180 - 8)/2 = 86px < 96px -> no V split.
+        let geom = two_pane_row(368.0, 180.0);
+        // p2 rect is x=188..368 (w=180), y=0..180 (h=180).
         // Point near p2's left edge (outside outer 24px band): x=200, y=90.
         let res = resolve_pane_drop_zone(&geom, "p1", 2, 200.0, 90.0, None).unwrap();
         assert_eq!(
@@ -570,9 +521,9 @@ mod tests {
 
     #[test]
     fn hysteresis_8px_prevents_flicker_across_pane_zone_boundary() {
-        let geom = two_pane_row(1006.0, 600.0);
-        // p2 rect: x=506..1006 (w=500), left 25% boundary is at x = 506 + 125 = 631.
-        let initial = resolve_pane_drop_zone(&geom, "p1", 2, 620.0, 300.0, None).unwrap();
+        let geom = two_pane_row(1008.0, 600.0);
+        // p2 rect: x=508..1008 (w=500), left 25% boundary is at x = 508 + 125 = 633.
+        let initial = resolve_pane_drop_zone(&geom, "p1", 2, 622.0, 300.0, None).unwrap();
         assert_eq!(
             initial.target,
             PaneDropTarget::Pane {
@@ -581,14 +532,14 @@ mod tests {
             }
         );
 
-        // Move 7px past boundary (x=638) -> stays Left due to 8px hysteresis.
+        // Move 7px past boundary (x=640) -> stays Left due to 8px hysteresis.
         let sticky =
-            resolve_pane_drop_zone(&geom, "p1", 2, 638.0, 300.0, Some(&initial.target)).unwrap();
+            resolve_pane_drop_zone(&geom, "p1", 2, 640.0, 300.0, Some(&initial.target)).unwrap();
         assert_eq!(sticky.target, initial.target);
 
-        // Move 9px past boundary (x=640) -> transitions to Center.
+        // Move 9px past boundary (x=642) -> transitions to Center.
         let switched =
-            resolve_pane_drop_zone(&geom, "p1", 2, 640.0, 300.0, Some(&initial.target)).unwrap();
+            resolve_pane_drop_zone(&geom, "p1", 2, 642.0, 300.0, Some(&initial.target)).unwrap();
         assert_eq!(
             switched.target,
             PaneDropTarget::Pane {
@@ -597,20 +548,20 @@ mod tests {
             }
         );
 
-        // Moving back 7px into Left strip (x=624) -> stays Center due to 8px hysteresis.
+        // Moving back 7px into Left strip (x=626) -> stays Center due to 8px hysteresis.
         let sticky_center =
-            resolve_pane_drop_zone(&geom, "p1", 2, 624.0, 300.0, Some(&switched.target)).unwrap();
+            resolve_pane_drop_zone(&geom, "p1", 2, 626.0, 300.0, Some(&switched.target)).unwrap();
         assert_eq!(sticky_center.target, switched.target);
 
-        // Moving back 9px into Left strip (x=622) -> transitions back to Left.
+        // Moving back 9px into Left strip (x=624) -> transitions back to Left.
         let back_left =
-            resolve_pane_drop_zone(&geom, "p1", 2, 622.0, 300.0, Some(&switched.target)).unwrap();
+            resolve_pane_drop_zone(&geom, "p1", 2, 624.0, 300.0, Some(&switched.target)).unwrap();
         assert_eq!(back_left.target, initial.target);
     }
 
     #[test]
     fn hysteresis_8px_holds_outer_edge_until_past_32px() {
-        let geom = two_pane_row(1006.0, 600.0);
+        let geom = two_pane_row(1008.0, 600.0);
         let initial = resolve_pane_drop_zone(&geom, "p1", 2, 750.0, 20.0, None).unwrap();
         assert_eq!(
             initial.target,
@@ -638,55 +589,12 @@ mod tests {
 
     #[test]
     fn dropping_on_source_pane_or_single_pane_returns_none() {
-        let geom = two_pane_row(1006.0, 600.0);
+        let geom = two_pane_row(1008.0, 600.0);
         // Inside p1 (source pane), outside outer 24px edges.
         assert!(resolve_pane_drop_zone(&geom, "p1", 2, 250.0, 300.0, None).is_none());
 
         // Single-pane layout disables drag drop.
         let single = solve_layout_geometry(&leaf("p1", 1.0), StageSize::new(1000.0, 600.0), None);
         assert!(resolve_pane_drop_zone(&single, "p1", 1, 10.0, 300.0, None).is_none());
-    }
-
-    #[test]
-    fn tab_bar_cached_rects_hit_target_tab_and_empty_area() {
-        let tab_bar = TabBarDropRects {
-            bar_rect: StageRect::new(0.0, 0.0, 800.0, 32.0),
-            tabs: vec![
-                CachedTabRect {
-                    tab_id: "t1".to_owned(),
-                    rect: StageRect::new(0.0, 0.0, 180.0, 32.0),
-                },
-                CachedTabRect {
-                    tab_id: "t2".to_owned(),
-                    rect: StageRect::new(184.0, 0.0, 180.0, 32.0),
-                },
-            ],
-        };
-
-        // Hitting source tab returns None.
-        assert_eq!(
-            resolve_tab_bar_drop_target(&tab_bar, "t1", 80.0, 16.0),
-            None
-        );
-
-        // Hitting another tab moves pane to that tab.
-        assert_eq!(
-            resolve_tab_bar_drop_target(&tab_bar, "t1", 240.0, 16.0),
-            Some(PaneDropTarget::Tab {
-                tab_id: "t2".to_owned()
-            })
-        );
-
-        // Hitting blank area after tabs detaches pane to a new tab.
-        assert_eq!(
-            resolve_tab_bar_drop_target(&tab_bar, "t1", 500.0, 16.0),
-            Some(PaneDropTarget::TabBarEmpty)
-        );
-
-        // Outside TabBar returns None.
-        assert_eq!(
-            resolve_tab_bar_drop_target(&tab_bar, "t1", 500.0, 50.0),
-            None
-        );
     }
 }

@@ -116,7 +116,7 @@ export function DecisionActions({
                 BTN_BASE,
                 isStale
                   ? "bg-fill-faint text-fg-disabled"
-                  : "bg-accent text-fg-on-accent hover:opacity-90",
+                  : "bg-fill-primary text-fg-on-primary hover:opacity-90",
               )}
             >
               <span>Approve</span>
@@ -165,7 +165,7 @@ export function DecisionActions({
                   BTN_BASE,
                   isStale
                     ? "bg-fill-faint text-fg-disabled"
-                    : "bg-accent text-fg-on-accent hover:opacity-90",
+                    : "bg-fill-primary text-fg-on-primary hover:opacity-90",
                 )}
               >
                 Retry
@@ -212,7 +212,7 @@ export function DecisionActions({
                   BTN_BASE,
                   isStale
                     ? "bg-fill-faint text-fg-disabled"
-                    : "bg-accent text-fg-on-accent hover:opacity-90",
+                    : "bg-fill-primary text-fg-on-primary hover:opacity-90",
                 )}
               >
                 Open terminal
@@ -248,7 +248,7 @@ export function DecisionActions({
                 BTN_BASE,
                 isStale
                   ? "bg-fill-faint text-fg-disabled"
-                  : "bg-accent text-fg-on-accent hover:opacity-90",
+                  : "bg-fill-primary text-fg-on-primary hover:opacity-90",
               )}
             >
               <span>Approve merge</span>
@@ -278,7 +278,7 @@ export function DecisionActions({
                 BTN_BASE,
                 isStale
                   ? "bg-fill-faint text-fg-disabled"
-                  : "bg-accent text-fg-on-accent hover:opacity-90",
+                  : "bg-fill-primary text-fg-on-primary hover:opacity-90",
               )}
             >
               {card.payload.primaryLabel}

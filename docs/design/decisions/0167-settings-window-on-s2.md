@@ -28,7 +28,7 @@ Settings had grown to nine sections, and every row carried a line, a border or a
 
 - **General, Appearance, Keyboard, Models**, and at the bottom of the sidebar **your name**, which opens **Account**. Plan, Devices and Personal access tokens are pages inside Account with a back button; Account stays selected.
 - **General**: Available to your other devices, Start at login; Notify me when an agent Needs you or Finishes; the version and Check for updates; Advanced, closed, with automatic downloads, the local core and Remove Sigo.
-- **Appearance**: the theme as three pictures; one terminal preview that answers Colors, Font and Size as they change; Compact sidebar and tabs.
+- **Appearance**: the theme as three pictures; one terminal preview that answers Colors, Font and Size as they change; Compact sidebar.
 - **Keyboard**: how keys behave in a terminal, then every shortcut. Test, export, import and restore are behind the dots.
 - **Models**: providers by the computer that holds the key, and the Bots that use each. Add provider is a page under Models; on Web it is a 520px dialog, because Bots open it too.
 - **There is no Terminal and no Notifications page.** Their rows are where people look for them: text under Appearance, keys under Keyboard, notifications under General. Links and commands that name an old section open the page that holds it now.

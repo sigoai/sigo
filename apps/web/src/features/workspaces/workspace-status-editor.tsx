@@ -173,7 +173,7 @@ export function WorkspaceStatusEditor({
         <Button type="button" variant="ghost" size="small" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="accent" size="small" disabled={invalid}>
+        <Button type="submit" variant="primary" size="small" disabled={invalid}>
           {creating ? "Add status" : "Save"}
         </Button>
       </div>

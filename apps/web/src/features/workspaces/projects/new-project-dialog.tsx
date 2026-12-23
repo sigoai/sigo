@@ -215,7 +215,7 @@ export function NewProjectDialog({
             )}
           </div>
           <div className="flex justify-end border-t border-line-hair px-3.5 py-2.5">
-            <Button type="submit" variant="accent" disabled={!name.trim()}>
+            <Button type="submit" variant="primary" disabled={!name.trim()}>
               Create Project
               <kbd aria-hidden="true" className="font-sans text-caption opacity-70">
                 {isAppleTaskKeyboard ? "\u2318\u21B5" : "Ctrl\u21B5"}

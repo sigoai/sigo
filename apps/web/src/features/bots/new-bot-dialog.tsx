@@ -254,7 +254,7 @@ export function NewBotDialogView({
         <footer className="flex items-center justify-end px-5.5 pt-1 pb-4.5">
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="regular"
             disabled={createDisabled}
             onClick={submit.onSubmit}

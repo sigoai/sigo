@@ -9,21 +9,19 @@ import {
   signal,
   View,
 } from "nsh";
-import { SigoChat, SigoProjection, type SidebarInboxSliceVm } from "sigo-native";
+import { SigoChat, type SidebarInboxSliceVm } from "sigo-native";
 
-import { createChatActions } from "./chat-actions.ts";
-import { createChatAttachments } from "./chat-attachments.ts";
+import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
+import { runComponentCommand } from "../shortcuts/command-handlers.ts";
+import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
+import { createChatInbox } from "./chat-inbox.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatNotice, type ChatNoticeVm } from "./ChatNotice.tsx";
 import { ChatStatusNotice } from "./ChatStatusNotice.tsx";
 import { ChatTranscriptList } from "./ChatTranscriptList.tsx";
-import {
-  buildQueuedRow,
-  collectChangedFilesFromRows,
-  mapOperationApprovalSlice,
-  overrideConfigOption,
-} from "./formatters.ts";
+import { buildQueuedRow, collectChangedFilesFromRows, overrideConfigOption } from "./formatters.ts";
+import { FINISHED_WORDS, isTerminalOnly, lastTurn, resolveNextStep } from "./next-step.ts";
 import { createChatSessionSlot } from "./session-loop.ts";
 import type {
   BackgroundWorkVm,
@@ -32,14 +30,14 @@ import type {
   ChatRowVm,
   ConversationSnapshotVm,
   LiveActivityVm,
-  OperationApprovalVm,
-  PermissionPromptVm,
 } from "./types.ts";
 
 export interface ChatPaneProps {
   readonly paneId: string;
   readonly terminalId: Accessor<string>;
   readonly active: Accessor<boolean>;
+  /** Whether this pane has the keyboard: number keys answer in one Chat only. */
+  readonly focused?: Accessor<boolean>;
   readonly theme: Accessor<string>;
   readonly fontSizePx: Accessor<number>;
   readonly onSwitchToTerminal: () => void;
@@ -47,10 +45,16 @@ export interface ChatPaneProps {
   readonly onOpenFile?: (path: string, diffPatch?: string | null) => void;
   /** Optional static snapshot for deterministic NSH component fixtures. */
   readonly fixtureSnapshot?: Accessor<ConversationSnapshotVm | undefined>;
+  /** What waits on every computer, for fixtures. */
+  readonly fixtureInbox?: Accessor<SidebarInboxSliceVm | undefined>;
+  /** Gets the words that a fixture would send to the agent. */
+  readonly fixtureSend?: (text: string) => void;
   /** Optional initial detail mode override (`"normal"` default). */
   readonly initialDetailMode?: ChatDetailMode;
   /** Optional initial jumpToLatest pill override for deterministic fixtures. */
   readonly initialJumpToLatest?: boolean;
+  /** Starts as if a question was just answered here, for fixtures. */
+  readonly initialAnswered?: boolean;
   /** Optional initial live activity expansion override for deterministic fixtures. */
   readonly initialLiveExpanded?: boolean;
   /** Optional initial action notice for deterministic fixtures. */
@@ -65,12 +69,9 @@ export interface ChatPaneProps {
 export function ChatPane(props: ChatPaneProps) {
   const liveSnapshot = signal<ConversationSnapshotVm | undefined>(undefined);
   const openError = signal<string | null>(null);
-  const fixturePermissionOverride = signal<PermissionPromptVm | null | undefined>(undefined);
-  const fixtureApprovalOverride = signal<OperationApprovalVm | null | undefined>(undefined);
   const fixtureConfigOverrides = signal<Readonly<Record<string, string>>>({});
   const draftDismissed = signal(false);
 
-  const draft = signal("");
   const selectedText = signal("");
   const copiedRowId = signal<string | null>(null);
   const copyTimerId = signal<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -92,40 +93,10 @@ export function ChatPane(props: ChatPaneProps) {
     (message) => openError.set(message),
   );
 
-  const session = () => sessionSlot.sessionId() ?? props.paneId;
-  const outbox = createChatOutbox({
-    draft,
-    attachments: () => attachments,
-    send: (message, replaceDraft) => actions.send(message, replaceDraft),
-    showNotice: (notice) => actions.showNotice(notice),
-    dismissNotice: () => actions.dismissNotice(),
-  });
-  const attachments = createChatAttachments({
-    session,
-    onSettled: outbox.flush,
-    onFailed: outbox.onImageFailed,
-  });
-  const actions = createChatActions({
-    session,
-    onSent: () => {
-      outbox.onSent();
-      awayFromBottom.set(false);
-      unreadWhileAway.set(0);
-      listRef()?.scrollToEnd({ animated: false });
-    },
-    onHandedBack: outbox.onHandedBack,
-    onOpenTerminal: () => props.onSwitchToTerminal(),
-    ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
-  });
-
-  const inboxAccessor = signal<Accessor<SidebarInboxSliceVm> | undefined>(undefined);
-  if (!props.fixtureSnapshot) {
-    void SigoProjection.sidebarInbox()
-      .then((acc) => inboxAccessor.set(acc))
-      .catch(() => {
-        // Headless fixtures without projection runtime safely omit live approvals.
-      });
-  }
+  const inbox = createChatInbox(
+    props.terminalId,
+    props.fixtureSnapshot && (() => props.fixtureInbox?.()),
+  );
 
   const snap = computed<ConversationSnapshotVm | undefined>(
     () => props.fixtureSnapshot?.() ?? liveSnapshot(),
@@ -144,24 +115,23 @@ export function ChatPane(props: ChatPaneProps) {
       : [...base, ...queued.map((q) => buildQueuedRow(q.id, q.text))];
   });
 
-  const activePermission = computed<PermissionPromptVm | null>(() => {
-    const override = fixturePermissionOverride();
-    return override !== undefined ? override : (snap()?.activePermission ?? null);
+  const outbox = createChatOutbox({
+    terminalId: props.terminalId,
+    snapshot: snap,
+    initiallyAnswered: props.initialAnswered ?? false,
+    inboxApproval: inbox.approval,
+    onArrived: () => {
+      draftDismissed.set(true);
+      awayFromBottom.set(false);
+      unreadWhileAway.set(0);
+      listRef()?.scrollToEnd({ animated: false });
+    },
+    session: () => sessionSlot.sessionId() ?? props.paneId,
+    onOpenTerminal: () => props.onSwitchToTerminal(),
+    ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
+    fixtureSend: props.fixtureSnapshot && ((text) => props.fixtureSend?.(text)),
   });
-
-  const activeApproval = computed<OperationApprovalVm | null>(() => {
-    const override = fixtureApprovalOverride();
-    if (override !== undefined) return override;
-    const fromSnap = snap()?.activeApproval ?? null;
-    if (fromSnap) return fromSnap;
-    const inbox = inboxAccessor()?.();
-    if (!inbox) return null;
-    const tid = props.terminalId();
-    const match = inbox.approvals.find(
-      (a) => a.terminalId === tid || (tid.length === 0 && a.state === "pending"),
-    );
-    return match ? mapOperationApprovalSlice(match) : null;
-  });
+  const { draft, attachments, permission: activePermission, approval: activeApproval } = outbox;
 
   const activePlan = computed(() => snap()?.activePlan ?? []);
   const backgroundItems = computed<readonly BackgroundWorkVm[]>(() => {
@@ -172,7 +142,7 @@ export function ChatPane(props: ChatPaneProps) {
   const changedFiles = computed<readonly ChangedFileVm[]>(() => {
     const explicit = snap()?.changedFiles;
     if (explicit && explicit.length > 0) return explicit;
-    return snap()?.streaming ? [] : collectChangedFilesFromRows(snap()?.rows ?? []);
+    return snap()?.streaming ? [] : collectChangedFilesFromRows(lastTurn(snap()?.rows ?? []));
   });
 
   const liveActivity = computed<LiveActivityVm | null>(() => {
@@ -210,6 +180,16 @@ export function ChatPane(props: ChatPaneProps) {
     const s = status();
     return s === "unavailable" || s === "error" || s === "ended";
   });
+
+  const nextStep = computed(() =>
+    resolveNextStep({
+      permission: activePermission(),
+      approvalOpen: activeApproval()?.state === "pending",
+      ready: composerState() === "ready" && !streaming(),
+      changedFiles: changedFiles().length,
+      answered: outbox.answered(),
+    }),
+  );
 
   if (!props.fixtureSnapshot) {
     effect(() => {
@@ -257,42 +237,29 @@ export function ChatPane(props: ChatPaneProps) {
     });
   };
 
-  const handleSend = (replaceDraft: boolean) => {
-    if (actions.sending()) return;
-    if (props.fixtureSnapshot) {
-      draft.set("");
-      draftDismissed.set(true);
-      return;
-    }
-    outbox.submit(replaceDraft);
-  };
-
-  const handleAnswer = (entryId: string, keys: readonly string[], label: string) => {
-    if (actions.answering()) return;
-    if (props.fixtureSnapshot) {
-      const current = activePermission();
-      if (current)
-        fixturePermissionOverride.set({ ...current, settled: true, settledLabel: label });
-      return;
-    }
-    actions.answer(entryId, keys, label);
-  };
-
-  const handleDecideApproval = (requestId: string, decision: "approve" | "decline") => {
-    if (actions.answering()) return;
-    if (props.fixtureSnapshot) {
-      const current = activeApproval();
-      if (current) {
-        fixtureApprovalOverride.set({
-          ...current,
-          state: decision === "approve" ? "approved" : "declined",
-          decidedBy: "This computer",
-        });
-      }
-      return;
-    }
-    actions.decideApproval(requestId, decision);
-  };
+  const takesKeys = computed(
+    () =>
+      props.active() &&
+      (props.focused?.() ?? true) &&
+      draft().length === 0 &&
+      attachments.items().length === 0,
+  );
+  bindAnswerKeys({
+    face: () => {
+      const permission = activePermission();
+      return JSON.stringify([nextStep(), permission?.entryId, permission?.question]);
+    },
+    enabled: takesKeys,
+    onKey: (key) => {
+      const index = Number(key) - 1;
+      const permission = activePermission();
+      const words = FINISHED_WORDS[index];
+      if (permission && !permission.settled && !isTerminalOnly(permission)) {
+        const option = permission.options[index];
+        if (option) outbox.answer(permission.entryId, option.keys, option.label);
+      } else if (nextStep() === "finished" && words) outbox.say(words);
+    },
+  });
 
   const handleRetry = () => {
     const sid = sessionSlot.sessionId();
@@ -379,19 +346,19 @@ export function ChatPane(props: ChatPaneProps) {
       {() =>
         isProblemStatus() ? (
           <View class="w-full max-w-[720px] self-center">
-            <ChatNotice notice={actions.notice} onDismiss={actions.dismissNotice} />
+            <ChatNotice notice={outbox.notice} onDismiss={outbox.dismissNotice} />
           </View>
         ) : (
           <ChatComposer
             agentName={agentName}
             composerState={composerState}
             streaming={streaming}
-            sending={() => actions.sending() || outbox.waiting()}
-            answering={actions.answering}
+            sending={outbox.sending}
+            answering={outbox.answering}
             draft={draft}
             draftConflict={draftConflict}
             needsTerminalMessage={needsTerminalMessage}
-            notice={actions.notice}
+            notice={outbox.notice}
             activePermission={activePermission}
             activeApproval={activeApproval}
             activePlan={activePlan}
@@ -403,22 +370,28 @@ export function ChatPane(props: ChatPaneProps) {
             attachments={attachments.items}
             detailMode={detailMode}
             onDraftChange={(val) => draft.set(val)}
-            onSend={handleSend}
+            nextStep={nextStep}
+            takesKeys={takesKeys}
+            nextName={inbox.nextName}
+            onSend={outbox.sendDraft}
+            onSay={outbox.say}
+            onNext={() => runComponentCommand("next-attention")}
+            onHome={nativeSidebarActions.openHome}
             onDismissDraftConflict={() => {
               draftDismissed.set(true);
               const sid = sessionSlot.sessionId();
               if (sid) SigoChat.clearDraftConflict(sid);
             }}
-            onDismissNotice={actions.dismissNotice}
-            onStop={actions.stop}
-            onAnswerPermission={handleAnswer}
-            onDecideApproval={handleDecideApproval}
+            onDismissNotice={outbox.dismissNotice}
+            onStop={outbox.stop}
+            onAnswerPermission={outbox.answer}
+            onDecideApproval={outbox.decide}
             onSelectConfig={(configId, value) => {
               if (props.fixtureSnapshot) {
                 fixtureConfigOverrides.update((prev) => ({ ...prev, [configId]: value }));
                 return;
               }
-              actions.setConfig(configId, value);
+              outbox.setConfig(configId, value);
             }}
             onToggleDetailMode={() =>
               detailMode.set(detailMode() === "normal" ? "detailed" : "normal")

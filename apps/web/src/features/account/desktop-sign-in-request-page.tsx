@@ -140,7 +140,7 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
               {(uncertain || status.isError) && (
                 <Button
                   type="button"
-                  variant="accent"
+                  variant="primary"
                   loading={status.isFetching}
                   onClick={() => void (uncertain ? review() : status.refetch())}
                 >

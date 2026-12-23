@@ -9,7 +9,7 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 
 ## Structure
 
-- Pinned `ChatTaskBoard` and `ChatBackgroundStrip` sit above the floating composer box inside the shared 720px column.
+- Pinned `ChatTaskBoard` and `ChatBackgroundStrip` sit above the floating composer box inside the shared 720px column. `ChatNextStep`, when there is one, is right above the box.
 - Floating `surface-float` container (`rounded-(--radius-panel) corner-squircle`) switches to `border-line-well-focus` when focused.
 - Embeds `ChatRequestCard` above the input row when a permission prompt or operation approval is active.
 - Input row: `+` anchored `Popover` menu, auto-growing multiline `Input` (15/24) with `@` / `/` / `$` completions, and 32px capsule `Send` / `Stop` button.

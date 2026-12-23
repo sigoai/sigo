@@ -1,12 +1,12 @@
-import { computed, effect, LayoutAnimation, reduceMotion, Text, View } from "nsh";
+import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from "nsh";
 
-import { Icon, IconButton } from "../ui/index.ts";
+import { IconButton, Tooltip } from "../ui/index.ts";
 import { SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
-import type { DeskShellChromeContext, DeskShellSidebarSlots } from "./slots.ts";
+import type { DeskShellChromeContext } from "./slots.ts";
 
 export interface DeskSidebarDrawerProps {
   readonly context: DeskShellChromeContext;
-  readonly slots?: DeskShellSidebarSlots;
+  readonly children?: (ctx: DeskShellChromeContext) => JSX.Element;
   readonly onDismissOverlay?: () => void;
 }
 
@@ -18,15 +18,15 @@ const SIDEBAR_ANIMATION = {
 };
 
 /**
- * 264px flat full-height drawer sidebar (`DeskShell.dc.html`, Decision 0058, `DU-002`, SIGO-1104).
+ * 264px flat full-height drawer sidebar (`DeskShell.dc.html`, decisions 0058 and 0168, `DU-002`).
  *
  * - Flat solid `bg-surface-ground`: no outer radius, no shadow, no vibrancy, no divider border.
+ * - The top strip holds the window controls, Search and the sidebar button (drawn by the shell so
+ *   it stays when the sidebar is hidden); its empty part moves the window.
  * - Outer wrapper animates width (`264 -> 0`) via `LayoutAnimation` (instant under Reduce Motion);
  *   state transitions never depend on `LayoutAnimation`'s timer `onEnd`.
  * - Inner track stays fixed at `264px` right-anchored inside `overflow-hidden` so labels never
- *   reflow or wrap during collapse/expand.
- * - Child section slots stay mounted when collapsed so keyboard shortcuts and live streams
- *   never unmount or rebuild the component tree.
+ *   reflow or wrap during collapse/expand, and stays mounted when collapsed.
  */
 export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
   const isInline = computed(() => props.context.sidebarMode() === "inline");
@@ -42,96 +42,6 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
       LayoutAnimation.configureNext(SIDEBAR_ANIMATION);
     }
   });
-
-  const renderSidebarBody = () => (
-    <View
-      testID="workbench-sidebar"
-      role="navigation"
-      accessibilityLabel="Workbench navigation"
-      class="h-full flex-col bg-surface-ground select-none pt-[44px]"
-      style={{
-        position: "absolute",
-        right: 0,
-        top: 0,
-        bottom: 0,
-        width: SIDEBAR_OPEN_WIDTH,
-      }}
-    >
-      <View testID="desk-sidebar-search-slot" class="px-3 pb-2 shrink-0">
-        {props.slots?.search ? (
-          props.slots.search(props.context)
-        ) : (
-          <View
-            testID="workbench-sidebar-search"
-            role="button"
-            accessible={true}
-            focusable={true}
-            accessibilityLabel="Jump to terminal or Space"
-            class="h-[32px] px-2.5 flex-row items-center justify-between bg-fill-regular hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
-            onPress={props.context.onOpenSearch}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                props.context.onOpenSearch();
-              }
-            }}
-          >
-            <View class="flex-row items-center gap-2">
-              <Icon name="search" size="xs" tone="subtle" />
-              <Text class="text-(--text-body-sm) text-fg-muted select-none">Search</Text>
-            </View>
-            <Text class="text-(--text-label) text-fg-subtle select-none">⌘K</Text>
-          </View>
-        )}
-      </View>
-
-      <View
-        testID="desk-sidebar-scroll"
-        class="flex-1 min-h-0 flex-col gap-3 px-2 pb-2 overflow-hidden"
-      >
-        {props.slots?.bots ? (
-          <View testID="desk-sidebar-bots-slot" class="shrink-0">
-            {props.slots.bots(props.context)}
-          </View>
-        ) : null}
-        {props.slots?.spaces ? (
-          <View
-            testID="desk-sidebar-spaces-slot"
-            class="shrink-0 flex-col overflow-hidden"
-            style={{ maxHeight: "45%" }}
-          >
-            {props.slots.spaces(props.context)}
-          </View>
-        ) : null}
-        {props.slots?.inbox ? (
-          <View testID="desk-sidebar-inbox-slot" class="flex-1 min-h-0 flex-col overflow-hidden">
-            {props.slots.inbox(props.context)}
-          </View>
-        ) : null}
-        {props.slots?.explainers ? (
-          <View testID="desk-sidebar-explainers-slot" class="shrink-0">
-            {props.slots.explainers(props.context)}
-          </View>
-        ) : null}
-      </View>
-
-      <View testID="desk-sidebar-footer-slot" class="shrink-0">
-        {props.slots?.footer ? (
-          props.slots.footer(props.context)
-        ) : (
-          <View class="h-[52px] px-3 flex-row items-center justify-end gap-1">
-            <IconButton
-              testID="desk-sidebar-settings-button"
-              icon="settings"
-              size="md"
-              variant="ghost"
-              accessibilityLabel="Settings"
-              onPress={props.context.onOpenSettings}
-            />
-          </View>
-        )}
-      </View>
-    </View>
-  );
 
   return (
     <View
@@ -153,17 +63,32 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
         }
       }}
     >
-      {isOverlay() ? (
+      <View
+        testID="workbench-sidebar"
+        role="navigation"
+        accessibilityLabel="Workbench navigation"
+        class="absolute inset-y-0 h-full flex-col bg-surface-ground select-none px-2.5 pb-2.5"
+        style={{ width: SIDEBAR_OPEN_WIDTH, ...(isOverlay() ? { left: 0 } : { right: 0 }) }}
+      >
         <View
-          testID="desk-sidebar-overlay-drawer"
-          class="relative h-full overflow-hidden bg-surface-ground"
-          style={{ width: SIDEBAR_OPEN_WIDTH }}
+          testID="desk-sidebar-strip"
+          class="h-[60px] shrink-0 flex-row items-center justify-end pr-8"
+          desktop={{ windowDrag: true }}
         >
-          {renderSidebarBody()}
+          <View desktop={{ windowDrag: false }}>
+            <IconButton
+              testID="workbench-sidebar-search"
+              icon="search"
+              iconSize="md"
+              tone="subtle"
+              accessibilityLabel="Search"
+              tooltip={<Tooltip>Search ⌘K</Tooltip>}
+              onPress={props.context.onOpenSearch}
+            />
+          </View>
         </View>
-      ) : (
-        renderSidebarBody()
-      )}
+        {props.children?.(props.context)}
+      </View>
       {() =>
         isOverlay() ? (
           <View
@@ -171,6 +96,7 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
             role="button"
             accessibilityLabel="Close navigation sidebar"
             class="flex-1 bg-fill-scrim"
+            style={{ marginLeft: SIDEBAR_OPEN_WIDTH }}
             onPress={() => props.onDismissOverlay?.()}
           />
         ) : null

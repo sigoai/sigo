@@ -21,7 +21,7 @@ export function DesktopUpdatePage() {
           </div>
           <a
             href={DESKTOP_DOWNLOAD_URL}
-            className={cn(buttonVariants({ variant: "accent", size: "large" }), "no-underline")}
+            className={cn(buttonVariants({ variant: "primary", size: "large" }), "no-underline")}
           >
             Download Sigo Desktop
           </a>

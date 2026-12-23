@@ -253,7 +253,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     expect(staleToggle.executed).toBe(false);
     expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
 
-    // DP-109: `Cmd+T` (New tab), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
+    // DP-109: `Cmd+T` (New terminal on its own), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
     // `Shift+Cmd+Enter` (Zoom pane) route through the unified workbench creation flow.
     const tabsBefore = (await session.client.layoutSnapshot()).tabs.length;
     await dispatchShortcutKey(session, { key: "t", code: "KeyT", meta: true, focus: "terminal" });
@@ -296,18 +296,25 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       .toBe(3);
 
     // DP-108 & DP-111: Capture `new-terminal` handle for `sp-old`, then trigger held/repeated
-    // `Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), bumps menu generation, and
+    // `Shift+Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), bumps menu generation, and
     // rejects the stale `new-terminal` handle from `sp-old` while fresh handle targets new Space!
     const beforeSpaceSnap = await getShortcutsSnapshot(session);
     const oldSpaceId = (await session.client.layoutSnapshot()).activeSpaceId;
     const oldMenuGen = beforeSpaceSnap.menuGeneration;
     const spacesBefore = (await session.client.layoutSnapshot()).spaces.length;
 
-    await dispatchShortcutKey(session, { key: "n", code: "KeyN", meta: true, focus: "terminal" });
+    await dispatchShortcutKey(session, {
+      key: "n",
+      code: "KeyN",
+      meta: true,
+      shift: true,
+      focus: "terminal",
+    });
     const repeatNewSpace = await dispatchShortcutKey(session, {
       key: "n",
       code: "KeyN",
       meta: true,
+      shift: true,
       repeat: true,
       focus: "terminal",
     });

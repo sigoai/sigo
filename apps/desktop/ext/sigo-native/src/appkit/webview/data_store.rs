@@ -123,6 +123,12 @@ pub(crate) fn remove_data_store_with_retry(
                     return;
                 };
 
+                // WebKit creates its main run loop with the first data store object. Removal before
+                // any Web surface was built would answer on a run loop that does not exist and crash.
+                // SAFETY: `+nonPersistentDataStore` returns a retained data store.
+                let _webkit_ready: Retained<AnyObject> =
+                    unsafe { msg_send![store_cls, nonPersistentDataStore] };
+
                 let acct_cb = account_id.clone();
                 let uuid_cb = uuid.clone();
                 let done_cb = Arc::clone(&on_complete);

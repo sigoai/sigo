@@ -3,7 +3,7 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:94dc8abbd65f5419`
+- Source hash: `sha256:d85c50330d9c7526`
 - Page title: Desktop · Appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -107,7 +107,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “14”
       - input type=“range”
     - section
-      - label “Compact sidebar and tabs”
+      - label “Compact sidebar”
       - button role=“switch” aria-checked=“false” type=“button”
 
 ## Copy
@@ -139,7 +139,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “JetBrains Mono”
 - “Size”
 - “14”
-- “Compact sidebar and tabs”
+- “Compact sidebar”
 
 ### Script (default data and state-switched copy)
 

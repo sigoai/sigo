@@ -18,7 +18,6 @@ const UNCONFIRMED = {
 export interface ChatActionsOptions {
   /** The open session, or the pane when none is open yet: the native side then answers `not_open`. */
   readonly session: () => string;
-  readonly onSent: () => void;
   /** Stop came before the answer: the message goes back to the composer. */
   readonly onHandedBack: (text: string) => void;
   readonly onOpenTerminal: () => void;
@@ -32,8 +31,10 @@ export interface ChatActions {
   readonly notice: Accessor<ChatNoticeVm | null>;
   readonly showNotice: (notice: ChatNoticeVm) => void;
   readonly dismissNotice: () => void;
-  readonly send: (text: string, replaceDraft: boolean) => void;
-  readonly answer: (entryId: string, keys: readonly string[], label: string) => void;
+  /** Whether the agent got the message. */
+  readonly send: (text: string, replaceDraft: boolean) => Promise<boolean>;
+  /** Whether the agent got the answer. */
+  readonly answer: (entryId: string, keys: readonly string[], label: string) => Promise<boolean>;
   readonly decideApproval: (requestId: string, decision: "approve" | "decline") => void;
   readonly stop: () => void;
   readonly setConfig: (configId: string, value: string) => void;
@@ -67,7 +68,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
   };
 
   const send = async (text: string, replaceDraft: boolean) => {
-    if (sending()) return;
+    if (sending()) return false;
     sending.set(true);
     const outcome = await attempt(
       () => SigoChat.sendMessage(options.session(), text, replaceDraft),
@@ -75,13 +76,13 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     );
     sending.set(false);
     if (outcome?.status === "failed") fail(outcome);
-    if (outcome?.status !== "sent") return;
+    if (outcome?.status !== "sent") return false;
     notice.set(null);
-    options.onSent();
+    return true;
   };
 
   const answer = async (entryId: string, keys: readonly string[], label: string) => {
-    if (answering()) return;
+    if (answering()) return false;
     answering.set(true);
     const outcome = await attempt(
       () => SigoChat.answerPermission(options.session(), entryId, JSON.stringify(keys), label),
@@ -89,7 +90,9 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     );
     answering.set(false);
     if (outcome?.status === "failed") fail(outcome);
-    if (outcome?.status === "answered") notice.set(null);
+    if (outcome?.status !== "answered") return false;
+    notice.set(null);
+    return true;
   };
 
   const decideApproval = async (requestId: string, decision: "approve" | "decline") => {
@@ -130,8 +133,8 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     notice,
     showNotice: (next) => notice.set(next),
     dismissNotice: () => notice.set(null),
-    send: (text, replaceDraft) => void send(text, replaceDraft),
-    answer: (entryId, keys, label) => void answer(entryId, keys, label),
+    send,
+    answer,
     decideApproval: (requestId, decision) => void decideApproval(requestId, decision),
     stop: () => void stop(),
     setConfig: (configId, value) => void setConfig(configId, value),

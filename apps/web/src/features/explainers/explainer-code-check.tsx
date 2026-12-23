@@ -156,7 +156,7 @@ export function ExplainerCodeCheckAction({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant={primary ? "accent" : "secondary"}
+          variant={primary ? "primary" : "secondary"}
           size="small"
           type="button"
           disabled={!canStart}

@@ -30,9 +30,11 @@ function retryLoad() {
  * A full-page Web surface supplies its own top row.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
-  const isShown = computed(() =>
-    props.active ? props.active() : props.webSurface().presentation.kind !== "workbench",
-  );
+  const isShown = computed(() => {
+    if (props.active) return props.active();
+    const { kind } = props.webSurface().presentation;
+    return kind === "page" || kind === "peek";
+  });
   const phase = computed(() => props.webSurface().host);
   const showStatus = computed(() => isShown() && phase().kind !== "ready");
   const title = computed(() => {
