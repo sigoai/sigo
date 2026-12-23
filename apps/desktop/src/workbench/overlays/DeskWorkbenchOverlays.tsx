@@ -60,7 +60,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     if (title) toast({ tone: "attention", title });
   });
 
-  // Another device changed the layout, so Resize mode ended without saving (Decision 0179).
+  // Another device changed the layout, so Resize mode ended without saving (Decision 0180).
   const stoppedId = computed(() => props.layout?.()?.paneResize?.stoppedId ?? 0);
   let stopped = stoppedId();
   effect(() => {

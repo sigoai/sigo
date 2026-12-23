@@ -4,6 +4,7 @@ import type { ContractRouterClient } from "@orpc/contract";
 import {
   defineSyncCollection,
   openSyncSession,
+  parseSyncStreamEvent,
   syncEventSchema,
   type OpenSyncSessionOptions,
   type SyncCollectionDescriptor,
@@ -71,9 +72,13 @@ function encodeCredential(token: string): string {
   return "b64u." + base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const EXPLAINER_EVENT_TYPES: ReadonlySet<string> = new Set(
+  syncEventSchema.options.map((event) => event.shape.type.value),
+);
+
 export interface OpenExplainerSyncOptions extends Pick<
   OpenSyncSessionOptions,
-  "indexedDB" | "broadcastChannel" | "autoReconnect" | "onAccessRevoked"
+  "indexedDB" | "broadcastChannel" | "autoReconnect" | "onAccessRevoked" | "onProtocolError"
 > {
   serviceOrigin: string;
   accountId: string;
@@ -113,10 +118,7 @@ export function openExplainerSyncSession(options: OpenExplainerSyncOptions): Syn
         return { socket, client: { ...readOnly, sync: (input) => rpc.sync(input) } };
       },
       createHttpClient: () => readOnly,
-      decodeEvent: (raw) => {
-        const parsed = syncEventSchema.safeParse(raw);
-        return parsed.success ? parsed.data : undefined;
-      },
+      decodeEvent: (raw) => parseSyncStreamEvent(syncEventSchema, EXPLAINER_EVENT_TYPES, raw),
       readRevokedCloseReason: (event) =>
         event instanceof CloseEvent && event.code === 4403 ? "explainer_access_revoked" : undefined,
       async probeRevocation() {

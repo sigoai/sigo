@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS Inbox</title>
+<title>iOS · Home</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
@@ -12,377 +12,73 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-@keyframes ping-box { 0% { box-shadow: 0 0 0 0 currentColor; } 75%, 100% { box-shadow: 0 0 0 4px transparent; } }
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <!-- Home (decision 0177). The content scrolls under the bar; its first line is the large title -->
+  <main aria-label="Home" style="{{content}}">
+    <dc-import name="PhoneHome" theme="{{theme}}" platform="ios" state="{{home}}" handoff="{{handoff}}" hint-size="100%,1100px"></dc-import>
+  </main>
+  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{edge}}"></div></sc-if>
 
-  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; the large title is the first row of the content -->
-  <div style="{{scrollContent}}">
-  <div style="height: 106px"></div>
-  <h1 style="{{largeTitle}}">Inbox</h1>
-
-  <div style="display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 0">
-    <sc-if value="{{showHandoff}}" hint-placeholder-val="{{ true }}">
-      <a href="IOSTerminal.dc.html" style="min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 14px; border-radius: 20px; background: var(--surface-card); text-decoration: none; color: var(--fg)">
-        <span style="width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--accent-dim); color: var(--accent); display: grid; place-items: center">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-        </span>
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-          <span style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">Just left MacBook Pro</span>
-          <span style="font-size: 16px; line-height: 21px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Pick up SIGO-13 wrap-up</span>
-        </span>
-        <span style="height: 34px; display: flex; align-items: center; padding: 0 14px; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); font-size: 15px; font-weight: 600">Open</span>
-      </a>
-    </sc-if>
-
-    <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
-      <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 10px">
-        <button type="button" aria-expanded="{{g.expanded}}" onClick="{{g.toggle}}" style="display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 12px 4px 4px; color: var(--fg); font: inherit; font-size: 14px; text-align: left">
-          <span style="font-weight: 600">{{g.label}}</span>
-          <span style="font-weight: 400; color: var(--fg-subtle)">{{g.count}}</span>
-          <span style="flex: 1"></span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="{{g.chevron}}"><path d="m4 6 4 4 4-4"></path></svg>
-        </button>
-        <sc-if value="{{g.full}}" hint-placeholder-val="{{ true }}">
-          <!-- Workspace items (decision 0105): invitation and Access request cards with inline actions, newest first; acting resolves the item on every device -->
-          <sc-for list="{{g.workspaceItems}}" as="s" hint-placeholder-count="0">
-            <article aria-label="{{s.title}}" style="{{s.cardStyle}}">
-              <div style="display: flex; align-items: center; gap: 10px">
-                <span aria-hidden="true" style="{{s.tileStyle}}">{{s.letter}}</span>
-                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                  <span style="font-size: 17px; line-height: 22px; font-weight: 700">{{s.title}}</span>
-                  <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{s.meta}}</span>
-                </span>
-                <span style="flex: none; align-self: flex-start; font-size: 13px; line-height: 22px; white-space: nowrap; color: var(--status-attention); font-weight: 600">{{s.elapsed}}</span>
-              </div>
-              <div role="group" aria-label="{{s.actionsLabel}}" style="display: flex; gap: 8px; margin-top: 12px">
-                <sc-if value="{{s.hasRole}}" hint-placeholder-val="{{ false }}">
-                  <button type="button" aria-haspopup="menu" aria-label="Role: Member" style="height: 36px; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px 0 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500">
-                    Member
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-                  </button>
-                </sc-if>
-                <sc-for list="{{s.actions}}" as="b" hint-placeholder-count="2">
-                  <button type="button" style="{{b.style}}">{{b.label}}</button>
-                </sc-for>
-              </div>
-            </article>
-          </sc-for>
-          <!-- Needs you keeps the full summary card (decision 0060): the question text is what the user decides on -->
-          <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
-            <div style="position: relative">
-              <article aria-label="{{a.label}}" style="{{a.cardStyle}}">
-                <a href="IOSChat.dc.html" style="display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: var(--fg)">
-                  <span style="display: flex; align-items: center; gap: 10px">
-                    <sc-if value="{{a.dots}}" hint-placeholder-val="{{ false }}"><svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.dots}}" style="fill: var(--fg-bot-1)"></path></svg></sc-if><sc-if value="{{a.letter}}" hint-placeholder-val="{{ true }}"><span style="{{a.tileStyle}}">{{a.letter}}</span></sc-if>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                      <span style="{{a.titleStyle}}">{{a.title}}</span>
-                      <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.meta}}</span>
-                    </span>
-                    <sc-if value="{{a.unread}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Unread</span></sc-if>
-                    <sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Pinned" style="flex: none; align-self: flex-start; margin-top: 5px"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
-                    </sc-if>
-                    <span style="{{a.elapsedStyle}}">{{a.elapsed}}</span>
-                  </span>
-                  <span style="{{a.textStyle}}"><span style="color: var(--status-attention); font-weight: 600">? </span>{{a.text}}</span>
-                </a>
-                <sc-if value="{{a.options}}" hint-placeholder-val="{{ false }}">
-                  <!-- Decision 0174: the first card shows its question and options in full and can be answered here; the cards below open -->
-                  <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 6px; margin-top: 12px">
-                    <sc-for list="{{a.options}}" as="o" hint-placeholder-count="3"><button type="button" style="{{a.optionStyle}}"><span aria-hidden="true" style="{{a.optionKey}}">{{o.key}}</span><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{o.text}}</span></button></sc-for>
-                  </div>
-                </sc-if>
-                <sc-if value="{{a.lead}}" hint-placeholder-val="{{ false }}"><a href="{{a.leadTo}}" style="{{a.leadStyle}}">{{a.lead}}</a></sc-if>
-              </article>
-            </div>
-          </sc-for>
-        </sc-if>
-        <sc-if value="{{g.compact}}" hint-placeholder-val="{{ false }}">
-          <!-- Other groups are compact two-line rows in one grouped list (decision 0060) -->
-          <div style="border-radius: 20px; background: var(--surface-card); overflow: hidden">
-            <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
-              <div style="position: relative; background: var(--fill-strong)">
-                <sc-if value="{{a.swiped}}" hint-placeholder-val="{{ false }}">
-                  <div style="position: absolute; top: 0; right: 0; bottom: 0; display: flex">
-                    <sc-if value="{{a.swipePin}}" hint-placeholder-val="{{ false }}">
-                      <button type="button" aria-label="Pin" style="width: 72px; height: 100%; border: 0; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
-                        Pin
-                      </button>
-                    </sc-if>
-                    <button type="button" style="width: 72px; height: 100%; border: 0; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600">Mark read</button>
-                    <button type="button" style="width: 72px; height: 100%; border: 0; background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">In 1 hr</button>
-                  </div>
-                </sc-if>
-                <article aria-label="{{a.label}}" style="{{a.rowStyle}}">
-                  <a href="IOSChat.dc.html" style="min-height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px 14px; text-decoration: none; color: var(--fg)">
-                    <span style="{{a.tileStyleSm}}">{{a.letter}}</span>
-                    <span style="{{a.rowBody}}">
-                      <span style="display: flex; align-items: baseline; gap: 8px">
-                        <span style="{{a.rowTitleStyle}}">{{a.title}}</span>
-                        <sc-if value="{{a.unread}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Unread</span></sc-if>
-                        <sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Pinned" style="flex: none; align-self: center"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
-                        </sc-if>
-                        <span style="flex: none; font-size: 13px; color: var(--fg-subtle); white-space: nowrap">{{a.elapsed}}</span>
-                      </span>
-                      <span style="font-size: 14px; line-height: 19px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><sc-if value="{{a.pinned}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{a.dotStyle}}"></span></sc-if><span style="color: var(--fg-subtle)">{{a.machine}} · </span>{{a.text}}</span>
-                    </span>
-                  </a>
-                </article>
-              </div>
-            </sc-for>
-          </div>
-        </sc-if>
-      </section>
-    </sc-for>
-
-
-  </div>
-
-  </div>
-
-  <!-- System scroll edge effect (automatic style) once content is under the bar; illustrative only, never a custom bar background (decision 0126) -->
-  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="{{edgeEffect}}"></div>
-  </sc-if>
-
-  <!-- Native navigation bar (decision 0126): pinned, transparent Liquid Glass on iOS 26+; bar button items only -->
-  <header aria-label="Inbox navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
-    <sc-if value="{{showFilter}}" hint-placeholder-val="{{ true }}">
-      <!-- Leading bar button item: Computer filter opens a native menu (UIMenu); hidden with one Computer -->
-      <button type="button" aria-label="Filter by computer" aria-haspopup="menu" aria-expanded="{{filterOpen}}" style="{{glassPill}}">
-        All computers
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-      </button>
-    </sc-if>
+  <!-- System navigation bar, pinned and without a background of its own (decision 0126) -->
+  <header aria-label="Home navigation bar" style="{{bar}}">
     <span style="flex: 1"></span>
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-      <span style="{{inlineTitle}}">Inbox</span>
-    </sc-if>
-    <!-- Trailing bar button item: Settings opens the Settings form sheet -->
-    <div style="{{glassGroup}}">
-      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-      </button>
-    </div>
+    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><span style="{{inlineTitle}}">{{shortTitle}}</span></sc-if>
+    <button type="button" aria-label="Settings" style="{{settings}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z"></path></svg></button>
   </header>
 
-  <sc-if value="{{filterOpen}}" hint-placeholder-val="{{ false }}">
-    <!-- Native Computer filter menu (UIMenu) anchored to the leading bar item; offline Computers keep the (Offline) suffix -->
-    <div role="menu" aria-label="Filter by computer" style="position: absolute; left: 16px; top: 104px; z-index: 4; width: 250px; border-radius: 14px; background: var(--surface-float); box-shadow: var(--elevation-overlay); overflow: hidden">
-      <sc-for list="{{filterItems}}" as="f" hint-placeholder-count="3">
-        <button type="button" role="menuitemradio" aria-checked="{{f.checked}}" style="{{f.style}}">
-          <span style="width: 18px; flex: none; display: grid; place-items: center">
-            <sc-if value="{{f.isChecked}}" hint-placeholder-val="{{ false }}">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
-            </sc-if>
-          </span>
-          <span style="flex: 1; text-align: left">{{f.label}}</span>
-        </button>
-      </sc-for>
-    </div>
-  </sc-if>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
+    <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
+      <!-- An answer from Home leaves five seconds later, so a wrong tap can be taken back (rule A12) -->
+      <div role="status" style="{{notice}}">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 15px; line-height: 20px; font-weight: 600">Answered “Mark as unverified”</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">SIGO-13 wrap-up</span></span>
+        <button type="button" style="height: 44px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Undo</button>
+      </div>
+    </sc-if>
+    <dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" tab="home" badge="{{badge}}" hint-size="100%,170px"></dc-import>
+  </div>
 
-  <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
-    <!-- Decision 0174: an answer given in the Inbox leaves five seconds later, as on Home, so a wrong tap can be taken back -->
-    <div role="status" style="position: absolute; left: 16px; right: 16px; bottom: 104px; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 20px; background: var(--surface-float); box-shadow: var(--elevation-overlay)">
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <span style="font-size: 15px; line-height: 20px; font-weight: 600">Answered “Mark as unverified, advance to done”</span>
-        <span style="font-size: 13px; line-height: 18px; color: var(--fg-subtle)">SIGO-13 wrap-up</span>
-      </span>
-      <button type="button" style="height: 44px; flex: none; padding: 0 16px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Undo</button>
-    </div>
-  </sc-if>
-
-  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
-    <div style="{{tabBar}}">
-      <a href="#" aria-current="page" style="position: relative; width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
-        Inbox
-        <span aria-label="{{badge}} items need you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">{{badge}}</span>
-      </a>
-      <a href="IOSSpaces.dc.html" style="width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
-        Spaces
-      </a>
-    </div>
-    <button type="button" aria-label="Go to terminal" style="{{searchBtn}}">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-    </button>
-  </nav>
-
-  <sc-if value="{{showMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Long-press a row: system context menu, background blurred with fill-scrim, the pressed card lifts, menu sits below the card -->
-    <div style="position: absolute; inset: 0; z-index: 5; background: var(--fill-scrim); backdrop-filter: blur(14px)">
-      <div style="position: absolute; left: 16px; right: 16px; top: 466px; display: flex; flex-direction: column; gap: 10px">
-        <article aria-label="{{menuCard.label}}" style="padding: 14px; border-radius: 20px; background: var(--surface-card); box-shadow: var(--elevation-overlay)">
-          <span style="display: flex; align-items: center; gap: 10px">
-            <span style="{{menuCard.tileStyle}}">{{menuCard.letter}}</span>
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-              <span style="{{menuCard.titleStyle}}">{{menuCard.title}}</span>
-              <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span aria-hidden="true" style="{{menuCard.dotStyle}}"></span>{{menuCard.meta}}</span>
-            </span>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Pinned" style="flex: none; align-self: flex-start; margin-top: 5px"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
-            <span style="{{menuCard.elapsedStyle}}">{{menuCard.elapsed}}</span>
-          </span>
-          <span style="{{menuCard.bodyStyle}}">{{menuCard.text}}</span>
-        </article>
-        <div role="menu" aria-label="{{menuLabel}}" style="width: 250px; border-radius: 14px; background: var(--surface-float); box-shadow: var(--elevation-overlay); overflow: hidden">
-          <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="4">
-            <button type="button" role="menuitem" style="{{m.style}}">
-              <span style="flex: 1; text-align: left">{{m.label}}</span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>
-            </button>
-          </sc-for>
-        </div>
+  <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+    <!-- Long press on a row: the system context menu, with the row lifted above it. The end of the terminal is on IOSQuickReply -->
+    <div style="position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 16px; background: var(--fill-scrim); backdrop-filter: blur(18px)">
+      <article aria-label="Audit terminal shortcuts" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" size="24" hint-size="24px,24px"></dc-import>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 17px; line-height: 22px; font-weight: 600">Audit terminal shortcuts</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Two wrong shortcuts are fixed</span></span>
+      </article>
+      <div role="menu" aria-label="Actions for Audit terminal shortcuts" style="width: 250px; padding: 6px 0; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden">
+        <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="4"><button type="button" role="menuitem" style="width: 100%; height: 46px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>{{m.label}}</button></sc-for>
       </div>
     </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"handoff":{"editor":"boolean","default":true},"pins":{"editor":"enum","options":["none","pinned","menu"],"default":"none"},"workspaceItems":{"editor":"boolean","default":false},"needs":{"editor":"enum","options":["agent","bot","answered"],"default":"agent"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"computerFilter":{"editor":"enum","options":["closed","menu","single"],"default":"closed"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // Hybrid Inbox (decision 0060): Needs you rows are full summary cards (0035/0057); every other group is a compact two-line row in one grouped list
-    const TILE = { h: 1, e: 2, b: 3, s: 4 };
-    const tile = (k, size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; border-radius: ' + (size > 32 ? 10 : 9) + 'px; display: grid; place-items: center; font-size: ' + (size > 32 ? 16 : 15) + 'px; font-weight: 600; background: var(--tile-' + (TILE[k] ?? 1) + '); color: var(--fg-on-tile-' + (TILE[k] ?? 1) + ');';
-    // Pins: none = original screen; pinned = 2 items pinned (one needs you, which stays in Needs you with a pin glyph); menu = long-press a pinned row
-    const pins = this.props.pins ?? 'none';
-    const pinOn = pins !== 'none';
-    const DOT = { needs: 'var(--status-attention)', done: 'var(--status-done)', work: 'var(--status-active)', idle: 'var(--status-idle)' };
-    const KIND = { needs: 'Needs you', done: 'Done', idle: 'Idle', work: 'In progress' };
-    const card = (o, i) => {
-      const needs = o.kind === 'needs';
-      const swiped = !!o.swiped && pins !== 'menu';
-      // Swipe-left tray: harmless actions only (0014); unpinned rows get an extra Pin when pins are in use
-      const shift = pinOn && !o.pinned ? 216 : 144;
-      return {
-        letter: o.letter, dots: o.dots ?? '', options: o.options ? o.options.map((text, k) => ({ key: k + 1, text })) : null, lead: o.lead ?? '', leadTo: o.leadTo ?? '#',
-        optionStyle: 'width: 100%; min-height: 44px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border: 0; border-radius: 12px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; text-align: left;',
-        optionKey: 'flex: none; font-size: 13px; line-height: 22px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
-        leadStyle: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; margin-top: 12px; border-radius: 12px; background: var(--fill-regular); color: var(--fg); font-size: 16px; font-weight: 500; text-decoration: none;',
-        title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
-        unread: !!o.unread, swiped, pinned: !!o.pinned, swipePin: pinOn && !o.pinned,
-        label: o.title + ', ' + KIND[o.kind] + (o.pinned ? ', Pinned' : ''),
-        // In the Pinned section the status dot before the last line keeps live status
-        dotStyle: 'display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 999px; vertical-align: 1px; background: ' + DOT[o.kind] + ';' + (o.kind === 'work' ? ' color: ' + DOT.work + '; animation: ping-box 1s cubic-bezier(0, 0, 0.2, 1) infinite;' : ''),
-        tileStyle: tile(o.tile, 36),
-        tileStyleSm: tile(o.tile, 32),
-        titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 17px; line-height: 22px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500; color: var(--fg-muted);'),
-        rowTitleStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 21px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500;'),
-        rowBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;',
-        elapsedStyle: 'flex: none; align-self: flex-start; font-size: 13px; line-height: 22px; white-space: nowrap; color: var(--status-attention); font-weight: 600;',
-        textStyle: 'font-size: 16px; line-height: 21px; color: var(--fg);' + (o.options || o.lead ? '' : ' display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;'),
-        // Needs you = thin amber ring (0024); card = surface-card, radius 20
-        cardStyle: 'position: relative; padding: 14px; border-radius: 20px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);',
-        // Compact row: separator inset to the text column (14 + 32 + 12)
-        rowStyle: 'position: relative; background: var(--surface-card);' + (i ? ' box-shadow: inset 58px 0 0 var(--surface-card), inset 0 0.5px 0 var(--line-hair);' : '') + (swiped ? ' transform: translateX(-' + shift + 'px);' : '')
-      };
-    };
-    const sigo13 = { kind: 'needs', tile: 'h', letter: 'H', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · MacBook Pro', machine: 'MacBook Pro', elapsed: '4 min', unread: true,
-      text: 'Mark Android observing, take control and input as “unverified” and move to done?' };
-    const metrics = { kind: 'work', tile: 's', letter: 'S', title: 'Metrics API', machine: 'vps-tokyo', elapsed: '23 min',
-      text: 'go test ./metrics/... passing; adding pagination params to /v1/metrics.' };
-    // Viewed done item: “Mark as unread” is available in the menu
-    const relay = { kind: 'done', tile: 'b', letter: 'B', title: 'Publish Relay Worker', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '2 hr',
-      text: 'Worker published, health check passed.' };
-    const list = (items) => items.map((o, i) => card(o, i));
-    // agent = an agent's question first; bot = a Bot's question first and a guardrail below it; answered = the first card was just answered and can be taken back
-    const needsState = this.props.needs ?? 'agent';
-    const botDots = (seed, N) => {
-      const R = 10, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
-      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
-      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
-        if (dc > 10.6) continue;
-        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
-        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
-      }
-      return out.join(' ');
-    };
-    const iris = { kind: 'needs', dots: botDots(1, 11), title: 'Iris', machine: 'Cloud computer', unread: true };
-    const slowdown = { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown triage', meta: 'claude · sigo · MacBook Pro', machine: 'MacBook Pro', elapsed: '12 min', unread: true,
-      text: 'Reading powermetrics needs sudo. Continue?' };
-    const asked = { ...sigo13, options: ['Mark as unverified, advance to done', 'Wait for me to finish testing on Android', 'Other reply…'] };
-    const needsItems = needsState === 'bot' ? [
-      { ...iris, meta: 'Fix Safari pay click · Cloud computer', elapsed: '3 min', text: 'Chrome also fails now and then. Fix only Safari this time, or both?', options: ['Fix Safari only, Chrome in a separate task', 'Fix both together', 'Other reply…'] },
-      // A guardrail is never approved from a list: Review opens the full-screen card (decision 0053)
-      { ...iris, meta: 'Guardrail · Cloud computer', elapsed: '1 min', text: 'Add an index to the orders table?', lead: 'Review', leadTo: 'IOSBotChat.dc.html' }
-    ] : needsState === 'answered' ? [{ ...slowdown, lead: 'Handle in terminal', leadTo: 'IOSTerminal.dc.html' }] : [{ ...asked, pinned: pinOn }, slowdown];
-    // Workspace items (decision 0105, ADR-0052): viewer Mei is invited to Payments (Owner Leen) and, as a Member of Design Crit with Members can invite on, can approve Ken's Access request
-    const workspaceItems = this.props.workspaceItems ?? false;
-    const sBtn = (label, primary) => ({ label, style: 'height: 36px; flex: 1; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-regular); color: var(--fg);') });
-    const sItem = (o) => ({ ...o, hasRole: !!o.role, actionsLabel: 'Actions for ' + o.title,
-      tileStyle: tile(o.tile, 36),
-      cardStyle: 'position: relative; padding: 14px; border-radius: 20px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);' });
-    const workspaceCards = workspaceItems ? [
-      sItem({ tile: 'h', letter: 'P', title: 'Leen invited you to Payments', meta: 'Workspace invitation · Member', elapsed: '2 min', actions: [sBtn('Join', true), sBtn('Decline')] }),
-      sItem({ tile: 'b', letter: 'D', title: 'Ken asked to join Design Crit', meta: 'Access request', elapsed: '9 min', role: true, actions: [sBtn('Approve', true), sBtn('Decline')] })
-    ] : [];
-    // Order (decision 0060): Needs you first, then Pinned, then the status order shared with desktop (0010)
-    const groups = [
-      { label: 'Needs you', count: needsItems.length + workspaceCards.length, full: true, workspaceItems: workspaceCards, items: list(needsItems) },
-      ...(pinOn ? [{ label: 'Pinned', count: 2, items: list([{ ...metrics, pinned: true }, { ...relay, pinned: true }]) }] : []),
-      { label: 'In progress', count: pinOn ? 1 : 2, items: list([
-        { kind: 'work', tile: 'e', letter: 'E', title: 'MR 769 review', machine: 'MacBook Pro', elapsed: '6 min', swiped: true,
-          text: 'Reviewing expiry checks in src/auth/session.ts; found 2 suspicious spots.' },
-        ...(pinOn ? [] : [metrics])
-      ])},
-      { label: 'Done', count: pinOn ? 1 : 2, items: list([
-        { kind: 'done', tile: 'h', letter: 'S', title: 'Audit terminal shortcuts', machine: 'MacBook Pro', elapsed: '1 hr', unread: true, text: 'Common shortcuts organized.' },
-        ...(pinOn ? [] : [relay])
-      ])},
-      { label: 'Idle', count: 1, items: list([
-        { kind: 'idle', tile: 's', letter: 'S', title: 'Check GitHub Runner', machine: 'MacBook Pro', elapsed: '1 hr', text: 'Waiting for next task.' }
-      ])}
-    ].map((group) => {
-      const closed = this.state.closedInboxGroups ?? {};
-      const expanded = !closed[group.label];
-      return { ...group, workspaceItems: expanded ? (group.workspaceItems ?? []) : [], full: !!group.full, compact: !group.full, expanded: String(expanded), items: expanded ? group.items : [],
-        chevron: expanded ? '' : 'transform: rotate(-90deg)',
-        toggle: () => this.setState({ closedInboxGroups: { ...closed, [group.label]: expanded } }) };
-    });
-    // Long-press “Publish Relay Worker” (pinned, viewed): pin, mute and remind-later do not affect each other
-    const menuCard = { ...card({ ...relay, pinned: true }, 0), elapsedStyle: 'flex: none; align-self: flex-start; font-size: 13px; line-height: 22px; white-space: nowrap; color: var(--fg-subtle);', bodyStyle: 'display: block; margin-top: 8px; font-size: 15px; line-height: 20px; color: var(--fg-muted);' };
-    const PIN = 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1zM3 3l18 18';
-    const menuItem = (label, icon, i) => ({ label, icon,
-      style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px;' + (i ? ' border-top: 0.5px solid var(--line-hair);' : '') });
-    const menuItems = [
-      menuItem('Unpin', PIN, 0),
-      menuItem('Mark as unread', 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z', 1),
-      menuItem('Remind in 1 hr', 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', 2),
-      menuItem('Mute', 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20', 3)
-    ];
-    // Native pinned navigation bar (decision 0126): top = large title at rest; scrolled = large title collapsed into the bar
+    // The cards and rows of each state are in PhoneHome. menu = long press on a finished agent; handoff = a terminal was left open on a computer a moment ago
+    const state = this.props.state ?? 'needsYou';
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    const computerFilter = this.props.computerFilter ?? 'closed';
-    const filterItem = (label, checked, i) => ({ label, checked: String(checked), isChecked: checked,
-      style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px;' + (i ? ' border-top: 0.5px solid var(--line-hair);' : '') });
-    const filterItems = [filterItem('All computers', true, 0), filterItem('MacBook Pro', false, 1), filterItem('vps-tokyo (Offline)', false, 2)];
-    const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
+    const counts = { result: 0, calm: 0, swiped: 0, offline: 0, answered: 2, answeredElsewhere: 2, delivery: 4, invitation: 4, accessRequest: 4, explainerRequest: 4, longOptions: 4, long: 5 };
+    const badge = counts[state] ?? 3;
+    const menu = state === 'menu';
     return {
-      themeClass: theme === 'light' ? 'si-light' : 'si-dark', groups,
-      badge: needsItems.length + workspaceCards.length, answered: needsState === 'answered',
-      scrolled, showFilter: computerFilter !== 'single', filterOpen: computerFilter === 'menu', filterItems,
-      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-148px);' : ''),
-      largeTitle: 'margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.01em;',
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', home: menu ? 'needsYou' : state, handoff: this.props.handoff ?? false,
+      scrolled, menu, badge: String(badge), answered: state === 'answered', shortTitle: badge ? badge + ' need you' : 'Home',
+      content: 'position: absolute; left: 0; right: 0; top: 108px;' + (scrolled ? ' transform: translateY(-120px);' : ''),
+      edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 128px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 60%, transparent);',
+      bar: 'position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; box-sizing: border-box; display: flex; align-items: center; padding: 0 16px;',
       inlineTitle: 'position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600;',
-      edgeEffect: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 62%, transparent);',
-      showMenu: pins === 'menu', menuCard, menuItems, menuLabel: 'Actions for Publish Relay Worker',
-      showHandoff: this.props.handoff ?? true,
-      glassPill: 'height: 44px; padding: 0 16px; border-radius: 999px; ' + glass + '; color: var(--fg); font: inherit; font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px;',
-      glassGroup: 'height: 44px; display: flex; border-radius: 999px; ' + glass + ';',
-      tabBar: 'height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; box-sizing: border-box; ' + glass + ', var(--elevation-floating);',
-      searchBtn: 'width: 62px; height: 62px; flex: none; border-radius: 999px; ' + glass + ', var(--elevation-floating); color: var(--fg); display: grid; place-items: center;'
+      settings: 'width: 44px; height: 44px; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);',
+      notice: 'display: flex; align-items: center; gap: 12px; margin: 0 21px -8px; padding: 10px 10px 10px 18px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+      menuItems: [
+        { label: 'Pin', icon: 'M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' },
+        { label: 'Mark as unread', icon: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z' },
+        { label: 'Remind in 1 hour', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2' },
+        { label: 'Mute', icon: 'M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20' }
+      ]
     };
   }
 }

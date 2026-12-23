@@ -1,4 +1,4 @@
-//! Keyboard Resize mode of the workbench (decision 0179): the intents behind the pane menu, the
+//! Keyboard Resize mode of the workbench (decision 0180): the intents behind the pane menu, the
 //! palette, the arrow keys and the title row, and what the workbench draws while the mode is on.
 
 use nsh_core::prelude::JsObject;

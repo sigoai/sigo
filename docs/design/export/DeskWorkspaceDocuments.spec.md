@@ -3,8 +3,8 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:3a188565e2eaf40e`
-- Page title: Desktop · Workspace · Documents
+- Source hash: `sha256:294d921ee71762d2`
+- Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,7 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info | "editing" |
+| `state` | enum | editing / loading / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info / empty | "editing" |
+| `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -39,6 +40,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=backlinks, platform=web | web | partial | 1 |
 | state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
 | state=comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=loading, platform=web | web | not-started | 0 |
+| state=editing, width=narrow, platform=desktop | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -100,15 +104,26 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=suggestion | light | `DeskWorkspaceDocuments/platform-web__state-suggestion.light.png` |
 | platform=web, state=info | dark | `DeskWorkspaceDocuments/platform-web__state-info.dark.png` |
 | platform=web, state=info | light | `DeskWorkspaceDocuments/platform-web__state-info.light.png` |
+| platform=desktop, state=loading, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-loading__width-wide.dark.png` |
+| platform=desktop, state=loading, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-loading__width-wide.light.png` |
+| platform=web, state=loading | dark | `DeskWorkspaceDocuments/platform-web__state-loading.dark.png` |
+| platform=web, state=loading | light | `DeskWorkspaceDocuments/platform-web__state-loading.light.png` |
+| platform=desktop, state=editing, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-editing__width-narrow.dark.png` |
+| platform=desktop, state=editing, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-editing__width-narrow.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=documents, menu=closed, workspace={{barWorkspace}}, offline={{barOffline}}, pending={{barPending}})
+- **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskWorkspaceBar** (width={{width}}, theme={{theme}}, platform={{platform}}, tab=documents, menu=closed, workspace={{workspace}}, primary=false, offline={{offline}}, pending={{pending}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{p.who.who}}, letter={{p.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who}}, letter={{f.letter}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention-dim`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-plain`, `--syntax-string`
+`--accent`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -116,453 +131,375 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - component **DeskWorkspaceBar**
-- main aria-label=“{{workspaceName}} Documents”
-  - nav aria-label=“Documents”
-    - “Documents”
-    - div role=“tree” aria-label=“Document tree”
-      - each `{{tree}}` as `n`
-        - div role=“treeitem” aria-selected=“{{n.selected}}” aria-expanded=“{{n.expanded}}”
-          - if `{{n.hasArrow}}`
-            - svg
-          - svg
-          - “{{n.title}}”
-          - if `{{n.showMore}}`
-            - button aria-label=“{{n.moreLabel}}” aria-expanded=“{{n.menuExpanded}}” type=“button”
-              - svg
-          - if `{{n.showAdd}}`
-            - button aria-label=“{{n.addLabel}}” type=“button”
-              - svg
-    - if `{{showOfflineNote}}`
-      - p “{{offlineNote}}”
-    - button type=“button”
-      - svg
-      - “New Document”
-    - button aria-pressed=“{{trashPressed}}” type=“button”
-      - svg
-      - “Trash”
-  - if `{{showTreeMenu}}`
-    - div role=“menu” aria-label=“Refund policy actions”
-      - each `{{treeMenu}}` as `m`
-        - if `{{m.isSeparator}}`
-          - div role=“separator”
-        - if `{{m.isItem}}`
-          - div role=“{{m.role}}” aria-checked=“{{m.checked}}”
-            - svg
-            - “{{m.name}}”
-  - section aria-label=“{{editorLabel}}”
-    - if `{{isEmpty}}`
-      - svg
-      - h2 “No Documents in {{workspaceName}} yet”
-      - p “Keep plans, runbooks, and decisions here. Everyone in {{workspaceName}} edits them together, and the Bots added to {{workspaceName}} read them.”
-      - button type=“button”
+- main aria-label=“Documents”
+  - if `{{veil}}`
+  - if `{{tree}}`
+    - nav aria-label=“Documents”
+      - “Documents”
+      - button aria-label=“New Document” type=“button” title=“New Document”
         - svg
-        - “New Document”
-    - if `{{isTrash}}`
-      - h2 “Trash”
-      - p “Deleted Documents stay here for 30 days with the Documents nested under them. The person who deleted one or the Workspace Owner can restore it.”
-      - div role=“list” aria-label=“Deleted Documents”
-        - each `{{trashRows}}` as `t`
-          - div role=“listitem”
+      - div role=“tree” aria-label=“Documents”
+        - each `{{tree}}` as `n`
+          - div role=“treeitem” aria-selected=“{{n.selected}}” aria-expanded=“{{n.expanded}}”
+            - if `{{n.arrow}}`
+              - svg
             - svg
-            - “{{t.title}}”
-            - “{{t.meta}}”
-            - if `{{t.canRestore}}`
-              - button type=“button” “Restore”
-            - if `{{t.cannotRestore}}` “{{t.who}}”
-    - if `{{hasDocument}}`
+            - “{{n.name}}”
+            - if `{{n.acts}}`
+              - button aria-label=“More for {{n.name}}” type=“button”
+                - svg
+      - if `{{offline}}`
+        - p “Two more are not on this computer and come back with the connection.”
+      - button aria-pressed=“{{trashOn}}” type=“button”
+        - svg
+        - “Trash”
+      - if `{{menu}}`
+        - div role=“menu” aria-label=“Checkout runbook”
+          - each `{{menu}}` as `m`
+            - if `{{m.line}}`
+              - div role=“separator”
+            - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button” “{{m.name}}”
+  - if `{{doc}}`
+    - section aria-label=“Checkout runbook”
       - header
-        - nav aria-label=“Breadcrumb”
-          - “Payments”
-          - svg
-          - “Checkout runbook”
-        - if `{{showPresence}}`
-          - div role=“group” aria-label=“Mei and Leen are in this Document”
-            - each `{{presence}}` as `p` “{{p.letter}}”
-        - button aria-label=“Document info, edited by Mei 5 minutes ago” aria-expanded=“{{infoExpanded}}” type=“button”
-          - “Edited by”
-          - “M”
-          - “5m ago”
-        - button aria-pressed=“{{historyPressed}}” type=“button”
-          - svg
-          - “History”
-        - button aria-label=“Comments, 2 open threads” aria-pressed=“{{commentsPressed}}” type=“button”
+        - if `{{treeButton}}`
+          - button aria-pressed=“true” type=“button”
+            - svg
+            - “All Documents”
+        - if `{{here}}`
+          - span role=“group” aria-label=“Mei and Leen are here”
+            - each `{{here}}` as `p`
+              - component **MarkIcon**
+        - button aria-expanded=“{{infoOpen}}” type=“button” “Mei wrote, 5m”
+        - if `{{info}}`
+          - div role=“dialog” aria-label=“About this {{kind}}”
+            - each `{{info}}` as `f`
+              - “{{f.name}}”
+              - “{{f.value}}”
+            - div role=“separator”
+            - each `{{readers}}` as `f`
+              - component **MarkIcon**
+              - “{{f.name}}”
+              - “{{f.read}}”
+            - p “Bots read it before they work. They only suggest changes.”
+            - div role=“separator”
+            - button type=“button” “Earlier versions”
+        - button aria-label=“2 comments” aria-pressed=“{{commentsOn}}” type=“button”
           - svg
           - “2”
       - article aria-label=“Checkout runbook”
-        - if `{{showSyncError}}`
-          - div role=“{{syncRole}}”
-            - svg
-            - “{{syncTitle}}”
-            - “{{syncBody}}”
-            - button type=“button” “Retry”
-        - if `{{showSuggestion}}`
-          - div role=“region” aria-label=“Suggestion from Iris”
-            - svg role=“img” aria-label=“Bot: Iris”
-            - “Iris suggested 3 changes”
-            - “Iris, zio-314's Bot · based on #11 · 4m ago · 1 stale”
-            - button type=“button” “Dismiss all”
-            - button type=“button” “Apply all”
-        - if `{{showViewing}}`
-          - div role=“status”
-            - svg
-            - “Viewing #10”
-            - “by Mei and Leen, 2h ago. This copy is read-only.”
-            - button type=“button” “Back to current”
-            - button type=“button” “Restore this revision”
-        - if `{{showTitle}}`
-          - svg
+        - if `{{heading}}`
           - h1 “Checkout runbook”
-        - each `{{rows}}` as `r`
-          - if `{{r.handle}}`
+        - each `{{blocks}}` as `b`
+          - if `{{b.hover}}`
             - svg
             - svg
-          - if `{{r.isTodo}}`
-            - if `{{r.checked}}`
-              - svg
-          - if `{{r.isBullet}}`
-          - if `{{r.isNum}}` “{{r.num}}”
-          - if `{{r.isToggle}}`
+          - if `{{b.box}}`
+            - span role=“checkbox” aria-checked=“{{b.on}}”
+              - if `{{b.on}}`
+                - svg
+          - if `{{b.num}}` “{{b.num}}”
+          - if `{{b.icon}}`
             - svg
-          - if `{{r.isCallout}}`
-            - svg
-          - if `{{r.hasText}}`
-            - each `{{r.segs}}` as `s`
-              - if `{{s.hasIcon}}`
+          - if `{{b.segs}}`
+            - each `{{b.segs}}` as `s`
+              - if `{{s.s}}`
+                - svg
+              - if `{{s.icon}}`
                 - svg
               - “{{s.text}}”
-              - if `{{s.hasMeta}}` “{{s.meta}}”
-              - if `{{s.caret}}`
-                - span role=“img” aria-label=“{{s.caretLabel}}” “{{s.caretName}}”
-          - if `{{r.caret}}`
-          - if `{{r.isTable}}`
-            - div role=“table” aria-label=“{{r.tableLabel}}”
-              - each `{{r.tableRows}}` as `tr`
-                - div role=“row”
-                  - each `{{tr.cells}}` as `c`
-                    - span role=“{{c.role}}” “{{c.text}}”
-          - if `{{r.isDivider}}`
-            - span role=“separator”
-          - if `{{r.isImage}}`
-            - span role=“img” aria-label=“Checkout flow diagram”
-            - “checkout-flow.png”
-          - if `{{r.hasChange}}`
-            - span role=“group” aria-label=“{{r.changeLabel}}”
-              - if `{{r.changeStale}}` “Stale · Mei edited this”
-              - button aria-label=“Dismiss this change” type=“button”
-                - svg
-              - if `{{r.changeApplicable}}`
-                - button aria-label=“Apply this change” type=“button”
-                  - svg
-          - if `{{r.slash}}`
-            - div role=“menu” aria-label=“Insert block”
-              - each `{{slashItems}}` as `i`
-                - if `{{i.isHeader}}` “{{i.name}}”
-                - if `{{i.isItem}}`
-                  - div role=“menuitem”
+              - if `{{s.tag}}` “{{s.tag}}”
+          - if `{{b.table}}`
+            - div role=“table” aria-label=“Who to ask”
+              - each `{{b.table}}` as `c`
+                - span role=“cell” “{{c.text}}”
+          - if `{{b.image}}` “{{b.image}}”
+          - if `{{b.change}}`
+            - “{{b.change.note}}”
+            - button type=“button” “Dismiss”
+            - if `{{b.change.fits}}`
+              - button type=“button” “Apply”
+          - if `{{b.menu}}`
+            - div role=“listbox” aria-label=“{{b.menuLabel}}”
+              - each `{{b.menu}}` as `m`
+                - if `{{m.line}}`
+                  - div role=“separator”
+                - button role=“option” aria-selected=“{{m.on}}” type=“button”
+                  - if `{{m.icon}}`
                     - svg
-                    - “{{i.name}}”
-                    - “{{i.hint}}”
-          - if `{{r.mention}}`
-            - div role=“listbox” aria-label=“Mention”
-              - each `{{mentionItems}}` as `i`
-                - if `{{i.isHeader}}` “{{i.name}}”
-                - if `{{i.isItem}}`
-                  - div role=“option” aria-selected=“{{i.selected}}”
-                    - if `{{i.isPerson}}` “{{i.letter}}”
-                    - if `{{i.isThing}}`
-                      - svg
-                    - “{{i.name}}”
-                    - “{{i.meta}}”
-          - if `{{showMargin}}`
-            - if `{{r.hasThread}}`
-              - section aria-label=“Comment thread”
-                - if `{{r.removed}}`
-                  - “Original text removed”
-                  - “{{r.quoted}}”
-                - “{{r.firstLetter}}”
-                - “{{r.firstName}}”
-                - “{{r.firstTime}}”
-                - button aria-label=“Resolve thread” type=“button”
-                  - svg
-                - “{{r.firstText}}”
-                - each `{{r.replies}}` as `p`
-                  - “{{p.letter}}”
-                  - “{{p.name}}”
-                  - “{{p.time}}”
-                  - “{{p.text}}”
-                - “Reply…”
-        - if `{{showBacklinks}}`
-          - section aria-label=“Backlinks”
-            - h2
-              - “Backlinks”
-              - “3”
-            - each `{{backlinks}}` as `b`
+                  - if `{{m.s}}`
+                    - svg
+                  - if `{{m.who}}`
+                    - component **MarkIcon**
+                  - “{{m.name}}”
+                  - “{{m.note}}”
+          - if `{{b.thread}}`
+            - each `{{b.thread}}` as `t`
+              - section aria-label=“Comment”
+                - if `{{t.gone}}`
+                  - “These words are gone:”
+                  - “{{t.gone}}”
+                - each `{{t.messages}}` as `m`
+                  - component **MarkIcon**
+                  - “{{m.who.name}}”
+                  - “{{m.time}}”
+                  - “{{m.text}}”
+                - “Reply”
+                - button type=“button” “Resolve”
+        - if `{{backlinks}}`
+          - section aria-label=“Mentioned in”
+            - h2 “Mentioned in”
+            - each `{{backlinks}}` as `l`
+              - a aria-label=“{{l.name}}”
+              - if `{{l.s}}`
+                - svg
+              - if `{{l.icon}}`
+                - svg
+              - “{{l.name}}”
+              - “{{l.text}}”
+      - if `{{next}}`
+        - section role=“{{next.role}}” aria-label=“Next step”
+          - if `{{next.who}}`
+            - header
+              - component **MarkIcon**
+              - “{{next.who.name}}”
+              - “{{next.did}}”
+              - “{{next.time}}”
+          - h2 “{{next.title}}”
+          - p “{{next.text}}”
+          - each `{{next.buttons}}` as `b`
+            - button type=“button” “{{b.name}}”
+      - if `{{versions}}`
+        - aside aria-label=“Earlier versions”
+          - h2
+            - “Earlier versions”
+            - button aria-label=“Close” type=“button”
               - svg
-              - “{{b.title}}”
-              - “{{b.context}}”
-              - “{{b.kind}}”
-      - if `{{showHistory}}`
-        - aside aria-label=“History”
-          - h2 “History”
-          - button aria-label=“Close History” type=“button”
+          - each `{{versions}}` as `v`
+            - button aria-pressed=“{{v.on}}” type=“button”
+              - “{{v.name}}”
+              - “{{v.by}}”
+  - if `{{trash}}`
+    - section aria-label=“Trash”
+      - h1 “Trash”
+      - p “Deleted Documents stay here for 30 days, with everything inside them.”
+      - ul
+        - each `{{trash}}` as `r`
+          - li
             - svg
-          - div role=“listbox” aria-label=“Document revisions”
-            - each `{{revisions}}` as `v`
-              - div role=“option” aria-selected=“{{v.selected}}”
-                - “{{v.letter}}”
-                - “{{v.num}}”
-                - “{{v.summary}}”
-                - “{{v.meta}}”
-                - if `{{v.current}}` “Current”
-          - “Restoring creates a new revision. History is never rewritten.”
-- if `{{showInfo}}`
-  - div role=“dialog” aria-label=“Document info”
-    - “Created by”
-    - “zio-314 · Dec 2”
-    - “Last edited by”
-    - “Mei · 5m ago”
-    - “Revisions”
-    - “11”
-    - div role=“separator”
-    - “Read by Bots”
-    - each `{{receipts}}` as `c`
-      - svg role=“img” aria-label=“{{c.label}}”
-      - “{{c.name}}”
-      - “{{c.read}}”
-    - p “Bots read Documents as context. They never edit them; they suggest changes.”
-- if `{{showToast}}`
-  - div role=“status”
-    - “Release checklist is back at the top level. Its former parent, Q4 launch, was deleted.”
-    - button aria-label=“Dismiss notice” type=“button”
-      - svg
+            - “{{r.name}}”
+            - “{{r.fact}}”
+            - if `{{r.mine}}`
+              - button aria-label=“Restore {{r.name}}” type=“button” “Restore”
+            - if `{{r.other}}` “{{r.other}}”
+  - if `{{empty}}`
+    - section aria-label=“No Documents yet”
+      - h2 “No Documents yet”
+      - p “Write down plans, steps and decisions. Everyone here can edit them, and Bots read them before they work.”
+      - button type=“button” “New Document”
+  - if `{{loading}}`
+    - section aria-label=“Loading”
+      - each `{{loading}}` as `k`
+  - if `{{toast}}`
+    - div role=“status”
+      - “{{toast.text}}”
+      - if `{{toast.detail}}` “{{toast.detail}}”
+      - if `{{toast.undo}}`
+        - button type=“button”
+          - “Undo”
+          - kbd “⌘Z”
 
 ## Copy
 
 ### Template
 
-- “{{workspaceName}} Documents”
 - “Documents”
-- “Document tree”
 - “New Document”
+- “More for {{n.name}}”
+- “Two more are not on this computer and come back with the connection.”
 - “Trash”
-- “Refund policy actions”
-- “No Documents in {{workspaceName}} yet”
-- “Keep plans, runbooks, and decisions here. Everyone in {{workspaceName}} edits them together, and the Bots added to {{workspaceName}} read them.”
-- “Deleted Documents stay here for 30 days with the Documents nested under them. The person who deleted one or the Workspace Owner can restore it.”
-- “Deleted Documents”
-- “Restore”
-- “Breadcrumb”
-- “Payments”
 - “Checkout runbook”
-- “Mei and Leen are in this Document”
-- “Document info, edited by Mei 5 minutes ago”
-- “Edited by”
-- “M”
-- “5m ago”
-- “History”
-- “Comments, 2 open threads”
+- “All Documents”
+- “Mei and Leen are here”
+- “Mei wrote, 5m”
+- “About this {{kind}}”
+- “Bots read it before they work. They only suggest changes.”
+- “Earlier versions”
+- “2 comments”
 - “2”
-- “Retry”
-- “Suggestion from Iris”
-- “Bot: Iris”
-- “Iris suggested 3 changes”
-- “Iris, zio-314's Bot · based on #11 · 4m ago · 1 stale”
-- “Dismiss all”
-- “Apply all”
-- “Viewing #10”
-- “by Mei and Leen, 2h ago. This copy is read-only.”
-- “Back to current”
-- “Restore this revision”
-- “Checkout flow diagram”
-- “checkout-flow.png”
-- “Stale · Mei edited this”
-- “Dismiss this change”
-- “Apply this change”
-- “Insert block”
-- “Mention”
-- “Comment thread”
-- “Original text removed”
-- “Resolve thread”
-- “Reply…”
-- “Backlinks”
-- “3”
-- “Close History”
-- “Document revisions”
-- “Current”
-- “Restoring creates a new revision. History is never rewritten.”
-- “Document info”
-- “Created by”
-- “zio-314 · Dec 2”
-- “Last edited by”
-- “Mei · 5m ago”
-- “Revisions”
-- “11”
-- “Read by Bots”
-- “Bots read Documents as context. They never edit them; they suggest changes.”
-- “Release checklist is back at the top level. Its former parent, Q4 launch, was deleted.”
-- “Dismiss notice”
+- “Who to ask”
+- “Dismiss”
+- “Apply”
+- “Comment”
+- “These words are gone:”
+- “Reply”
+- “Resolve”
+- “Mentioned in”
+- “Next step”
+- “Close”
+- “Deleted Documents stay here for 30 days, with everything inside them.”
+- “Restore {{r.name}}”
+- “Restore”
+- “No Documents yet”
+- “Write down plans, steps and decisions. Everyone here can edit them, and Bots read them before they work.”
+- “Loading”
+- “Undo”
+- “⌘Z”
 
 ### Script (default data and state-switched copy)
 
 - “M”
-- “M4 1.75h5l3 3v9.5H4zM9 1.75v3h3M6 8h4M6 10.5h4”
-- “M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.5a2 2 0 0 1 2-2h7.5”
-- “M1.75 4h12.5v8.5H1.75zM1.75 6.75h12.5M4 10h2.5”
-- “M2.5 3.5h4l1.5 1.5h5.5v7.5h-11z”
-- “M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z”
-- “M8 4.5a3.5 3.5 0 0 1 0 7z”
-- “is editing here”
+- “0Z”
+- “M8 8L8”
+- “A”
+- “Z”
+- “Backlog”
+- “Planned”
+- “Next up”
 - “In progress”
-- “Steps to ship and, when needed,”
-- “roll back the Safari checkout flow”
-- “Mei”
-- “. Tracks”
-- “PAY-41 Safari pay button”
-- “Safari checkout”
-- “Payment”
-- “sandbox keys”
-- “Leen”
-- “are rotated”
-- “Payment sandbox keys are rotated”
-- “If the pay button stops responding, roll back to the previous release first,”
-- “then investigate”
-- “and open a Task before investigating”
-- “If the pay button stops responding, roll back to the previous release first.”
-- “then investigate.”
-- “If the pay button stops responding, roll back to the previous release first, then investigate.”
-- “# Roll back checkout to the previous release”
-- “"https://status.example.com/checkout"”
-- “L”
-- “2d ago”
-- “Does this cover the Apple Pay path too?”
-- “1d ago”
-- “Yes, same rollback script.”
-- “Roll back only with a second person on the call.”
-- “Ask”
-- “Before you deploy”
-- “Staging checks pass”
-- “Tell support about the maintenance window”
-- “Confirm the pay click works in Safari 18 on staging”
-- “Rollback”
-- “Rollback steps”
-- “5m ago”
-- “"then investigate"”
-- “Should rollback come before investigating?”
-- “2m ago”
-- “Yes, moved it into the steps below.”
-- “Run the rollback script from the Payments Project”
-- “Confirm the pay click works in Safari 18”
-- “Why we roll back before investigating”
-- “Contacts”
-- “A rollback is a decision, not a failure.”
-- “Area”
-- “Owner”
-- “Channel”
-- “Checkout”
-- “Sandbox keys”
-- “Stale change from Iris”
-- “Change from Iris”
-- “Release checklist”
-- “Getting started”
-- “Payments”
-- “Checkout runbook”
-- “Safari drill notes”
-- “Refund policy”
-- “Incident log”
-- “Architecture”
-- “Onboarding”
-- “Add a Document inside”
-- “More actions for”
-- “Rename”
-- “M10.5 2.5l3 3-8 8h-3v-3z”
-- “Add Document inside”
-- “M8 3v10M3 8h10”
-- “Move to…”
-- “M2.5 8h9M8.5 4.5L12 8l-3.5 3.5M14 3v10”
-- “Copy link”
-- “M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1”
-- “Available offline”
-- “M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10”
-- “Delete”
-- “M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.75 9h6.5l.75-9”
+- “In review”
+- “Changes requested”
+- “Staging”
+- “Accepted”
+- “Canceled”
+- “Duplicate”
+- “M5.2 8.3l1.9 1.9 3.7-4.1”
+- “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
+- “You”
+- “Sentry on-call”
+- “PR acceptance”
+- “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “M3 2.500h7.500a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.500a2 2 0 0 1 2-2h7.500”
+- “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 7.250v3.500M8 5h.01”
+- “M6 4l4 4-4 4”
 - “Text”
-- “Paragraph”
 - “M3 4h10M3 8h10M3 12h6”
-- “Heading 1”
-- “M2.5 3.5v9M8.5 3.5v9M2.5 8h6M11.5 6l1.5-1v7.5”
-- “Heading 2”
-- “M2.5 3.5v9M8.5 3.5v9M2.5 8h6M11 6.5a1.5 1.5 0 0 1 3 .3c0 1.2-3 2.7-3 5.2h3”
-- “Heading 3”
-- “M2.5 3.5v9M8.5 3.5v9M2.5 8h6M11 5.5h3l-1.5 2a1.6 1.6 0 1 1-1.5 2.6”
-- “Lists”
-- “Bulleted list”
+- “Heading”
+- “M4 3v10M12 3v10M4 8h8”
+- “Smaller heading”
+- “M4 4v8M10 4v8M4 8h6”
+- “List”
 - “M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01”
 - “Numbered list”
-- “M6.5 4h7M6.5 8h7M6.5 12h7M2.5 3l1-.5V6”
+- “M6.500 4h7M6.500 8h7M6.500 12h7M2.500 3l1-.500V6”
 - “To-do list”
-- “M2.5 2.5h11v11h-11zM5.5 8.2l1.8 1.8 3.2-3.8”
-- “Toggle”
-- “M6 4l5 4-5 4z”
-- “Blocks”
+- “M3.500 3.500h9v9h-9zM6 8l1.500 1.500L10.500 6.500”
+- “Folded text”
 - “Quote”
-- “M3 3v10M6.5 5h6.5M6.5 8h6.5M6.5 11h4”
-- “Callout”
-- “M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5zM8 7.25v4M8 4.75h.01”
+- “M4 3v10M7 5h6M7 8h6M7 11h4”
+- “Note”
 - “Code”
-- “M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5”
-- “Divider”
+- “M6 4L2.500 8 6 12M10 4l3.500 4L10 12”
+- “Line”
 - “M2 8h12”
 - “Image”
-- “M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10 6.25h.01”
+- “M2.500 3.500h11v9h-11zM2.500 11l3-3 2.500 2.500 2-2 3 3”
 - “Table”
-- “M2.5 3h11v10h-11zM2.5 6.5h11M6.5 3v10”
-- “People”
-- “Member”
-- “Tasks”
-- “Documents”
-- “Projects”
-- “Task”
-- “Steps are in Checkout runbook. Roll back first if pay stops.”
+- “M2.500 3h11v10h-11zM2.500 6.500h11M6.500 3v10”
+- “Mei”
+- “Leen”
+- “Fix Safari pay click”
+- “PAY-41”
+- “Payments v2”
 - “Project”
-- “Brief: follow Checkout runbook for every release.”
+- “Incident log”
 - “Document”
-- “Dec 9: rolled back with Checkout runbook in 6 minutes.”
-- “Added a quote”
-- “Edited 2 blocks”
-- “Mei and Leen”
-- “2h ago”
-- “Applied a Suggestion from Iris”
-- “Z”
-- “Iris (zio-314's Bot), applied by Mei”
-- “Yesterday”
-- “Before Safari 18 launch”
-- “Added 3 blocks”
-- “Dec 4”
-- “Edited 1 block”
-- “Dec 3”
-- “Edited the title”
-- “Dec 2”
+- “Refund policy”
+- “# Go back to the release before this one”
+- “"https://status.example.com/checkout"”
+- “Why we go back before we look for the cause”
+- “What”
+- “Who”
+- “Where”
+- “Checkout”
+- “Test keys”
+- “Going back is a decision, not a failure.”
+- “How to ship the checkout and, when needed,”
+- “take a release back”
+- “. Ask”
+- “Does this cover Apple Pay too?”
+- “Yes, the same script.”
+- “Take a release back only with a second person on the call.”
+- “Insert”
+- “Ask @”
+- “Mention”
+- “Before you ship”
+- “Checks pass on staging”
+- “The”
+- “test keys”
+- “are new”
+- “The test keys are new”
+- “Support knows about the maintenance window”
+- “The pay click works in Safari 17 on staging”
+- “Go back”
+- “Steps to go back”
+- “If the pay button stops working, go back to the release before this one first,”
+- “then look for the cause”
+- “then open a Task”
+- “then look for the cause.”
+- “If the pay button stops working, go back to the release before this one first”
+- “, then look for the cause.”
+- “Mei changed this line”
+- “Should going back come first?”
+- “Yes. The steps below say it now.”
+- “Run the script from the repository of the Project”
+- “Check that the pay click works in Safari 17”
+- “M4 6l4 4 4-4”
+- “Release checklist”
+- “Getting started”
+- “Checkout runbook”
+- “Safari notes”
+- “Architecture”
+- “First week”
+- “Rename”
+- “New Document inside”
+- “Move to…”
+- “Change icon…”
+- “Copy link”
+- “Keep offline”
+- “Delete”
+- “Keep writing. Nothing is lost, and they are sent once the connection works.”
+- “Try again”
+- “Your last words are not saved”
+- “This computer has no space left. Writing stops until there is room.”
 - “Iris”
-- “read #11”
-- “Ada”
-- “read #9, 2 revisions ago”
+- “suggests changes”
+- “Two can be applied. Mei has changed the third line since.”
+- “Apply both”
+- “Dismiss all”
+- “This is how it was 2 hours ago”
+- “Mei and Leen edited it. Restoring keeps the versions after it.”
+- “Restore this version”
+- “Back to now”
+- “Created”
+- “zio-314, Dec 2”
+- “Last change”
+- “Mei, 5m”
+- “read this version”
+- “read it on Dec 21”
+- “Now”
+- “Edited two parts”
+- “Mei and Leen, 2h”
+- “Applied changes from Iris”
+- “Mei, 1d”
+- “Before the Safari 17 release”
+- “Leen, 1d”
+- “Added three parts”
+- “zio-314, Dec 4”
+- “Edited one part”
+- “Mei, Dec 3”
+- “Edited the title”
+- “PAY-41 Fix Safari pay click”
+- “The steps are in Checkout runbook”
+- “Follow Checkout runbook for every release”
+- “Dec 9: taken back in 6 minutes”
 - “Q4 launch”
-- “With 3 nested Documents · deleted by you, 2h ago · 30 days left”
+- “You deleted it 2 hours ago, with 3 Documents inside. 30 days left”
 - “Vendor contacts”
-- “Deleted by Leen, 6 days ago · 24 days left”
-- “Leen or the Owner can restore”
+- “Leen deleted it on Dec 17. 24 days left”
+- “Leen can restore it”
 - “Old refund flow”
-- “With 1 nested Document · deleted by you, 27 days ago · 3 days left”
-- “in this browser”
-- “on this computer”
-- “Personal”
-- “No Document open”
-- “Trash”
-- “Document editor”
-- “Offline. Showing the Documents kept in this browser.”
-- “Offline. Showing the Documents kept on this computer.”
-- “Changes cannot be saved”
-- “Editing is paused. Storage in this browser is full.”
-- “Editing is paused. This computer is out of disk space.”
-- “Keep editing. Changes are saved”
-- “and sync when you retry.”
+- “You deleted it on Nov 26. 3 days left”
+- “Release checklist is back”
+- “It is at the top now. Q4 launch, where it was, is deleted.”

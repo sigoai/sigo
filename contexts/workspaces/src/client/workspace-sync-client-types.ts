@@ -3,7 +3,11 @@ import type {
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
 } from "@sigo/sync-client";
-import type { SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory } from "@sigo/sync-client";
+import type {
+  SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory,
+  SyncProtocolError,
+  SyncStatus,
+} from "@sigo/sync-client";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -27,7 +31,7 @@ export type {
 
 // Public types for the headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
 
-export type WorkspaceSyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
+export type WorkspaceSyncStatus = SyncStatus;
 
 export type WorkspaceSyncWebSocket = Pick<
   WebSocket,
@@ -81,7 +85,7 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly outbox?: WorkspaceSyncOutboxPort | undefined;
   /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
   readonly indexedDB?: WorkspaceSyncIdbFactory | null | undefined;
-  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName(serviceOrigin, workspaceId)`). */
+  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName`). */
   readonly dbName?: string | undefined;
   /** Custom BroadcastChannel factory for multi-tab coordination, `null` to disable, or omitted to use global `BroadcastChannel`. */
   readonly broadcastChannel?: WorkspaceSyncBroadcastChannelFactory | null | undefined;
@@ -97,6 +101,8 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly leaderHeartbeatMs?: number | undefined;
   readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
+  /** Reports synced rows or events that do not match the contract this client reads (ADR-0090). */
+  readonly onProtocolError?: ((error: SyncProtocolError) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
   /** Includes acknowledgements for persisted mutations replayed after reopening. */
   readonly onMutationAcknowledged?:

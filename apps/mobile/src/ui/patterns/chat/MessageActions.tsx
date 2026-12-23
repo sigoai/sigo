@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
+import { textSelectionColors } from "../../../platform/theme/palette.ts";
+import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import type { IconName } from "../../foundation/iconName.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
@@ -68,6 +70,7 @@ export function MessageActions({
   readonly onClose: () => void;
 }) {
   const colors = useThemeColors();
+  const platform = useMobilePlatform();
   const [moreOpen, setMoreOpen] = useState(false);
   const [emojiDraft, setEmojiDraft] = useState("");
   const emojiInput = useRef<ComponentRef<typeof TextInput> | null>(null);
@@ -134,7 +137,7 @@ export function MessageActions({
                       accessibilityState={{ selected: active }}
                       onPress={() => react(emoji)}
                       className={`h-[44px] w-[44px] items-center justify-center rounded-full ${
-                        active ? "border border-accent/40 bg-accent/10" : "bg-fill-regular"
+                        active ? "border border-accent bg-accent/10" : "bg-fill-regular"
                       }`}
                     >
                       <Text className="text-title">{emoji}</Text>
@@ -159,7 +162,7 @@ export function MessageActions({
                 testID="chat-emoji-input"
                 accessibilityLabel="More reactions"
                 placeholderTextColor={colors.fgSubtle}
-                selectionColor={colors.fillPrimary}
+                {...textSelectionColors(colors, platform)}
                 value={emojiDraft}
                 onChangeText={(text) => {
                   setEmojiDraft(text);

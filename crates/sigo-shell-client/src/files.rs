@@ -14,10 +14,12 @@ use sigo_environment_client::{
     EnvironmentClientError, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
     FilesDirEntryInfo, FilesEntryKindInfo, FilesFileKindInfo, FilesReadDiffResult,
     FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchEntryInfo,
-    FilesSearchStreamPort, FilesTerminalResolveModeInfo, FilesTerminalTarget,
-    FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
-    FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo, ResolveTerminalPathInfo,
+    FilesSearchStreamPort, FilesTarget, FilesTerminalResolveModeInfo, FilesTerminalSource,
+    FilesTerminalTarget, FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent,
+    FilesWatchEventKindInfo, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
+    ResolveTerminalPathInfo,
 };
+use sigo_types::error::codes;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::ShellClientError;
@@ -207,29 +209,98 @@ impl Default for FilePeekSlice {
     }
 }
 
+impl FilePeekSlice {
+    /// Names the root that holds the file. Host decides whether that root is on this computer.
+    fn enter_root(&mut self, root: &FilesRootInfo, relative_path: &str) {
+        root.handle.clone_into(&mut self.root_handle);
+        relative_path.clone_into(&mut self.path);
+        self.resolved_path = join_root_and_rel(root.root_path.as_deref(), relative_path);
+        (self.name, self.dir) = split_name_and_dir(relative_path);
+        self.is_markdown = is_markdown_path(relative_path);
+        self.is_local &= !root.is_machine_target;
+        self.can_open_externally = self.is_local;
+    }
+
+    fn failed(self, message: String) -> Self {
+        Self {
+            kind: String::from("error"),
+            content: String::new(),
+            can_pin_as_pane: false,
+            error: Some(message),
+            ..self
+        }
+    }
+}
+
+const FILE_MISSING_MESSAGE: &str =
+    "It may have been moved or deleted. Check the path and try again.";
+
+/// Says why a Files request failed and what to do next, without internal ids or paths.
+fn files_error_message(err: &EnvironmentClientError) -> String {
+    let message = match err {
+        EnvironmentClientError::SocketMissing
+        | EnvironmentClientError::SocketRefused
+        | EnvironmentClientError::ComputerOffline(_)
+        | EnvironmentClientError::Transport(_)
+        | EnvironmentClientError::NotConnected
+        | EnvironmentClientError::Closed => {
+            "This computer is not connected. Reconnect it and try again."
+        }
+        EnvironmentClientError::DeadlineExceeded => {
+            "The computer took too long to answer. Try again."
+        }
+        EnvironmentClientError::ProtocolMismatch(_)
+        | EnvironmentClientError::LocalProtocolMismatch { .. } => {
+            "Sigo and this computer run different versions. Update both and try again."
+        }
+        EnvironmentClientError::PermissionDenied(_)
+        | EnvironmentClientError::DeviceRevoked
+        | EnvironmentClientError::ApprovalPending { .. }
+        | EnvironmentClientError::SignInRequired => {
+            "This device has no access to the computer. Restore access and try again."
+        }
+        EnvironmentClientError::Domain { code, message } => match code.as_str() {
+            codes::NOT_FOUND | codes::NOT_FILE | codes::NOT_DIRECTORY => FILE_MISSING_MESSAGE,
+            codes::ROOT_NOT_FOUND => {
+                "The folder is not available. Open a terminal in it and try again."
+            }
+            codes::TERMINAL_NOT_FOUND => {
+                "The terminal has ended. Open the file from Files or another terminal."
+            }
+            codes::OUTSIDE_ROOT => {
+                "The file is outside the folders of your terminals. Open a terminal in its folder and try again."
+            }
+            codes::INVALID_PATH => "The path is not complete. Open the file from Files.",
+            codes::TIMEOUT => "The computer took too long to answer. Try again.",
+            // Host writes these for the user, for example "Remote machine is disconnected."
+            codes::UNAVAILABLE | codes::REMOTE_MACHINE_UNSUPPORTED => {
+                return format!("{message} Check the computer and try again.");
+            }
+            _ => "The computer could not read it. Try again.",
+        },
+    };
+    message.to_owned()
+}
+
 /// Consumer-owned async port wrapping `FilesService` RPCs for `FilesProjection`.
 pub trait ShellFilesPort: Send + Sync {
     fn open_root_for_space<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
+        files_target: &'a FilesTarget,
         space_id: &'a str,
         operation_id: &'a str,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>>;
 
     fn open_root_for_file<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
+        files_target: &'a FilesTarget,
         path: &'a str,
         operation_id: &'a str,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>>;
 
     fn resolve_terminal_path<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
         operation_id: &'a str,
@@ -301,7 +372,7 @@ pub trait ShellFilesPort: Send + Sync {
 struct FilesState {
     open: bool,
     active_tab: String,
-    environment_id: String,
+    target: Option<FilesTarget>,
     space_id: String,
     root: Option<FilesRootInfo>,
     computer_detail: Option<String>,
@@ -322,6 +393,19 @@ struct FilesState {
     error: Option<String>,
     watch_cancel: Option<CancellationToken>,
     peek: FilePeekSlice,
+    /// Changes when a peek opens or closes, so a slow read cannot replace what the user sees now.
+    peek_generation: u64,
+}
+
+impl FilesState {
+    fn clear_tree(&mut self) {
+        self.dir_cache.clear();
+        self.expanded_dirs.clear();
+        self.loading_dirs.clear();
+        self.changes = None;
+        self.live_agents.clear();
+        self.search_entries = None;
+    }
 }
 
 /// On-demand projection controller for the `Files` right rail and `FilePeek` viewer.
@@ -411,8 +495,7 @@ impl FilesProjection {
     pub async fn open_rail<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
-        environment_id: &str,
-        core_id: &str,
+        target: &FilesTarget,
         space_id: &str,
         is_local: bool,
         computer_detail: Option<&str>,
@@ -424,7 +507,12 @@ impl FilesProjection {
                 prev.cancel();
             }
             guard.open = true;
-            environment_id.clone_into(&mut guard.environment_id);
+            if guard.target.as_ref() != Some(target) || guard.space_id != space_id {
+                // Never show the tree of one computer or Space under another one's error.
+                guard.root = None;
+                guard.clear_tree();
+            }
+            guard.target = Some(target.clone());
             space_id.clone_into(&mut guard.space_id);
             guard.is_local = is_local;
             guard.computer_detail = computer_detail.map(ToOwned::to_owned);
@@ -437,16 +525,17 @@ impl FilesProjection {
         self.publish_rail();
 
         let open_op = self.next_operation_id("open-root");
-        let root = match port
-            .open_root_for_space(environment_id, core_id, space_id, &open_op)
-            .await
-        {
+        let opened = port.open_root_for_space(target, space_id, &open_op).await;
+        if cancel.is_cancelled() {
+            return Ok(cancel);
+        }
+        let root = match opened {
             Ok(root) => root,
             Err(err) => {
                 {
                     let mut guard = self.lock_state();
                     guard.loading = false;
-                    guard.error = Some(err.to_string());
+                    guard.error = Some(files_error_message(&err));
                     if let Some(tok) = guard.watch_cancel.take() {
                         tok.cancel();
                     }
@@ -458,6 +547,9 @@ impl FilesProjection {
 
         let list_op = self.next_operation_id("list-dir");
         let listing = port.list_dir(&root.handle, "", &list_op).await;
+        if cancel.is_cancelled() {
+            return Ok(cancel);
+        }
         {
             let mut guard = self.lock_state();
             let same_root = guard
@@ -465,11 +557,7 @@ impl FilesProjection {
                 .as_ref()
                 .is_some_and(|prev| prev.handle == root.handle);
             if !same_root {
-                guard.dir_cache.clear();
-                guard.expanded_dirs.clear();
-                guard.changes = None;
-                guard.live_agents.clear();
-                guard.search_entries = None;
+                guard.clear_tree();
             }
             guard.root = Some(root);
             guard.loading = false;
@@ -479,7 +567,7 @@ impl FilesProjection {
                     guard.error = None;
                 }
                 Err(err) => {
-                    guard.error = Some(err.to_string());
+                    guard.error = Some(files_error_message(&err));
                 }
             }
         }
@@ -529,11 +617,18 @@ impl FilesProjection {
         self.publish_rail();
     }
 
+    /// Opens the rail offline: no computer answers, so only the last known tree can be shown.
+    pub fn open_rail_offline(&self) {
+        self.lock_state().open = true;
+        self.set_offline(true, "");
+    }
+
     /// Marks the rail offline while preserving the last known tree snapshot.
     pub fn set_offline(&self, offline: bool, detail: &str) {
         {
             let mut guard = self.lock_state();
             guard.offline = offline;
+            guard.loading &= !offline;
             detail.clone_into(&mut guard.offline_detail);
             if offline && let Some(token) = guard.watch_cancel.take() {
                 token.cancel();
@@ -638,9 +733,12 @@ impl FilesProjection {
             match result {
                 Ok(dir) => {
                     guard.dir_cache.insert(path.to_owned(), dir.entries);
+                    guard.error = None;
                 }
                 Err(err) => {
-                    guard.error = Some(err.to_string());
+                    // Collapse the folder so pressing it again reads it again.
+                    guard.expanded_dirs.remove(path);
+                    guard.error = Some(files_error_message(&err));
                 }
             }
         }
@@ -764,72 +862,39 @@ impl FilesProjection {
         highlight_line: Option<u32>,
         highlight_column: Option<u32>,
     ) -> Result<(), ShellClientError> {
-        let (root_handle, root_path, environment_id, is_git_repo, is_local, live_agent) = {
+        let (base, is_git_repo) = {
             let mut guard = self.lock_state();
             let Some(root) = guard.root.clone() else {
                 return Err(ShellClientError::Environment(
-                    EnvironmentClientError::Transport("no files root is open".into()),
+                    EnvironmentClientError::NotConnected,
                 ));
             };
             guard.selected_path = Some(path.to_owned());
-            let (name, dir) = split_name_and_dir(path);
-            let resolved_path = join_root_and_rel(root.root_path.as_deref(), path);
-            let is_local = guard.is_local && !root.is_machine_target;
-            let live_agent = guard.live_agents.get(path).cloned();
-            guard.peek = FilePeekSlice {
-                open: true,
-                source: source.to_owned(),
-                environment_id: guard.environment_id.clone(),
-                root_handle: root.handle.clone(),
-                path: path.to_owned(),
-                resolved_path,
-                name,
-                dir,
-                view_mode: preferred_mode.unwrap_or("file").to_owned(),
-                has_diff: false,
-                is_markdown: is_markdown_path(path),
-                kind: String::from("loading"),
-                is_local,
-                can_open_externally: is_local,
-                can_pin_as_pane: true,
-                live_agent: live_agent.clone(),
-                origin_label: origin_label.map(ToOwned::to_owned),
-                highlight_line,
-                highlight_column,
-                ..Default::default()
-            };
-            (
-                root.handle,
-                root.root_path,
-                guard.environment_id.clone(),
-                root.kind == FilesRootKindInfo::Git,
-                is_local,
-                live_agent,
-            )
+            let mut base = build_loading_file_slice(source, path, guard.is_local);
+            base.environment_id = guard
+                .target
+                .as_ref()
+                .map(|target| target.environment_id().to_owned())
+                .unwrap_or_default();
+            base.enter_root(&root, path);
+            base.live_agent = guard.live_agents.get(path).cloned();
+            base.origin_label = origin_label.map(ToOwned::to_owned);
+            base.highlight_line = highlight_line;
+            base.highlight_column = highlight_column;
+            preferred_mode
+                .unwrap_or("file")
+                .clone_into(&mut base.view_mode);
+            (base, root.kind == FilesRootKindInfo::Git)
         };
         self.publish_rail();
-        self.publish_peek();
-
-        self.load_file_and_diff_into_peek(
-            port,
-            &environment_id,
-            &root_handle,
-            root_path.as_deref(),
-            path,
-            is_git_repo,
-            is_local,
-            preferred_mode,
-            source,
-            live_agent,
-            origin_label,
-            highlight_line,
-            highlight_column,
-        )
-        .await
+        let generation = self.begin_peek(base.clone());
+        self.load_peek(port, generation, base, is_git_repo, preferred_mode)
+            .await;
+        Ok(())
     }
 
     /// Entry point #2: Resolves a terminal `Cmd+click` path via `ResolveTerminalPath` against
-    /// the terminal's active cell cwd and opens `FilePeek`.
+    /// the terminal's active cell cwd and opens `FilePeek`. A failure is shown in the peek.
     #[expect(
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
@@ -837,173 +902,107 @@ impl FilesProjection {
     pub async fn open_file_from_terminal_link<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        source: &FilesTerminalSource,
         target: &FilesTerminalTarget,
         is_local: bool,
         origin_label: Option<&str>,
         line: Option<u32>,
         column: Option<u32>,
-    ) -> Result<bool, ShellClientError> {
+    ) {
+        let mut base = build_loading_file_slice("terminal", &target.value, is_local);
+        source
+            .target()
+            .environment_id()
+            .clone_into(&mut base.environment_id);
+        base.origin_label = origin_label.map(ToOwned::to_owned);
+        base.highlight_line = line;
+        base.highlight_column = column;
+        let generation = self.begin_peek(base.clone());
+
         let op_id = self.next_operation_id("resolve-terminal-path");
         let resolved = port
-            .resolve_terminal_path(
-                environment_id,
-                core_id,
-                terminal_id,
-                target,
-                FilesTerminalResolveModeInfo::Open,
-                &op_id,
-            )
-            .await?;
-        let Some(root) = resolved.root else {
-            return Ok(false);
-        };
-        if !resolved.found {
-            return Ok(false);
+            .resolve_terminal_path(source, target, FilesTerminalResolveModeInfo::Open, &op_id)
+            .await;
+        match resolved {
+            Ok(ResolveTerminalPathInfo {
+                found: true,
+                root: Some(root),
+                relative_path,
+                ..
+            }) => {
+                base.enter_root(&root, &relative_path);
+                let is_git_repo = root.kind == FilesRootKindInfo::Git;
+                self.load_peek(port, generation, base, is_git_repo, Some("file"))
+                    .await;
+            }
+            Ok(_) => {
+                self.commit_peek(generation, base.failed(String::from(FILE_MISSING_MESSAGE)));
+            }
+            Err(err) => {
+                self.commit_peek(generation, base.failed(files_error_message(&err)));
+            }
         }
-        let is_local_effective = is_local && !root.is_machine_target;
-        self.load_file_and_diff_into_peek(
-            port,
-            environment_id,
-            &root.handle,
-            root.root_path.as_deref(),
-            &resolved.relative_path,
-            root.kind == FilesRootKindInfo::Git,
-            is_local_effective,
-            Some("file"),
-            "terminal",
-            None,
-            origin_label,
-            line,
-            column,
-        )
-        .await?;
-        Ok(true)
     }
 
     /// Entry point #3: Opens `FilePeek` from a `ChatThread` turn-change card (`onOpenFile`).
+    /// Without a readable file it shows the card's own patch, else the failure.
     pub async fn open_file_from_chat<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
-        environment_id: &str,
-        core_id: &str,
+        target: &FilesTarget,
         path: &str,
         is_local: bool,
         diff_patch: Option<&str>,
-    ) -> Result<(), ShellClientError> {
+    ) {
+        let mut base = build_loading_file_slice("chat", path, is_local);
+        target.environment_id().clone_into(&mut base.environment_id);
+        base.origin_label = Some(String::from("Opened from Chat"));
+        let generation = self.begin_peek(base.clone());
+
         let op_id = self.next_operation_id("open-root-file");
-        match port
-            .open_root_for_file(environment_id, core_id, path, &op_id)
-            .await
-        {
+        match port.open_root_for_file(target, path, &op_id).await {
             Ok(opened) => {
-                let effective_local = is_local && !opened.root.is_machine_target;
+                base.enter_root(&opened.root, &opened.relative_path);
                 let preferred = if diff_patch.is_some() { "diff" } else { "file" };
-                self.load_file_and_diff_into_peek(
-                    port,
-                    environment_id,
-                    &opened.root.handle,
-                    opened.root.root_path.as_deref(),
-                    &opened.relative_path,
-                    opened.root.kind == FilesRootKindInfo::Git,
-                    effective_local,
-                    Some(preferred),
-                    "chat",
-                    None,
-                    Some("Opened from Chat"),
-                    None,
-                    None,
-                )
-                .await
+                let is_git_repo = opened.root.kind == FilesRootKindInfo::Git;
+                self.load_peek(port, generation, base, is_git_repo, Some(preferred))
+                    .await;
             }
-            Err(_) if diff_patch.is_some() => {
-                let mut slice = build_direct_chat_patch_peek(path, diff_patch.unwrap_or_default());
-                environment_id.clone_into(&mut slice.environment_id);
-                slice.is_local = is_local;
-                slice.can_open_externally = is_local;
-                {
-                    let mut guard = self.lock_state();
-                    guard.peek = slice;
-                }
-                self.publish_peek();
-                Ok(())
+            Err(err) => {
+                let slice = match diff_patch {
+                    Some(patch) => FilePeekSlice {
+                        environment_id: base.environment_id,
+                        ..build_direct_chat_patch_peek(path, patch, is_local)
+                    },
+                    None => base.failed(files_error_message(&err)),
+                };
+                self.commit_peek(generation, slice);
             }
-            Err(err) => Err(ShellClientError::Environment(err)),
         }
     }
 
-    /// Entry point #4: Reads file content and optional diff for a `PaneContent::File` pane.
+    /// Entry point #4: Reads file content and optional diff for a `PaneContent::File` pane. A
+    /// failure is an `"error"` slice, never empty text.
     pub async fn read_file_for_pane<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
-        environment_id: &str,
-        core_id: &str,
+        target: &FilesTarget,
         path: &str,
         is_local: bool,
-    ) -> Result<FilePeekSlice, ShellClientError> {
+    ) -> FilePeekSlice {
+        let mut base = build_loading_file_slice("pane", path, is_local);
+        target.environment_id().clone_into(&mut base.environment_id);
         let open_op = self.next_operation_id("pane-open");
-        let opened = port
-            .open_root_for_file(environment_id, core_id, path, &open_op)
-            .await?;
-        let read_op = self.next_operation_id("pane-read");
-        let file = port
-            .read_file(
-                &opened.root.handle,
-                &opened.relative_path,
-                Some(DEFAULT_READ_MAX_BYTES),
-                FilesReadPurpose::Open,
-                &read_op,
-            )
-            .await?;
-        let diff_op = self.next_operation_id("pane-diff");
-        let diff = port
-            .read_diff(&opened.root.handle, &opened.relative_path, &diff_op)
-            .await
-            .ok();
-        let content = String::from_utf8_lossy(&file.bytes).into_owned();
-        let (diff_patch, added, removed, has_diff) = match diff {
-            Some(d) => {
-                let patch = d.to_unified_patch();
-                let has = !patch.is_empty() || d.meta.added > 0 || d.meta.removed > 0;
-                (patch, d.meta.added, d.meta.removed, has)
+        match port.open_root_for_file(target, path, &open_op).await {
+            Ok(opened) => {
+                base.enter_root(&opened.root, &opened.relative_path);
+                path.clone_into(&mut base.resolved_path);
+                let is_git_repo = opened.root.kind == FilesRootKindInfo::Git;
+                self.read_file_and_diff(port, base, is_git_repo, Some("file"))
+                    .await
             }
-            None => (String::new(), 0, 0, false),
-        };
-        let (name, dir) = split_name_and_dir(&opened.relative_path);
-        let line_count = file
-            .meta
-            .line_count
-            .unwrap_or_else(|| content.lines().count() as u64);
-        let effective_local = is_local && !opened.root.is_machine_target;
-        Ok(FilePeekSlice {
-            open: true,
-            source: String::from("pane"),
-            environment_id: environment_id.to_owned(),
-            root_handle: opened.root.handle,
-            path: opened.relative_path,
-            resolved_path: path.to_owned(),
-            name,
-            dir,
-            view_mode: String::from("file"),
-            has_diff,
-            is_markdown: is_markdown_path(path),
-            kind: String::from("text"),
-            mime: file.meta.mime,
-            content,
-            diff_patch,
-            added,
-            removed,
-            line_count,
-            total_line_count: file.meta.total_line_count.unwrap_or(line_count),
-            truncated: file.meta.truncated || file.partial,
-            size_bytes: file.meta.size,
-            is_local: effective_local,
-            can_open_externally: effective_local,
-            can_pin_as_pane: false,
-            ..Default::default()
-        })
+            Err(err) => base.failed(files_error_message(&err)),
+        }
     }
 
     /// Switches `FilePeek` view mode between `"file"`, `"diff"`, and `"preview"`.
@@ -1028,6 +1027,7 @@ impl FilesProjection {
             let mut guard = self.lock_state();
             let handle = guard.peek.root_handle.clone();
             guard.peek = FilePeekSlice::default();
+            guard.peek_generation = guard.peek_generation.wrapping_add(1);
             handle
         };
         self.publish_peek();
@@ -1040,41 +1040,68 @@ impl FilesProjection {
         }
     }
 
-    /// Applies an externally resolved local file peek (for example from local filesystem
-    /// fallback when no `FilesService` daemon is attached in headless tests).
+    /// Shows a peek that needs no read, such as a Chat patch or a failure to reach the computer.
     pub fn apply_direct_file_peek(&self, slice: FilePeekSlice) {
+        self.begin_peek(slice);
+    }
+
+    fn begin_peek(&self, slice: FilePeekSlice) -> u64 {
+        let generation = {
+            let mut guard = self.lock_state();
+            guard.peek_generation = guard.peek_generation.wrapping_add(1);
+            guard.peek = slice;
+            guard.peek_generation
+        };
+        self.publish_peek();
+        generation
+    }
+
+    /// Publishes a finished read unless the user closed that peek or opened another one.
+    fn commit_peek(&self, generation: u64, slice: FilePeekSlice) -> bool {
         {
             let mut guard = self.lock_state();
+            if guard.peek_generation != generation {
+                return false;
+            }
             guard.peek = slice;
         }
         self.publish_peek();
+        true
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
-    async fn load_file_and_diff_into_peek<P: ShellFilesPort + ?Sized>(
+    async fn load_peek<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
-        environment_id: &str,
-        root_handle: &str,
-        root_path: Option<&str>,
-        path: &str,
+        generation: u64,
+        base: FilePeekSlice,
         is_git_repo: bool,
-        is_local: bool,
         preferred_mode: Option<&str>,
-        source: &str,
-        live_agent: Option<String>,
-        origin_label: Option<&str>,
-        highlight_line: Option<u32>,
-        highlight_column: Option<u32>,
-    ) -> Result<(), ShellClientError> {
+    ) {
+        let slice = self
+            .read_file_and_diff(port, base, is_git_repo, preferred_mode)
+            .await;
+        let root_handle = slice.root_handle.clone();
+        let open_paths = [slice.path.clone()];
+        if self.commit_peek(generation, slice) {
+            let _ = port
+                .set_open_files(&self.session_id, &root_handle, &open_paths)
+                .await;
+        }
+    }
+
+    /// Fills `base`, a loading slice that already names its root, with the file and its diff.
+    async fn read_file_and_diff<P: ShellFilesPort + ?Sized>(
+        &self,
+        port: &P,
+        base: FilePeekSlice,
+        is_git_repo: bool,
+        preferred_mode: Option<&str>,
+    ) -> FilePeekSlice {
         let read_op = self.next_operation_id("read-file");
         let read_res = port
             .read_file(
-                root_handle,
-                path,
+                &base.root_handle,
+                &base.path,
                 Some(DEFAULT_READ_MAX_BYTES),
                 FilesReadPurpose::Open,
                 &read_op,
@@ -1083,15 +1110,12 @@ impl FilesProjection {
 
         let diff_res = if is_git_repo || preferred_mode == Some("diff") {
             let diff_op = self.next_operation_id("read-diff");
-            port.read_diff(root_handle, path, &diff_op).await.ok()
+            port.read_diff(&base.root_handle, &base.path, &diff_op)
+                .await
+                .ok()
         } else {
             None
         };
-
-        let (name, dir) = split_name_and_dir(path);
-        let resolved_path = join_root_and_rel(root_path, path);
-        let is_markdown = is_markdown_path(path);
-
         let (diff_patch, added, removed, has_diff) = match diff_res {
             Some(diff) => {
                 let patch = diff.to_unified_patch();
@@ -1100,100 +1124,54 @@ impl FilesProjection {
             }
             None => (String::new(), 0, 0, false),
         };
-
-        let next_peek = match read_res {
-            Ok(file) => {
-                let kind = match file.meta.kind {
-                    FilesFileKindInfo::Image => "image",
-                    FilesFileKindInfo::Binary => "binary",
-                    FilesFileKindInfo::Text => "text",
-                };
-                let content = if kind == "text" {
-                    String::from_utf8_lossy(&file.bytes).into_owned()
-                } else {
-                    String::new()
-                };
-                let line_count = file
-                    .meta
-                    .line_count
-                    .unwrap_or_else(|| content.lines().count() as u64);
-                let total_line_count = file.meta.total_line_count.unwrap_or(line_count);
-                let view_mode = match preferred_mode {
-                    Some("diff") if has_diff => "diff",
-                    Some("preview") | None if is_markdown => "preview",
-                    _ => "file",
-                };
-                FilePeekSlice {
-                    open: true,
-                    source: source.to_owned(),
-                    environment_id: environment_id.to_owned(),
-                    root_handle: root_handle.to_owned(),
-                    path: path.to_owned(),
-                    resolved_path,
-                    name,
-                    dir,
-                    view_mode: view_mode.to_owned(),
-                    has_diff,
-                    is_markdown,
-                    kind: kind.to_owned(),
-                    mime: file.meta.mime,
-                    content,
-                    diff_patch,
-                    added,
-                    removed,
-                    line_count,
-                    total_line_count,
-                    truncated: file.meta.truncated || file.partial,
-                    size_bytes: file.meta.size,
-                    is_local,
-                    can_open_externally: is_local,
-                    can_pin_as_pane: true,
-                    live_agent,
-                    origin_label: origin_label.map(ToOwned::to_owned),
-                    highlight_line,
-                    highlight_column,
-                    error: None,
-                }
-            }
-            Err(err) => FilePeekSlice {
-                open: true,
-                source: source.to_owned(),
-                environment_id: environment_id.to_owned(),
-                root_handle: root_handle.to_owned(),
-                path: path.to_owned(),
-                resolved_path,
-                name,
-                dir,
-                view_mode: if has_diff { "diff" } else { "file" }.to_owned(),
-                has_diff,
-                is_markdown,
-                kind: String::from("error"),
-                diff_patch,
-                added,
-                removed,
-                is_local,
-                can_open_externally: is_local,
-                can_pin_as_pane: false,
-                live_agent,
-                origin_label: origin_label.map(ToOwned::to_owned),
-                highlight_line,
-                highlight_column,
-                error: Some(err.to_string()),
-                ..Default::default()
-            },
+        let base = FilePeekSlice {
+            has_diff,
+            diff_patch,
+            added,
+            removed,
+            ..base
         };
 
-        {
-            let mut guard = self.lock_state();
-            guard.peek = next_peek;
+        let file = match read_res {
+            Ok(file) => file,
+            Err(err) => {
+                let view_mode = if has_diff { "diff" } else { "file" }.to_owned();
+                return FilePeekSlice {
+                    view_mode,
+                    ..base.failed(files_error_message(&err))
+                };
+            }
+        };
+        let kind = match file.meta.kind {
+            FilesFileKindInfo::Image => "image",
+            FilesFileKindInfo::Binary => "binary",
+            FilesFileKindInfo::Text => "text",
+        };
+        let content = if kind == "text" {
+            String::from_utf8_lossy(&file.bytes).into_owned()
+        } else {
+            String::new()
+        };
+        let line_count = file
+            .meta
+            .line_count
+            .unwrap_or_else(|| content.lines().count() as u64);
+        let view_mode = match preferred_mode {
+            Some("diff") if has_diff => "diff",
+            Some("preview") | None if base.is_markdown => "preview",
+            _ => "file",
+        };
+        FilePeekSlice {
+            view_mode: view_mode.to_owned(),
+            kind: kind.to_owned(),
+            mime: file.meta.mime,
+            content,
+            line_count,
+            total_line_count: file.meta.total_line_count.unwrap_or(line_count),
+            truncated: file.meta.truncated || file.partial,
+            size_bytes: file.meta.size,
+            ..base
         }
-        self.publish_peek();
-
-        let open_paths = vec![path.to_owned()];
-        let _ = port
-            .set_open_files(&self.session_id, root_handle, &open_paths)
-            .await;
-        Ok(())
     }
 
     fn publish_rail(&self) {
@@ -1300,7 +1278,11 @@ fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
     FilesRailSlice {
         open: state.open,
         active_tab: state.active_tab.clone(),
-        environment_id: state.environment_id.clone(),
+        environment_id: state
+            .target
+            .as_ref()
+            .map(|target| target.environment_id().to_owned())
+            .unwrap_or_default(),
         space_id: state.space_id.clone(),
         root_handle,
         root_name,
@@ -1428,7 +1410,7 @@ fn join_root_and_rel(root_path: Option<&str>, rel: &str) -> String {
 /// Builds a `FilePeekSlice` directly from a Chat turn-change diff patch when `FilesService`
 /// is unavailable.
 #[must_use]
-pub fn build_direct_chat_patch_peek(path: &str, patch: &str) -> FilePeekSlice {
+pub fn build_direct_chat_patch_peek(path: &str, patch: &str, is_local: bool) -> FilePeekSlice {
     let (name, dir) = split_name_and_dir(path);
     let (added, removed) = count_patch_lines(patch);
     FilePeekSlice {
@@ -1445,100 +1427,43 @@ pub fn build_direct_chat_patch_peek(path: &str, patch: &str) -> FilePeekSlice {
         diff_patch: patch.to_owned(),
         added,
         removed,
-        is_local: true,
-        can_open_externally: true,
+        is_local,
+        can_open_externally: is_local,
         can_pin_as_pane: true,
         origin_label: Some(String::from("Opened from Chat")),
         ..Default::default()
     }
 }
 
-/// Builds a local fallback `FilePeekSlice` for a terminal `Cmd+click` file link when
-/// `FilesService` is unavailable.
+/// Builds the `"loading"` slice shown while a file is read. `source` is a `FilePeekSlice` source.
 #[must_use]
-pub fn build_local_fallback_peek(
-    raw_path: &str,
-    resolved_path: &str,
-    content: String,
-    is_local: bool,
-    can_open_externally: bool,
-    highlight_line: Option<u32>,
-    highlight_column: Option<u32>,
-) -> FilePeekSlice {
-    let (name, dir) = split_name_and_dir(resolved_path);
-    let line_count = content.lines().count() as u64;
-    FilePeekSlice {
-        open: true,
-        source: String::from("terminal"),
-        path: raw_path.to_owned(),
-        resolved_path: resolved_path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("file"),
-        has_diff: false,
-        is_markdown: is_markdown_path(resolved_path),
-        kind: String::from("text"),
-        content,
-        line_count,
-        total_line_count: line_count,
-        is_local,
-        can_open_externally,
-        can_pin_as_pane: true,
-        origin_label: Some(String::from("Opened from terminal")),
-        highlight_line,
-        highlight_column,
-        ..Default::default()
-    }
-}
-
-/// Builds an initial `"loading"` `FilePeekSlice` for a `PaneContent::File` pane while its
-/// asynchronous read is in flight.
-#[must_use]
-pub fn build_loading_pane_file_slice(path: &str) -> FilePeekSlice {
+pub fn build_loading_file_slice(source: &str, path: &str, is_local: bool) -> FilePeekSlice {
     let (name, dir) = split_name_and_dir(path);
     FilePeekSlice {
         open: true,
-        source: String::from("pane"),
+        source: source.to_owned(),
         path: path.to_owned(),
         resolved_path: path.to_owned(),
         name,
         dir,
         view_mode: String::from("file"),
-        has_diff: false,
         is_markdown: is_markdown_path(path),
         kind: String::from("loading"),
-        is_local: true,
-        can_open_externally: true,
-        can_pin_as_pane: false,
+        is_local,
+        can_open_externally: is_local,
+        can_pin_as_pane: source != "pane",
         ..Default::default()
     }
 }
 
-/// Builds a local fallback `FilePeekSlice` for a `PaneContent::File` pane from already-read
-/// content when `FilesService` is unavailable.
+/// Builds the `"error"` slice for a file whose computer could not be asked at all.
 #[must_use]
-pub fn build_local_pane_file_slice(path: &str, content: String) -> FilePeekSlice {
-    let (name, dir) = split_name_and_dir(path);
-    let line_count = content.lines().count() as u64;
-    FilePeekSlice {
-        open: true,
-        source: String::from("pane"),
-        path: path.to_owned(),
-        resolved_path: path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("file"),
-        has_diff: false,
-        is_markdown: is_markdown_path(path),
-        kind: String::from("text"),
-        content,
-        line_count,
-        total_line_count: line_count,
-        is_local: true,
-        can_open_externally: true,
-        can_pin_as_pane: false,
-        ..Default::default()
-    }
+pub fn build_failed_file_slice(
+    source: &str,
+    path: &str,
+    err: &EnvironmentClientError,
+) -> FilePeekSlice {
+    build_loading_file_slice(source, path, false).failed(files_error_message(err))
 }
 
 fn is_markdown_path(path: &str) -> bool {
@@ -1672,6 +1597,10 @@ mod tests {
         active_changes_streams: Arc<AtomicUsize>,
         watch_tx: Mutex<Option<mpsc::UnboundedSender<FilesWatchEvent>>>,
         changes_tx: Mutex<Option<mpsc::UnboundedSender<FilesWatchChangesEvent>>>,
+        /// Domain error code answered by every root, folder and file request.
+        refuse_with: Mutex<Option<&'static str>>,
+        /// Holds `ReadFile` until notified.
+        read_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     }
 
     impl FakeFilesPort {
@@ -1683,6 +1612,18 @@ mod tests {
                 active_changes_streams: Arc::new(AtomicUsize::new(0)),
                 watch_tx: Mutex::new(None),
                 changes_tx: Mutex::new(None),
+                refuse_with: Mutex::new(None),
+                read_gate: Mutex::new(None),
+            }
+        }
+
+        fn check(&self) -> Result<(), EnvironmentClientError> {
+            match *self.refuse_with.lock().unwrap() {
+                Some(code) => Err(EnvironmentClientError::Domain {
+                    code: code.to_owned(),
+                    message: String::from("Remote machine is disconnected."),
+                }),
+                None => Ok(()),
             }
         }
     }
@@ -1690,12 +1631,12 @@ mod tests {
     impl ShellFilesPort for FakeFilesPort {
         fn open_root_for_space<'a>(
             &'a self,
-            _environment_id: &'a str,
-            _core_id: &'a str,
+            _files_target: &'a FilesTarget,
             _space_id: &'a str,
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>> {
             Box::pin(async {
+                self.check()?;
                 Ok(FilesRootInfo {
                     handle: "root-1".into(),
                     name: "sigo".into(),
@@ -1709,12 +1650,12 @@ mod tests {
 
         fn open_root_for_file<'a>(
             &'a self,
-            _environment_id: &'a str,
-            _core_id: &'a str,
+            _files_target: &'a FilesTarget,
             path: &'a str,
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>> {
             Box::pin(async move {
+                self.check()?;
                 Ok(OpenRootForFileInfo {
                     root: FilesRootInfo {
                         handle: "root-1".into(),
@@ -1731,14 +1672,13 @@ mod tests {
 
         fn resolve_terminal_path<'a>(
             &'a self,
-            _environment_id: &'a str,
-            _core_id: &'a str,
-            _terminal_id: &'a str,
+            _source: &'a FilesTerminalSource,
             target: &'a FilesTerminalTarget,
             _mode: FilesTerminalResolveModeInfo,
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>> {
             Box::pin(async move {
+                self.check()?;
                 Ok(ResolveTerminalPathInfo {
                     found: true,
                     root: Some(FilesRootInfo {
@@ -1763,6 +1703,7 @@ mod tests {
         ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>> {
             Box::pin(async move {
                 self.list_calls.lock().unwrap().push(path.to_owned());
+                self.check()?;
                 let entries = if path.is_empty() {
                     vec![
                         FilesDirEntryInfo {
@@ -1810,6 +1751,11 @@ mod tests {
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>> {
             Box::pin(async move {
+                let gate = self.read_gate.lock().unwrap().clone();
+                if let Some(gate) = gate {
+                    gate.notified().await;
+                }
+                self.check()?;
                 Ok(FilesReadFileResult {
                     meta: FilesReadFileMetaInfo {
                         root: root.to_owned(),
@@ -1942,6 +1888,10 @@ mod tests {
         }
     }
 
+    fn target() -> FilesTarget {
+        FilesTarget::parse("env-1", "core-1").unwrap()
+    }
+
     #[tokio::test]
     async fn rail_is_on_demand_lazy_and_leaves_zero_lingering_subscriptions_on_close() {
         let port = FakeFilesPort::new();
@@ -1955,7 +1905,7 @@ mod tests {
 
         // Open rail -> lazily lists only root ("") and starts on-demand watch streams.
         let cancel = proj
-            .open_rail(&port, "env-1", "core-1", "space-1", true, None)
+            .open_rail(&port, &target(), "space-1", true, None)
             .await
             .unwrap();
         assert!(proj.has_active_subscription());
@@ -2077,7 +2027,7 @@ mod tests {
         let proj = FilesProjection::new("sess-2");
 
         // 1. From Files rail
-        proj.open_rail(&port, "env-1", "core-1", "space-1", true, None)
+        proj.open_rail(&port, &target(), "space-1", true, None)
             .await
             .unwrap();
         proj.open_file_peek(
@@ -2100,27 +2050,23 @@ mod tests {
         assert!(peek.can_open_externally);
 
         // 2. From terminal Cmd+click (ResolveTerminalPath)
-        let target = FilesTerminalTarget {
+        let link = FilesTerminalTarget {
             kind: FilesTerminalTargetKind::Relative,
             value: "src/files/FilesRail.tsx".into(),
             raw_value: "src/files/FilesRail.tsx:14".into(),
             directory_uri: "file:///Users/dev/sigo/apps/desktop".into(),
         };
-        let found = proj
-            .open_file_from_terminal_link(
-                &port,
-                "env-1",
-                "core-1",
-                "term-1",
-                &target,
-                true,
-                Some("Opened from pnpm dev"),
-                Some(14),
-                Some(3),
-            )
-            .await
-            .unwrap();
-        assert!(found);
+        let source = FilesTerminalSource::parse(target(), "term-1").unwrap();
+        proj.open_file_from_terminal_link(
+            &port,
+            &source,
+            &link,
+            true,
+            Some("Opened from pnpm dev"),
+            Some(14),
+            Some(3),
+        )
+        .await;
         let term_peek = proj.file_peek_snapshot();
         assert_eq!(term_peek.source, "terminal");
         assert_eq!(term_peek.path, "apps/desktop/src/files/FilesRail.tsx");
@@ -2133,14 +2079,12 @@ mod tests {
         // 3. From ChatThread turn-change card
         proj.open_file_from_chat(
             &port,
-            "env-1",
-            "core-1",
+            &target(),
             "apps/desktop/src/files/FilesRail.tsx",
             true,
             Some("--- a/x\n+++ b/x\n@@ -1,0 +1,1 @@\n+hi\n"),
         )
-        .await
-        .unwrap();
+        .await;
         let chat_peek = proj.file_peek_snapshot();
         assert_eq!(chat_peek.source, "chat");
         assert_eq!(chat_peek.view_mode, "diff");
@@ -2155,11 +2099,13 @@ mod tests {
     }
 
     #[test]
-    fn pure_peek_builders_handle_chat_patches_local_fallback_and_pane_files() {
+    fn pure_peek_builders_handle_chat_patches_loading_and_failures() {
         let chat = build_direct_chat_patch_peek(
             "docs/README.md",
             "--- a/docs/README.md\n+++ b/docs/README.md\n@@ -1,1 +1,2 @@\n-old\n+new\n+more\n",
+            false,
         );
+        assert!(!chat.can_open_externally);
         assert_eq!(chat.name, "README.md");
         assert_eq!(chat.dir, "docs");
         assert!(chat.is_markdown);
@@ -2167,31 +2113,22 @@ mod tests {
         assert_eq!(chat.removed, 1);
         assert_eq!(chat.view_mode, "diff");
 
-        let fallback = build_local_fallback_peek(
-            "src/lib.rs",
-            "/repo/src/lib.rs",
-            String::from("fn a() {}\nfn b() {}\n"),
-            true,
-            true,
-            Some(2),
-            Some(4),
-        );
-        assert_eq!(fallback.name, "lib.rs");
-        assert_eq!(fallback.dir, "/repo/src");
-        assert_eq!(fallback.line_count, 2);
-        assert_eq!(fallback.highlight_line, Some(2));
-        assert_eq!(fallback.highlight_column, Some(4));
-
-        let loading = build_loading_pane_file_slice("src/main.rs");
+        let loading = build_loading_file_slice("pane", "src/main.rs", true);
         assert_eq!(loading.source, "pane");
         assert_eq!(loading.kind, "loading");
         assert!(!loading.can_pin_as_pane);
 
-        let local_pane = build_local_pane_file_slice("notes/spec.mdx", String::from("# Hi\n"));
-        assert_eq!(local_pane.source, "pane");
-        assert_eq!(local_pane.kind, "text");
-        assert!(local_pane.is_markdown);
-        assert_eq!(local_pane.line_count, 1);
+        let failed = build_failed_file_slice(
+            "terminal",
+            "/repo/src/lib.rs",
+            &EnvironmentClientError::NotConnected,
+        );
+        assert_eq!(
+            (failed.kind.as_str(), failed.content.as_str()),
+            ("error", "")
+        );
+        assert!(failed.error.unwrap().contains("Reconnect"));
+        assert!(!failed.can_open_externally);
     }
 
     #[tokio::test]
@@ -2201,13 +2138,11 @@ mod tests {
         let slice = proj
             .read_file_for_pane(
                 &port,
-                "env-1",
-                "core-1",
+                &target(),
                 "apps/desktop/src/files/FilesRail.tsx",
                 true,
             )
-            .await
-            .unwrap();
+            .await;
         assert!(slice.open);
         assert_eq!(slice.source, "pane");
         assert_eq!(slice.name, "FilesRail.tsx");
@@ -2217,5 +2152,108 @@ mod tests {
         assert!(slice.content.contains("export function Files()"));
         assert_eq!(slice.added, 1);
         assert_eq!(slice.mime, "text/typescript");
+    }
+
+    #[tokio::test]
+    async fn host_refusals_become_error_states_with_a_next_step() {
+        let port = FakeFilesPort::new();
+        *port.refuse_with.lock().unwrap() = Some("unavailable");
+        let proj = FilesProjection::new("sess-err");
+
+        assert!(
+            proj.open_rail(&port, &target(), "space-1", true, None)
+                .await
+                .is_err()
+        );
+        let rail = proj.files_rail_snapshot();
+        assert!(rail.open && !rail.loading && rail.entries.is_empty());
+        let shown = "Remote machine is disconnected. Check the computer and try again.";
+        assert_eq!(rail.error.as_deref(), Some(shown));
+
+        let pane = proj
+            .read_file_for_pane(&port, &target(), "/repo/a.rs", false)
+            .await;
+        assert_eq!((pane.kind.as_str(), pane.content.as_str()), ("error", ""));
+        assert_eq!(pane.error.as_deref(), Some(shown));
+        assert!(!pane.can_open_externally);
+
+        let source = FilesTerminalSource::parse(target(), "term-1").unwrap();
+        let link = FilesTerminalTarget {
+            value: String::from("/repo/a.rs"),
+            ..FilesTerminalTarget::default()
+        };
+        proj.open_file_from_terminal_link(&port, &source, &link, false, None, None, None)
+            .await;
+        let peek = proj.file_peek_snapshot();
+        assert_eq!((peek.kind.as_str(), peek.content.as_str()), ("error", ""));
+        assert_eq!(
+            (peek.name.as_str(), peek.source.as_str()),
+            ("a.rs", "terminal")
+        );
+
+        // A Chat card still has its own patch; without one it shows the failure.
+        proj.open_file_from_chat(&port, &target(), "/repo/a.rs", false, Some("+hi\n"))
+            .await;
+        assert_eq!(proj.file_peek_snapshot().view_mode, "diff");
+        assert!(!proj.file_peek_snapshot().can_open_externally);
+        proj.open_file_from_chat(&port, &target(), "/repo/a.rs", false, None)
+            .await;
+        assert_eq!(proj.file_peek_snapshot().kind, "error");
+    }
+
+    #[tokio::test]
+    async fn a_refused_folder_collapses_and_reads_again() {
+        let port = FakeFilesPort::new();
+        let proj = FilesProjection::new("sess-dir");
+        proj.open_rail(&port, &target(), "space-1", true, None)
+            .await
+            .unwrap();
+        *port.refuse_with.lock().unwrap() = Some("timeout");
+        proj.toggle_dir(&port, "apps").await.unwrap();
+        let rail = proj.files_rail_snapshot();
+        assert!(rail.error.is_some() && !rail.entries[0].expanded);
+
+        *port.refuse_with.lock().unwrap() = None;
+        proj.toggle_dir(&port, "apps").await.unwrap();
+        let rail = proj.files_rail_snapshot();
+        assert!(rail.error.is_none() && rail.entries[0].expanded);
+    }
+
+    #[tokio::test]
+    async fn another_core_never_shows_the_previous_tree() {
+        let port = FakeFilesPort::new();
+        let proj = FilesProjection::new("sess-switch");
+        proj.open_rail(&port, &target(), "space-1", true, None)
+            .await
+            .unwrap();
+        *port.refuse_with.lock().unwrap() = Some("root_not_found");
+        let machine = FilesTarget::parse("env-1", "machine-1").unwrap();
+        let _ = proj
+            .open_rail(&port, &machine, "space-1", false, None)
+            .await;
+        let rail = proj.files_rail_snapshot();
+        assert!(rail.entries.is_empty() && rail.root_handle.is_empty());
+        assert!(rail.error.is_some());
+    }
+
+    #[tokio::test]
+    async fn closing_a_loading_peek_keeps_it_closed() {
+        let port = Arc::new(FakeFilesPort::new());
+        let gate = Arc::new(tokio::sync::Notify::new());
+        *port.read_gate.lock().unwrap() = Some(Arc::clone(&gate));
+        let proj = Arc::new(FilesProjection::new("sess-close"));
+        let read = tokio::spawn({
+            let (port, proj) = (Arc::clone(&port), Arc::clone(&proj));
+            async move {
+                proj.open_file_from_chat(port.as_ref(), &target(), "/repo/a.rs", true, None)
+                    .await;
+            }
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(proj.file_peek_snapshot().kind, "loading");
+        proj.close_file_peek(Some(port.as_ref())).await;
+        gate.notify_one();
+        read.await.unwrap();
+        assert!(!proj.file_peek_snapshot().open);
     }
 }

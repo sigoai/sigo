@@ -3,8 +3,8 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:932ad2f564722ddd`
-- Page title: Sigo · Command palette
+- Source hash: `sha256:9f6cd7244259fafc`
+- Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands / labels-mixed / labels-similar / labels-long / labels-empty | "empty" |
+| `view` | enum | empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty | "empty" |
 | `explainerResults` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -26,7 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
 | view=pane-name | desktop | partial | 0 |
 | view=pane-commands | desktop | partial | 0 |
-| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | partial | 0 |
+| view=labels-mixed / labels-similar / labels-empty | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
@@ -52,193 +52,180 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=labels-mixed | light | `DeskPalette/view-labels-mixed.light.png` |
 | view=labels-similar | dark | `DeskPalette/view-labels-similar.dark.png` |
 | view=labels-similar | light | `DeskPalette/view-labels-similar.light.png` |
-| view=labels-long | dark | `DeskPalette/view-labels-long.dark.png` |
-| view=labels-long | light | `DeskPalette/view-labels-long.light.png` |
 | view=labels-empty | dark | `DeskPalette/view-labels-empty.dark.png` |
 | view=labels-empty | light | `DeskPalette/view-labels-empty.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, explainer-entry={{explainerEntry}})
+- **DeskShell** (theme={{theme}}, explainer-entry={{explainerEntry}}, workspaces={{workspaces}}, offline-machine={{offlineMachine}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=18)
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-red`, `--label-yellow`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-3`
+`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-yellow`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- div role=“dialog” aria-label=“Search”
+- div role=“dialog” aria-label=“Search” aria-modal=“true”
   - svg
-  - each `{{chips}}` as `c`
-    - span role=“button” aria-label=“{{c.aria}}” “{{c.label}}”
-  - label “Search”
-  - input role=“combobox” aria-expanded=“{{resultsExpanded}}” type=“text” placeholder=“{{placeholder}}”
-  - div role=“listbox” aria-label=“{{listLabel}}”
+  - if `{{chip}}`
+    - button aria-label=“Search everything” type=“button” “{{chip}}”
+  - input role=“combobox” aria-label=“Search” aria-expanded=“true” type=“text” placeholder=“{{placeholder}}”
+  - div role=“listbox” aria-label=“Results”
     - each `{{groups}}` as `g`
-      - “{{g.label}}”
+      - if `{{g.label}}` “{{g.label}}”
+      - if `{{g.about}}`
+        - p “{{g.about}}”
       - each `{{g.rows}}` as `r`
         - div role=“option” aria-selected=“{{r.selected}}”
-          - “{{r.lead}}”
-          - if `{{r.path}}`
+          - if `{{r.who}}`
+            - component **MarkIcon**
+          - if `{{r.icon}}`
             - svg
-          - if `{{r.img}}`
-            - img
-          - if `{{r.isPage}}`
+          - if `{{r.status}}`
             - svg
+          - if `{{r.label}}`
           - “{{r.pre}}”
           - “{{r.hit}}”
           - “{{r.post}}”
           - “{{r.metaPre}}”
           - “{{r.metaHit}}”
           - “{{r.metaPost}}”
-          - “{{r.meta}}”
-          - if `{{r.hasOpenCount}}` “{{r.openCount}}”
-          - “{{r.kind}}”
-          - kbd “{{r.kbd}}”
-  - if `{{showEmpty}}`
-    - div role=“status” “No results found”
-  - if `{{showActions}}`
+          - “{{r.end}}”
+          - if `{{r.needs}}`
+            - span role=“img” aria-label=“Needs you”
+          - if `{{r.runs}}`
+            - span role=“img” aria-label=“In progress”
+              - svg
+  - if `{{menu}}`
     - div role=“menu” aria-label=“Actions for sigo”
-      - “sigo”
-      - each `{{actions}}` as `a`
-        - div role=“menuitem” aria-checked=“{{a.selected}}”
-          - “{{a.label}}”
-          - kbd “{{a.kbd}}”
-      - div role=“separator”
-      - “Search actions”
-  - each `{{hintsLeft}}` as `h` “{{h}}”
-  - each `{{hintsRight}}` as `h` “{{h}}”
+      - each `{{menu}}` as `m`
+        - if `{{m.sep}}`
+          - div role=“separator”
+        - if `{{m.name}}`
+          - div role=“menuitem”
+            - svg
+            - “{{m.name}}”
+            - “{{m.note}}”
+  - each `{{hints}}` as `h` “{{h}}”
+  - “{{leave}}”
 
 ## Copy
 
 ### Template
 
 - “Search”
-- “No results found”
+- “Search everything”
+- “Results”
+- “Needs you”
+- “In progress”
 - “Actions for sigo”
-- “sigo”
-- “Search actions”
 
 ### Script (default data and state-switched copy)
 
 - “M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z”
-- “m4 17 6-6-6-6m8 14h8”
-- “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
-- “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIyIDIgMjAgMjAiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNOS4wNjQgMy4zNDRhNC41NzggNC41NzggMCAwMTIuMjg1LS4zMTJjMSAuMTE1IDEuODkxLjU0IDIuNjczIDEuMjc1LjAxLjAxLjAyNC4wMTcuMDM3LjAyMWEuMDkuMDkgMCAwMC4wNDMgMCA0LjU1IDQuNTUgMCAwMTMuMDQ2LjI3NWwuMDQ3LjAyMi4xMTYuMDU3YTQuNTgxIDQuNTgxIDAgMDEyLjE4OCAyLjM5OWMuMjA5LjUxLjMxMyAxLjA0MS4zMTUgMS41OTVhNC4yNCA0LjI0IDAgMDEtLjEzNCAxLjIyMy4xMjMuMTIzIDAgMDAuMDMuMTE1Yy41OTQuNjA3Ljk4OCAxLjMzIDEuMTgzIDIuMTcuMjg5IDEuNDI1LS4wMDcgMi43MS0uODg3IDMuODU0bC0uMTM2LjE2NmE0LjU0OCA0LjU0OCAwIDAxLTIuMjAxIDEuMzg4LjEyMy4xMjMgMCAwMC0uMDgxLjA3NmMtLjE5MS41NTEtLjM4MyAxLjAyMy0uNzQgMS40OTQtLjkgMS4xODctMi4yMjIgMS44NDYtMy43MTEgMS44MzgtMS4xODctLjAwNi0yLjIzOS0uNDQtMy4xNTctMS4zMDJhLjEwNy4xMDcgMCAwMC0uMTA1LS4wMjRjLS4zODguMTI1LS43OC4xNDMtMS4yMDQuMTM4YTQuNDQxIDQuNDQxIDAgMDEtMS45NDUtLjQ2NiA0LjU0NCA0LjU0NCAwIDAxLTEuNjEtMS4zMzVjLS4xNTItLjIwMi0uMzAzLS4zOTItLjQxNC0uNjE3YTUuODEgNS44MSAwIDAxLS4zNy0uOTYxIDQuNTgyIDQuNTgyIDAgMDEtLjAxNC0yLjI5OC4xMjQuMTI0IDAgMDAuMDA2LS4wNTYuMDg1LjA4NSAwIDAwLS4wMjctLjA0OCA0LjQ2NyA0LjQ2NyAwIDAxLTEuMDM0LTEuNjUxIDMuODk2IDMuODk2IDAgMDEtLjI1MS0xLjE5MiA1LjE4OSA1LjE4OSAwIDAxLjE0MS0xLjZjLjMzNy0xLjExMi45ODItMS45ODUgMS45MzMtMi42MTguMjEyLS4xNDEuNDEzLS4yNTEuNjAxLS4zMy4yMTUtLjA4OS40My0uMTY0LjY0Ni0uMjI3YS4wOTguMDk4IDAgMDAuMDY1LS4wNjYgNC41MSA0LjUxIDAgMDEuODI5LTEuNjE1IDQuNTM1IDQuNTM1IDAgMDExLjgzNy0xLjM4OHptMy40ODIgMTAuNTY1YS42MzcuNjM3IDAgMDAwIDEuMjcyaDMuNjM2YS42MzcuNjM3IDAgMTAwLTEuMjcyaC0zLjYzNnpNOC40NjIgOS4yM2EuNjM3LjYzNyAwIDAwLTEuMTA2LjYzMWwxLjI3MiAyLjIyNC0xLjI2NiAyLjEzNmEuNjM2LjYzNiAwIDEwMS4wOTUuNjQ5bDEuNDU0LTIuNDU1YS42MzYuNjM2IDAgMDAuMDA1LS42NEw4LjQ2MiA5LjIzeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWNvZGV4LV9SXzBfKSI+PC9wYXRoPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaWQ9ImxvYmUtaWNvbnMtY29kZXgtX1JfMF8iIHgxPSIxMiIgeDI9IjEyIiB5MT0iMyIgeTI9IjIxIj48c3RvcCBzdG9wLWNvbG9yPSIjQjFBN0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM5NDFGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==”
-- “open Task”
-- “open Tasks”
-- “Payments ·”
-- “Payments”
-- “Label”
-- “Results”
-- “↑↓ Select”
-- “↵ Open filtered All tasks”
-- “esc Clear”
-- “Search or run a command”
-- “Recent, Needs you, and Favorites”
-- “Recent”
-- “MacBook Pro · main”
-- “Space”
-- “R”
-- “Reviewer”
-- “Bot · reviewing PR 412”
-- “Bot”
-- “Mac mini · feat/security-hardening”
-- “SIGO-723 Project lifecycle”
-- “Sigo · In progress”
-- “Task”
+- “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9”
+- “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6”
+- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “M5 12h14M12 5v14”
+- “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
+- “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
+- “M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z”
+- “m4 17 6-6-6-6M12 19h8”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18”
+- “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
+- “M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
+- “M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9”
+- “M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z”
+- “m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2”
+- “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18”
+- “M12 5v8M8 9h8M8 18h8”
+- “M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900”
+- “M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4”
+- “Stripe v2”
+- “M8 4a4 4 0 0 1 0 8z”
 - “Needs you”
-- “claude — SIGO-13 wrap-up”
-- “Waiting for reply · sigo”
+- “SIGO-13 wrap-up”
+- “Iris”
+- “Add an index to the orders table?”
+- “Computer slowdown check”
+- “Recent”
+- “Audit terminal shortcuts”
+- “Review MR 769”
+- “Mac mini”
+- “Actions”
+- “New agent”
+- “⌘N”
 - “Terminal”
-- “Favorites”
-- “Add phone”
-- “Command”
-- “↵ Open”
-- “⌘K Actions”
-- “esc Close”
-- “claude —”
-- “SIG”
-- “O-13 wrap-up”
-- “O-723 Project lifecycle”
-- “Mac mini · Offline”
-- “Sig”
-- “n out”
-- “⌘↵ Open in new window”
-- “Who”
-- “s a feature flag”
+- “⌘T”
+- “Add phone…”
+- “Settings”
+- “MacBook Pro”
+- “Space”
+- “Agent”
+- “Design Crit”
+- “Workspace”
+- “Sign out”
+- “Action”
+- “pnpm dev:web”
+- “Offline”
+- “Open now”
+- “Auth refactor in edgex-web”
+- “CRIT-12 Auth expires during checkout”
+- “Task”
+- “Rename”
+- “Split right”
+- “⌘D”
+- “Split down”
+- “⇧⌘D”
+- “Changes”
+- “Insert file…”
+- “⇧⌘O”
+- “Focus pane left”
+- “Requires a pane to the left”
+- “New terminal…”
+- “New worktree…”
+- “Open worktree…”
+- “Checkout”
+- “Payments”
+- “PAY-40 Safari checkout fixes”
+- “PAY-37 Checkout button redesign”
+- “Bug”
+- “Bugs”
+- “No open Tasks”
+- “Bug that needs reproduction on a physical iPhone or iPad”
+- “Nothing here is called “Stripe v2”.”
+- “Hand “Stripe v2” to an agent”
+- “opens Home with these words”
+- “Who controls a feature flag”
 - “Explainer”
 - “How a terminal reaches your phone”
-- “Only one device”
-- “s the terminal at a time”
-- “SIGO-688 Hand over”
-- “from the lock screen”
-- “↵ Open at match”
-- “Search Spaces”
+- “Only one device controls the terminal at a time”
+- “CRIT-9 Let support control a refund”
 - “Spaces”
-- “Remove Spaces scope”
-- “⌘P”
-- “MacBook Pro · develop”
-- “MacBook Pro · main · Current”
-- “⌘P Next”
-- “Release ⌘ Open”
-- “esc Cancel”
-- “⌫ All results”
-- “↵ Choose”
-- “esc Back”
 - “Search in sigo”
-- “Leave sigo”
-- “Terminals in sigo”
-- “Side by side”
-- “Waiting for reply”
-- “codex — review”
-- “In progress”
-- “On its own”
-- “pnpm dev”
-- “~/repos/github/sigoai/sigo”
-- “⌘↵ Open in right pane”
-- “codex — Review MR 769”
-- “In progress · edgex-web”
-- “Auth”
-- “claude — Compare token formats”
-- “Waiting for reply · cedar”
-- “Token”
-- “SIGO-701 Device”
-- “Sigo · Planned”
-- “Commands”
-- “Remove Commands scope”
-- “Rename”
-- “SIGO-13 wrap-up”
-- “Copy terminal ID”
-- “Zoom”
-- “Close”
-- “(keep running)”
-- “⌘W”
-- “Focus”
-- “Requires a pane to the left”
-- “↵ Run”
-- “Checkout”
-- “Area”
-- “PAY-40 Safari”
-- “Payments · In progress”
-- “PAY-46 Apple Pay on web”
-- “Payments · Planned”
-- “Bug”
-- “Type”
-- “needs reproduction”
-- “Needs reproduction”
-- “on a physical iPhone or iPad”
-- “Stripe v2”
+- “Search actions”
+- “Search Spaces”
+- “Search, or do something”
 - “Open”
 - “Open in new window”
-- “New terminal here”
-- “⌘T”
-- “⌘R”
+- “Open in Finder”
 - “Copy path”
-- “⇧⌘C”
-- “Add to Favorites”
-- “⇧⌘F”
-- “Close Space”
+- “⏎ Choose”
+- “⌘P Next”
+- “Let go of ⌘ to open”
+- “⏎ Do it”
+- “⏎ Hand off”
+- “⏎ Open”
+- “⇥ Look inside”
+- “⌘K Actions”
+- “esc Back”
+- “esc Cancel”
+- “esc Clear”
+- “⌫ Search everything”
+- “esc Close”

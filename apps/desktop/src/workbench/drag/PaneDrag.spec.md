@@ -29,7 +29,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight (Decision 0179; the pane cannot be dragged in this mode)
+- `resize`: none / on / tight (Decision 0180; the pane cannot be dragged in this mode)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -57,6 +57,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 | `diffStat`      | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
+| `rowFocus`      | Out of scope (SIGO-1101)                                                   | Focus ring in the list of changed files                                                      |
 | `menu`          | Delegated to `PaneChromeHeader` (`...` button)                             | Non-draggable interactive control                                                            |
 | `more`          | Delegated to `PaneChromeHeader`                                            | Non-draggable interactive control                                                            |
 | `resize`        | Delegated to `PaneChromeHeader`                                            | Resize mode is not a drag state                                                              |

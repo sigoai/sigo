@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo · New terminal</title>
+<title>Desktop · New terminal</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,88 +13,144 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+/* The one dialog (rules D1 to D8) */
+.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.input{height:36px;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;outline:0;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);text-align:left}
+.input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.input::placeholder{color:var(--fg-subtle);opacity:1}
+.hint,.error{margin:0;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.error{color:var(--danger)}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.menu{box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);line-height:18px}
+.item{width:100%;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:inherit;text-align:left;white-space:nowrap}
+.item.on{background:var(--fill-strong)}
+.item.off{color:var(--fg-disabled)}
+.item.head{font-size:12px;font-weight:500;color:var(--fg-subtle)}
+.item .note{flex:none;margin-left:auto;padding-left:16px;font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.item.on .note{color:var(--fg-muted)}
+.sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 -4px}
+.who button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 4px 12px;border:0;border-radius:var(--radius-card);background:transparent;color:var(--fg-muted);font-size:12px;line-height:16px}
+.who button:hover{background:var(--fill-hover)}
+.who button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.who button[aria-disabled=true]{background:transparent;color:var(--fg-disabled)}
+.more{align-self:flex-start;display:flex;align-items:center;gap:6px;margin:16px 0 0 -8px;height:28px;padding:0 10px 0 8px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-size:12px}
+.more:hover{background:var(--fill-hover);color:var(--fg)}
+.where3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.where3 button{height:36px;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg-muted)}
+.where3 button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="{{rootStyle}}">
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<!-- Command-T opens a terminal at once and Command-N hands work to an agent. This dialog is for choosing: who, where and, behind Options, what almost nobody changes -->
+<div class="{{themeClass}} page">
+  <div aria-hidden="true" class="behind" style="pointer-events: none">
     <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div role="dialog" aria-label="New terminal" style="position: absolute; left: 50%; top: 140px; width: min(560px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
-    <div style="display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 4px 22px">
-      <h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">New terminal</h2>
-      <button type="button" aria-label="Close" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle); display: grid; place-items: center">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-      </button>
-    </div>
-
-    <div style="padding: 12px 22px 20px; display: flex; flex-direction: column; gap: 18px">
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Where</span>
-        <button type="button" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; text-align: left">
-          <span style="font-size: 12px; color: var(--fg-subtle)">MacBook Pro</span>
-          <span style="color: var(--fg-subtle)">/</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"></path></svg>
-          <span style="font-weight: 500">sigo</span>
-          <span style="color: var(--fg-subtle)">/</span>
-          <span style="font-weight: 500">sigo-13</span>
-          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">feat/sigo-13-component-library</span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.6" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
-        </button>
-        <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">or <a href="#" style="color: var(--accent)">New worktree</a>, giving this task its own branch</span>
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="dialog" role="dialog" aria-modal="true" aria-label="New terminal">
+    <h2>New terminal</h2>
+    <div class="field">
+      <span class="label" id="who">Start</span>
+      <div class="who" role="radiogroup" aria-labelledby="who">
+        <sc-for list="{{agents}}" as="a" hint-placeholder-count="4">
+          <button type="button" role="radio" aria-checked="{{a.on}}" aria-disabled="{{a.off}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{a.who}}" size="20" quiet="{{a.off}}" hint-size="20px,20px"></dc-import>{{a.name}}</button>
+        </sc-for>
       </div>
-
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Program</span>
-        <div role="radiogroup" aria-label="Program" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
-          <sc-for list="{{runs}}" as="r" hint-placeholder-count="4">
-            <button type="button" role="radio" aria-checked="{{r.checked}}" style="{{r.style}}">
-              <span style="font-weight: 500">{{r.name}}</span>
-              <span style="font-size: 11px; line-height: 16px; color: var(--fg-subtle)">{{r.sub}}</span>
-            </button>
+      <sc-if value="{{missing}}" hint-placeholder-val="{{ false }}"><p class="hint">{{missing}}</p></sc-if>
+    </div>
+    <div class="field" style="position: relative; margin-top: 16px">
+      <span class="label" id="where">Where</span>
+      <button type="button" class="{{whereClass}}" aria-labelledby="where" aria-haspopup="menu" aria-expanded="{{whereOpen}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"></path></svg>
+        <span style="font-weight: 500">{{space}}</span>
+        <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle)">{{on}}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m6 9 6 6 6-6"></path></svg>
+      </button>
+      <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="error" role="alert">{{problem}}</p></sc-if>
+      <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+        <!-- Native NSMenu on macOS (decision 0156): the same list as on Home, and a new worktree of the chosen Space at the end -->
+        <div role="menu" class="menu" aria-label="Where it runs" style="position: absolute; z-index: 2; top: 62px; left: 0; width: 100%">
+          <sc-for list="{{menu}}" as="m" hint-placeholder-count="9">
+            <sc-if value="{{m.head}}" hint-placeholder-val="{{ false }}"><div class="{{m.cls}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>{{m.head}}<span class="note">{{m.note}}</span></div></sc-if>
+            <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" class="sep"></div></sc-if>
+            <sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}"><button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" class="{{m.cls}}" style="{{m.style}}"><sc-if value="{{m.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{m.icon}}"></path></svg></sc-if>{{m.name}}<sc-if value="{{m.isChecked}}" hint-placeholder-val="{{ false }}"><span class="note" style="display: grid"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></span></sc-if></button></sc-if>
           </sc-for>
         </div>
-        <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Command</label>
-        <input id="cmd" type="text" value="claude --model opus" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-family: var(--font-mono); font-size: 12px; box-sizing: border-box">
+      </sc-if>
+    </div>
+    <button type="button" class="more" aria-expanded="{{hasOptions}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{moreIcon}}"></path></svg>Options</button>
+    <sc-if value="{{hasOptions}}" hint-placeholder-val="{{ false }}">
+      <div class="field" style="margin-top: 8px">
+        <label class="label" for="name">Name</label>
+        <input class="input" id="name" placeholder="{{namePlaceholder}}">
       </div>
-
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <label for="name" style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Task name <span style="font-weight: 400; color: var(--fg-subtle)">optional; the agent updates it itself</span></label>
-        <input id="name" type="text" placeholder="e.g. SIGO-23 implementation" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; box-sizing: border-box">
+      <div class="field" style="margin-top: 16px">
+        <label class="label" for="command">Command</label>
+        <input class="input" id="command" value="claude --model opus" style="font-family: var(--font-mono); font-size: 12px">
       </div>
-
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">Place</span>
-        <div role="radiogroup" aria-label="Placement" style="height: 34px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment); box-sizing: border-box">
-          <button type="button" role="radio" aria-checked="true" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: var(--fill-segment-on); color: var(--fg); font: inherit; font-weight: 600">On its own</button>
-          <button type="button" role="radio" aria-checked="false" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit">Split right</button>
-          <button type="button" role="radio" aria-checked="false" style="flex: 1; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit">Split below</button>
+      <div class="field" style="margin-top: 16px">
+        <span class="label" id="place">Show it</span>
+        <div class="where3" role="radiogroup" aria-labelledby="place">
+          <button type="button" role="radio" aria-checked="true">On its own</button>
+          <button type="button" role="radio" aria-checked="false">Split right</button>
+          <button type="button" role="radio" aria-checked="false">Split down</button>
         </div>
       </div>
-    </div>
-
-    <div style="display: flex; align-items: center; gap: 8px; padding: 14px 22px 18px">
-      <span style="flex: 1; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Terminals run in the core and keep running when the window is closed</span>
-      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Cancel</button>
-      <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px">Create <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
-    </div>
-  </div>
+    </sc-if>
+    <footer class="actions">
+      <button type="button" class="btn plain">Cancel</button>
+      <button type="button" class="{{goClass}}" style="min-width: 152px" aria-busy="{{busy}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin" style="flex: none"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{go}}<sc-if value="{{key}}" hint-placeholder-val="{{ true }}"><span class="key" aria-hidden="true">{{key}}</span></sc-if></button>
+    </footer>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","where","options","notInstalled","starting","failed"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const dark = theme !== 'light';
-    const run = (name, sub, on) => ({
-      name, sub, checked: on ? 'true' : 'false',
-      style: 'height: 52px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 0 12px; border-radius: var(--radius-card); font: inherit; color: var(--fg); text-align: left; border: 0; box-shadow: ' + (on ? '0 0 0 2px var(--accent)' : 'none') + '; background: ' + (on ? 'var(--fill-selected)' : 'var(--fill-regular)') + ';'
-    });
-    const runs = [run('claude', 'Last used', true), run('codex', ''), run('opencode', ''), run('shell', 'zsh')];
+    // ready = what was used last is chosen, so Command-Return is enough; where = the menu of places; options = the rare fields; notInstalled = an agent the chosen computer does not have;
+    // starting = after 300ms; failed = the folder is gone
+    const state = this.props.state ?? 'ready';
+    const gone = state === 'notInstalled';
+    const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6' };
+    const agents = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['shell', 'No agent']]
+      .map(([who, name], i) => ({ who, name, on: String(!i), off: String(gone && who === 'codex') }));
+    const head = (name, icon, note) => ({ head: name, icon: icons[icon], note: note ?? '', cls: 'item head' });
+    const space = (name, o = {}) => ({ name, role: 'menuitemradio', checked: String(!!o.on), isChecked: !!o.on, off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' off' : ''), style: 'padding-left: 30px' });
+    const menu = state !== 'where' ? null : [
+      head('MacBook Pro', 'laptop'), space('sigo', { on: true }), space('edgex-web'), space('acme-app'),
+      head('Mac mini', 'mini'), space('explainers'), space('media'),
+      head('vps-tokyo', 'server', 'Offline'), space('service-api', { off: true }), space('relay', { off: true }),
+      { sep: true }, { name: 'New worktree of sigo\u2026', icon: icons.branch, role: 'menuitem', checked: null, off: 'false', cls: 'item', style: '' }
+    ];
+    const busy = state === 'starting';
     return {
-      theme, themeClass: dark ? 'sd-dark' : 'sd-light', runs,
-      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', agents, menu, busy,
+      space: gone || state === 'failed' ? 'media' : 'sigo', on: gone || state === 'failed' ? 'Mac mini' : 'MacBook Pro',
+      whereOpen: String(!!menu), whereClass: 'input' + (menu ? ' focus' : ''),
+      missing: gone ? 'Codex is not installed on Mac mini.' : '',
+      problem: state === 'failed' ? 'The folder of media is no longer on Mac mini. Choose another place.' : '',
+      hasOptions: state === 'options', moreIcon: state === 'options' ? icons.down : icons.right, namePlaceholder: 'Claude Code names it itself',
+      go: busy ? 'Starting\u2026' : 'Start Claude Code', key: busy ? '' : '\u2318\u23ce', goClass: 'btn primary'
     };
   }
 }

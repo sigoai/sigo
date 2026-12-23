@@ -159,6 +159,9 @@ async function notifyOutcome(
   });
 }
 
+const NO_SUCH_OPTION =
+  "Not sent: this question has no such option. Tap to answer it in the Bot conversation.";
+const STALE = "Not sent: this request is stale. Tap to see who handled it.";
 const UNCONFIRMED = "Could not confirm delivery. Tap to check this request.";
 
 async function reply(envelope: unknown, input: Parameters<typeof replyInboxRequest>[2]) {
@@ -172,7 +175,10 @@ async function reply(envelope: unknown, input: Parameters<typeof replyInboxReque
   }
   const { computer, content } = decrypted;
   const request: InboxRequest | null = content.state === "blocked" ? content.request : null;
-  if (!request) return;
+  if (!request) {
+    await notifyOutcome(envelope, content.title, STALE, content.collapse);
+    return;
+  }
   try {
     const result = await replyInboxRequest(
       relayConnectionFor(computer.service, computer.environmentId),
@@ -181,12 +187,7 @@ async function reply(envelope: unknown, input: Parameters<typeof replyInboxReque
       AbortSignal.timeout(REPLY_TIMEOUT_MS),
     );
     if (result.status === "sent") return;
-    await notifyOutcome(
-      envelope,
-      content.title,
-      "Not sent: this request is stale. Tap to see who handled it.",
-      content.collapse,
-    );
+    await notifyOutcome(envelope, content.title, STALE, content.collapse);
   } catch {
     // Disconnected or timed out: delivery is uncertain, so do not auto-retry.
     await notifyOutcome(envelope, content.title, UNCONFIRMED, content.collapse);
@@ -204,7 +205,11 @@ async function replyBotQuestion(envelope: unknown, identifier: string, userText?
   const { computer, content } = decrypted;
   const intent = botPushActionIntent(identifier, content, userText);
   const bot = content.bot;
-  if (intent.kind !== "bot_answer" || !bot) return;
+  if (intent.kind !== "bot_answer" || !bot) {
+    // The buttons are fixed per category, so one can name an option this question does not have.
+    await notifyOutcome(envelope, content.title, NO_SUCH_OPTION, content.collapse);
+    return;
+  }
   try {
     const { rpc } = relayConnectionFor(computer.service, computer.environmentId);
     const result = await answerDecisionCard(

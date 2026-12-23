@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo Workbench · Files</title>
+<title>Desktop · Files</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,29 +13,28 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
 
+<div style="{{windowStyle}}">
   <!-- Workbench: opening the Files rail narrows the panes; the top bar stays as it is (decisions 0081, 0168) -->
   <div style="flex: 1; min-width: 0; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" panes="{{panes}}" grid="{{grid}}" pane-props="{{paneProps}}" files-toggle="{{filesToggle}}" header-end="{{headerEnd}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" panes="{{panes}}" grid="{{grid}}" pane-props="{{paneProps}}" files-toggle="{{filesToggle}}" offline-machine="{{offlineMachine}}" header-end="{{headerEnd}}" hint-size="100%,900px"></dc-import>
   </div>
 
+  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{railOpen}}" hint-placeholder-val="{{ true }}">
   <!-- Files rail: a card of its own at the right of the panes (decision 0168). Two views, Files and Changes, as two words in its header. -->
-  <aside aria-label="Files" style="position: absolute; top: 8px; right: 8px; bottom: 8px; width: 264px; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 8px 8px 4px; border-radius: var(--radius-card); box-shadow: 0 0 0 .5px var(--line); background: var(--surface-pane); overflow: hidden">
+  <aside aria-label="Files" style="{{railStyle}}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; padding: 0 0 0 3px">
-      <!-- Two views of the same folder, Files and Changes, as tabs with an icon and a label; the selected one sits on a fill. Changes is its own list, not a filter on the tree. -->
+      <!-- Two views of the same folder, Files and Changes, as two words; the chosen one is in the text color. Changes is its own list, not a filter on the tree. -->
       <div role="tablist" aria-label="Right rail view" style="display: flex; align-items: center; gap: 2px">
-        <button type="button" role="tab" aria-selected="{{filesTabOn}}" aria-label="Files" title="Files" style="{{tabFiles}}">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
-          <span style="{{tabLabel}}">Files</span>
-        </button>
-        <button type="button" role="tab" aria-selected="{{changedOn}}" aria-label="Changes, 5 files" title="Changes: uncommitted, relative to HEAD" style="{{tabChanges}}">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.8" r="1.6"></circle><circle cx="11.5" cy="12.2" r="1.6"></circle><path d="M4.5 5.4v3.1a3.7 3.7 0 003.7 3.7h1.7"></path></svg>
-          <span style="{{tabLabel}}">Changes</span><span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">5</span>
-        </button>
+        <button type="button" role="tab" aria-selected="{{filesTabOn}}" aria-label="Files" title="Files" style="{{tabFiles}}">Files</button>
+        <button type="button" role="tab" aria-selected="{{changedOn}}" aria-label="Changes" title="Changes since the last commit" style="{{tabChanges}}">Changes<span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{changeCount}}</span></button>
       </div>
     </header>
     <!-- Root: the Git root of the focused pane (its working directory outside a repository). The computer name appears only for another computer. -->
@@ -45,29 +44,30 @@ body{margin:0}
       <button type="button" aria-label="Filter files" aria-pressed="{{filterOn}}" title="Filter files /" style="{{filterBtn}}">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L13.5 13.5"></path></svg>
       </button>
-      <button type="button" aria-label="Keep this folder" aria-pressed="false" title="Follows the focused pane. Click to keep this folder." style="{{pinBtn}}">
+      <button type="button" aria-label="Keep this folder" aria-pressed="{{kept}}" title="Keep this folder" style="{{pinBtn}}">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5h4l-.5 4 2 2.5h-7l2-2.5zM8 9v4.5"></path></svg>
       </button>
     </div>
 
     <sc-if value="{{filterOn}}" hint-placeholder-val="{{ false }}">
-      <div style="flex: none; height: 30px; margin: 4px 0 6px 8px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus)">
+      <div style="flex: none; height: 32px; margin: 4px 4px 6px 8px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 2px var(--line-focus)">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L13.5 13.5"></path></svg>
         <label for="files-filter" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Filter files</label>
         <input id="files-filter" type="text" value="{{filterQuery}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; outline: none">
-        <span style="flex: none; font-size: 11.5px; color: var(--fg-subtle)">{{filterCount}}</span>
+        <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{filterCount}}</span>
       </div>
     </sc-if>
 
-
-    <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="flex: none; margin: 2px 0 6px 8px; padding: 8px 10px; border-radius: var(--radius-row); background: var(--fill-faint); display: flex; flex-direction: column; gap: 2px">
-        <span style="font-size: 12.5px; font-weight: 600; color: var(--fg)">{{notice.title}}</span>
-        <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span>
-      </div>
+    <!-- The folder could not be read: what failed, the next step and Try again stand where the list would be -->
+    <sc-if value="{{failed}}" hint-placeholder-val="{{ false }}">
+    <div role="alert" style="padding: 24px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; line-height: 20px">
+      <span style="font-weight: 600">Could not load files</span>
+      <span style="color: var(--fg-muted)">The folder is not available. Open a terminal in it and try again.</span>
+      <button type="button" style="margin-top: 10px; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">Try again</button>
+    </div>
     </sc-if>
 
-    <sc-if value="{{filesTabOn}}" hint-placeholder-val="{{ true }}">
+    <sc-if value="{{treeOn}}" hint-placeholder-val="{{ true }}">
     <div role="tree" aria-label="{{root.name}} files" style="flex: 1; min-height: 0; overflow: hidden; padding: 2px 0 0 4px; display: flex; flex-direction: column; gap: 1px">
       <sc-for list="{{rows}}" as="r" hint-placeholder-count="14">
         <div role="treeitem" aria-level="{{r.level}}" aria-selected="{{r.selected}}" style="{{r.style}}">
@@ -85,7 +85,7 @@ body{margin:0}
           </sc-if>
           <span style="{{r.nameStyle}}">{{r.pre}}<span style="{{r.hitStyle}}">{{r.hit}}</span>{{r.post}}</span>
           <sc-if value="{{r.live}}" hint-placeholder-val="{{ false }}">
-            <span role="img" aria-label="An agent is writing this file" style="flex: none; width: 6px; height: 6px; margin-right: 3px; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" role="img" aria-label="An agent is writing this file" class="spin" style="flex: none; color: var(--fg-subtle)"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
           </sc-if>
           <sc-if value="{{r.hasMark}}" hint-placeholder-val="{{ false }}">
             <span aria-label="{{r.markLabel}}" style="{{r.markStyle}}">{{r.mark}}</span>
@@ -95,25 +95,40 @@ body{margin:0}
     </div>
     </sc-if>
 
-    <!-- Changes: uncommitted changes relative to HEAD as one flat list (the list of the Changes view, decision 0038): name over its folder, line counts flush right. Selecting a row opens its diff in the peek. -->
+    <!-- Changes: what differs from the last commit, as one flat list (the list of the Changes view, decision 0038): name over its folder, line counts flush right. Selecting a row opens its diff in the peek. -->
     <sc-if value="{{changedOn}}" hint-placeholder-val="{{ false }}">
-    <div style="flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; color: var(--fg-subtle)">
-      <span style="flex: 1; min-width: 0">5 files · relative to HEAD</span>
-      <span style="font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--fg-diff-added)">+46</span>
-      <span style="font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--fg-diff-removed)">−12</span>
+    <sc-if value="{{clean}}" hint-placeholder-val="{{ false }}">
+    <div style="padding: 24px 12px; display: flex; flex-direction: column; gap: 2px; line-height: 20px">
+      <span style="font-weight: 600">Nothing has changed</span>
+      <span style="color: var(--fg-muted)">What you or an agent changes in sigo is listed here until it is committed.</span>
     </div>
+    </sc-if>
+    <sc-if value="{{hasChanges}}" hint-placeholder-val="{{ true }}">
+    <div style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">
+      <span style="flex: 1; min-width: 0">5 files since the last commit</span>
+      <span style="color: var(--fg-diff-added)">+46</span>
+      <span style="color: var(--fg-diff-removed)">−12</span>
+    </div>
+    </sc-if>
     <ul aria-label="Changed files" style="flex: 1; min-height: 0; margin: 0; padding: 2px 0 0 4px; list-style: none; overflow: hidden; display: flex; flex-direction: column; gap: 1px">
       <sc-for list="{{changeRows}}" as="c" hint-placeholder-count="5">
         <li aria-selected="{{c.selected}}" style="{{c.style}}">
           <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="display: flex; align-items: center; gap: 6px; min-width: 0"><span style="{{c.nameStyle}}">{{c.name}}</span><sc-if value="{{c.live}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="An agent is writing this file" style="flex: none; width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-active)"></span></sc-if></span>
+            <span style="display: flex; align-items: center; gap: 6px; min-width: 0"><span style="{{c.nameStyle}}">{{c.name}}</span><sc-if value="{{c.live}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" role="img" aria-label="An agent is writing this file" class="spin" style="flex: none; color: var(--fg-subtle)"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if></span>
             <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.dir}}</span>
           </span>
-          <span style="flex: none; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-diff-added)">{{c.added}}</span>
-          <span style="flex: none; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-diff-removed)">{{c.removed}}</span>
+          <span style="flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-diff-added)">{{c.added}}</span>
+          <span style="flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-diff-removed)">{{c.removed}}</span>
         </li>
       </sc-for>
     </ul>
+    </sc-if>
+    <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
+      <!-- Rule M7: a message that belongs to the rail is a quiet block at its bottom. It goes away by itself -->
+      <div role="status" style="flex: none; padding: 12px 8px 8px 12px; display: flex; flex-direction: column; gap: 2px">
+        <span style="line-height: 20px; font-weight: 600">{{notice.title}}</span>
+        <span style="line-height: 20px; color: var(--fg-muted)">{{notice.detail}}</span>
+      </div>
     </sc-if>
   </aside>
   </sc-if>
@@ -128,17 +143,17 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same actions as the peek's More menu, most frequent first. Open in editor and Reveal in Finder appear only for this computer. -->
-    <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 296px; width: 236px; box-sizing: border-box; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg)">
+    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same actions as the peek's More menu, most frequent first. Copy path with Option copies it relative to the folder. Open in editor and Show in Finder are there only for this computer. -->
+    <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 296px; width: 232px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
       <sc-for list="{{menu}}" as="m" hint-placeholder-count="8">
         <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="menuitem" style="{{m.style}}">
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
-            <span style="flex: none; font-size: 11px; color: var(--fg-subtle)">{{m.note}}</span>
+            <span style="flex: none; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
           </button>
         </sc-if>
         <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: .5px; margin: 4px 5px; background: var(--line-hair)"></div>
+          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         </sc-if>
       </sc-for>
     </div>
@@ -146,25 +161,31 @@ body{margin:0}
 
   <sc-if value="{{hasGhost}}" hint-placeholder-val="{{ false }}">
     <!-- Drag ghost: the file leaves the tree and the target pane shows the insert frame of decision 0045 -->
-    <div aria-hidden="true" style="position: absolute; left: 842px; top: 194px; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12.5px; color: var(--fg)">
+    <div aria-hidden="true" style="position: absolute; left: 1010px; top: 318px; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 8px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12.5px; color: var(--fg)">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
       pane-frame.tsx
     </div>
   </sc-if>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","filter","loading","drag","menu","offline"],"default":"ready"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","clean","filter","loading","drag","menu","offline","error"],"default":"ready"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Files rail (decision 0081). files: ready = tree with Git marks / changed = changed files only / filter = filter field open /
-    // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = last known tree, cannot open files.
+    // Files rail (decision 0081). files: ready = tree with Git marks / changed = what differs from the last commit / clean = nothing differs / filter = filter field open /
+    // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = the kept folder of another computer that cannot be reached: the last known tree, files do not open /
+    // error = the computer answered but the folder could not be read.
     // Data props for boards that reuse this one: rail (false hides the rail), selected (file name), focus, panes, grid, paneProps (passed to DeskShell).
-    const state = this.props.files ?? 'ready';
+    const state = this.props.files ?? 'ready', clean = state === 'clean';
     const isWindows = (this.props.titlebar ?? 'mac') === 'windows';
     const theme = this.props.theme ?? 'dark';
     const railOpen = this.props.rail !== false;
+    // narrow: a 720px window (rule M15). The rail lies over the pane, below its title row, so the button that opened it still closes it
+    const width = this.props.width ?? 'wide', narrow = width === 'narrow';
     const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workbench-layout.tsx');
-    const offline = state === 'offline';
+    const offline = state === 'offline', failed = state === 'error';
+    // The mark of a file being written follows the agent: an agent that waits for an answer writes nothing
+    const writing = [this.props.paneProps?.claude, ...(this.props.panes ?? [])].some((p) => p && p.status === 'active');
 
     // [depth, name, kind, flags]; flags: open, mark (M modified / A added / D deleted), live (an agent is writing), dim (ignored by Git), dot (folder contains changes)
     const full = [
@@ -174,7 +195,7 @@ class Component extends DCLogic {
       [1, 'web/src', 'dir', { open: true, dot: true }],
       [2, 'features/workbench', 'dir', { open: true, dot: true }],
       [3, 'pane-drop.ts', 'file', { mark: 'A' }],
-      [3, 'workbench-layout.tsx', 'file', { mark: 'M', live: !offline }],
+      [3, 'workbench-layout.tsx', 'file', { mark: 'M', live: writing }],
       [2, 'ui', 'dir', { open: true, dot: true }],
       [3, 'pane-frame.tsx', 'file', { mark: 'M' }],
       [3, 'pane-legacy.tsx', 'file', { mark: 'D' }],
@@ -196,7 +217,7 @@ class Component extends DCLogic {
       [0, 'apps/web/src', 'dir', { open: true }],
       [1, 'features/workbench', 'dir', { open: true }],
       [2, 'pane-drop.ts', 'file', { mark: 'A' }],
-      [2, 'workbench-layout.tsx', 'file', { mark: 'M', live: true }],
+      [2, 'workbench-layout.tsx', 'file', { mark: 'M', live: writing }],
       [1, 'ui', 'dir', { open: true }],
       [2, 'pane-frame.tsx', 'file', { mark: 'M' }],
       [2, 'pane-legacy.tsx', 'file', { mark: 'D' }],
@@ -215,7 +236,11 @@ class Component extends DCLogic {
       [0, 'packages/terminal-vt/src', 'dir', { open: true }],
       [1, 'pane-viewport.ts', 'file', {}]
     ];
-    const defs = state === 'changed' ? changed : state === 'filter' ? filtered : full;
+    const remote = [
+      [0, 'migrations', 'dir', {}], [0, 'src', 'dir', { open: true }], [1, 'metrics', 'dir', { open: true }], [2, 'collect.rs', 'file', { mark: 'M' }], [2, 'export.rs', 'file', { mark: 'A' }],
+      [1, 'routes', 'dir', {}], [1, 'main.rs', 'file', {}], [0, 'tests', 'dir', {}], [0, 'Cargo.lock', 'file', {}], [0, 'Cargo.toml', 'file', { mark: 'M' }], [0, 'README.md', 'file', {}]
+    ];
+    const defs = failed ? [] : offline ? remote : state === 'changed' ? changed : state === 'filter' ? filtered : full;
 
     const markLabels = { M: 'Modified', A: 'Added', D: 'Deleted' };
     const rows = defs.map(([depth, name, kind, f]) => {
@@ -249,30 +274,32 @@ class Component extends DCLogic {
     const drag = state === 'drag';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      railOpen,
+      railOpen, width, veil: narrow && railOpen,
+      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; display: flex; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
+      railStyle: 'position: absolute; box-sizing: border-box; width: 264px; display: flex; flex-direction: column; padding: 0 8px 8px 4px; border-radius: var(--radius-card); overflow: hidden; ' + (narrow ? 'top: 52px; right: 16px; bottom: 16px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 8px; right: 8px; bottom: 8px; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);'),
       focus: this.props.focus ?? 'claude',
       panes: this.props.panes ?? null, grid: this.props.grid ?? null,
-      paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx · will not press Enter automatically' } } } : null),
-      root: { name: 'sigo-13', detail: 'feat/sigo-13' },
+      paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx. Nothing is sent until you press Return.' } } } : null),
+      root: failed ? { name: 'Files', detail: '' } : offline ? { name: 'service-api', detail: 'vps-tokyo' } : { name: 'sigo', detail: 'feat/sigo-13' }, kept: String(offline), offlineMachine: offline ? 'vps-tokyo' : null,
       rows,
       filterOn: state === 'filter', filterQuery, filterCount: '4 files',
-      changedOn: state === 'changed',
-      hasNotice: offline, notice: { title: 'Computer offline', detail: 'Showing files from 4 min ago. Files open again when the computer is back.' },
+      changedOn: state === 'changed' || clean,
+      hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.' },
       hasGhost: drag,
       hasMenu: state === 'menu',
-      menu: [['Peek', 'Space', true], ['Open as pane', '↵'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '⌥⌘C'], ['Copy relative path', ''], null, ['Open in editor', ''], ['Reveal in Finder', '']].map((m) => m
-        ? { isItem: true, isSep: false, label: m[0], note: m[1], style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[2] ? 'var(--fill-selected)' : 'transparent') + ';' }
-        : { isItem: false, isSep: true, label: '', note: '', style: '' }),
+      menu: [['Preview', 'Space', true], ['Open as pane', '\u23ce'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '\u2325\u2318C'], null, ['Open in editor', ''], ['Show in Finder', '']].map((m) => m
+        ? { isItem: true, isSep: false, label: m[0], note: m[1], noteColor: m[2] ? 'var(--fg-muted)' : 'var(--fg-subtle)', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[2] ? 'var(--fill-strong)' : 'transparent') + ';' }
+        : { isItem: false, isSep: true, label: '', note: '', noteColor: '', style: '' }),
       filterBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (state === 'filter' ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);'),
-      filesTabOn: state !== 'changed',
-      tabFiles: tab(state !== 'changed'), tabChanges: tab(state === 'changed'),
-      tabLabel: '',
-      changeRows: [
-        ['workbench-layout.tsx', 'apps/web/src/features/workbench', 'M', '+18', '−4', true],
-        ['pane-drop.ts', 'apps/web/src/features/workbench', 'A', '+11', '−0'],
+      filesTabOn: state !== 'changed' && !clean, treeOn: state !== 'changed' && !clean && !failed, failed,
+      tabFiles: tab(state !== 'changed' && !clean), tabChanges: tab(state === 'changed' || clean),
+      clean, hasChanges: !clean, changeCount: clean || failed ? '' : '5',
+      changeRows: clean ? [] : [
+        ['workbench-layout.tsx', 'apps/web/src/features/workbench', 'M', '+18', '−4', writing],
+        ['pane-drop.ts', 'apps/web/src/features/workbench', 'A', '+11', ''],
         ['pane-frame.tsx', 'apps/web/src/ui', 'M', '+12', '−3'],
-        ['pane-legacy.tsx', 'apps/web/src/ui', 'D', '+0', '−5'],
-        ['package.json', '', 'M', '+5', '−0']
+        ['pane-legacy.tsx', 'apps/web/src/ui', 'D', '', '−5'],
+        ['package.json', '', 'M', '+5', '']
       ].map(([name, dir, mark, added, removed, live]) => {
         const on = name === selected;
         return {
@@ -283,7 +310,7 @@ class Component extends DCLogic {
       }),
       isWindows, filesToggle: railOpen ? 'open' : true, headerEnd: isWindows ? 100 : 0,
       winBtn: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
-      pinBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);'
+      pinBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (offline ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);')
     };
   }
 }

@@ -14,31 +14,34 @@ Native macOS `Files` right sidebar ([DeskFiles.dc.html](../../../../docs/design/
 - Header `role="tablist"` (`Files` | `Changes` with changed-file count badge).
 - Root bar showing `rootName`, `rootDetail` (branch / computer), inline filter toggle (`/`), and `Keep this folder` pin toggle.
 - Virtualized `List` for lazy-loaded `FilesService/ListDir` tree rows and flat `Changes` list (`+N` / `-M` counts, live agent dot via `StatusBadgeDot`, Git marks `A`/`M`/`D`).
+- Error notice (`role="alert"`) with the failure, the next step, and `Try again`, which opens the same folder again.
 - Row context menu uses native macOS `NSMenu` (`popupMenu`).
 
 ## Variants
 
-- `files`: `ready` / `changed` / `filter` / `loading` / `drag` / `menu` / `offline`
+- `files`: `ready` / `changed` / `filter` / `loading` / `drag` / `menu` / `offline` / `error`
 - `titlebar`: `mac` (Windows out of scope for SIGO-1101)
 - `mode`: `inline` (>= 1080px with >= 480px stage) / `overlay` (narrow window with scrim + `Escape` close)
 
 ## States
 
-- `files`: ready / changed / filter / loading / drag / menu / offline
+- `files`: ready / changed / clean / filter / loading / drag / menu / offline / error
 - `titlebar`: mac / windows
+- `width`: wide / narrow (narrow = a 720px window: the rail lies over the pane, below its title row)
 
 ## Props mapping
 
-| Board       | Code                                                                 | Notes                                                                   |
-| ----------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline` |
-| `titlebar`  | macOS fused 44px `DeskTitleBar`                                      | `mac` implemented; `windows` out of scope for SIGO-1101                 |
-| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                 | Controls inline vs. narrow overlay rail visibility                      |
-| `selected`  | `FilesRailSliceVm.selectedPath`                                      | Highlights selected tree or change row                                  |
-| `focus`     | `PaneChromeSliceVm.focused`                                          | Underlying workbench focus managed by `SplitTree`                       |
-| `panes`     | `LayoutShellSnapshot.stagePanes`                                     | Underlying flat pane stage (never unmounts when rail toggles)           |
-| `grid`      | `LayoutShellSnapshot.stageDividers`                                  | Rust-solved flat pane stage geometry                                    |
-| `paneProps` | `PaneChromeProps`                                                    | Passed through `SplitTree`                                              |
+| Board       | Code                                                                          | Notes                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`, `error`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline`, `error`                      |
+| `titlebar`  | macOS fused 44px `DeskTitleBar`                                               | `mac` implemented; `windows` out of scope for SIGO-1101                                               |
+| `width`     | `resolveNarrowWindowLayout`                                                   | Overlay below `1080px`; the board starts it below the title row and veils the pane instead of a scrim |
+| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                          | Controls inline vs. narrow overlay rail visibility                                                    |
+| `selected`  | `FilesRailSliceVm.selectedPath`                                               | Highlights selected tree or change row                                                                |
+| `focus`     | `PaneChromeSliceVm.focused`                                                   | Underlying workbench focus managed by `SplitTree`                                                     |
+| `panes`     | `LayoutShellSnapshot.stagePanes`                                              | Underlying flat pane stage (never unmounts when rail toggles)                                         |
+| `grid`      | `LayoutShellSnapshot.stageDividers`                                           | Rust-solved flat pane stage geometry                                                                  |
+| `paneProps` | `PaneChromeProps`                                                             | Passed through `SplitTree`                                                                            |
 
 ## Tokens
 

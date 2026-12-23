@@ -15,8 +15,8 @@ filter = "(package(sigo-daemon) & test(/^terminal_data_plane::/)) | (package(sig
 test-group = "process-heavy"
 
 [[profile.default.overrides]]
-# Tests that assert a 1 ms p99 run without other tests competing for the CPU.
-filter = "test(/_latency_within_one_ms_p99$/)"
+# Tests that assert a p99 latency run without other tests competing for the CPU.
+filter = "test(/_latency_within_one_ms_p99$/) | test(=query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writes)"
 threads-required = "num-test-threads"
 
 [profile.ci]

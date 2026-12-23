@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import type { CardReplyOutcome } from "./card-reply.ts";
+
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
@@ -392,7 +394,7 @@ describe("MobileQueueScreen (IOSQueue)", () => {
   });
 
   it("renders agy permission command and all numbered options in Mobile Queue and sends chosen key (SIGO-1036)", async () => {
-    const onTerminalKey = vi.fn(async () => undefined);
+    const onTerminalKey = vi.fn(async (): Promise<CardReplyOutcome> => ({ kind: "sent" }));
     const agyEntry = {
       reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
       createdAt: 1000,
@@ -470,6 +472,135 @@ describe("MobileQueueScreen (IOSQueue)", () => {
       await byTestId(root, "request-card-option-2").props.onPress();
     });
     expect(onTerminalKey).toHaveBeenCalledWith(agyEntry, "2");
+    expect(byTestId(root, "queue-done-panel")).toBeDefined();
     act(() => root.unmount());
+  });
+
+  const waiting = (terminalId: string, answerable = true) => {
+    const reference = { environmentId: "env-1", coreId: "core-1", terminalId };
+    return {
+      reference,
+      createdAt: 1000,
+      group: "attention" as const,
+      state: "needs_you" as const,
+      title: terminalId,
+      agent: "codex",
+      kind: "permission",
+      message: "Run this command?",
+      progress: null,
+      since: 1500,
+      turn: 2,
+      parent: null,
+      cwd: "/work/sigo",
+      request: answerable ? { reference, createdAt: 1000, turn: 2, blockedAt: 1500 } : null,
+      mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+      ...(answerable && {
+        permission: {
+          question: "Run this command?",
+          options: [{ key: "1", text: "Yes" }],
+          escape: "Cancel",
+        },
+      }),
+    };
+  };
+  const renderQueue = (overrides: Partial<Parameters<typeof MobileQueueScreen>[0]>) => {
+    const root = createRoot({ textComponentTypes: ["Text", "Callout"] });
+    act(() =>
+      root.render(
+        <MobileQueueScreen
+          visible
+          service={new URL("https://relay.example")}
+          botTasks={[]}
+          terminalEntries={[]}
+          now={2000}
+          onClose={vi.fn()}
+          onAnswerBotCard={vi.fn(async () => ({ ok: true }))}
+          onOpenTerminal={vi.fn()}
+          {...overrides}
+        />,
+      ),
+    );
+    return root;
+  };
+
+  it("keeps a terminal request in the queue and says why when its key was not delivered", async () => {
+    const outcomes: CardReplyOutcome[] = [
+      { kind: "failed" },
+      { kind: "unconfirmed" },
+      { kind: "refused" },
+      { kind: "forbidden" },
+      { kind: "stale", stale: { status: "handled" } as never },
+    ];
+    const copies = [
+      "Could not reach this computer. Nothing was sent.",
+      "Could not confirm delivery. Open the terminal to check before retrying.",
+      "Not sent: access revoked. Return to Spaces and reopen this computer.",
+      "This device can view this terminal but not type into it.",
+      "Reply was not sent.",
+    ];
+    const onTerminalKey = vi.fn(async () => outcomes.shift() ?? { kind: "failed" as const });
+    const root = renderQueue({ terminalEntries: [waiting("t-1")], onTerminalKey });
+    for (const copy of copies) {
+      await act(async () => byTestId(root, "request-card-option-esc").props.onPress());
+      expect(String(byTestId(root, "queue-notice").props.children)).toContain(copy);
+      expect(byTestId(root, "queue-terminal-item-t-1")).toBeDefined();
+    }
+    // Esc goes out as the key, never as the text "esc".
+    expect(onTerminalKey).toHaveBeenCalledWith(expect.anything(), "esc");
+    act(() => root.unmount());
+  });
+
+  it("offers only the terminal for an entry that has no request to answer", () => {
+    const root = renderQueue({
+      terminalEntries: [waiting("t-error", false)],
+      onTerminalKey: vi.fn(),
+    });
+    expect(root.container.queryAll((n) => n.props.testID === "request-card-key-1")).toHaveLength(0);
+    act(() => root.unmount());
+  });
+
+  it("moves on after a Bot reply, and stays with the reason when it was not sent", async () => {
+    const onReplyBotCard = vi.fn(async (): Promise<void> => {
+      throw new Error("Offline");
+    });
+    const root = renderQueue({ botTasks: [guardrailEntry], onReplyBotCard });
+    const reply = async () => {
+      act(() => byTestId(root, "bot-decision-card-card-g-reply").props.onPress());
+      act(() =>
+        byTestId(root, "bot-decision-card-card-g-compose-input").props.onChangeText("Wait"),
+      );
+      await act(async () =>
+        byTestId(root, "bot-decision-card-card-g-compose-submit").props.onPress(),
+      );
+    };
+    await reply();
+    expect(byTestId(root, "queue-notice").props.children).toBe(
+      "Could not confirm that your reply was sent. Check the chat before sending it again.",
+    );
+    expect(byTestId(root, "queue-bot-item-task-g")).toBeDefined();
+
+    onReplyBotCard.mockResolvedValueOnce(undefined);
+    await act(async () =>
+      byTestId(root, "bot-decision-card-card-g-compose-submit").props.onPress(),
+    );
+    expect(byTestId(root, "queue-done-panel")).toBeDefined();
+    act(() => root.unmount());
+  });
+
+  it("explains Skip only while there is another item, and promises no swipe", () => {
+    const text = (root: ReturnType<typeof renderQueue>) =>
+      root.container
+        .queryAll((node) => node.type === "Text")
+        .map((node) => String(node.props.children))
+        .join(" ");
+    const two = renderQueue({ terminalEntries: [waiting("t-1"), waiting("t-2")] });
+    expect(text(two)).toContain(
+      "Advances to the next after reply · Skip leaves this one for later",
+    );
+    expect(text(two)).not.toContain("swipe");
+    act(() => two.unmount());
+    const one = renderQueue({ terminalEntries: [waiting("t-1")] });
+    expect(text(one)).not.toContain("Skip leaves");
+    act(() => one.unmount());
   });
 });

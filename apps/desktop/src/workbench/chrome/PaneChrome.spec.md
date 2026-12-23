@@ -30,7 +30,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight (Decision 0179; tight below 260px, where only the keys fit)
+- `resize`: none / on / tight (Decision 0180; tight below 260px, where only the keys fit)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -58,6 +58,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `diffStat`      | Out of scope (SIGO-1101)                                                   | Inline diff summary belongs to `view=changes`                                                                                              |
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                                                                   |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                                                                   |
+| `rowFocus`      | Out of scope (SIGO-1101)                                                   | Focus ring in the list of changed files                                                                                                    |
 | `menu`          | `buildPaneMenuItems` + `popupMenu`                                         | Native macOS `NSMenu` via `...` button or header right-click (Decision 0156)                                                               |
 | `more`          | `buildPaneMenuItems` -> `More` submenu                                     | Chat view, Resize pane, Font size in one level. Native `NSMenu`: headings are disabled rows, a reason follows its label                    |
 | `resize`        | `LayoutShellSnapshot.paneResize` via `usePaneResize`                       | `Resizing`, `Cancel esc` and `Save ↵` in the title row. `sigo-native` (`appkit/resize_keys.rs`) reads the keys, so none reach the terminal |

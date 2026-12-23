@@ -48,11 +48,15 @@ export function useTerminalClipboard(ctx: {
       !visible ||
       readingText ||
       status !== "observing" ||
-      !connection?.control ||
+      !connection ||
       connection.signal.aborted ||
       AppState.currentState !== "active"
     )
       return;
+    if (!connection.control) {
+      ctx.setPasteNotice("Still connecting to the terminal. Try pasting again in a moment.");
+      return;
+    }
     clipboard.current?.cancel();
     ctx.setPasteNotice("");
     const revision = draftRevision.current;

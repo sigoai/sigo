@@ -30,6 +30,9 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 - `platform`: desktop / web
 - `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
+- `width`: wide / medium / narrow (the window of the board: 1440px, 1000px, 720px)
+- `sidebarOver`: true / false (the folded sidebar, shown over the page)
+- `keys`: none / sidebar / list (the row the next key acts on: a 2px `line-focus` ring)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
@@ -47,8 +50,12 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 | `platform`         | Native macOS NSH target               | Always `desktop` in `apps/desktop`                             |
 | `fullScreen`       | Hosted by `DeskShell`                 | Managed by `DeskTitleBar` (`SIGO-1104`)                        |
 | `sidebarCollapsed` | Hosted by `DeskShell`                 | Managed by `DeskSidebarDrawer` (`SIGO-1104`)                   |
+| `width`            | Hosted by `DeskShell`                 | Window width                                                   |
+| `sidebarOver`      | Hosted by `DeskShell`                 | The same rows, over the page                                   |
+| `keys`             | Hosted by `DeskShell`                 | Focus ring of a row                                            |
 | `workspaces`       | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                     |
 | `workspacesActive` | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                     |
+| `current`          | Hosted by the computer tree           | Row of the open agent; not a Bot row                           |
 | `explainerEntry`   | Hosted by `SidebarExplainersEntry`    | Rendered in `sidebar.explainers` (`SIGO-1106`)                 |
 | `computerNotice`   | Hosted by `SidebarFooter`             | Rendered on Settings button (`SIGO-1106`)                      |
 | `focus`            | Hosted by `SplitTree` / `PaneChrome`  | Owned by `SIGO-1118`                                           |
@@ -66,7 +73,7 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 | `workEmpty`        | Hosted by `DeskStateEmptyWorkView`    | Owned by `SIGO-1104`                                           |
 | `workNotice`       | Hosted by `DeskStateCoreLostView`     | Owned by `SIGO-1104`                                           |
 | `grid`             | Board-only helper                     | Overview grid helper on board only                             |
-| `dividers`         | Not part of this section              | Owned by the pane stage (Decision 0179)                        |
+| `dividers`         | Not part of this section              | Owned by the pane stage (Decision 0180)                        |
 | `diffStats`        | Hosted by `PaneChrome`                | Owned by `SIGO-1118`                                           |
 | `inbox`            | Hosted by `sidebar.inbox`             | Owned by `SIGO-1105`                                           |
 | `paneProps`        | Board-only helper                     | Demo helper on board only                                      |

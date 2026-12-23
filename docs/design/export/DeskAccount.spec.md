@@ -3,7 +3,7 @@
 # Desktop · Account (DeskAccount)
 
 - Source: [DeskAccount.dc.html](../DeskAccount.dc.html)
-- Source hash: `sha256:c2ea0c0a11f191fa`
+- Source hash: `sha256:cbf25bd65beb8f12`
 - Page title: Desktop · Account
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -79,7 +79,7 @@ State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -110,17 +110,19 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{signedIn}}`
       - “Z”
       - “zio-314”
-      - “{{provider}}”
+      - “zio@example.com{{provider}}”
       - button type=“button” “Sign out”
       - if `{{newDevice}}`
         - div role=“status”
-          - “Pixel 8 just connected. Was that you?”
-          - button type=“button” “Yes”
-          - button type=“button” “No, revoke”
+          - “iPhone just connected. Was that you?”
+          - “It can open this computer now.”
+          - button type=“button” “It was me”
+          - button type=“button” “Disconnect it”
       - if `{{linkProblem}}`
         - div role=“alert”
           - “{{linkProblem}}”
           - “{{linkFix}}”
+          - button type=“button” “{{linkAction}}”
       - a → DeskPlanUsage
         - “Plan”
         - “Pro”
@@ -141,14 +143,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{canSignIn}}`
           - button type=“button” “{{signInLabel}}”
         - if `{{signingIn}}`
-          - button type=“button” “Open the browser again”
+          - button type=“button” “Open browser again”
           - button type=“button” “Cancel”
         - if `{{offerServer}}`
           - button type=“button” “Use your own server”
       - if `{{ownServer}}`
         - label “Server address”
         - input type=“url”
-        - p “Starts with https:// and has no path”
+        - p “Starts with https:// and ends after the name.”
         - button type=“button” “Continue”
         - button type=“button” “Use the official server”
 
@@ -166,37 +168,41 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete account…”
 - “Z”
 - “zio-314”
+- “zio@example.com{{provider}}”
 - “Sign out”
-- “Pixel 8 just connected. Was that you?”
-- “Yes”
-- “No, revoke”
+- “iPhone just connected. Was that you?”
+- “It can open this computer now.”
+- “It was me”
+- “Disconnect it”
 - “Plan”
 - “Pro”
 - “Devices”
 - “6”
 - “Personal access tokens”
 - “4”
-- “Open the browser again”
+- “Open browser again”
 - “Cancel”
 - “Use your own server”
 - “Server address”
-- “Starts with https:// and has no path”
+- “Starts with https:// and ends after the name.”
 - “Continue”
 - “Use the official server”
 
 ### Script (default data and state-switched copy)
 
 - “Not signed in”
-- “Sign in to use Bots and reach your computers from anywhere”
-- “This computer is already linked to zio-314”
+- “Sign in to use Bots, and to reach your computers from anywhere.”
+- “This computer already belongs to zio-314.”
 - “Finish in your browser”
-- “Come back here when you're done”
-- “The browser didn't come back to Sigo”
-- “This computer belongs to ada-lab”
-- “Sign in as ada-lab, or remove it from that account first”
-- “Your account has an old record of this computer”
-- “Remove it in Devices, and this computer links again”
-- “GitHub · sigo.example.com”
-- “GitHub”
+- “This page goes on by itself.”
+- “Sign-in didn't finish”
+- “The browser never finished signing you in.”
+- “This computer belongs to mei”
+- “Sign in as mei, or remove it from that account first.”
+- “Switch account”
+- “Your other devices can't reach this computer”
+- “Your account still has its old entry. Remove that in Devices, and the new one takes its place.”
+- “Open Devices”
+- “· sigo.example.com”
 - “Try again”
 - “Sign in”

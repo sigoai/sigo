@@ -1,4 +1,4 @@
-//! Keyboard Resize mode (decision 0179): the arrow keys move the closest divider of each axis around
+//! Keyboard Resize mode (decision 0180): the arrow keys move the closest divider of each axis around
 //! one pane, as a preview, until the sizes are saved or put back.
 
 use alloc::borrow::ToOwned;

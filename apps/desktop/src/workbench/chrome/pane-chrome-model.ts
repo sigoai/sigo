@@ -199,7 +199,7 @@ function chatViewItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[] {
 }
 
 /**
- * The `More` submenu (Decision 0179): Chat view, Resize pane and Font size, all one level deep. The
+ * The `More` submenu (Decision 0180): Chat view, Resize pane and Font size, all one level deep. The
  * headings are disabled rows and a reason follows its label, because an `NSMenu` item has neither
  * a heading style nor a note on the right.
  */

@@ -3,8 +3,8 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:8c0161056bf6938b`
-- Page title: Sigo Workbench · File peek
+- Source hash: `sha256:92b62b6dd3433b9d`
+- Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane | "file" |
+| `peek` | enum | file / diff / markdown / selection / loading / gone / failed / image / binary / oversized / fromTerminal / pane / error / paneError | "file" |
 | `wide` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -28,6 +28,9 @@ Manifest records (`docs/design/manifest.json`):
 | peek=selection | desktop | partial | 0 |
 | peek=pane | desktop | partial | 0 |
 | peek=fromTerminal | desktop | partial | 0 |
+| peek=failed | desktop | not-started | 0 |
+| peek=error | desktop | partial | 0 |
+| peek=paneError | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/FilePeek/`, 2×, not committed):
 
@@ -55,6 +58,12 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 | peek=pane | light | `FilePeek/peek-pane.light.png` |
 | peek=fromTerminal | dark | `FilePeek/peek-fromTerminal.dark.png` |
 | peek=fromTerminal | light | `FilePeek/peek-fromTerminal.light.png` |
+| peek=failed | dark | `FilePeek/peek-failed.dark.png` |
+| peek=failed | light | `FilePeek/peek-failed.light.png` |
+| peek=error | dark | `FilePeek/peek-error.dark.png` |
+| peek=error | light | `FilePeek/peek-error.light.png` |
+| peek=paneError | dark | `FilePeek/peek-paneError.dark.png` |
+| peek=paneError | light | `FilePeek/peek-paneError.light.png` |
 
 ## Shared components
 
@@ -62,7 +71,7 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-active-dim`, `--surface-float`, `--surface-modal`, `--surface-pane`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-pane`
 
 ## Structure
 
@@ -77,22 +86,24 @@ Only semantic elements, control flow (if / each) and component references are ke
       - h2 “{{file.name}}”
       - “{{file.dir}}”
       - if `{{hasSeg}}`
-        - div role=“tablist” aria-label=“File view”
+        - div role=“tablist” aria-label=“View”
           - each `{{seg}}` as `s`
             - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
       - if `{{canPin}}`
         - button type=“button” title=“Open as pane ↵”
           - “Open as pane”
-          - kbd “↵”
-      - button aria-label=“More actions” type=“button” title=“Copy path, Open in editor, Reveal in Finder”
+          - kbd “⏎”
+      - button aria-label=“More” type=“button” title=“More”
         - svg
-      - button aria-label=“Close peek” type=“button” title=“Close Esc”
+      - button aria-label=“Close” type=“button” title=“Close Esc”
         - svg
     - if `{{hasStrip}}`
-      - p role=“status”
+      - div role=“status”
         - if `{{strip.live}}`
+          - svg
         - “{{strip.text}}”
-        - “{{strip.right}}”
+        - if `{{strip.action}}`
+          - button type=“button” “{{strip.action}}”
     - if `{{hasCode}}`
       - div role=“region” aria-label=“File content”
         - each `{{lines}}` as `l`
@@ -101,119 +112,108 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{l.text}}”
     - if `{{isMarkdown}}`
       - article
-        - h1 “Glossary”
-        - p “Canonical product and architecture vocabulary. Use these terms in code, documentation and user-facing copy.”
-        - h2 “Environment”
+        - h1 “Sigo”
+        - p “An AI workbench for coding agents. Run them on your own computers, answer when they ask, and look at the result from the desktop or the phone.”
+        - h2 “Start”
         - p
-          - “A place where terminals run. Use”
-          - code “Environment”
-          - “in architecture, domain and API concepts. The user-facing name is”
-          - “Computer”
-          - “.”
+          - “Run”
+          - code “pnpm install”
+          - “once, then:”
         - ul
-          - li “My computers”
-          - li “This computer”
-          - li “Computer offline”
-        - h2 “Machine target”
+          - li
+            - code “pnpm dev:web”
+            - “for the web app”
+          - li
+            - code “pnpm dev:desktop”
+            - “for the desktop app”
+          - li
+            - code “pnpm check”
+            - “before you open a pull request”
+        - h2 “Words”
         - p
-          - “A target reached through”
-          - code “hc machine”
-          - “. The user-facing name is”
-          - “Remote machine”
-          - “.”
-        - h2 “Agent states”
-        - p
-          - “Needs you, In progress, Done, Idle and Error. A device that watches without typing is”
-          - “Observing”
-          - “.”
+          - “The”
+          - “glossary”
+          - “says what a Space, a Bot and a Workspace are. Use its words in the app and in the docs.”
     - if `{{isImage}}`
       - svg role=“img” aria-label=“Preview of default.dark.png”
-    - if `{{isBinary}}`
+    - if `{{stop}}`
       - div role=“status”
-        - “Binary file, no preview”
-        - “core-history.sqlite · 2.4 MB”
-        - button type=“button” “Reveal in Finder”
-        - button type=“button” “Copy path”
+        - “{{stop.title}}”
+        - “{{stop.text}}”
+        - button type=“button” “{{stop.action}}”
     - if `{{isLoading}}`
       - div role=“status” aria-label=“Reading file from the computer”
         - each `{{bars}}` as `b`
     - if `{{hasSend}}`
       - div role=“toolbar” aria-label=“Selection actions”
-        - button type=“button” title=“Inserts workbench-layout.tsx:18-23. Does not press Enter.”
-          - “Send to SIGO-13 wrap-up”
-          - kbd “⌘↵”
+        - button type=“button” title=“Puts workbench-layout.tsx:18-23 into its message. You send it.”
+          - “Add to SIGO-13 wrap-up”
+          - kbd “⌘⏎”
         - button type=“button” “Copy”
-    - footer
-      - each `{{hints}}` as `h`
-        - kbd “{{h.key}}”
-        - “{{h.label}}”
-      - “{{file.info}}”
 - if `{{hasFilePane}}`
   - section aria-label=“workbench-layout.tsx file pane”
     - header
       - svg
       - h2 “workbench-layout.tsx”
-      - “sigo-13 · feat/sigo-13”
-      - span aria-label=“18 lines added, 4 removed”
-        - “+18”
-        - “−4”
-      - div role=“tablist” aria-label=“File view”
-        - each `{{seg}}` as `s`
-          - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
+      - if `{{hasSeg}}`
+        - span aria-label=“18 lines added, 4 removed”
+          - “+18”
+          - “−4”
+        - div role=“tablist” aria-label=“View”
+          - each `{{seg}}` as `s`
+            - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
       - button aria-label=“Pane actions” type=“button”
         - svg
-    - div role=“region” aria-label=“File content”
-      - each `{{lines}}` as `l`
-        - “{{l.num}}”
-        - “{{l.sign}}”
-        - “{{l.text}}”
+    - if `{{stop}}`
+      - div role=“status”
+        - “{{stop.title}}”
+        - “{{stop.text}}”
+        - button type=“button” “{{stop.action}}”
+    - if `{{hasCode}}`
+      - div role=“region” aria-label=“File content”
+        - each `{{lines}}` as `l`
+          - “{{l.num}}”
+          - “{{l.sign}}”
+          - “{{l.text}}”
 
 ## Copy
 
 ### Template
 
 - “{{file.name}} peek”
-- “File view”
+- “View”
 - “Open as pane ↵”
 - “Open as pane”
-- “↵”
-- “More actions”
-- “Copy path, Open in editor, Reveal in Finder”
-- “Close peek”
+- “⏎”
+- “More”
+- “Close”
 - “Close Esc”
 - “File content”
-- “Glossary”
-- “Canonical product and architecture vocabulary. Use these terms in code, documentation and user-facing copy.”
-- “Environment”
-- “A place where terminals run. Use”
-- “in architecture, domain and API concepts. The user-facing name is”
-- “Computer”
-- “.”
-- “My computers”
-- “This computer”
-- “Computer offline”
-- “Machine target”
-- “A target reached through”
-- “hc machine”
-- “. The user-facing name is”
-- “Remote machine”
-- “Agent states”
-- “Needs you, In progress, Done, Idle and Error. A device that watches without typing is”
-- “Observing”
+- “Sigo”
+- “An AI workbench for coding agents. Run them on your own computers, answer when they ask, and look at the result from the desktop or the phone.”
+- “Start”
+- “Run”
+- “pnpm install”
+- “once, then:”
+- “pnpm dev:web”
+- “for the web app”
+- “pnpm dev:desktop”
+- “for the desktop app”
+- “pnpm check”
+- “before you open a pull request”
+- “Words”
+- “The”
+- “glossary”
+- “says what a Space, a Bot and a Workspace are. Use its words in the app and in the docs.”
 - “Preview of default.dark.png”
-- “Binary file, no preview”
-- “core-history.sqlite · 2.4 MB”
-- “Reveal in Finder”
-- “Copy path”
 - “Reading file from the computer”
 - “Selection actions”
-- “Inserts workbench-layout.tsx:18-23. Does not press Enter.”
-- “Send to SIGO-13 wrap-up”
-- “⌘↵”
+- “Puts workbench-layout.tsx:18-23 into its message. You send it.”
+- “Add to SIGO-13 wrap-up”
+- “⌘⏎”
 - “Copy”
 - “workbench-layout.tsx file pane”
 - “workbench-layout.tsx”
-- “sigo-13 · feat/sigo-13”
 - “18 lines added, 4 removed”
 - “+18”
 - “−4”
@@ -235,40 +235,42 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “</div>”
 - “function toGridTracks(layout: PaneLayout) {”
 - “return {”
+- “export function moveFocus(layout: PaneLayout, from: string, step: 1 \| -1) {”
+- “/** Columns and rows share one gap, so panes line up. */”
+- “Lines 1 to 7”
 - “// Grid tracks follow the layout tree.”
-- “@@ -17,9 +19,14 @@ export function WorkspaceLayout”
+- “Lines 19 to 28 in WorkspaceLayout”
 - “onDrop={(target) => commitLayout(swap(layout, dragging, target))}”
-- “@@ -31,6 +38,6 @@ function toGridTracks”
-- “core attach pane=7 size=132x41”
-- “core output pane=7 bytes=4096”
-- “relay frame seq=”
-- “len=1380”
-- “core resize pane=3 size=96x28”
-- “relay ack seq=”
-- “core status pane=7 state=in-progress”
-- “TypeScript JSX · 39 lines”
-- “GLOSSARY.md”
-- “Markdown · 96 lines”
-- “Reading from MacBook Pro”
-- “docs/design/export/MainCards”
-- “PNG · 2880 × 1800 · 412 KB”
-- “Binary · 2.4 MB”
-- “Plain text · 6.1 MB”
-- “claude is writing this file”
-- “Updated just now”
-- “This file was deleted. Showing the last version read.”
-- “Large file. Showing the first 2,000 of 48,210 lines.”
-- “Open in editor to see all”
-- “Opened from pnpm dev:web”
-- “Line 14”
+- “Lines 36 to 48 in toGridTracks”
+- “GET 200 / 4 ms”
+- “GET 200 /src/main.tsx 11 ms”
+- “GET 200 /src/ui/sidebar.tsx 6 ms”
+- “hmr update /src/ui/pane-frame.tsx”
+- “GET 304 /src/ui/tokens.css 2 ms”
+- “GET 404 /favicon.ico 1 ms”
+- “README.md”
+- “docs/design/export/DeskHome · 2880 × 1800 · 412 KB”
+- “logs · 6.1 MB”
+- “SIGO-13 wrap-up is writing this file”
+- “This file was deleted 2 minutes ago. This is what was in it.”
+- “The first 2,000 of 48,210 lines”
+- “Open in editor”
+- “This file has no preview”
+- “It is not text or an image. 2.4 MB”
+- “Show in Finder”
+- “This file could not be read”
+- “MacBook Pro took too long to answer.”
+- “Try again”
+- “Could not open this file”
+- “The file is outside the folders of your terminals. Open a terminal in its folder and try again.”
 - “Preview”
 - “Source”
 - “File”
-- “Diff”
+- “Changes”
 - “Update(apps/web/src/features/workbench/workbench-layout.tsx)”
 - “Updated with 18 additions and 4 removals”
 - “Write(apps/web/src/features/workbench/pane-drop.ts)”
-- “Wrote 42 lines”
+- “Wrote 11 lines”
 - “Running pnpm check…”
 - “lint ✓ types ✓ tests running”
 - “git:(feat/sigo-13) git status --short”
@@ -276,9 +278,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “git:(feat/sigo-13)”
 - “SIGO-13 wrap-up”
-- “claude · sigo-13 · feat/sigo-13”
+- “claude · sigo · feat/sigo-13”
+- “zsh · sigo”
 - “minmax(0, 1.2fr) minmax(0, 1fr)”
-- “Esc”
-- “Close”
-- “Open as pane”
-- “Browse files”

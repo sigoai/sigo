@@ -2,6 +2,7 @@ import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/s
 import type { SyncStore } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
+import type { WorkspaceSyncContractPart } from "../contract/sync-contract-part.ts";
 import type {
   WorkspaceChangeOp,
   WorkspaceChangeRecord,
@@ -249,6 +250,8 @@ export interface WorkspaceEntityBodyAdapter {
 
 export interface WorkspaceContentModule {
   readonly name: string;
+  /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
+  readonly syncContract?: WorkspaceSyncContractPart | undefined;
   readonly migrations?: NamespaceMigrationSet | undefined;
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
   readonly readSnapshot?:
@@ -274,6 +277,11 @@ export interface WorkspaceStoreKernelOptions {
   readonly modules?: readonly WorkspaceContentModule[] | undefined;
   readonly now?: (() => number) | undefined;
   readonly alarmScheduler?: WorkspaceAlarmScheduler | undefined;
+  /**
+   * Validates every outgoing row against the modules' sync contracts and throws on a mismatch. On in
+   * development and tests; off in production, where it would parse each snapshot twice.
+   */
+  readonly verifyOutgoing?: boolean | undefined;
   readonly changeLogRetentionMs?: number | undefined;
   readonly mutationRetentionMs?: number | undefined;
   readonly onCloseMemberSockets?:

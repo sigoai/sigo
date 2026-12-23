@@ -35,7 +35,7 @@ export interface PaneChromeHeaderProps {
   readonly surface: Accessor<PaneFocusSurface>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
-  /** Keyboard Resize mode is on this pane (Decision 0179). */
+  /** Keyboard Resize mode is on this pane (Decision 0180). */
   readonly resizing: Accessor<boolean>;
   /** The pane is too narrow for the words of the mode; only the keys show. */
   readonly resizeTight: Accessor<boolean>;

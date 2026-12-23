@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo · Command palette</title>
+<title>Desktop · Search</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,255 +13,147 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.menu{box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);line-height:18px}
+.item{width:100%;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:inherit;text-align:left;white-space:nowrap}
+.item.on{background:var(--fill-strong)}
+.item.off{color:var(--fg-disabled)}
+.item.head{font-size:12px;font-weight:500;color:var(--fg-subtle)}
+.item .note{flex:none;margin-left:auto;padding-left:16px;font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.item.on .note{color:var(--fg-muted)}
+.sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.row{height:40px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:var(--radius-row);white-space:nowrap}
+.row.on{background:var(--fill-selected)}
+.row .mark{width:20px;height:20px;flex:none;display:grid;place-items:center;color:var(--fg-muted)}
+.row .end{flex:none;font-size:12px;color:var(--fg-subtle)}
+.group{padding:12px 12px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--fg-subtle)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="{{rootStyle}}">
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{explainerEntry}}" hint-size="100%,900px"></dc-import>
+<!-- Search (Command-K): everything the sidebar and the menus hold, by name. Before anything is typed it leads on: what needs you, what was open last, what to start.
+     Rows have the marks of the sidebar, and actions have the words and the order of the menus (rule M11). It is the one panel with key hints (rule M12) -->
+<div class="{{themeClass}} page">
+  <div aria-hidden="true" class="behind" style="pointer-events: none">
+    <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{explainerEntry}}" workspaces="{{workspaces}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div role="dialog" aria-label="Search" style="position: absolute; left: 50%; top: 120px; width: min(680px, calc(100% - 32px)); transform: translateX(-50%); border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-    <div style="height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 20px; border-bottom: .5px solid var(--line-hair)">
-      <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="flex: none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-      <sc-for list="{{chips}}" as="c" hint-placeholder-count="1">
-        <span role="button" aria-label="{{c.aria}}" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-selected); color: var(--fg); font-size: 13px; font-weight: 500; flex: none">{{c.label}}</span>
-      </sc-for>
-      <label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search</label>
-      <input id="cmd" type="text" role="combobox" aria-autocomplete="list" aria-expanded="{{resultsExpanded}}" aria-controls="{{resultsId}}" aria-activedescendant="{{activeId}}" value="{{query}}" placeholder="{{placeholder}}" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 20px; line-height: 26px; outline: none">
+  <div aria-hidden="true" style="position: absolute; z-index: 3; inset: 0; background: var(--fill-scrim)"></div>
+  <div role="dialog" aria-modal="true" aria-label="Search" style="position: absolute; z-index: 4; left: 50%; top: 112px; transform: translateX(-50%); width: 640px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line)">
+    <div style="height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px">
+      <span style="width: 20px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg></span>
+      <sc-if value="{{chip}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search everything" style="height: 26px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-weight: 500">{{chip}}</button></sc-if>
+      <input type="text" role="combobox" aria-label="Search" aria-autocomplete="list" aria-expanded="true" aria-controls="palette-results" aria-activedescendant="palette-active" value="{{query}}" placeholder="{{placeholder}}" style="flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font-size: 17px; line-height: 24px">
     </div>
-    <div id="palette-results" role="listbox" aria-label="{{listLabel}}" style="padding: 6px 8px 8px; display: flex; flex-direction: column; {{listSize}}">
+    <div id="palette-results" role="listbox" aria-label="Results" style="{{listStyle}}">
       <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
-        <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{g.label}}</div>
+        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><div class="group">{{g.label}}</div></sc-if>
+        <sc-if value="{{g.about}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 12px 10px; color: var(--fg-muted)">{{g.about}}</p></sc-if>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-          <div id="{{r.id}}" role="option" aria-selected="{{r.selected}}" aria-disabled="{{r.disabled}}" style="{{r.rowStyle}}">
-            <span style="{{r.leadStyle}}">{{r.lead}}<sc-if value="{{r.path}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.path}}"></path></svg></sc-if><sc-if value="{{r.img}}" hint-placeholder-val="{{ false }}"><img src="{{r.img}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; display: block"></sc-if><sc-if value="{{r.isPage}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg></sc-if></span>
-            <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
-              <span style="{{r.nameStyle}}" title="{{r.fullLabelName}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
-              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)"><span style="color: var(--fg-muted)">{{r.metaPre}}<span style="color: var(--accent)">{{r.metaHit}}</span>{{r.metaPost}}</span>{{r.meta}}</span>
+          <div id="{{r.id}}" role="option" aria-selected="{{r.selected}}" aria-disabled="{{r.off}}" class="{{r.cls}}">
+            <span class="mark">
+              <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.who}}" size="18" hint-size="18px,18px"></dc-import></sc-if>
+              <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg></sc-if>
+              <sc-if value="{{r.status}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--label-yellow)"></circle><path d="{{r.status}}" style="fill: var(--label-yellow)"></path></svg></sc-if>
+              <sc-if value="{{r.label}}" hint-placeholder-val="{{ false }}"><span style="{{r.label}}"></span></sc-if>
             </span>
-            <sc-if value="{{r.hasOpenCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{r.openCount}}</span></sc-if>
-            <span style="{{r.dotStyle}}"></span>
-            <span style="{{r.kindStyle}}">{{r.kind}}</span>
-            <kbd style="{{r.kbdStyle}}">{{r.kbd}}</kbd>
+            <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
+              <span title="{{r.full}}" style="{{r.nameStyle}}">{{r.pre}}<span style="font-weight: 600; color: var(--fg)">{{r.hit}}</span>{{r.post}}</span>
+              <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.metaPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.metaHit}}</span>{{r.metaPost}}</span>
+            </span>
+            <span class="end">{{r.end}}</span>
+            <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
+            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="display: grid; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin" style="flex: none"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></span></sc-if>
           </div>
         </sc-for>
       </sc-for>
     </div>
-    <sc-if value="{{showEmpty}}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="padding: 24px 12px; text-align: center; color: var(--fg-muted)">No results found</div>
-    </sc-if>
-    <sc-if value="{{showActions}}" hint-placeholder-val="{{ false }}">
-      <div role="menu" aria-label="Actions for sigo" style="position: absolute; right: 12px; bottom: 50px; width: 300px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
-        <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">sigo</div>
-        <div style="display: flex; flex-direction: column">
-          <sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
-            <div role="menuitem" aria-checked="{{a.selected}}" style="{{a.rowStyle}}">
-              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.label}}</span>
-              <kbd style="{{a.kbdStyle}}">{{a.kbd}}</kbd>
-            </div>
-          </sc-for>
-        </div>
-        <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
-        <div style="height: 32px; display: flex; align-items: center; padding: 0 8px; color: var(--fg-subtle); font-size: 13px">Search actions</div>
+    <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+      <!-- Command-K on a row: to open it, then the menu this Space has in the sidebar, word for word -->
+      <div role="menu" class="menu" aria-label="Actions for sigo" style="position: absolute; z-index: 2; right: 12px; top: 104px; width: 236px">
+        <sc-for list="{{menu}}" as="m" hint-placeholder-count="7">
+          <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" class="sep"></div></sc-if>
+          <sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}"><div role="menuitem" class="{{m.cls}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{m.icon}}"></path></svg>{{m.name}}<span class="note">{{m.note}}</span></div></sc-if>
+        </sc-for>
       </div>
     </sc-if>
-    <div style="height: 38px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-top: .5px solid var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
-      <sc-for list="{{hintsLeft}}" as="h" hint-placeholder-count="3"><span>{{h}}</span></sc-for>
+    <div aria-hidden="true" style="height: 40px; display: flex; align-items: center; gap: 16px; padding: 0 20px 4px; font-size: 12px; color: var(--fg-subtle)">
+      <sc-for list="{{hints}}" as="h" hint-placeholder-count="3"><span>{{h}}</span></sc-for>
       <span style="flex: 1"></span>
-      <sc-for list="{{hintsRight}}" as="h" hint-placeholder-count="1"><span>{{h}}</span></sc-for>
+      <span>{{leave}}</span>
     </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside","pane-name","pane-commands","labels-mixed","labels-similar","labels-long","labels-empty"],"default":"empty"},"explainerResults":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","actions","inside","spaces","spaces-switching","pane-name","pane-commands","labels-mixed","labels-similar","labels-empty"],"default":"empty"},"explainerResults":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const explainerEntry = this.props.explainerResults ? 'available' : '';
+    // empty = nothing typed; results = one list of all kinds; actions = the menu of the chosen row; inside = one Space (Tab on it); spaces, spaces-switching = only Spaces, and Command-P held;
+    // pane-name = found by the name of the agent's work, not of its row; pane-commands = only actions; labels-* = the labels of a Workspace, and nothing found.
+    // explainerResults is set by DeskExplainerEntry
     const view = this.props.explainerResults ? 'explainers' : this.props.view ?? 'empty';
-    const dark = theme !== 'light';
-    // One thing, one icon everywhere (decision 0168): a Space is its folder, a terminal is its agent, as in the sidebar
-    const plain = 'width: 22px; height: 22px; flex: none; display: grid; place-items: center; color: var(--fg-muted);';
-    const space = { path: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z', lead: '', leadStyle: plain };
-    const shell = { path: 'm4 17 6-6-6-6m8 14h8', lead: '', leadStyle: plain };
-    const claude = { img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==", lead: '', leadStyle: plain };
-    const codex = { img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIyIDIgMjAgMjAiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNOS4wNjQgMy4zNDRhNC41NzggNC41NzggMCAwMTIuMjg1LS4zMTJjMSAuMTE1IDEuODkxLjU0IDIuNjczIDEuMjc1LjAxLjAxLjAyNC4wMTcuMDM3LjAyMWEuMDkuMDkgMCAwMC4wNDMgMCA0LjU1IDQuNTUgMCAwMTMuMDQ2LjI3NWwuMDQ3LjAyMi4xMTYuMDU3YTQuNTgxIDQuNTgxIDAgMDEyLjE4OCAyLjM5OWMuMjA5LjUxLjMxMyAxLjA0MS4zMTUgMS41OTVhNC4yNCA0LjI0IDAgMDEtLjEzNCAxLjIyMy4xMjMuMTIzIDAgMDAuMDMuMTE1Yy41OTQuNjA3Ljk4OCAxLjMzIDEuMTgzIDIuMTcuMjg5IDEuNDI1LS4wMDcgMi43MS0uODg3IDMuODU0bC0uMTM2LjE2NmE0LjU0OCA0LjU0OCAwIDAxLTIuMjAxIDEuMzg4LjEyMy4xMjMgMCAwMC0uMDgxLjA3NmMtLjE5MS41NTEtLjM4MyAxLjAyMy0uNzQgMS40OTQtLjkgMS4xODctMi4yMjIgMS44NDYtMy43MTEgMS44MzgtMS4xODctLjAwNi0yLjIzOS0uNDQtMy4xNTctMS4zMDJhLjEwNy4xMDcgMCAwMC0uMTA1LS4wMjRjLS4zODguMTI1LS43OC4xNDMtMS4yMDQuMTM4YTQuNDQxIDQuNDQxIDAgMDEtMS45NDUtLjQ2NiA0LjU0NCA0LjU0NCAwIDAxLTEuNjEtMS4zMzVjLS4xNTItLjIwMi0uMzAzLS4zOTItLjQxNC0uNjE3YTUuODEgNS44MSAwIDAxLS4zNy0uOTYxIDQuNTgyIDQuNTgyIDAgMDEtLjAxNC0yLjI5OC4xMjQuMTI0IDAgMDAuMDA2LS4wNTYuMDg1LjA4NSAwIDAwLS4wMjctLjA0OCA0LjQ2NyA0LjQ2NyAwIDAxLTEuMDM0LTEuNjUxIDMuODk2IDMuODk2IDAgMDEtLjI1MS0xLjE5MiA1LjE4OSA1LjE4OSAwIDAxLjE0MS0xLjZjLjMzNy0xLjExMi45ODItMS45ODUgMS45MzMtMi42MTguMjEyLS4xNDEuNDEzLS4yNTEuNjAxLS4zMy4yMTUtLjA4OS40My0uMTY0LjY0Ni0uMjI3YS4wOTguMDk4IDAgMDAuMDY1LS4wNjYgNC41MSA0LjUxIDAgMDEuODI5LTEuNjE1IDQuNTM1IDQuNTM1IDAgMDExLjgzNy0xLjM4OHptMy40ODIgMTAuNTY1YS42MzcuNjM3IDAgMDAwIDEuMjcyaDMuNjM2YS42MzcuNjM3IDAgMTAwLTEuMjcyaC0zLjYzNnpNOC40NjIgOS4yM2EuNjM3LjYzNyAwIDAwLTEuMTA2LjYzMWwxLjI3MiAyLjIyNC0xLjI2NiAyLjEzNmEuNjM2LjYzNiAwIDEwMS4wOTUuNjQ5bDEuNDU0LTIuNDU1YS42MzYuNjM2IDAgMDAuMDA1LS42NEw4LjQ2MiA5LjIzeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWNvZGV4LV9SXzBfKSI+PC9wYXRoPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaWQ9ImxvYmUtaWNvbnMtY29kZXgtX1JfMF8iIHgxPSIxMiIgeDI9IjEyIiB5MT0iMyIgeTI9IjIxIj48c3RvcCBzdG9wLWNvbG9yPSIjQjFBN0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM5NDFGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==", lead: '', leadStyle: plain };
-    const bot = (l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-3); color: var(--fg-on-tile-3);' });
-    const page = { isPage: true, lead: '', leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; color: var(--fg-muted); background: var(--fill-regular);' };
-    const icon = (g) => ({ lead: g, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); background: var(--fill-regular);' });
-    const dot = (c, size = 6) => c ? 'width: ' + size + 'px; height: ' + size + 'px; flex: none; border-radius: var(--radius-capsule); background: ' + c + ';' : 'display: none;';
-    const kbdS = (k) => k ? 'height: 20px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted); padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); flex: none;' : 'display: none;';
-    const kindS = (k) => k ? 'flex: none; font-size: 12px; color: var(--fg-subtle);' : 'display: none;';
-    // Row height 40, radius-row; the kind label sits at the right so mixed-kind lists stay readable (decision 0130).
-    const row = (lead, pre, hit, post, meta, o) => {
-      // name: [before, hit, after] of a Pane name that matched; it leads the meta so the reason for the row is visible (decision 0144)
-      const { c, kbd, sel, kind, off, name, openCount } = o || {};
-      const isLabel = openCount !== undefined;
-      return Object.assign({}, lead, {
-        pre, hit, post, meta: name && meta ? ' · ' + meta : meta, metaPre: name ? name[0] : '', metaHit: name ? name[1] : '', metaPost: name ? name[2] : '', kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
-        id: sel ? 'palette-active' : undefined,
-        nameStyle: 'white-space: nowrap; font-weight: 500;' + (isLabel ? ' min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis;' : ''),
-        fullLabelName: isLabel ? pre + hit + post : undefined,
-        hasOpenCount: isLabel, openCount: isLabel ? openCount + (openCount === 1 ? ' open Task' : ' open Tasks') : '',
-        selected: sel ? 'true' : 'false', disabled: off ? 'true' : 'false',
-        rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '') + (off ? ' color: var(--fg-disabled);' : '')
-      });
+    const I = {
+      folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z', branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9', branchNew: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', plus: 'M5 12h14M12 5v14',
+      page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6', layers: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+      edit: 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z', shell: 'm4 17 6-6-6-6M12 19h8', window: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18',
+      phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+      out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
+      open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+      splitRight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16', splitDown: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18', changes: 'M12 5v8M8 9h8M8 18h8',
+      clip: 'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900', enter: 'M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4'
     };
-    const labelResult = (hit, post, color, group, openCount, sel) =>
-      row({ lead: '', leadStyle: dot(color, 8) + ' margin: 0 7px;' }, '', hit, post,
-        group ? 'Payments \u00b7 ' + group : 'Payments', { sel, kind: 'Label', openCount });
-    const labelResults = (query, rows) => ({
-      query, placeholder: '', chips: [], listLabel: 'Results',
-      groups: [{ label: 'Results', rows }],
-      hintsLeft: ['\u2191\u2193 Select', '\u21b5 Open filtered All tasks'], hintsRight: ['esc Clear']
-    });
-    // Actions menu row (decision 0166): 28px, 13/18 regular, the shortcut a quiet note, the pointed row fill-strong only
-    const action = (label, kbd, sel) => ({ label, kbd: kbd || '', kbdStyle: kbd ? 'flex: none; margin-left: 16px; font-family: var(--font-sans); font-size: 12px; color: var(--fg-subtle);' : 'display: none;', selected: sel ? 'true' : 'false',
-      rowStyle: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400; white-space: nowrap;' + (sel ? ' background: var(--fill-strong);' : '') });
-    const ATT = 'var(--status-attention)', ACT = 'var(--status-active)';
-    const switching = view === 'spaces-switching';
-    const V = {
-      empty: {
-        query: '', placeholder: 'Search or run a command', chips: [], listLabel: 'Recent, Needs you, and Favorites',
-        groups: [
-          { label: 'Recent', rows: [
-            row(space, 'sigo', '', '', 'MacBook Pro · main', { sel: true, kind: 'Space' }),
-            row(bot('R'), 'Reviewer', '', '', 'Bot · reviewing PR 412', { c: ACT, kind: 'Bot' }),
-            row(space, 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { kind: 'Space' }),
-            row(icon('#'), 'SIGO-723 Project lifecycle', '', '', 'Sigo · In progress', { kind: 'Task' })
-          ]},
-          { label: 'Needs you', rows: [
-            row(claude, 'claude — SIGO-13 wrap-up', '', '', 'Waiting for reply · sigo', { c: ATT, kind: 'Terminal' })
-          ]},
-          { label: 'Favorites', rows: [
-            row(space, 'berth', '', '', 'MacBook Pro · main', { kind: 'Space' }),
-            row(icon('>'), 'Add phone', '', '', '', { kind: 'Command' })
-          ]}
-        ],
-        hintsLeft: ['↑↓ Select', '↵ Open', '⌘K Actions'], hintsRight: ['esc Close']
-      },
-      results: {
-        query: 'sig', placeholder: '', chips: [], listLabel: 'Results',
-        groups: [
-          { label: 'Results', rows: [
-            row(space, '', 'sig', 'o', 'MacBook Pro · main', { sel: true, kind: 'Space' }),
-            row(claude, 'claude — ', 'SIG', 'O-13 wrap-up', 'Waiting for reply · sigo', { c: ATT, kind: 'Terminal' }),
-            row(icon('#'), '', 'SIG', 'O-723 Project lifecycle', 'Sigo · In progress', { kind: 'Task' }),
-            row(space, '', 'sig', 'o-mobile', 'Mac mini · Offline', { kind: 'Space' }),
-            row(icon('>'), '', 'Sig', 'n out', '', { kind: 'Command' })
-          ]}
-        ],
-        hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in new window', '⌘K Actions'], hintsRight: ['esc Clear']
-      },
-      explainers: {
-        query: 'control', placeholder: '', chips: [], listLabel: 'Results',
-        groups: [
-          { label: 'Results', rows: [
-            row(page, 'Who ', 'control', 's a feature flag', 'acme-app', { sel: true, kind: 'Explainer' }),
-            row(page, 'How a terminal reaches your phone', '', '', '', { name: ['Only one device ', 'control', 's the terminal at a time'], kind: 'Explainer' }),
-            row(icon('#'), 'SIGO-688 Hand over ', 'control', ' from the lock screen', 'Sigo · In progress', { kind: 'Task' })
-          ]}
-        ],
-        hintsLeft: ['↑↓ Select', '↵ Open at match'], hintsRight: ['esc Clear']
-      },
-      spaces: {
-        query: '', placeholder: 'Search Spaces', chips: [{ label: 'Spaces', aria: 'Remove Spaces scope' }], listLabel: 'Spaces',
-        groups: [
-          { label: 'Spaces', rows: [
-            row(space, 'edgex-web', '', '', 'Mac mini · feat/security-hardening', { sel: !switching, c: ATT }),
-            row(space, 'berth', '', '', 'MacBook Pro · main', { sel: switching, kbd: switching ? '⌘P' : '' }),
-            row(space, 'cedar', '', '', 'MacBook Pro · develop', { c: ACT }),
-            row(space, 'sigo-mobile', '', '', 'Mac mini · Offline'),
-            row(space, 'sigo', '', '', 'MacBook Pro · main · Current')
-          ]}
-        ],
-        hintsLeft: switching ? ['⌘P Next', 'Release ⌘ Open'] : ['↑↓ Select', '↵ Open'],
-        hintsRight: [switching ? 'esc Cancel' : '⌫ All results']
-      },
-      actions: {
-        query: 'sig', placeholder: '', chips: [], listLabel: 'Results',
-        groups: null,
-        hintsLeft: ['↑↓ Select', '↵ Choose'], hintsRight: ['esc Back']
-      },
-      inside: {
-        query: '', placeholder: 'Search in sigo', chips: [{ label: 'sigo', aria: 'Leave sigo' }], listLabel: 'Terminals in sigo',
-        groups: [
-          { label: 'Side by side', rows: [
-            row(claude, 'claude — SIGO-13 wrap-up', '', '', 'Waiting for reply', { sel: true, c: ATT, kbd: '⌘1' }),
-            row(codex, 'codex — review', '', '', 'In progress', { c: ACT })
-          ]},
-          { label: 'On its own', rows: [
-            row(shell, 'pnpm dev', '', '', '~/repos/github/sigoai/sigo', { kbd: '⌘2' })
-          ]}
-        ],
-        hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane'], hintsRight: ['esc Back']
-      }
+    const query = { results: 'sig', actions: 'sig', 'pane-name': 'auth', 'labels-mixed': 'checkout', 'labels-similar': 'bug', 'labels-empty': 'Stripe v2', explainers: 'control' }[view] ?? '';
+    // One row: [mark, name, place, options]. What was typed is marked in the name, or in the place when it was found there
+    const cut = (text, on) => { const i = on && query ? text.toLowerCase().indexOf(query) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + query.length), text.slice(i + query.length)]; };
+    let chosen = false;
+    const row = (mark, name, place, o = {}) => {
+      const inPlace = !!o.found, [pre, hit, post] = cut(name, !inPlace), [metaPre, metaHit, metaPost] = cut(place ?? '', inPlace);
+      const on = o.on ?? !chosen; if (on) chosen = true;
+      return { who: '', icon: '', status: '', label: '', ...mark, pre, hit, post, full: name, metaPre, metaHit, metaPost, end: o.end ?? '', needs: !!o.needs, runs: !!o.runs, off: String(!!o.off),
+        id: on ? 'palette-active' : null, selected: String(on), cls: 'row' + (on ? ' on' : ''), nameStyle: 'min-width: 0; flex: ' + (name.length > 48 ? '0 1 auto' : 'none') + '; overflow: hidden; text-overflow: ellipsis; font-weight: ' + (o.plain ? 400 : 500) + '; color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';' };
     };
-    V['pane-name'] = {
-      query: 'auth', placeholder: '', chips: [], listLabel: 'Results',
-      groups: [
-        { label: 'Results', rows: [
-          row(codex, 'codex — Review MR 769', '', '', 'In progress · edgex-web', { sel: true, c: ACT, kind: 'Terminal', name: ['', 'Auth', ' refactor'] }),
-          row(claude, 'claude — Compare token formats', '', '', 'Waiting for reply · cedar', { c: ATT, kind: 'Terminal', name: ['Token ', 'auth', ' spike'] }),
-          row(icon('#'), 'SIGO-701 Device ', 'auth', ' expiry', 'Sigo · Planned', { kind: 'Task' })
-        ]}
+    const who = (w) => ({ who: w }), icon = (i) => ({ icon: I[i] }), task = { status: 'M8 4a4 4 0 0 1 0 8z' };
+    const label = (color) => ({ label: 'width: 8px; height: 8px; border-radius: var(--radius-capsule); background: var(--' + color + ');' });
+    const act = (i, name, key) => row(icon(i), name, '', { end: key ?? '', plain: true });
+    const lead = view === 'spaces-switching' ? 1 : 0;
+    const space = (i, name, on, o) => row(icon('folder'), name, on, { on: i === lead, ...o });
+    const groups = {
+      empty: () => [
+        { label: 'Needs you', rows: [row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: '12m' }), row(who('iris'), 'Iris', 'Add an index to the orders table?', { needs: true, end: '9m' }), row(who('agy'), 'Computer slowdown check', 'sigo', { needs: true, end: '4m' })] },
+        { label: 'Recent', rows: [row(who('claude'), 'Audit terminal shortcuts', 'sigo', { end: '1h' }), row(who('codex'), 'Review MR 769', 'edgex-web', { runs: true }), row(icon('folder'), 'explainers', 'Mac mini')] },
+        { label: 'Actions', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('phone', 'Add phone\u2026'), act('gear', 'Settings', '\u2318,')] }
       ],
-      hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane', '⌘K Actions'], hintsRight: ['esc Clear']
-    };
-    V['pane-commands'] = {
-      query: 'pane', placeholder: '', chips: [{ label: 'Commands', aria: 'Remove Commands scope' }], listLabel: 'Commands',
-      groups: [
-        { label: 'Commands', rows: [
-          row(icon('>'), 'Rename ', 'pane', '', 'SIGO-13 wrap-up', { sel: true }),
-          row(icon('>'), 'Copy terminal ID', '', '', 't7', { kbd: '⌘.' }),
-          row(icon('>'), 'Zoom ', 'pane', '', '', { kbd: '⇧⌘↵' }),
-          row(icon('>'), 'Close ', 'pane', ' (keep running)', '', { kbd: '⌘W' }),
-          // A Command that cannot run now stays in the list and says what it needs in place of its target
-          row(icon('>'), 'Focus ', 'pane', ' left', 'Requires a pane to the left', { off: true })
-        ]}
+      results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }],
+      inside: () => [{ rows: [row(who('claude'), 'SIGO-13 wrap-up', '', { needs: true, end: '\u23181' }), row(who('agy'), 'Computer slowdown check', '', { needs: true, end: '\u23182' }), row(who('claude'), 'Audit terminal shortcuts', '', { end: '\u23183' }), row(who('shell'), 'pnpm dev:web', '', { runs: true, end: '\u23184' })] }],
+      spaces: () => [{ rows: [space(0, 'edgex-web', 'MacBook Pro', { runs: true }), space(1, 'explainers', 'Mac mini'), space(2, 'media', 'Mac mini'), space(3, 'acme-app', 'MacBook Pro'), space(4, 'service-api', 'vps-tokyo', { off: true, end: 'Offline' }), space(5, 'relay', 'vps-tokyo', { off: true, end: 'Offline' }), space(6, 'sigo', 'MacBook Pro', { needs: true, end: 'Open now' })] }],
+      'pane-name': () => [{ rows: [row(who('codex'), 'Review MR 769', 'Auth refactor in edgex-web', { found: true, runs: true, end: 'Agent' }), row(task, 'CRIT-12 Auth expires during checkout', 'Design Crit', { end: 'Task' })] }],
+      'pane-commands': () => [
+        { label: 'SIGO-13 wrap-up', rows: [act('pencil', 'Rename'), act('splitRight', 'Split right', '\u2318D'), act('splitDown', 'Split down', '\u21e7\u2318D'), act('changes', 'Changes', '+46 \u221212'), act('clip', 'Insert file\u2026', '\u21e7\u2318O'),
+          // An action that cannot be done now stays in the list and says what it needs (decision 0180)
+          row(icon('splitRight'), 'Focus pane left', 'Requires a pane to the left', { off: true, plain: true })] },
+        { label: 'sigo', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('branchNew', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
       ],
-      hintsLeft: ['↑↓ Select', '↵ Run'], hintsRight: ['⌫ All results']
+      'labels-mixed': () => [{ rows: [row(label('label-blue'), 'Checkout', 'Payments', { end: '3 open Tasks' }), row(task, 'PAY-40 Safari checkout fixes', 'Payments', { end: 'Task' }), row(task, 'PAY-37 Checkout button redesign', 'Payments', { end: 'Task' })] }],
+      'labels-similar': () => [{ rows: [row(label('label-red'), 'Bug', 'Payments', { end: '4 open Tasks' }), row(label('label-yellow'), 'Bugs', 'Design Crit', { end: 'No open Tasks' }), row(label('label-violet'), 'Bug that needs reproduction on a physical iPhone or iPad', 'Payments', { end: '1 open Task' })] }],
+      'labels-empty': () => [{ label: ' ', about: 'Nothing here is called \u201cStripe v2\u201d.', rows: [row(icon('edit'), 'Hand \u201cStripe v2\u201d to an agent', 'opens Home with these words', { plain: true })] }],
+      explainers: () => [{ rows: [row(icon('page'), 'Who controls a feature flag', 'acme-app', { end: 'Explainer' }), row(icon('page'), 'How a terminal reaches your phone', 'Only one device controls the terminal at a time', { found: true, end: 'Explainer' }), row(task, 'CRIT-9 Let support control a refund', 'Design Crit', { end: 'Task' })] }]
     };
-    V['labels-mixed'] = labelResults('checkout', [
-      labelResult('Checkout', '', 'var(--label-blue)', 'Area', 3, true),
-      row(icon('#'), 'PAY-40 Safari ', 'checkout', ' fixes', 'Payments \u00b7 In progress', { kind: 'Task' }),
-      row(icon('#'), 'PAY-46 Apple Pay on web ', 'checkout', '', 'Payments \u00b7 Planned', { kind: 'Task' })
-    ]);
-    V['labels-similar'] = labelResults('bug', [
-      labelResult('Bug', '', 'var(--label-red)', 'Type', 4, true),
-      labelResult('Bug', 's', 'var(--label-yellow)', '', 0, false)
-    ]);
-    V['labels-long'] = labelResults('needs reproduction', [
-      labelResult('Needs reproduction', ' on a physical iPhone or iPad', 'var(--label-red)', '', 1, true)
-    ]);
-    V['labels-empty'] = {
-      query: 'Stripe v2', placeholder: '', chips: [], listLabel: 'Results', groups: [],
-      hintsLeft: [], hintsRight: ['esc Clear']
+    groups.actions = groups.results; groups['spaces-switching'] = groups.spaces;
+    const item = (i, name, note, on) => ({ icon: I[i], name, note: note ?? '', cls: 'item' + (on ? ' on' : '') }), sep = { sep: true };
+    const onlySpaces = view.startsWith('spaces');
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', explainerEntry: this.props.explainerResults ? 'available' : '', workspaces: /labels|pane-name/.test(view) ? 'shared' : 'solo',
+      offlineMachine: onlySpaces ? 'vps-tokyo' : null, query, chip: { inside: 'sigo', spaces: 'Spaces', 'spaces-switching': 'Spaces', 'pane-commands': 'Actions' }[view] ?? '',
+      placeholder: { inside: 'Search in sigo', 'pane-commands': 'Search actions' }[view] ?? (onlySpaces ? 'Search Spaces' : 'Search, or do something'),
+      groups: groups[view]().map((g) => ({ label: '', about: '', ...g })),
+      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 276px;' : ''),
+      menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('window', 'Open in new window', '\u2318\u23ce'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')],
+      hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': ['\u23ce Hand off'], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
+      leave: { actions: 'esc Back', 'spaces-switching': 'esc Cancel' }[view] ?? (query ? 'esc Clear' : ['inside', 'spaces', 'pane-commands'].includes(view) ? '\u232b Search everything' : 'esc Close')
     };
-    V.actions.groups = V.results.groups;
-    const v = switching ? V.spaces : V[view] || V.empty;
-    const hasResults = v.groups.length > 0;
-    return Object.assign({
-      explainerEntry,
-      resultsExpanded: String(hasResults),
-      resultsId: hasResults ? 'palette-results' : undefined,
-      activeId: v.groups.some((g) => g.rows.some((r) => r.id)) ? 'palette-active' : undefined,
-      showEmpty: !hasResults,
-      theme, themeClass: dark ? 'sd-dark' : 'sd-light',
-      showActions: view === 'actions',
-      listSize: !hasResults ? 'display: none' : view === 'actions' ? 'min-height: 332px' : '',
-      actions: [
-        action('Open', '↵', true),
-        action('Open in new window', '⌘↵'),
-        action('New terminal here', '⌘T'),
-        action('Rename', '⌘R'),
-        action('Copy path', '⇧⌘C'),
-        action('Add to Favorites', '⇧⌘F'),
-        action('Close Space', '')
-      ],
-      rootStyle: 'position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 18px; -webkit-font-smoothing: antialiased;'
-    }, v);
   }
 }
 </script>

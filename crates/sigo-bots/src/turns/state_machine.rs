@@ -1,15 +1,16 @@
 use super::{
-    Arc, BotSummary, CliCursorRecord, CliCursorResolution, CompactionMirrorRecord,
-    DecisionCardView, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
-    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, RETRY_OPERATION_PREFIX,
-    ResolvedBrainTarget, ResumedParkedTurn, StoreError, ToolEffect, ToolExecutionResult,
-    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, bot_item_to_json,
-    bot_summary_to_json, canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
-    mpsc, short_hex_12, tool_effect_for_name, wait_at_barrier,
+    Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
+    CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, MAX_TOOL_STEPS_PER_TURN,
+    McpToolExecutor, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
+    ProviderStreamEvent, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn,
+    StoreError, ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
+    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, canonical_json,
+    compaction_trigger_tokens, compute_cli_cursor_prefix_hash, compute_tool_args_hash,
+    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, short_hex_12,
+    tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::turn_machine::{
-    ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
+    ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
     step as machine_step,
 };
 
@@ -127,83 +128,16 @@ impl TurnEngine {
         let bot_id = resumed.turn.bot_id.clone();
         let turn_id = resumed.turn.id.clone();
 
-        if resumed.approved {
-            let call = &resumed.tool_call;
-            let call_id = call.pi_tool_call_id.clone();
-            let args: Value =
-                serde_json::from_str(&call.args_json).unwrap_or_else(|_| serde_json::json!({}));
-            if let Ok(snapshot) = self.durable_state_for_bot(&bot_id) {
-                let event = TurnEvent::ToolCall {
-                    turn_id: turn_id.clone(),
-                    call_id: call_id.clone(),
-                    tool_name: call.tool_name.clone(),
-                    effect: call.effect_class,
-                    args: args.clone(),
-                    approved_for_call: true,
-                    expires_at: None,
-                };
-                if let Ok((next, effects)) =
-                    machine_step(snapshot, event, UnixMs(self.core.now_ms()))
-                {
-                    let should_execute = effects
-                        .iter()
-                        .any(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }));
-                    if should_execute {
-                        if let Some(effect) = effects
-                            .iter()
-                            .find(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }))
-                        {
-                            let _ = self.core.turn_store.apply_turn_effect(effect);
-                        }
-                        wait_at_barrier("before_tool_exec").await;
-
-                        let executed = self
-                            .execute_registered_tool(
-                                &bot_id,
-                                &turn_id,
-                                &call_id,
-                                &call.tool_name,
-                                &args,
-                                resumed.turn.tainted,
-                            )
-                            .await;
-
-                        wait_at_barrier("after_tool_exec_before_commit").await;
-
-                        let committed = TurnEvent::ToolCallCommitted {
-                            turn_id: turn_id.clone(),
-                            call_id: call_id.clone(),
-                            tool_name: call.tool_name.clone(),
-                            result: ToolExecutionResultState {
-                                text: executed.result.text.clone(),
-                                is_error: executed.result.is_error,
-                                details: executed.result.details.clone(),
-                            },
-                            tainted_output: executed.tainted_output,
-                        };
-                        if let Ok((_, commit_effects)) =
-                            machine_step(next, committed, UnixMs(self.core.now_ms()))
-                        {
-                            for effect in &commit_effects {
-                                let _ = self.core.turn_store.apply_turn_effect(effect);
-                            }
-                        }
-                        if executed.documents_updated
-                            && let Ok(Some(bot)) = self.core.bot_store.get_bot(&bot_id)
-                            && let Ok(docs) = self.load_documents(&bot)
-                        {
-                            self.emit_documents_updated(&bot, &docs);
-                        }
-                        if let Some(receipt) = executed.memory_receipt {
-                            self.push_live_activity(&bot_id, receipt);
-                        }
-                    } else {
-                        for effect in &effects {
-                            let _ = self.core.turn_store.apply_turn_effect(effect);
-                        }
-                    }
-                }
-            }
+        // The card is answerable as soon as it opens, while the CLI that asked is still finishing.
+        self.supervisor.wait_for_run_end(&bot_id, &turn_id).await;
+        if self
+            .core
+            .turn_store
+            .get_turn(&turn_id)
+            .is_ok_and(|turn| turn.is_none_or(|turn| turn.status != TurnStatus::Running.as_str()))
+        {
+            // The user stopped the turn or deleted the Bot in the meantime.
+            return;
         }
 
         let retry_item_id = self
@@ -213,6 +147,22 @@ impl TurnEngine {
             .ok()
             .flatten()
             .map(|i| i.id);
+
+        if resumed.approved
+            && let Err(err) = self
+                .run_approved_tool_call(&bot_id, &turn_id, &resumed.tool_call)
+                .await
+        {
+            self.finish_tool_run_error(
+                &bot_id,
+                &turn_id,
+                resumed.turn.started_at,
+                retry_item_id.as_deref(),
+                &err,
+            )
+            .await;
+            return;
+        }
 
         // Reload turn so `tainted` reflects durable DB state (NEVER cleared by approval!).
         let refreshed_turn = self
@@ -224,6 +174,218 @@ impl TurnEngine {
             .unwrap_or(resumed.turn);
 
         Box::pin(self.execute_turn_async(refreshed_turn, retry_item_id, None)).await;
+    }
+
+    /// Runs the one tool call its Decision card approved.
+    async fn run_approved_tool_call(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        call: &ToolIdempotencyRecord,
+    ) -> Result<(), ToolRunError> {
+        let not_run = |reason: TurnContextError| ToolRunError::NotRun {
+            tool: call.tool_name.clone(),
+            reason,
+        };
+        let args: Value = serde_json::from_str(&call.args_json)
+            .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
+        let snapshot = self.durable_state_for_bot(bot_id).map_err(not_run)?;
+        // A connector action runs on the Connection its card showed. Remote MCP servers choose
+        // their own tool names, so the card, not the name, tells a connector action from a
+        // built-in tool.
+        let connection_id = call
+            .card_id
+            .as_deref()
+            .and_then(|card_id| snapshot.card(card_id))
+            .and_then(|card| card.payload.get("connectionId"))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let (next, effects) = machine_step(
+            snapshot,
+            TurnEvent::ToolCall {
+                turn_id: turn_id.to_owned(),
+                call_id: call.pi_tool_call_id.clone(),
+                tool_name: call.tool_name.clone(),
+                effect: call.effect_class,
+                args,
+                approved_for_call: true,
+                expires_at: None,
+            },
+            UnixMs(self.core.now_ms()),
+        )
+        .map_err(|err| not_run(err.into()))?;
+        self.run_recorded_tool(next, &effects, connection_id.as_deref())
+            .await
+    }
+
+    /// Applies the effects of a tool call the state machine let through: saves the write-ahead
+    /// record, runs the tool, then saves its result. Nothing runs unless the record was saved.
+    /// `connection_id` is set for an approved connector action.
+    async fn run_recorded_tool(
+        &self,
+        next: TurnSnapshot,
+        effects: &[TurnEffect],
+        connection_id: Option<&str>,
+    ) -> Result<(), ToolRunError> {
+        let execution = effects.iter().find_map(|effect| match effect {
+            TurnEffect::ExecuteTool {
+                bot_id,
+                turn_id,
+                call_id,
+                tool_name,
+                args,
+                args_json,
+                tainted,
+                ..
+            } => Some((
+                bot_id, turn_id, call_id, tool_name, args, args_json, *tainted,
+            )),
+            _ => None,
+        });
+        let tool = execution.map_or("The tool", |(_, _, _, tool_name, ..)| tool_name.as_str());
+        for effect in effects {
+            self.core
+                .turn_store
+                .apply_turn_effect(effect)
+                .map_err(|reason| ToolRunError::NotRun {
+                    tool: tool.to_owned(),
+                    reason: reason.into(),
+                })?;
+        }
+        let Some((bot_id, turn_id, call_id, tool_name, args, args_json, tainted)) = execution
+        else {
+            return Ok(());
+        };
+
+        // Deterministic SIGKILL crash-injection boundary #1: after WAL intent, BEFORE side effect!
+        wait_at_barrier("before_tool_exec").await;
+
+        let executed = match connection_id {
+            None => {
+                self.execute_registered_tool(bot_id, turn_id, call_id, tool_name, args, tainted)
+                    .await
+            }
+            Some(connection_id) => match self
+                .run_connector_action(
+                    bot_id,
+                    turn_id,
+                    connection_id,
+                    tool_name,
+                    args_json,
+                    tainted,
+                    true,
+                )
+                .await
+            {
+                ConnectorOutcome::Finished(executed) => executed,
+                ConnectorOutcome::NeedsApproval(response) => tools::ExecutedToolOutcome {
+                    result: ToolExecutionResult {
+                        text: format!("{}: {}", response.code, response.message),
+                        is_error: true,
+                        details: None,
+                    },
+                    memory_receipt: None,
+                    documents_updated: false,
+                    tainted_output: false,
+                },
+            },
+        };
+
+        // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
+        wait_at_barrier("after_tool_exec_before_commit").await;
+
+        let committed = TurnEvent::ToolCallCommitted {
+            turn_id: turn_id.clone(),
+            call_id: call_id.clone(),
+            tool_name: tool_name.clone(),
+            result: ToolExecutionResultState {
+                text: executed.result.text,
+                is_error: executed.result.is_error,
+                details: executed.result.details,
+            },
+            tainted_output: executed.tainted_output,
+        };
+        let not_saved = |reason: TurnContextError| ToolRunError::ResultNotSaved {
+            tool: tool_name.clone(),
+            reason,
+        };
+        let (_, commit_effects) = machine_step(next, committed, UnixMs(self.core.now_ms()))
+            .map_err(|err| not_saved(err.into()))?;
+        for effect in &commit_effects {
+            self.core
+                .turn_store
+                .apply_turn_effect(effect)
+                .map_err(|err| not_saved(err.into()))?;
+        }
+        if executed.documents_updated
+            && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
+            && let Ok(docs) = self.load_documents(&bot)
+        {
+            self.emit_documents_updated(&bot, &docs);
+        }
+        if let Some(receipt) = executed.memory_receipt {
+            self.push_live_activity(bot_id, receipt);
+        }
+        Ok(())
+    }
+
+    async fn finish_tool_run_error(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        started_at: i64,
+        retry_item_id: Option<&str>,
+        err: &ToolRunError,
+    ) {
+        self.finish_failed(
+            bot_id,
+            turn_id,
+            started_at,
+            retry_item_id,
+            ProviderFailure {
+                failure_code: "model_error".to_owned(),
+                summary: err.to_string(),
+                agent_name: None,
+                agent_label: None,
+                output_tail: Vec::new(),
+                is_quota_exhausted: false,
+                resets_at: None,
+            },
+        )
+        .await;
+    }
+
+    /// Saves the Coding plan session of a step that ends in tool calls, so the next step resumes
+    /// it with only the new tool results.
+    fn save_step_cursor(
+        &self,
+        bot_id: &str,
+        target: &ResolvedBrainTarget,
+        cli_session_id: Option<String>,
+        compaction_epoch: u32,
+        system_prompt: &str,
+        messages: &[BrainMessage],
+    ) {
+        if let (
+            ResolvedBrainTarget::SubscriptionCli {
+                adapter, model_id, ..
+            },
+            Some(sid),
+        ) = (target, cli_session_id)
+            && !sid.is_empty()
+        {
+            let prefix_hash =
+                compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages);
+            let _ = self.core.turn_store.upsert_cli_cursor(CliCursorRecord {
+                bot_id: bot_id.to_owned(),
+                adapter: adapter.clone(),
+                compaction_epoch,
+                cli_session_id: sid,
+                synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
+                prefix_hash,
+                updated_at: self.core.now_ms(),
+            });
+        }
     }
 
     pub(super) async fn execute_turn_async(
@@ -370,6 +532,7 @@ impl TurnEngine {
                     return;
                 }
             };
+            let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
                     Some(Arc::new(TurnMcpToolExecutor {
@@ -377,6 +540,7 @@ impl TurnEngine {
                         bot_id: bot_id.clone(),
                         turn_id: turn_id.clone(),
                         routing: mcp_routing,
+                        parked: Arc::clone(&run_parked),
                     }))
                 } else {
                     None
@@ -477,6 +641,25 @@ impl TurnEngine {
                 break;
             }
 
+            // A bridge call parked the turn and the CLI has now wound down. However it ended, the
+            // answer to the card decides what happens next; only the user's Stop overrides that.
+            let stopped_by_user = matches!(step_outcome, ProviderStepOutcome::Aborted { .. })
+                && !turn_token.is_cancelled();
+            if *run_parked.lock().await && !stopped_by_user {
+                if let ProviderStepOutcome::Completed { cli_session_id, .. } = step_outcome {
+                    self.save_step_cursor(
+                        &bot_id,
+                        &target,
+                        cli_session_id,
+                        epoch,
+                        &system_prompt,
+                        &messages,
+                    );
+                }
+                self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                return;
+            }
+
             match step_outcome {
                 ProviderStepOutcome::Aborted { partial_text } => {
                     if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target {
@@ -561,47 +744,43 @@ impl TurnEngine {
                         return;
                     }
 
-                    // Persist intermediate cursor before executing tool calls so the next step in
-                    // this turn resumes the same Coding plan session with only `[ToolResult]`.
-                    if let (
-                        ResolvedBrainTarget::SubscriptionCli {
-                            adapter, model_id, ..
-                        },
-                        Some(sid),
-                    ) = (&target, cli_session_id)
-                        && !sid.is_empty()
-                    {
-                        let prefix_hash = compute_cli_cursor_prefix_hash(
-                            adapter,
-                            model_id,
-                            &system_prompt,
-                            &messages,
-                        );
-                        let _ = self.core.turn_store.upsert_cli_cursor(CliCursorRecord {
-                            bot_id: bot_id.clone(),
-                            adapter: adapter.clone(),
-                            compaction_epoch: epoch,
-                            cli_session_id: sid,
-                            synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
-                            prefix_hash,
-                            updated_at: self.core.now_ms(),
-                        });
-                    }
+                    self.save_step_cursor(
+                        &bot_id,
+                        &target,
+                        cli_session_id,
+                        epoch,
+                        &system_prompt,
+                        &messages,
+                    );
 
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
                     for call in tool_calls {
-                        let parked = self
+                        match self
                             .handle_tool_call(
                                 &bot_id,
                                 &turn_id,
                                 call,
                                 preapproved_call_id.as_deref(),
                             )
-                            .await;
-                        if parked {
-                            // Parked on human DecisionCard: clear live streaming state & drop lease!
-                            self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                            return;
+                            .await
+                        {
+                            Ok(ToolCallFlow::Continue) => {}
+                            Ok(ToolCallFlow::Parked) => {
+                                // Parked on human DecisionCard: clear live streaming state & drop lease!
+                                self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                                return;
+                            }
+                            Err(err) => {
+                                self.finish_tool_run_error(
+                                    &bot_id,
+                                    &turn_id,
+                                    started_at,
+                                    retry_item_id.as_deref(),
+                                    &err,
+                                )
+                                .await;
+                                return;
+                            }
                         }
                     }
                 }
@@ -609,16 +788,21 @@ impl TurnEngine {
         }
     }
 
-    /// Evaluates capability gate, enforces write-ahead idempotency, and executes or parks a tool.
-    /// Returns `true` if the turn parked awaiting a human DecisionCard.
+    /// Evaluates the capability gate for a built-in tool, then runs it behind its write-ahead
+    /// record or parks the turn on a Decision card.
     pub(super) async fn handle_tool_call(
         &self,
         bot_id: &str,
         turn_id: &str,
         call: ModelToolCall,
         preapproved_call_id: Option<&str>,
-    ) -> bool {
+    ) -> Result<ToolCallFlow, ToolRunError> {
         let now_ms = self.core.now_ms();
+        let store = &self.core.turn_store;
+        let not_run = |reason: TurnContextError| ToolRunError::NotRun {
+            tool: call.name.clone(),
+            reason,
+        };
 
         let Some(effect) = tool_effect_for_name(&call.name) else {
             let blocked = ToolExecutionResult {
@@ -628,26 +812,31 @@ impl TurnEngine {
             };
             let args_json = canonical_json(&call.arguments);
             let args_hash = compute_tool_args_hash(bot_id, &call.name, &call.arguments);
-            let _ = self.core.turn_store.record_tool_in_flight(
-                bot_id,
-                &call.id,
-                turn_id,
-                &call.name,
-                ToolEffect::Read,
-                &args_json,
-                &args_hash,
-                false,
-                now_ms,
-            );
-            let _ = self.core.turn_store.record_tool_committed(
-                bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
-            );
-            return false;
+            store
+                .record_tool_in_flight(
+                    bot_id,
+                    &call.id,
+                    turn_id,
+                    &call.name,
+                    ToolEffect::Read,
+                    &args_json,
+                    &args_hash,
+                    false,
+                    now_ms,
+                )
+                .and_then(|()| {
+                    store.record_tool_committed(
+                        bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
+                    )
+                })
+                .map_err(|err| not_run(err.into()))?;
+            return Ok(ToolCallFlow::Continue);
         };
 
-        let Ok(Some(snapshot)) = self.core.turn_store.load_bot_durable_state(bot_id) else {
-            return false;
-        };
+        let snapshot = self.durable_state_for_bot(bot_id).map_err(not_run)?;
+        let already_parked = snapshot
+            .tool_call(bot_id, &call.id)
+            .is_some_and(|existing| existing.status == ToolCallStatus::Parked);
         let event = TurnEvent::ToolCall {
             turn_id: turn_id.to_owned(),
             call_id: call.id.clone(),
@@ -657,132 +846,35 @@ impl TurnEngine {
             approved_for_call: preapproved_call_id == Some(call.id.as_str()),
             expires_at: None,
         };
-        let Ok((next, effects)) = machine_step(snapshot.clone(), event, UnixMs(now_ms)) else {
-            return false;
+        let Ok((next, effects)) = machine_step(snapshot, event, UnixMs(now_ms)) else {
+            return Ok(ToolCallFlow::Continue);
         };
-
-        if effects
-            .iter()
-            .any(|effect| matches!(effect, TurnEffect::ParkTurn { .. }))
-        {
-            for effect in &effects {
-                if let TurnEffect::ParkTurn {
-                    card, card_item, ..
-                } = effect
-                {
-                    let _ = self.core.turn_store.apply_turn_effect(effect);
-                    if let Some(item_state) = card_item
-                        && let Ok(Some(item)) =
-                            self.core.turn_store.find_item_by_id(bot_id, &item_state.id)
-                    {
-                        let rev = self.next_revision();
-                        self.emit_event(
-                            "conversation_item",
-                            rev,
-                            Some(bot_id),
-                            &serde_json::json!({
-                                "kind": "conversation_item",
-                                "revision": rev,
-                                "botId": bot_id,
-                                "item": bot_item_to_json(&item),
-                            }),
-                        );
-                    }
-                    if let Ok(Some(card_view)) = self.core.turn_store.get_decision_card(&card.id)
-                        && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
-                    {
-                        let rev = self.next_revision();
-                        self.emit_event(
-                            "decision_card_updated",
-                            rev,
-                            Some(bot_id),
-                            &serde_json::json!({
-                                "kind": "decision_card_updated",
-                                "revision": rev,
-                                "botId": bot_id,
-                                "card": card_view,
-                                "bot": bot_summary_to_json(&bot),
-                            }),
-                        );
-                    }
-                    self.emit_bots_updated();
-                }
-            }
-            return true;
+        if effects.is_empty() && already_parked {
+            return Ok(ToolCallFlow::Parked);
         }
 
-        if effects.iter().any(|effect| {
-            matches!(
-                effect,
-                TurnEffect::RecordToolOutcomeUnknown { .. } | TurnEffect::ReplayToolResult { .. }
-            )
-        }) {
-            for effect in &effects {
-                let _ = self.core.turn_store.apply_turn_effect(effect);
-            }
-            return false;
-        }
-
-        if let Some(in_flight_effect) = effects
+        if let Some(park) = effects
             .iter()
-            .find(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }))
+            .find(|effect| matches!(effect, TurnEffect::ParkTurn { .. }))
+            && let TurnEffect::ParkTurn {
+                card, card_item, ..
+            } = park
         {
-            let _ = self.core.turn_store.apply_turn_effect(in_flight_effect);
-
-            // Deterministic SIGKILL crash-injection boundary #1: after WAL intent, BEFORE side effect!
-            wait_at_barrier("before_tool_exec").await;
-
-            let effective_tainted = snapshot.turn(turn_id).is_some_and(|turn| turn.tainted)
-                || snapshot
-                    .compaction_mirror
-                    .as_ref()
-                    .is_some_and(|mirror| mirror.tainted);
-            let executed = self
-                .execute_registered_tool(
-                    bot_id,
-                    turn_id,
-                    &call.id,
-                    &call.name,
-                    &call.arguments,
-                    effective_tainted,
-                )
-                .await;
-
-            // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
-            wait_at_barrier("after_tool_exec_before_commit").await;
-
-            let committed = TurnEvent::ToolCallCommitted {
-                turn_id: turn_id.to_owned(),
-                call_id: call.id.clone(),
-                tool_name: call.name.clone(),
-                result: ToolExecutionResultState {
-                    text: executed.result.text.clone(),
-                    is_error: executed.result.is_error,
-                    details: executed.result.details.clone(),
-                },
-                tainted_output: executed.tainted_output,
-            };
-            if let Ok((_, commit_effects)) =
-                machine_step(next, committed, UnixMs(self.core.now_ms()))
-            {
-                for effect in &commit_effects {
-                    let _ = self.core.turn_store.apply_turn_effect(effect);
-                }
-            }
-            if executed.documents_updated
+            store
+                .apply_turn_effect(park)
+                .map_err(|err| not_run(err.into()))?;
+            let item = card_item
+                .as_ref()
+                .and_then(|item| store.find_item_by_id(bot_id, &item.id).ok().flatten());
+            if let Ok(Some(card)) = store.get_decision_card(&card.id)
                 && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
-                && let Ok(docs) = self.load_documents(&bot)
             {
-                self.emit_documents_updated(&bot, &docs);
+                self.emit_parked(bot_id, item.as_ref(), &card, &bot);
             }
-            if let Some(receipt) = executed.memory_receipt {
-                self.push_live_activity(bot_id, receipt);
-            }
-            return false;
+            return Ok(ToolCallFlow::Parked);
         }
 
-        snapshot
-            .tool_call(bot_id, &call.id)
-            .is_some_and(|existing| existing.status == ToolCallStatus::Parked)
+        self.run_recorded_tool(next, &effects, None).await?;
+        Ok(ToolCallFlow::Continue)
     }
 }

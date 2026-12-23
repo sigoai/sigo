@@ -73,7 +73,7 @@ export function runDesktopCommand(
   if (!layoutSnap?.paneResize?.paneId) {
     runWorkbenchCommand(action, layoutSnap, scratchSnap);
   } else if (action !== "resize-split") {
-    // Any other Command keeps the sizes on screen, as a click elsewhere does (Decision 0179).
+    // Any other Command keeps the sizes on screen, as a click elsewhere does (Decision 0180).
     void SigoLayout.dispatch(JSON.stringify({ type: "finishPaneResize" })).finally(() =>
       runWorkbenchCommand(action, layoutSnap, scratchSnap),
     );

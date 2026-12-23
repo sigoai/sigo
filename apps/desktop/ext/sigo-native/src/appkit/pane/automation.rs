@@ -169,7 +169,10 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
 }
 
 /// Finds the visible view whose `testID` is `test_id`, searching `view` and its descendants.
-fn find_element(view: Retained<NSView>, test_id: &str) -> Option<Retained<NSView>> {
+pub(in crate::appkit) fn find_element(
+    view: Retained<NSView>,
+    test_id: &str,
+) -> Option<Retained<NSView>> {
     if view.isHidden() {
         return None;
     }

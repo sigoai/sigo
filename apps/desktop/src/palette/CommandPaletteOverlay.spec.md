@@ -29,7 +29,7 @@ Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `
 
 ## States
 
-- `view`: empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands / labels-mixed / labels-similar / labels-long / labels-empty
+- `view`: empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty
 
 ## Props mapping
 

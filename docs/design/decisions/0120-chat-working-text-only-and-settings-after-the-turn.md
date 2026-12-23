@@ -17,7 +17,7 @@ date: 2026-12-11
 - **A switch looked slow.** Typing the command takes about 0.3s (core pastes, then presses Enter 0.2s later), then the selector waited, greyed, with the old value until the agent's record named the new one.
 - **The agents do not switch mid-turn themselves.** Codex 0.177 refuses its settings commands while a task runs (`'/model' is disabled while a task is in progress`) and records a switch at once, between turns, as `thread_settings_applied`. Claude Code holds what is typed during a turn until the turn ends.
 
-Boards: [ChatThread](../ChatThread.dc.html), [ChatAgentSettings](../ChatAgentSettings.dc.html) (`state` = `working`).
+Boards: [ChatThread](../ChatThread.dc.html), ChatAgentSettings (`state` = `working`).
 
 ## Decision
 

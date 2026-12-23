@@ -1,11 +1,11 @@
 ---
-board: ChatToolGroup
+board: ChatToolRow
 component: apps/web/src/ui/chat-tool-group.tsx#ChatToolGroup
 ---
 
 # ChatToolGroup
 
-Two or more tool calls in a row, folded into one line that opens to the calls. Board [ChatToolGroup](../../../../docs/design/ChatToolGroup.dc.html), design decision [0101](../../../../docs/design/decisions/0101-chat-tool-calls-fold-into-groups.md). [ChatThread](./chat-thread.spec.md) draws a `tools` entry with more than one call as a group and a lone call as a [ChatToolRow](../../../../docs/design-system/components/ChatToolRow.spec.md).
+Two or more tool calls in a row, folded into one line that opens to the calls. Board [ChatToolRow](../../../../docs/design/ChatToolRow.dc.html) `kind=group`, design decision [0101](../../../../docs/design/decisions/0101-chat-tool-calls-fold-into-groups.md). [ChatThread](./chat-thread.spec.md) draws a `tools` entry with more than one call as a group and a lone call as a [ChatToolRow](../../../../docs/design-system/components/ChatToolRow.spec.md).
 
 ## Structure
 
@@ -18,8 +18,11 @@ None.
 
 ## States
 
-- `state`: done / running / failed
+- `kind`: group / command / file / edit / search / thinking / other
+- `status`: running / done / failed / interrupted
 - `expanded`: true / false
+
+This component is `kind=group`; the other kinds are single calls.
 
 The counts name finished calls by kind in a fixed order, past tense: commands (`Ran`), files read (`read`), files edited (`edited`), searches (`searched for N patterns`), other tools (`used`). Thinking is never counted; a run of thinking alone reads `Thought N times`. Running and interrupted calls are not counted; with nothing finished the line reads `Running N tools` or `N tool calls`.
 
@@ -27,8 +30,12 @@ The counts name finished calls by kind in a fixed order, past tense: commands (`
 
 | Board      | Code                           | Notes                                                                  |
 | ---------- | ------------------------------ | ---------------------------------------------------------------------- |
-| `state`    | `tools[].status`               | `running` while any call runs; `failed` when a finished call failed    |
+| `kind`     | —                              | Always `group`                                                         |
+| `status`   | `tools[].status`               | `running` while any call runs; `failed` when a finished call failed    |
 | `expanded` | local state, `defaultExpanded` | Folded by default; kept across appends because the group keeps its key |
+| `words`    | —                              | Board only: the counts are made from the calls                         |
+| `bare`     | —                              | Board only: no ground, no padding                                      |
+| `textSize` | —                              | Pending: the pane font size                                            |
 
 Code also takes `renderLines` and `onOpen`, passed through to each row.
 

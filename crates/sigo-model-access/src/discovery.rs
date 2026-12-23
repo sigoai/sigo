@@ -1,6 +1,4 @@
-//! Login-shell host runtime discovery for coding agent CLIs (`claude`, `codex`, `agy`/`antigravity`)
-//! matching `contexts/model-access/src/infrastructure/host-runtime-discovery.ts` and
-//! `apps/host-daemon/src/host-login-shell.ts`.
+//! Login-shell host runtime discovery for coding agent CLIs (`claude`, `codex`, `agy`/`antigravity`).
 
 use std::collections::HashMap;
 use std::process::Stdio;

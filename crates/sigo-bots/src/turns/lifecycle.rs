@@ -391,7 +391,7 @@ impl TurnEngine {
     }
 
     pub(super) async fn release_active_turn_for_park(&self, bot_id: &str, turn_id: &str) {
-        let notify = self.supervisor.take_parked(bot_id, turn_id).await;
+        let done = self.supervisor.take_parked(bot_id, turn_id).await;
         if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id) {
             let rev = self.next_revision();
             self.emit_event(
@@ -408,8 +408,8 @@ impl TurnEngine {
                 }),
             );
         }
-        if let Some(n) = notify {
-            n.notify_waiters();
+        if let Some(done) = done {
+            done.cancel();
         }
     }
 
@@ -424,8 +424,8 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, had_part, notify) = match snapshot {
-            Some(s) => (s.activities, s.reply_part_started, Some(s.done_notify)),
+        let (activities, had_part, done) = match snapshot {
+            Some(s) => (s.activities, s.reply_part_started, Some(s.done)),
             None => (Vec::new(), false, None),
         };
 
@@ -522,8 +522,8 @@ impl TurnEngine {
             );
             self.emit_bots_updated();
         }
-        if let Some(n) = notify {
-            n.notify_waiters();
+        if let Some(done) = done {
+            done.cancel();
         }
     }
 
@@ -537,8 +537,8 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, notify) = match snapshot {
-            Some(s) => (s.activities, Some(s.done_notify)),
+        let (activities, done) = match snapshot {
+            Some(s) => (s.activities, Some(s.done)),
             None => (Vec::new(), None),
         };
 
@@ -610,8 +610,8 @@ impl TurnEngine {
             );
             self.emit_bots_updated();
         }
-        if let Some(n) = notify {
-            n.notify_waiters();
+        if let Some(done) = done {
+            done.cancel();
         }
     }
 
@@ -626,8 +626,8 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, notify) = match snapshot {
-            Some(s) => (s.activities, Some(s.done_notify)),
+        let (activities, done) = match snapshot {
+            Some(s) => (s.activities, Some(s.done)),
             None => (Vec::new(), None),
         };
 
@@ -723,8 +723,8 @@ impl TurnEngine {
             );
             self.emit_bots_updated();
         }
-        if let Some(n) = notify {
-            n.notify_waiters();
+        if let Some(done) = done {
+            done.cancel();
         }
     }
 }

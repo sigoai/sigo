@@ -9,6 +9,8 @@ date: 2026-12-10
 
 > 2026-12-10: the screens for [ADR-0052](../../adr/0052-workspace-membership-invitations-and-join-quota.md). This decision supersedes the Members page bullets of [0074](./0074-workspace-settings-dialog.md). Boards: `DeskWorkspaceShare`, `DeskWorkspaceMembers` (redrawn), `WebWorkspaceJoin`, `DeskWorkspaceNoAccess`, `DeskInboxWorkspaceItems`, `IOSWorkspaceJoin`, plus copy updates in `DeskWorkspaceGeneral`, `DeskWorkspaceTransfer`, `LimitNotice`, `DeskDowngrade`, and `DeskPlans`.
 
+> 2026-12-23 (SIGO-1200): Desktop no longer opens the invitation preview through a deep link. `WebWorkspaceJoin` is a browser-only page, and invitations always use the Web URL. The join token is a bearer credential, so it stays out of generic deep-link records. See [Intentionally Dropped](../../desktop-nsh-parity.md#intentionally-dropped).
+
 ## Background
 
 ADR-0052 adds three roles (`Owner`, `Member`, `Guest`), email invitations, an Invite link, Access requests, `Members can invite`, and a per-person join quota: a Free account owns 1 Workspace and joins 1 other Workspace as a Member, and Guests are never limited. The 0074 Members page still showed multiple Owners and invitations by username. It also had no everyday sharing entry outside Settings.
@@ -71,7 +73,7 @@ The model is Figma and Linear: sharing happens where you are, and Settings is fo
 
 - **Member and Guest view.** Read-only, with no emails. The footnote reads `Only Leen, the Owner, can change roles or remove people.`
 
-### Invitation and Invite link preview (`WebWorkspaceJoin`; desktop opens the same page through the deep link)
+### Invitation and Invite link preview (`WebWorkspaceJoin`)
 
 - **Layout.** A centered card like `WebDesktopConnected` ([0104](./0104-desktop-sign-in-browser-flow-and-connected-page.md)), showing:
   - the Workspace tile and name;

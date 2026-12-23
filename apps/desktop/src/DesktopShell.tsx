@@ -231,14 +231,13 @@ export function DesktopShell(props: DesktopShellProps) {
   const setRightRailOpenState = (next: boolean) => {
     rightRailOpen.set(next);
     if (props.filesRail) {
-      const envId = props.windowChrome?.().activeEnvironmentId || "local";
       const spaceId =
         props.windowChrome?.().activeSpaceId ||
         props.tabBar?.().spaceId ||
         props.layout?.().activeSpaceId ||
         "";
       try {
-        SigoFiles.setRailOpen(next, envId, spaceId);
+        SigoFiles.setRailOpen(next, spaceId);
       } catch {
         // Non-fatal in standalone fixtures.
       }

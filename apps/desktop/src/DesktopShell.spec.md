@@ -31,6 +31,9 @@ Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decisio
 - `platform`: desktop / web
 - `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
+- `width`: wide / medium / narrow (the window of the board: 1440px, 1000px, 720px)
+- `sidebarOver`: true / false (the folded sidebar, shown over the page)
+- `keys`: none / sidebar / list (the row the next key acts on: a 2px `line-focus` ring)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
@@ -42,40 +45,44 @@ The title bar has one Create button, after the tabs. The menu's `Terminal` actio
 
 ## Props mapping
 
-| Board              | Code                                                                      | Notes                                                          |
-| ------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `platform`         | Native macOS NSH target                                                   | Always `desktop` in `apps/desktop`                             |
-| `fullScreen`       | `DesktopShellProps.fullScreen` / `layout().fullScreen`                    | Synced from `<Window onModeChange>`                            |
-| `sidebarCollapsed` | `DesktopShell` `sidebarUserCollapsed` + `resolveNarrowWindowLayout`       | Auto-collapses below `820px` and auto-restores at `>= 820px`   |
-| `focus`            | `SplitTree` / `PaneChrome` (`SIGO-1118`)                                  | Owned by focused pane slice                                    |
-| `claudeView`       | `PaneChrome` / `ChatThread` (`SIGO-1108`)                                 | Owned by per-pane chat view mode                               |
-| `requestMode`      | `ChatThread` (`SIGO-1108`)                                                | Owned by Chat request card                                     |
-| `tabCreateOpen`    | `titleBar.tabs` (`SIGO-1107`)                                             | Native `Menu.popup` in TabBar                                  |
-| `scratchRunning`   | `titleBar.tabs` (`SIGO-1107`) / `overlays.scratchSheet` (`SIGO-1111`)     | Driven by `SigoScratch`                                        |
-| `bots`             | `sidebar.bots` (`SIGO-1106`)                                              | Slot provided by `DeskShell`                                   |
-| `workspaces`       | `sidebar.footer` (`SIGO-1106`)                                            | Slot provided by `DeskShell`                                   |
-| `workspacesActive` | `sidebar.footer` (`SIGO-1106`)                                            | Active highlight when Web surface shows Workspaces             |
-| `botSelected`      | `sidebar.bots` (`SIGO-1106`)                                              | Active highlight when Web surface shows a Bot                  |
-| `botAdd`           | Board-only helper                                                         | Demo helper on board only                                      |
-| `panes`            | `SplitTree` (`SIGO-1117`)                                                 | Driven by `SigoLayout` stage geometry                          |
-| `viewer`           | `titleBar.trailing` (`SIGO-1107`)                                         | Driven by `SigoProjection.windowChrome().viewerPresence`       |
-| `filesToggle`      | `DeskTitleBar` `desk-titlebar-files-toggle`                               | Toggles `rightRail` inline/overlay slot (`SIGO-1112`)          |
-| `headerEnd`        | None yet (Decision 0168)                                                  | Space kept at the right for Windows controls                   |
-| `offlineMachine`   | `sidebar.spaces` (`SIGO-1105`)                                            | Driven by `SigoProjection.sidebarSpaces()`                     |
-| `offlineFor`       | `sidebar.spaces` (`SIGO-1105`)                                            | Computed from `lastSeenAtMs`                                   |
-| `dimMain`          | `DeskMainStage` `dimWorkbench`                                            | Dims workbench to 45% when local core is disconnected          |
-| `workEmpty`        | `DeskStateEmptyWorkView`                                                  | Rendered in `DeskMainStage` when no terminals or no core       |
-| `workNotice`       | `DeskStateCoreLostView`                                                   | Floats over `DeskMainStage` on disconnect                      |
-| `grid`             | Board-only helper                                                         | Overview grid helper on board only                             |
-| `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0179)                            |
-| `diffStats`        | `PaneChrome` (`SIGO-1118`)                                                | Deferred to PaneChrome / Changes                               |
-| `inbox`            | `sidebar.inbox` (`SIGO-1105`)                                             | Driven by `SigoProjection.sidebarInbox()`                      |
-| `explainerEntry`   | `sidebar.explainers` (`SIGO-1106`)                                        | Slot provided by `DeskShell`                                   |
-| `paneProps`        | Board-only helper                                                         | Demo helper on board only                                      |
-| `toast`            | `overlays.toasts` (`SIGO-1111`)                                           | `UndoCloseToast` and `ToastViewport`                           |
-| `computerNotice`   | `sidebar.footer` (`SIGO-1106`)                                            | Driven by `computerSnapshot().degradedCount`                   |
-| `tucked`           | None yet (Decision 0168)                                                  | `Only this one`: the other panes become names in the title row |
-| `home`             | None yet (Decision 0169)                                                  | Home is in front, so its row is the selected one               |
+| Board              | Code                                                                      | Notes                                                                        |
+| ------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `platform`         | Native macOS NSH target                                                   | Always `desktop` in `apps/desktop`                                           |
+| `fullScreen`       | `DesktopShellProps.fullScreen` / `layout().fullScreen`                    | Synced from `<Window onModeChange>`                                          |
+| `sidebarCollapsed` | `DesktopShell` `sidebarUserCollapsed` + `resolveNarrowWindowLayout`       | Auto-collapses below `820px` and auto-restores at `>= 820px`                 |
+| `width`            | `resolveNarrowWindowLayout`                                               | Breakpoints `1080px` and `820px`; one pane below `1080px` is not in code yet |
+| `sidebarOver`      | `DesktopShell`                                                            | Toggle below `820px`; veil over the page is not in code yet                  |
+| `keys`             | Focus ring of the sidebar and list rows                                   | Not drawn from the board yet                                                 |
+| `focus`            | `SplitTree` / `PaneChrome` (`SIGO-1118`)                                  | Owned by focused pane slice                                                  |
+| `claudeView`       | `PaneChrome` / `ChatThread` (`SIGO-1108`)                                 | Owned by per-pane chat view mode                                             |
+| `requestMode`      | `ChatThread` (`SIGO-1108`)                                                | Owned by Chat request card                                                   |
+| `tabCreateOpen`    | `titleBar.tabs` (`SIGO-1107`)                                             | Native `Menu.popup` in TabBar                                                |
+| `scratchRunning`   | `titleBar.tabs` (`SIGO-1107`) / `overlays.scratchSheet` (`SIGO-1111`)     | Driven by `SigoScratch`                                                      |
+| `bots`             | `sidebar.bots` (`SIGO-1106`)                                              | Slot provided by `DeskShell`                                                 |
+| `workspaces`       | `sidebar.footer` (`SIGO-1106`)                                            | Slot provided by `DeskShell`                                                 |
+| `workspacesActive` | `sidebar.footer` (`SIGO-1106`)                                            | Active highlight when Web surface shows Workspaces                           |
+| `current`          | `sidebar.spaces`                                                          | Row of the open agent when its computer is closed or offline                 |
+| `botSelected`      | `sidebar.bots` (`SIGO-1106`)                                              | Active highlight when Web surface shows a Bot                                |
+| `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                    |
+| `panes`            | `SplitTree` (`SIGO-1117`)                                                 | Driven by `SigoLayout` stage geometry                                        |
+| `viewer`           | `titleBar.trailing` (`SIGO-1107`)                                         | Driven by `SigoProjection.windowChrome().viewerPresence`                     |
+| `filesToggle`      | `DeskTitleBar` `desk-titlebar-files-toggle`                               | Toggles `rightRail` inline/overlay slot (`SIGO-1112`)                        |
+| `headerEnd`        | None yet (Decision 0168)                                                  | Space kept at the right for Windows controls                                 |
+| `offlineMachine`   | `sidebar.spaces` (`SIGO-1105`)                                            | Driven by `SigoProjection.sidebarSpaces()`                                   |
+| `offlineFor`       | `sidebar.spaces` (`SIGO-1105`)                                            | Computed from `lastSeenAtMs`                                                 |
+| `dimMain`          | `DeskMainStage` `dimWorkbench`                                            | Dims workbench to 45% when local core is disconnected                        |
+| `workEmpty`        | `DeskStateEmptyWorkView`                                                  | Rendered in `DeskMainStage` when no terminals or no core                     |
+| `workNotice`       | `DeskStateCoreLostView`                                                   | Floats over `DeskMainStage` on disconnect                                    |
+| `grid`             | Board-only helper                                                         | Overview grid helper on board only                                           |
+| `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0180)                                          |
+| `diffStats`        | `PaneChrome` (`SIGO-1118`)                                                | Deferred to PaneChrome / Changes                                             |
+| `inbox`            | `sidebar.inbox` (`SIGO-1105`)                                             | Driven by `SigoProjection.sidebarInbox()`                                    |
+| `explainerEntry`   | `sidebar.explainers` (`SIGO-1106`)                                        | Slot provided by `DeskShell`                                                 |
+| `paneProps`        | Board-only helper                                                         | Demo helper on board only                                                    |
+| `toast`            | `overlays.toasts` (`SIGO-1111`)                                           | `UndoCloseToast` and `ToastViewport`                                         |
+| `computerNotice`   | `sidebar.footer` (`SIGO-1106`)                                            | Driven by `computerSnapshot().degradedCount`                                 |
+| `tucked`           | None yet (Decision 0168)                                                  | `Only this one`: the other panes become names in the title row               |
+| `home`             | None yet (Decision 0169)                                                  | Home is in front, so its row is the selected one                             |
 
 ## Tokens
 

@@ -47,6 +47,7 @@ import {
   syncWorkspaceDocumentSearchMetadata,
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { logSyncProtocolError } from "../environment/sync-protocol-log.ts";
 import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
@@ -331,6 +332,7 @@ export function useWorkspaceSyncState({
       onMutationAcknowledged: (type, ack) => {
         if (!cancelled) handleAcknowledged(type, ack.result);
       },
+      onProtocolError: (error) => logSyncProtocolError(`Workspace ${workspaceId}`, error),
       onAccessRevoked: (reason) => {
         if (!cancelled) handleRevoked(workspaceId, reason);
       },
@@ -389,12 +391,10 @@ export function useWorkspaceSyncState({
     });
     void nextSession.ready
       .then(() => {
-        if (cancelled) return;
-        store.setState({ replicaPhase: "ready", loadProgress: null });
+        if (!cancelled) store.setState({ replicaPhase: "ready", loadProgress: null });
       })
       .catch(() => {
-        if (cancelled) return;
-        store.setState({ replicaPhase: "ready" });
+        if (!cancelled) store.setState({ replicaPhase: "ready" });
       });
 
     return () => {

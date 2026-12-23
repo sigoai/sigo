@@ -3,8 +3,8 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:0d306d952d2706dc`
-- Page title: Sigo iPad split view
+- Source hash: `sha256:4568589e4dce8150`
+- Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 1180 × 820
 - Theme: dark / light
@@ -16,146 +16,153 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `state` | enum | home / agent / calm / offline | "home" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ipad | partial | 1 |
+| state=home / agent / calm / offline | ipad | not-started | 0 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IPadSplit/default.dark.png` |
-| default | light | `IPadSplit/default.light.png` |
+| state=home | dark | `IPadSplit/state-home.dark.png` |
+| state=home | light | `IPadSplit/state-home.light.png` |
+| state=agent | dark | `IPadSplit/state-agent.dark.png` |
+| state=agent | light | `IPadSplit/state-agent.light.png` |
+| state=calm | dark | `IPadSplit/state-calm.dark.png` |
+| state=calm | light | `IPadSplit/state-calm.light.png` |
+| state=offline | dark | `IPadSplit/state-offline.dark.png` |
+| state=offline | light | `IPadSplit/state-offline.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, letter=, quiet={{r.off}}, size=20)
+- **MarkIcon** (theme={{theme}}, platform=ios, who=person, letter=Z, quiet=false, size=24)
+- **PhoneHome** (theme={{theme}}, platform=ios, state={{home}})
+- **MarkIcon** (theme={{theme}}, platform=ios, who=claude, letter=, quiet=false, size=24)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-sidebar`, `--surface-terminal`, `--tile-`
+`--accent`, `--elevation-floating`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--status-attention`, `--surface-glass`, `--surface-ground`, `--surface-grouped`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- aside
-  - h2 “Spaces”
-  - button aria-label=“Jump to terminal or Space” type=“button”
+- nav aria-label=“Main navigation”
+  - button aria-label=“Search” type=“button”
     - svg
-  - each `{{spaces}}` as `s`
-    - a
-      - “{{s.letter}}”
-      - “{{s.name}}”
-      - “{{s.meta}}”
-  - h2 “Inbox”
-  - each `{{groups}}` as `g`
-    - button aria-expanded=“{{g.expanded}}” type=“button”
-      - “{{g.label}}”
+  - button aria-label=“Hide sidebar” type=“button”
+    - svg
+  - each `{{tree}}` as `r`
+    - if `{{r.head}}`
+      - “{{r.head}}”
+      - button aria-label=“{{r.add}}” type=“button”
+        - svg
+    - if `{{r.name}}`
+      - button aria-label=“{{r.label}}” aria-current=“{{r.current}}” type=“button”
+        - if `{{r.who}}`
+          - component **MarkIcon**
+        - if `{{r.icon}}`
+          - svg
+        - “{{r.name}}”
+        - if `{{r.count}}` “{{r.count}}”
+        - if `{{r.needs}}`
+          - span role=“img” aria-label=“Needs you”
+        - if `{{r.runs}}`
+          - span role=“img” aria-label=“In progress” “⠹”
+  - button aria-label=“Settings, zio-314” type=“button”
+    - component **MarkIcon**
+    - “zio-314”
+- main aria-label=“{{page}}”
+  - if `{{home}}`
+    - component **PhoneHome**
+    - button type=“button”
       - svg
-    - each `{{g.items}}` as `a`
-      - article aria-label=“{{a.label}}” aria-current=“{{a.current}}”
-        - a
-          - “{{a.letter}}”
-          - “{{a.title}}”
-          - “{{a.meta}}”
-          - “{{a.elapsed}}”
-          - if `{{a.isNeeds}}` “?”
-          - “{{a.text}}”
-- main
-  - header
-    - “SIGO-13 wrap-up”
-    - “sigo · sigo-13 · MacBook Pro”
-    - div role=“tablist” aria-label=“Panes”
-      - button role=“tab” aria-selected=“true” type=“button” “claude”
-      - button role=“tab” aria-selected=“false” type=“button” “zsh”
-      - button role=“tab” aria-selected=“false” type=“button” “dev:web”
-    - “MacBook Pro typed recently”
-  - pre
-    - “SIGO-22 merged into the integration branch”
-    - “5a993123”
-    - “, Standards and Spec reviews running in parallel.”
-    - “●”
-    - “pnpm check”
-    - “lint ✓ types ✓ boundaries ✓ tests 412 passed · 0 failed”
-    - “●”
-    - “Sub-ticket status”
-    - “SIGO-19 mobile forms done merged 9ff0c9f7 SIGO-20 mobile overlays done merged bdadb3f1 SIGO-21 mobile display done merged abca62a0 SIGO-22 completeness done merged 5d1375e7”
-    - “Ready to tick SIGO-13 acceptance in the issue tracker. Android only verified up to the pairing page; observing / take control / input not tested on a real device.”
-    - “?”
-    - “Record them as "unverified" and move to done?”
-    - “❯ 1 Record as unverified, move to done”
-    - “2 Wait until I finish testing on Android 3 Other reply…”
-  - div role=“toolbar” aria-label=“Terminal keys”
-    - each `{{keys}}` as `k`
-      - button type=“button” “{{k}}”
-  - button aria-label=“Type in terminal” type=“button”
-    - svg
-  - a aria-label=“Compose” → IOSCompose
-    - svg
+      - “Hand something off”
+  - if `{{agent}}`
+    - header
+      - component **MarkIcon**
+      - h1 “SIGO-13 wrap-up”
+      - “sigo · MacBook Pro”
+      - button aria-label=“More for SIGO-13 wrap-up” type=“button”
+        - svg
+    - pre aria-label=“Terminal”
+      - each `{{lines}}` as `l` “{{l.text}}”
+    - div role=“group” aria-label=“Options”
+      - each `{{options}}` as `o`
+        - button type=“button”
+          - if `{{o.key}}` “{{o.key}}”
+          - “{{o.text}}”
+    - button aria-label=“Add photo or file” type=“button”
+      - svg
+    - “Or answer in your own words”
+    - button aria-label=“Dictate” type=“button”
+      - svg
+    - button aria-label=“Send” type=“button”
+      - svg
 
 ## Copy
 
 ### Template
 
-- “Spaces”
-- “Jump to terminal or Space”
-- “Inbox”
-- “?”
+- “Main navigation”
+- “Search”
+- “Hide sidebar”
+- “Needs you”
+- “In progress”
+- “⠹”
+- “Settings, zio-314”
+- “zio-314”
+- “Hand something off”
 - “SIGO-13 wrap-up”
-- “sigo · sigo-13 · MacBook Pro”
-- “Panes”
-- “claude”
-- “zsh”
-- “dev:web”
-- “MacBook Pro typed recently”
-- “SIGO-22 merged into the integration branch”
-- “5a993123”
-- “, Standards and Spec reviews running in parallel.”
-- “●”
-- “pnpm check”
-- “lint ✓ types ✓ boundaries ✓ tests 412 passed · 0 failed”
-- “Sub-ticket status”
-- “SIGO-19 mobile forms done merged 9ff0c9f7 SIGO-20 mobile overlays done merged bdadb3f1 SIGO-21 mobile display done merged abca62a0 SIGO-22 completeness done merged 5d1375e7”
-- “Ready to tick SIGO-13 acceptance in the issue tracker. Android only verified up to the pairing page; observing / take control / input not tested on a real device.”
-- “Record them as "unverified" and move to done?”
-- “❯ 1 Record as unverified, move to done”
-- “2 Wait until I finish testing on Android 3 Other reply…”
-- “Terminal keys”
-- “Type in terminal”
-- “Compose”
+- “sigo · MacBook Pro”
+- “More for SIGO-13 wrap-up”
+- “Terminal”
+- “Options”
+- “Add photo or file”
+- “Or answer in your own words”
+- “Dictate”
+- “Send”
 
 ### Script (default data and state-switched copy)
 
-- “Needs you”
-- “Done”
-- “Idle”
-- “In progress”
-- “Needs you 2”
-- “H”
+- “m3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500”
+- “M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z”
+- “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
+- “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
+- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “Home”
+- “Bots”
+- “New Bot”
+- “Iris”
+- “Sentry on-call”
+- “PR acceptance”
+- “Computers”
+- “Add computer”
+- “MacBook Pro”
 - “SIGO-13 wrap-up”
-- “claude · sigo-13 · MacBook Pro”
-- “Record Android observing, take control and input as "unverified" and move to done?”
-- “Computer lag investigation”
-- “claude · sigo · MacBook Pro”
-- “Reading powermetrics needs sudo, continue?”
-- “Done 1”
-- “S”
+- “Computer slowdown check”
 - “Audit terminal shortcuts”
-- “sigo · MacBook Pro”
-- “Common shortcuts compiled.”
-- “In progress 3”
-- “E”
-- “Review MR 769”
-- “codex · edgex-web · MacBook Pro”
-- “Checking expiry logic in src/auth/session.ts, found 2 suspicious spots.”
-- “Idle 1”
-- “Check GitHub Runner”
-- “acme · MacBook Pro”
-- “Waiting for the next task.”
-- “MacBook Pro · sigo-13, desktop-fix”
-- “MacBook Pro · 2 worktrees · ↓4”
-- “vps-tokyo · metrics”
+- “pnpm dev:web”
+- “Mac mini”
+- “Offline”
+- “need you”
+- “Needs you”
+- “In progress”
+- “Done”
+- “● All four sub-tickets are merged.”
+- “SIGO-19 mobile forms merged”
+- “SIGO-20 mobile overlays merged”
+- “SIGO-21 mobile display merged”
+- “SIGO-22 completeness merged”
+- “● pnpm check”
+- “lint ✓ types ✓ tests ✓ 412 passed”
+- “● Android was only tested up to the pairing page.”
+- “? Mark the Android items as unverified and move on to done?”
+- “❯ 1 Mark as unverified”
+- “Mark as unverified”
+- “Wait for Android”

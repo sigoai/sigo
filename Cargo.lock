@@ -3855,6 +3855,7 @@ dependencies = [
 name = "sigo-workspace-replica"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "proptest",
  "rusqlite",
  "serde",
@@ -3868,7 +3869,9 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
+ "tracing",
  "unicode-normalization",
  "url",
  "uuid",

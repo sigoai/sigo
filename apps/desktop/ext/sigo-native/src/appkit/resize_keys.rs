@@ -1,4 +1,4 @@
-//! Takes the keyboard while a pane is in Resize mode (decision 0179).
+//! Takes the keyboard while a pane is in Resize mode (decision 0180).
 //!
 //! The keys are read before any view gets them, so none can reach the terminal, and the terminal
 //! keeps the keyboard focus the whole time. A click elsewhere saves, as releasing a divider does.

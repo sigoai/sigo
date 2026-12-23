@@ -44,6 +44,10 @@ const webSurface = await SigoWebSurface.snapshot();
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
+// Creating the menu bar item takes main-thread time that the first window needs more. NSH shows a
+// new window within 250 ms at the latest, so the item follows then. Without a window it is not held.
+const trayHeld = signal(computerSnapshot().windowOpen);
+setTimeout(() => trayHeld.set(false), 250);
 const theme = computed(() => (windowChrome().theme === "light" ? "light" : "dark"));
 const confirmationWindow = signal("main");
 // The Settings request after which the main window came forward. A new request, or using Settings
@@ -89,6 +93,7 @@ mount(() => (
     />
     <NativeTrayBridge
       trayProjection={trayProjection}
+      held={trayHeld}
       onOpenWindow={openMainWindow}
       onOpenSettings={() => openSettings()}
     />

@@ -81,6 +81,9 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
+    "test.window.elementText",
+    "files",
+    #[cfg(target_os = "macos")]
     "test.window.elementLabel",
     "pane.ime",
     "glyphCache.stats",
@@ -1571,6 +1574,18 @@ async fn dispatch_method(
                 }
                 Err(err) => rpc_shortcut_error(id, &err),
             }
+        }
+        "files.snapshot" => match crate::files_snapshot() {
+            Ok(snapshot) => RpcResponse::ok(id, snapshot),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        #[cfg(target_os = "macos")]
+        "test.window.elementText" => {
+            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let text = crate::appkit::view_probe::element_text(test_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "text": text }))
         }
         #[cfg(target_os = "macos")]
         "test.window.clickTerminal" => {

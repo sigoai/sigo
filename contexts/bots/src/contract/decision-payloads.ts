@@ -8,7 +8,7 @@ import {
   type BotTerminalRef,
 } from "./task-schemas.ts";
 
-// ---- DecisionCard Wire Shapes (backed by @sigo/decision-protocol) ----
+// ---- DecisionCard Wire Shapes ----
 
 export const BOT_DECISION_KINDS = [
   "question",
