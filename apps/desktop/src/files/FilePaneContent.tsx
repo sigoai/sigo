@@ -1,7 +1,7 @@
-import { type Accessor, Clipboard, computed, effect, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, signal, Text, View } from "nsh";
 import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
-import { Icon } from "../ui/index.ts";
+import { copyText, Icon } from "../ui/index.ts";
 import { EMPTY_FILE_PEEK_SLICE, fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
@@ -151,11 +151,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
             mode={viewMode}
             onRetry={() => (props.onRetry ? props.onRetry() : attempt.update((n) => n + 1))}
             onRevealInFinder={() => revealInFinder(file().resolvedPath)}
-            onCopyPath={() => {
-              void Clipboard.writeText(file().resolvedPath).catch(() => {
-                // Non-fatal in headless tests.
-              });
-            }}
+            onCopyPath={() => void copyText(file().resolvedPath, "the path")}
           />
         )}
       </Each>

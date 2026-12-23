@@ -1,7 +1,11 @@
 import { type Accessor, signal } from "nsh";
 import { SigoChat, SigoInbox } from "sigo-native";
 
-import type { OperationApprovalDecision, OperationApprovalVm } from "../inbox/index.ts";
+import {
+  isDecided,
+  type OperationApprovalDecision,
+  type OperationApprovalVm,
+} from "../inbox/index.ts";
 import {
   parseAnswerOutcome,
   parseConfigOutcome,
@@ -14,6 +18,11 @@ import type { ChatNoticeVm } from "./ChatNotice.tsx";
 const UNCONFIRMED = {
   title: "This may not have reached the agent",
   message: "Check the terminal.",
+};
+
+const DECISION_UNKNOWN = {
+  title: "Could not confirm the decision",
+  message: "Check the Request before trying again.",
 };
 
 export interface ChatActionsOptions {
@@ -105,13 +114,15 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
   ) => {
     if (answering()) return;
     answering.set(true);
-    // The approval card shows the decided state itself; only a rejected call needs explaining.
-    const outcome = await attempt(
+    const state = await attempt(
       () => SigoInbox.decideOperationApproval(approval.environmentId, approval.id, decision),
-      (state) => state,
+      (reported) => reported,
     );
     answering.set(false);
-    if (outcome !== undefined) notice.set(null);
+    if (state === undefined) return;
+    // The card shows a state that it knows, also `expired` or the decision of someone else.
+    if (isDecided(state)) notice.set(null);
+    else fail(DECISION_UNKNOWN);
   };
 
   const stop = async () => {

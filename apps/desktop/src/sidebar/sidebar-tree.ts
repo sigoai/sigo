@@ -15,15 +15,16 @@ import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
   agentEntries,
   type AgentEntry,
+  type AgentItem,
   computerIcon,
   computerKey,
   countNeedsYou,
   groupSpaces,
+  isUnpinned,
   markOf,
   rollUp,
-  type SidebarAgentTarget,
   type SidebarGroups,
-  type SidebarMark,
+  type SidebarAgentTarget,
   type SidebarRow,
   type SpaceGroup,
   spaceKey,
@@ -57,20 +58,6 @@ export interface SidebarTreeInput {
   /** Devices waiting for approval on this computer. They are answered on Home. */
   readonly deviceApprovals: number;
   readonly nowMs: number;
-}
-
-interface AgentItem {
-  readonly target: SidebarAgentTarget;
-  readonly name: string;
-  readonly program: string;
-  readonly place: string;
-  readonly branch: string;
-  readonly mark: SidebarMark;
-  readonly helpers: readonly AgentEntry[];
-}
-
-function isUnpinned(item: AgentItem): boolean {
-  return !item.target.entry?.pinned;
 }
 
 class TreeBuilder {

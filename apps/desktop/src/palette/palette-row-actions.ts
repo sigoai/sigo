@@ -1,4 +1,3 @@
-import { Clipboard } from "nsh";
 import {
   type LayoutShellSnapshot,
   SigoLayout,
@@ -13,7 +12,7 @@ import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import { spaceKey } from "../sidebar/sidebar-row.ts";
 import { resolveSpacePath } from "../sidebar/space-path.ts";
 import { isGitCheckoutSpace, listedParentKey } from "../sidebar/spaces-model.ts";
-import { toast } from "../ui/index.ts";
+import { copyText, toast } from "../ui/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import { openWorktreePicker } from "../workbench/worktree/open-worktree-picker.ts";
 import { executePaletteRowActivation } from "./palette-actions.ts";
@@ -247,11 +246,7 @@ const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionP
   "space.copy-path": (params) => {
     const path = pathOfRow(params);
     params.onDismiss();
-    if (!path) return;
-    void Clipboard.writeText(path).then(
-      () => toast({ title: "Path copied" }),
-      failed("Could not copy the path. Try again."),
-    );
+    if (path) void copyText(path, "the path", "Path copied");
   },
   "space.new-worktree": onSpace((space) => openWorktreePicker("new", space)),
   "space.open-worktree": onSpace((space) => openWorktreePicker("open", space)),

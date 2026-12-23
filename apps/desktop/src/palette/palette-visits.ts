@@ -1,6 +1,8 @@
 import { itemRefKey, type ItemRef } from "@sigo/commands";
+import type { Accessor } from "nsh";
 import type {
   LayoutShellSnapshot,
+  PaletteIndexSliceVm,
   PaletteWebResultItemVm,
   ShortcutsSnapshot,
   SidebarSpacesSliceVm,
@@ -83,6 +85,28 @@ export function rowIdsInFront(
 ): readonly string[] {
   const refs = [terminal, place, settings].flatMap((ref) => (ref ? [itemRefKey(ref)] : []));
   return rowIdsForItemKeys(refs, webResults);
+}
+
+/** What an open palette knows about the window. Fixtures leave parts of it out. */
+interface PaletteWindow {
+  readonly shortcuts: Accessor<ShortcutsSnapshot>;
+  readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
+}
+
+export function currentRowIds(from: PaletteWindow, signedIn: boolean): readonly string[] {
+  const { layout, sidebarSpaces, webSurface } = from;
+  if (!layout || !sidebarSpaces || !webSurface) return [];
+  const inFront = itemsInFront({
+    layout: layout(),
+    spaces: sidebarSpaces(),
+    webSurface: webSurface(),
+    settings: from.shortcuts(),
+    signedIn,
+  });
+  return rowIdsInFront(inFront, from.paletteIndex?.().webResults ?? []);
 }
 
 const keyOf = (ref: ItemRef | null) => (ref ? itemRefKey(ref) : "");

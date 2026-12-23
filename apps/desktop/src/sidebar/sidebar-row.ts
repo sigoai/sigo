@@ -146,3 +146,17 @@ export function rowKeyAction(key: string): "open" | "fold" | "unfold" | null {
   if (key === "ArrowRight") return "unfold";
   return key === "ArrowLeft" ? "fold" : null;
 }
+
+export interface AgentItem {
+  readonly target: SidebarAgentTarget;
+  readonly name: string;
+  readonly program: string;
+  readonly place: string;
+  readonly branch: string;
+  readonly mark: SidebarMark;
+  readonly helpers: readonly AgentEntry[];
+}
+
+export function isUnpinned(item: AgentItem): boolean {
+  return !item.target.entry?.pinned;
+}

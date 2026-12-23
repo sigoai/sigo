@@ -62,7 +62,7 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
 
         if (approval) {
           const isOpen = approval.state === "pending";
-          const isUnavailable = approval.state === "unavailable";
+          const isOver = approval.state === "unavailable" || approval.state === "expired";
           const isSettled = approval.state === "approved" || approval.state === "declined";
 
           return (
@@ -118,7 +118,7 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                 </View>
               ) : null}
 
-              {isUnavailable ? (
+              {isOver ? (
                 <Text class="text-(--text-label) text-fg-subtle px-1">
                   {ASK_FOR_ANOTHER_REQUEST}
                 </Text>

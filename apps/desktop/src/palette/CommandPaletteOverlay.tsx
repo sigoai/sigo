@@ -39,7 +39,7 @@ import type {
   PaletteQueryResultVm,
   PaletteResultRowVm,
 } from "./palette-types.ts";
-import { itemsInFront, rowIdsInFront } from "./palette-visits.ts";
+import { currentRowIds } from "./palette-visits.ts";
 import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 
@@ -109,18 +109,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     return props.shortcuts().paletteInitialScope === "spaces" ? "held" : QUICK_SWITCH_IDLE;
   });
 
-  const currentIds = computed(() => {
-    const [layout, spaces, webSurface] = [props.layout, props.sidebarSpaces, props.webSurface];
-    if (!layout || !spaces || !webSurface) return [];
-    const inFront = itemsInFront({
-      layout: layout(),
-      spaces: spaces(),
-      webSurface: webSurface(),
-      settings: props.shortcuts(),
-      signedIn: signedIn(),
-    });
-    return rowIdsInFront(inFront, props.paletteIndex?.().webResults ?? []);
-  });
+  const currentIds = computed(() => currentRowIds(props, signedIn()));
 
   // Query the Rust `sigo-shell-client` palette index whenever query, scope, or index slice changes.
   effect(() => {

@@ -1,6 +1,5 @@
 import {
   type Accessor,
-  Clipboard,
   computed,
   effect,
   type InputRef,
@@ -11,7 +10,7 @@ import {
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { popupMenu } from "../ui/index.ts";
+import { copyText, popupMenu } from "../ui/index.ts";
 import { buildFileContextMenuItems, type FileContextMenuInput } from "./file-helpers.ts";
 import {
   absolutePath,
@@ -42,9 +41,7 @@ export interface FilesRailProps {
 }
 
 function copy(text: string): void {
-  void Clipboard.writeText(text).catch(() => {
-    // Non-fatal in headless tests.
-  });
+  void copyText(text, "the path");
 }
 
 /**

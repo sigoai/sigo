@@ -1,7 +1,6 @@
 import {
   type Accessor,
   cleanup,
-  Clipboard,
   computed,
   effect,
   keymap,
@@ -15,6 +14,7 @@ import { SigoChat, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
+import { copyText } from "../ui/index.ts";
 import { createChatInbox } from "./chat-inbox.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
 import { createChatSuggestion } from "./chat-suggestion.ts";
@@ -102,7 +102,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const inbox = createChatInbox(
     props.terminal,
-    props.fixtureSnapshot && (() => props.fixtureInbox?.()),
+    (props.fixtureSnapshot ?? props.fixtureInbox) && (() => props.fixtureInbox?.()),
   );
 
   const snap = computed<ConversationSnapshotVm | undefined>(
@@ -247,8 +247,8 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   const handleCopyText = (text: string, _label: string, rowId?: string) => {
-    void Clipboard.writeText(text).then(() => {
-      if (!rowId) return;
+    void copyText(text, "the text").then((copied) => {
+      if (!copied || !rowId) return;
       copiedRowId.set(rowId);
       const prevTimer = copyTimerId();
       if (prevTimer !== undefined) clearTimeout(prevTimer);

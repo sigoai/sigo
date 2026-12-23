@@ -1,7 +1,6 @@
 import {
   type Accessor,
   cleanup,
-  Clipboard,
   computed,
   effect,
   type KeyEvent,
@@ -14,7 +13,7 @@ import {
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
+import { copyText, Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
 import { fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import type { TextKeyboard } from "./FileCode.tsx";
@@ -117,10 +116,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   };
 
   const handleCopyPath = () => {
-    const path = props.peek().resolvedPath || props.peek().path;
-    void Clipboard.writeText(path).catch(() => {
-      // Non-fatal in headless tests.
-    });
+    void copyText(props.peek().resolvedPath || props.peek().path, "the path");
   };
 
   const openMoreMenu = (at?: Point) => {
@@ -135,11 +131,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
       {
         id: "peek-copy-relative",
         label: "Copy relative path",
-        onSelect: () => {
-          void Clipboard.writeText(current.path).catch(() => {
-            // Non-fatal in headless tests.
-          });
-        },
+        onSelect: () => void copyText(current.path, "the path"),
       },
       ...(current.canOpenExternally
         ? [

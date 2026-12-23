@@ -1,4 +1,4 @@
-import { Clipboard, openUrl } from "nsh";
+import { openUrl } from "nsh";
 import {
   SigoAccount,
   SigoComputers,
@@ -14,7 +14,7 @@ import {
 import { openInFinder } from "../files/local-file-actions.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
-import { toast } from "../ui/index.ts";
+import { copyText, toast } from "../ui/index.ts";
 import {
   openWorktreePicker,
   type WorktreePickerMode,
@@ -127,6 +127,6 @@ export const nativeSidebarActions: SidebarActions = {
   openSettings,
   signOut: () => void SigoAccount.signOut().catch(failed("Could not sign out. Try again.")),
   openInFinder,
-  copyPath: (path) => void Clipboard.writeText(path).then(() => toast({ title: "Path copied" })),
+  copyPath: (path) => void copyText(path, "the path", "Path copied"),
   openInBrowser: (url) => void openUrl(url),
 };

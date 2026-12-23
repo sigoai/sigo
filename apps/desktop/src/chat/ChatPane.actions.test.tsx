@@ -32,7 +32,7 @@ const QUESTION = {
 };
 
 /** Opens a Chat pane with messages in it over a native side whose replies the test controls. */
-async function openChat(snapshot: Record<string, unknown> = {}) {
+async function openChat(snapshot: Record<string, unknown> = {}, approvalState = "") {
   const replies: Record<string, Reply> = {};
   const calls: unknown[][] = [];
   const reply =
@@ -46,6 +46,7 @@ async function openChat(snapshot: Record<string, unknown> = {}) {
   const app = await open("./ChatPane.actions.fixture.tsx", {
     width: 900,
     height: 800,
+    storage: { sigo_fixture_approval: approvalState },
     modules: {
       "sigo-native": {
         "SigoChat.open": "chat-1",
@@ -67,6 +68,7 @@ async function openChat(snapshot: Record<string, unknown> = {}) {
         "SigoChat.sendMessage": reply("send"),
         "SigoChat.answerPermission": reply("answer"),
         "SigoChat.setConfig": reply("setConfig"),
+        "SigoInbox.decideOperationApproval": reply("decide"),
       },
     },
   });
@@ -208,4 +210,24 @@ test("Stop after the answer began leaves the message field alone", async () => {
   const app = await stopWhileTyping(STOPPED);
   await app.waitFor("Looking at it now");
   expect(app.value(INPUT)).toBe("and the lint errors");
+});
+
+test("a decision whose outcome the computer does not know is not shown as done", async () => {
+  const { app, replies, calls } = await openChat({}, "pending");
+  replies.decide = () => "outcome_unknown";
+  await app.press("id:chat-approval-approve");
+  await app.waitFor("Could not confirm the decision");
+  expect(calls).toEqual([["decide", "local", "op-1", "approve"]]);
+
+  // The first decision counts, so the card itself tells about this one.
+  replies.decide = () => "declined";
+  await app.press("id:chat-approval-approve");
+  expect(app.shows("id:chat-notice")).toBe(false);
+});
+
+test("an expired approval says what to do next", async () => {
+  const { app } = await openChat({}, "expired");
+  expect(app.shows("Expired")).toBe(true);
+  expect(app.shows("Ask the agent to submit another Request.")).toBe(true);
+  expect(app.shows("id:chat-approval-approve")).toBe(false);
 });

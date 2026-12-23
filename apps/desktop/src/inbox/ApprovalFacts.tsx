@@ -13,12 +13,11 @@ function Fact(props: { readonly label: string; readonly value: string }) {
 
 /** Who asks, from which Computer, and what it changes. Values wrap, so nothing is hidden. */
 export function ApprovalFacts(props: { readonly approval: OperationApprovalVm }) {
-  const { agent, fromComputer, targetComputer } = props.approval;
   return (
     <View class="gap-1">
-      <Fact label="Agent" value={agent} />
-      <Fact label="From" value={fromComputer} />
-      <Fact label="Target" value={targetComputer} />
+      <Fact label="Agent" value={props.approval.agent} />
+      <Fact label="From" value={props.approval.fromComputer} />
+      <Fact label="Target" value={props.approval.targetComputer} />
     </View>
   );
 }
