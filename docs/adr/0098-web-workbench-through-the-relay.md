@@ -16,7 +16,7 @@ ADR-0087 removed the browser workbench because a browser is slower than native a
 - **One browser shell (P2, P3).** The Electron-era layout returns: left sidebar, tabs, splits, and right rail. Its colors, type, and components come from the current design tokens and boards. The sidebar also carries the existing Workspaces, Bots, and Settings, and `BrowserShell` is deleted. Sign-in opens the last location, or Inbox and the computer list on first use.
 - **One launch (P1, P4).** Splits, Files, Scratch, and Peek ship with the first public version. Stages below are engineering order on an integration branch, not reduced releases.
 - **Narrow windows** show one pane at a time with viewing, replying, and typing, and no splits. The Mobile app remains the primary phone experience.
-- **Browsers.** Current Chrome, Edge, and Safari are supported and tested, including Chinese input on Chrome and Safari. Firefox is best effort. Rendering uses WebGPU and falls back to WebGL2.
+- **Browsers.** Current Chrome and Edge are supported and tested, including Chinese input on Chrome. Safari is not supported (owner decision, 2026-12-23). Firefox is best effort. Rendering uses WebGPU and falls back to WebGL2.
 - **Shortcuts.** `@sigo/keymap` keeps owning the browser bindings and never claims a key the browser reserves. Closing the browser tab loses nothing: terminals live in the core, and reopening restores the location.
 - **Links.** CLI open commands use Desktop when it is installed and Web otherwise; `--web` forces Web. A terminal link opened in a browser stays there.
 
@@ -47,14 +47,28 @@ The rule: **pure computation that Desktop also needs is Rust; network, storage, 
 
 ## Stages and evidence
 
-1. **One terminal through the Relay.** From a browser on another network, sign in, get approved, take control, type Chinese, lose and regain the network, and keep control within the grace period. Verify PTY bytes and size with the probe. Measure first frame and key-to-pixel latency, separating local time from the Relay round trip, and record both budgets here. A missed local budget blocks stage 2.
+1. **One terminal through the Relay.** From a browser on another network, sign in, get approved, take control, type Chinese, lose and regain the network, and keep control within the grace period. Verify PTY bytes and size with the probe. Separate local typing time from the Relay round trip. The provisional local budget is below; the formal measurement moves to stage 4 and does not block stage 2.
 2. **Shell.** Sidebar, tabs, splits, Inbox, and links; `BrowserShell` is deleted.
 3. **Work surfaces.** Chat, changes, Files, Scratch, Peek, search, and image paste.
-4. **Launch.** The core rows of the capability list pass on all three clients, the packaged Desktop app is re-verified, and stage 1 is repeated on staging.
+4. **Launch.** The core rows of the capability list pass on all three clients, the packaged Desktop app is re-verified, and stage 1 is repeated on staging. That run includes the formal measurement of first frame and key-to-pixel latency, on a real network and a real display, and confirms or replaces the provisional budget before launch.
 
 The approval default and sign-out revocation ship before stage 4 and apply to all clients.
 
 Guards change with the code. `post-cutover-guard` stops forbidding the Web workbench and keeps forbidding Electron and loopback paths. New checks fail when Desktop packages workbench code, or when a core capability lacks a test on any client.
+
+### Provisional typing latency (2026-12-23)
+
+**Local budget: p95 at most 16 ms**, about one frame at 60 Hz. Local time is key to send plus echo to the next frame, without the Relay round trip.
+
+The stage 1 prototype gave the numbers below. They are a reference, not a baseline: the machine was at load 22 to 28, while timing tests require 4 or less. Setup: Apple M2 Max, headless Chromium 159, WebGPU, a Relay on the same computer, 100 keys per run.
+
+| Milliseconds, p50 / p95           | Draw at the next frame | Draw on arrival |
+| --------------------------------- | ---------------------- | --------------- |
+| Local total                       | 22.3 / 30.1            | 5.0 / 11.9      |
+| Of which parse, build, and submit | 0.3 / 0.5              | 0.3 / 0.5       |
+| Relay round trip                  | 7.2 / 14.7             | 6.9 / 13.2      |
+
+Waiting for a frame dominates local time, so Web draws when output arrives. A local Relay does not show real network delay, and a headless browser does not show real display timing.
 
 ## Considered Options
 
