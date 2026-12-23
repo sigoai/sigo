@@ -4,24 +4,34 @@ import {
   Clipboard,
   computed,
   effect,
+  type KeyEvent,
   keymap,
   type Point,
   signal,
   Text,
   View,
+  type ViewRef,
 } from "nsh";
-import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
+import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
 import { Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
 import { formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
+import { FILE_PEEK_KEYS, readFileKey } from "./files-keyboard.ts";
+import { type FilesNavigation, moveSelection, nativeFilesNavigation } from "./files-navigation.ts";
 import type { LineRange } from "./FileSelectionToolbar.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
+import { type ListKeyboard, listKeyboard } from "./list-keyboard.ts";
 import { openInEditor, revealInFinder } from "./local-file-actions.ts";
 import { insertReference, openAsPane } from "./terminal-actions.ts";
 
 export interface FilePeekOverlayProps {
   readonly peek: Accessor<FilePeekSliceVm>;
+  /** The Files rail, whose list the arrow keys move through. */
+  readonly rail?: Accessor<FilesRailSliceVm> | undefined;
+  readonly navigation?: FilesNavigation;
+  /** Gives the keyboard to the focused terminal when the peek closes. */
+  readonly onFocusTerminal?: () => void;
   readonly windowWidth?: Accessor<number>;
   readonly wide?: boolean;
   /** Terminal that the selected lines go to, `null` when there is none. */
@@ -43,7 +53,9 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const isOpen = computed(() => props.peek().open);
   const isWide = computed(() => props.wide === true || (props.windowWidth?.() ?? 1440) >= 1600);
   const isDeleted = computed(() => props.peek().freshness === "deleted");
-  const canPin = computed(() => props.peek().canPinAsPane && !isDeleted());
+  const canPin = computed(
+    () => props.peek().canPinAsPane && !isDeleted() && props.peek().kind !== "binary",
+  );
   const hasTabs = computed(() => (props.peek().hasDiff || props.peek().isMarkdown) && !isDeleted());
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
@@ -162,7 +174,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     insertReference(current, ref);
   };
 
-  // The keyboard stays in the terminal while a file is peeked, so a view cannot hear this chord.
+  // A click on a terminal takes the keyboard there, and the chord still belongs to the selection.
   const canSend = computed(
     () => isOpen() && selectedRange() !== null && props.insertTarget() !== null,
   );
@@ -185,24 +197,77 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     });
   };
 
-  const handleKeyDown = (event: { readonly key: string }) => {
-    if (event.key === "Escape") handleClose();
+  // The peek holds the keyboard while it is open (decision 0081): the list it came from gets it
+  // back, else the terminal.
+  const dialog = signal<ViewRef | undefined>(undefined);
+  let lender: ListKeyboard | null = null;
+  /** The peek or a button in it has the keyboard. */
+  const hasKeyboard = signal(false);
+  /** The peek itself has the keyboard, not a button in it. */
+  const focused = signal(false);
+
+  const takeKeyboard = (view: ViewRef) => {
+    dialog.set(view);
+    // The view can take the keyboard once it is in the window.
+    queueMicrotask(() => {
+      if (dialog() !== view || !isOpen()) return;
+      lender = listKeyboard();
+      view.focus();
+    });
+  };
+  const returnKeyboard = () => {
+    if (isOpen()) return;
+    dialog.set(undefined);
+    focused.set(false);
+    if (!hasKeyboard()) return;
+    hasKeyboard.set(false);
+    if (!lender?.()) props.onFocusTerminal?.();
+    lender = null;
+  };
+  effect(() => {
+    if (!isOpen()) queueMicrotask(returnKeyboard);
+  });
+
+  const handleKeyDown = (event: KeyEvent) => {
+    const key = readFileKey(event);
+    if (key?.kind === "escape") {
+      handleClose();
+      return;
+    }
+    // A button in the peek keeps its own keys.
+    if (!key || !focused()) return;
+    if (key.kind === "togglePeek") handleClose();
+    else if (key.kind === "copyPath") handleCopyPath();
+    else if (key.kind === "openAsPane" && canPin()) handleOpenAsPane();
+    else if (key.kind === "move") {
+      const rail = props.rail?.();
+      if (rail?.open) {
+        moveSelection(rail, key.to, true, props.navigation ?? nativeFilesNavigation);
+      }
+    }
   };
 
   return (
     <>
-      {isOpen() ? (
+      <If when={isOpen()}>
         <View
           testID="file-peek-overlay-container"
           class="absolute inset-0 z-30 flex-row items-center justify-center p-6"
           style={{ pointerEvents: "box-none" }}
-          onKeyDown={handleKeyDown}
         >
           <View
+            ref={takeKeyboard}
             testID="file-peek-dialog"
             role="dialog"
+            focusable
+            captureKeys={focused() ? FILE_PEEK_KEYS : "none"}
+            onFocus={() => focused.set(true)}
+            onBlur={() => focused.set(false)}
+            onFocusIn={() => hasKeyboard.set(true)}
+            onFocusOut={() => hasKeyboard.set(false)}
+            onKeyDown={handleKeyDown}
             accessibilityLabel={`${props.peek().name || "File"} peek`}
-            class="flex-col overflow-hidden rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-overlay"
+            class="flex-col overflow-hidden rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-overlay outline-none"
             style={{
               width: isWide() ? 1160 : 820,
               maxWidth: "92%",
@@ -360,7 +425,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
             </View>
           </View>
         </View>
-      ) : null}
+      </If>
     </>
   );
 }

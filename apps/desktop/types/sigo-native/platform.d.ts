@@ -192,6 +192,8 @@ export interface CoreLogEntryVm {
   readonly outcome: string | null;
 }
 
+export type InstallCommandOutcome = "installed" | "failed";
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -199,6 +201,9 @@ export interface SigoComputerModule {
   goOffline(): Promise<ComputerSnapshot>;
   goOnline(): Promise<ComputerSnapshot>;
   updateComputer(): Promise<ComputerSnapshot>;
+  /** Whether the app ships a runtime that `installSigoCommand` can install. */
+  canInstallSigoCommand(): boolean;
+  installSigoCommand(): Promise<InstallCommandOutcome>;
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   /** Opens Login Items in System Settings. */
@@ -379,6 +384,7 @@ export interface MenuSelectionRequest {
 export interface SigoMenuProbeModule {
   pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
   recordPopup(payloadJson: string): number;
+  recordAlert(title: string, description: string): void;
   markClosed(): number;
   snapshotJson(): string;
   ackSelection(revision: number): void;

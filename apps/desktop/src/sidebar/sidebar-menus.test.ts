@@ -47,7 +47,7 @@ const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm)
   kind: "space" as const,
   computer,
   space,
-  openSpaceId: "the-active-worktree",
+  openSpace: { ...space, spaceId: "the-active-worktree" },
 });
 const spaceRows = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) =>
   rows(spaceMenu(spaceTarget(space, computer), recordingActions().actions, { onRename: () => {} }));
@@ -59,11 +59,7 @@ test("a computer menu: this computer, another online, offline, and not reachable
     "Show in My computers",
     "Computer settings…",
   ]);
-  expect(computerRows(other)).toEqual([
-    "New Space (only available on this computer) (off)",
-    "---",
-    "Show in My computers",
-  ]);
+  expect(computerRows(other)).toEqual(["New Space", "---", "Show in My computers"]);
   expect(computerRows({ ...other, ...off })).toEqual([
     "New Space (offline) (off)",
     "---",
@@ -130,8 +126,19 @@ test("a Space on another computer has no Finder and no footer", () => {
   ]);
 });
 
-test("a Space of a Remote machine has no Finder, because its folder is not on this disk", () => {
-  expect(spaceRows({ ...git, isRemoteMachine: true }, local)).not.toContain("Open in Finder");
+test("a Space of a Remote machine has no Finder, and says why it has no worktree actions", () => {
+  const remote = { ...git, isRemoteMachine: true, machineName: "gpu-box" };
+  expect(spaceRows(remote, local)).toEqual([
+    "Rename",
+    "Copy path",
+    "---",
+    "New worktree… (not available on a Remote machine) (off)",
+    "Open worktree… (not available on a Remote machine) (off)",
+    "---",
+    "main (off)",
+  ]);
+  // The computer is online, the Remote machine is not.
+  expect(spaceRows({ ...remote, online: false }, local)).toContain("Rename (offline) (off)");
 });
 
 test("a worktree action opens the picker on the clicked Space without going there", () => {
@@ -145,10 +152,10 @@ test("a worktree action opens the picker on the clicked Space without going ther
     if (entry && "id" in entry && entry.id?.endsWith("-worktree")) entry.onSelect?.();
   }
   expect(calls).toEqual([
-    ["pickWorktree", "new", git.spaceId],
-    ["pickWorktree", "open", git.spaceId],
-    ["pickWorktree", "new", git.spaceId],
-    ["pickWorktree", "open", git.spaceId],
+    ["pickWorktree", "new", git],
+    ["pickWorktree", "open", git],
+    ["pickWorktree", "new", git],
+    ["pickWorktree", "open", git],
   ]);
 });
 

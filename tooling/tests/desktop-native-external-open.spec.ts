@@ -203,7 +203,8 @@ test.describe("native NSH desktop external links and local files @desktop-native
 
     // Space row: Open in Finder opens the folder itself.
     const { environmentId } = await client.snapshot();
-    const spaceRow = `sidebar-row-space:${environmentId}:${SPACE}`;
+    const { coreId } = await client.layoutSnapshot();
+    const spaceRow = `sidebar-row-space:${environmentId}:${coreId}:${SPACE}`;
     await choose(spaceRow, "Open in Finder", "right");
     await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual([folder]);
 

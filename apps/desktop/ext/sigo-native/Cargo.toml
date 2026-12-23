@@ -38,7 +38,7 @@ sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 sigo-types = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 unicode-general-category = { workspace = true }

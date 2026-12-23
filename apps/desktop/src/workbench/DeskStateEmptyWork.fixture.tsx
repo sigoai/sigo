@@ -90,6 +90,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: false,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: "",
   computers: [
     {

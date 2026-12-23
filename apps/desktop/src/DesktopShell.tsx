@@ -346,12 +346,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
   });
 
-  const resolvedRightRailSlot = resolveRightRailSlot({
-    customSlot: props.slots?.rightRail,
-    filesRail: props.filesRail,
-    snapshot: props.snapshot,
-    layout: props.layout,
-  });
+  const resolvedRightRailSlot = resolveRightRailSlot(props);
 
   return (
     <View
@@ -378,6 +373,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
+                  onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceApprovals={homeStore.deviceCount}
                   {...(props.sidebarInbox ? { inbox: () => homeStore.inbox() } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
@@ -429,6 +425,7 @@ export function DesktopShell(props: DesktopShellProps) {
           sidebarInbox={props.sidebarInbox}
           paletteIndex={props.paletteIndex}
           filePeek={props.filePeek}
+          filesRail={props.filesRail}
           shortcuts={props.shortcuts}
           account={props.account}
           computerSnapshot={props.computerSnapshot}

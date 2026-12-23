@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:41fd95e8e12bc209`
+- Source hash: `sha256:bef728669d8e6b97`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | list / menu / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict / browserConflicts / restore | "list" |
+| `state` | enum | list / menu / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict / terminalKeys / browserConflicts / restore | "list" |
 | `exitUnbound` | data | — | — |
 | `dimmed` | data | — | — |
 
@@ -28,6 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, state=menu | desktop | partial | 0 |
 | platform=web, state=menu | web | not-started | 0 |
 | platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 0 |
+| platform=desktop, state=terminalKeys | desktop | not-started | 0 |
 | platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 1 |
 | platform=desktop, state=restore | desktop | partial | 0 |
 | platform=web, state=browserConflicts / restore | web | partial | 0 |
@@ -60,6 +61,8 @@ State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/desi
 | platform=desktop, state=terminal | light | `DeskKeyboardSettings/platform-desktop__state-terminal.light.png` |
 | platform=desktop, state=layoutConflict | dark | `DeskKeyboardSettings/platform-desktop__state-layoutConflict.dark.png` |
 | platform=desktop, state=layoutConflict | light | `DeskKeyboardSettings/platform-desktop__state-layoutConflict.light.png` |
+| platform=desktop, state=terminalKeys | dark | `DeskKeyboardSettings/platform-desktop__state-terminalKeys.dark.png` |
+| platform=desktop, state=terminalKeys | light | `DeskKeyboardSettings/platform-desktop__state-terminalKeys.light.png` |
 | platform=web, state=list | dark | `DeskKeyboardSettings/platform-web__state-list.dark.png` |
 | platform=web, state=list | light | `DeskKeyboardSettings/platform-web__state-list.light.png` |
 | platform=web, state=recording | dark | `DeskKeyboardSettings/platform-web__state-recording.dark.png` |
@@ -150,6 +153,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{r.name}}”
                 - if `{{r.sub}}` “{{r.sub}}”
                 - “{{r.key}}”
+          - if `{{r.fixed}}`
+            - li
+              - “{{r.name}}”
+              - “Fixed”
+              - “{{r.key}}”
           - if `{{r.editing}}`
             - li
               - “{{r.name}}”
@@ -210,6 +218,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search by name or key”
 - “In a terminal, 3 shortcuts take over browser keys.”
 - “Change {{r.name}}”
+- “Fixed”
 - “Current key”
 - “Follow”
 - “Key position”
@@ -243,6 +252,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No key”
 - “Goes to the terminal”
 - “Off in this keyboard layout”
+- “Move back one word”
+- “Move forward one word”
+- “Delete previous word”
+- “Move to start of line”
+- “Move to end of line”
+- “Delete to start of line”
+- “Next match”
+- “Enter or ⌘G”
+- “Previous match”
+- “⇧Enter or ⇧⌘G”
+- “Enter terminal input”
+- “Enter”
+- “Return to terminal output”
+- “⇧Esc”
 - “Home”
 - “⌘N”
 - “Next that needs you”
@@ -267,7 +290,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leave the terminal”
 - “Set a key”
 - “Ctrl+Shift+F9”
-- “⇧Esc”
 - “Bigger terminal text”
 - “⌘+ or ⌘=”
 - “Hide”

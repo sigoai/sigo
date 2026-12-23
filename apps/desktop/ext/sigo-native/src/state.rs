@@ -50,6 +50,10 @@ pub enum ShellError {
     #[error("workbench error: {0}")]
     Workbench(String),
 
+    /// A target could not be opened or changed. The text is shown to the user and names the next step.
+    #[error("{0}")]
+    Target(String),
+
     /// A typed split placement failure for `Open as pane`.
     #[error("split placement failed: {detail}")]
     SplitPlacement {

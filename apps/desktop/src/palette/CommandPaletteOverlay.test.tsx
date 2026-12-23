@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 import { BOT_TASK_PROJECTION } from "./palette-fixture-data.ts";
-import { actionsForPaletteRow, loadPaletteFavorites } from "./palette-model.ts";
+import { loadPaletteFavorites } from "./palette-model.ts";
+import { actionsForPaletteRow } from "./palette-row-actions.ts";
 
 test("renders DeskPalette empty view with Recent, Needs you, Favorites, and footer hints", async () => {
   const app = await open("./CommandPaletteOverlay.fixture.tsx", {
@@ -61,8 +62,10 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
       sigo_fixture_theme: "dark",
     },
   });
-  await actions.waitFor("Open in new window");
-  expect(actions.shows("New terminal here")).toBe(true);
+  await actions.waitFor("New terminal here");
+  expect(actions.shows("Copy path")).toBe(true);
+  expect(actions.shows("Open in new window")).toBe(false);
+  expect(actions.shows("Close Space")).toBe(false);
   expect(actions.shows("Add to Favorites")).toBe(true);
   expect(actions.shows("↵ Choose")).toBe(true);
 

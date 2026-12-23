@@ -176,6 +176,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: false,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: "space-1",
   computers: [
     {
@@ -194,6 +195,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       spaces: [
         {
           environmentId: "local",
+          coreId: "core-fixture",
           spaceId: "space-1",
           displayName: "sigo",
           nested: false,
@@ -209,6 +211,8 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
           isRemoteMachine: false,
+          machineName: null,
+          online: true,
         },
       ],
       remoteMachines: [],

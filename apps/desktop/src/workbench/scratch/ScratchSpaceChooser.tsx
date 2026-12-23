@@ -43,7 +43,8 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
     const seen = new Set<string>();
     return all.filter((option) => {
       const spaceId = option.spaceId.trim();
-      if (spaceId.length === 0 || seen.has(spaceId)) return false;
+      // Scratch opens on the core in front only.
+      if (!option.onFrontCore || spaceId.length === 0 || seen.has(spaceId)) return false;
       seen.add(spaceId);
       return true;
     });
