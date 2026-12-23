@@ -5,6 +5,8 @@
 > Changes from v2 to v3: accounts and relay replace invite codes ([ADR-0002](./adr/0002-accounts-and-relay-replace-invites.md)). `accounts` is implemented with better-auth; `PairingInvite` is removed and replaced by `AccessPolicy`, `PendingApproval`, and `AddDeviceCode`; Host daemon proves its identity to the relay with its environment key instead of shared secrets.
 > Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with the React-free foundation package `sqlite-store`; `terminals` retains zero-orchestration purity while `bots` owns Bot orchestration over `bots.sqlite`. The TypeScript engine packages and context server code from that version were deleted after the Rust cutover ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)).
 > Accepted architecture update ([ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)): Desktop rebuilds as a native macOS Apple Silicon app on NSH with a Rust client core (`sigo-*-machine`, `sigo-*-client`, `apps/desktop/ext/sigo-native`), Web retires the workbench (retaining Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and running inside Desktop as Web surfaces at `sigo-app://web/`), and the loopback HTTP workbench transport and Local owner cookie are removed at cutover.
+>
+> Accepted, not yet shipped ([ADR-0098](./adr/0098-web-workbench-through-the-relay.md)): the Web workbench returns over the Relay only. It shares the terminal engine, control rules, and layout rules with Desktop, and the connection with Mobile. New-device approval becomes the default. The rest of this document describes the current code.
 
 ---
 
@@ -300,7 +302,7 @@ Must be eventually consistent:
 ```
 apps/
   desktop/                     Native macOS NSH Desktop workbench + ext/sigo-native composition root (ADR-0087)
-  web/                         Web app (Workspaces, Tasks, Documents, Projects, Explainers, Bots, Settings; no workbench per ADR-0087; also hosted inside Desktop as Web surfaces at sigo-app://web/)
+  web/                         Web app (Workspaces, Tasks, Documents, Projects, Explainers, Bots, Settings; workbench returning per ADR-0098; also hosted inside Desktop as Web surfaces at sigo-app://web/)
   mobile/                      Expo / React Native mobile app
   server/                      API Worker: accounts · relay · notifications · cloud-environments · workspaces · tasks · collab · explainers
   relay/                       Relay Worker (+ DO): relay · cloud-environments

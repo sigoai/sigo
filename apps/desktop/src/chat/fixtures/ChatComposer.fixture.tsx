@@ -209,7 +209,6 @@ mount(() => (
         onSend={() => {}}
         onSay={() => {}}
         onNext={() => {}}
-        onHome={() => {}}
         onDismissDraftConflict={() => {}}
         onDismissNotice={() => {}}
         onStop={() => {}}

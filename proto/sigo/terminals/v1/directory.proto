@@ -14,6 +14,15 @@ service TerminalDirectoryService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   rpc RerunTerminal(RerunTerminalRequest) returns (RerunTerminalResponse);
+  // Ends a program that no layout shows and forgets its terminal. One that is gone already counts
+  // as ended.
+  rpc EndTerminal(EndTerminalRequest) returns (EndTerminalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Dials a remote machine of a local core now instead of at its next retry.
+  rpc ReconnectMachine(ReconnectMachineRequest) returns (ReconnectMachineResponse);
+  // Forgets a remote machine of a local core. Its terminals keep running there.
+  rpc RemoveMachine(RemoveMachineRequest) returns (RemoveMachineResponse);
   rpc ReadFinishedScreen(ReadFinishedScreenRequest) returns (ReadFinishedScreenResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -132,6 +141,26 @@ message RerunTerminalRequest {
 message RerunTerminalResponse {
   string terminal_id = 1;
 }
+
+message EndTerminalRequest {
+  TerminalRef reference = 1;
+}
+
+message EndTerminalResponse {}
+
+message ReconnectMachineRequest {
+  string environment_id = 1;
+  string machine_id = 2;
+}
+
+message ReconnectMachineResponse {}
+
+message RemoveMachineRequest {
+  string environment_id = 1;
+  string machine_id = 2;
+}
+
+message RemoveMachineResponse {}
 
 message ReadFinishedScreenRequest {
   TerminalRef reference = 1;

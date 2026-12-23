@@ -3,10 +3,10 @@ import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import {
   Dialog,
-  SettingsButton,
-  SettingsDialogBody,
+  DialogBody,
   SettingsMenuButton,
   SettingsRow,
+  SettingsSection,
 } from "../ui/index.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "./nsh-keymap.ts";
 import {
@@ -71,7 +71,7 @@ export function ShortcutTestDialog(props: {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       closeOnEscape={false}
       accessibilityLabel="Test a shortcut"
       testID="shortcut-test-dialog"
@@ -79,10 +79,10 @@ export function ShortcutTestDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Test a shortcut"
         description="See who gets the keys. Nothing runs and nothing is saved."
-        actions={<SettingsButton inset label="Done" onPress={() => props.onClose()} />}
+        close={{ onPress: () => props.onClose() }}
       >
         <View
           testID="shortcut-diagnostic-area"
@@ -115,26 +115,28 @@ export function ShortcutTestDialog(props: {
         >
           {() => resultText()}
         </Text>
-        <SettingsRow title="While">
-          <SettingsMenuButton
-            testID="shortcut-diagnostic-context"
-            label={CONTEXTS[context()]}
-            accessibilityLabel={`While, ${CONTEXTS[context()]}`}
-            menuId="shortcut-diagnostic-context"
-            items={() =>
-              CONTEXT_IDS.map((id) => ({
-                id,
-                label: CONTEXTS[id],
-                checked: context() === id,
-                onSelect: () => {
-                  context.set(id);
-                  sync(true);
-                },
-              }))
-            }
-          />
-        </SettingsRow>
-      </SettingsDialogBody>
+        <SettingsSection>
+          <SettingsRow title="While">
+            <SettingsMenuButton
+              testID="shortcut-diagnostic-context"
+              label={CONTEXTS[context()]}
+              accessibilityLabel={`While, ${CONTEXTS[context()]}`}
+              menuId="shortcut-diagnostic-context"
+              items={() =>
+                CONTEXT_IDS.map((id) => ({
+                  id,
+                  label: CONTEXTS[id],
+                  checked: context() === id,
+                  onSelect: () => {
+                    context.set(id);
+                    sync(true);
+                  },
+                }))
+              }
+            />
+          </SettingsRow>
+        </SettingsSection>
+      </DialogBody>
     </Dialog>
   );
 }

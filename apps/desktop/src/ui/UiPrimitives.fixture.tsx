@@ -51,7 +51,7 @@ function UiPrimitivesFixture() {
   const sheetOpen = signal(false);
   const lastMenuAction = signal("none");
   const menuSyncCount = signal(0);
-  const toastController = createToastController({ limit: 3 });
+  const toastController = createToastController();
 
   const toggleScheme = () => {
     const next = scheme() === "dark" ? "light" : "dark";

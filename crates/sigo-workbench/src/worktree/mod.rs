@@ -33,9 +33,10 @@ use sigo_protocol::terminals::v1::{
     AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
     GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
     GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
-    RemoveScratchRequest, RemoveScratchResponse, SummonScratchRequest, SummonScratchResponse,
-    TerminalRef, WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind,
-    WorktreeIntent, WorktreeIntentKind, WorktreeService, WorktreeSource, WorktreeSpaceRef,
+    RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest, RemoveWorktreeResponse,
+    SummonScratchRequest, SummonScratchResponse, TerminalRef, WorktreeBranchPlanKind,
+    WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeIntent, WorktreeIntentKind,
+    WorktreeRemovalRefusal, WorktreeService, WorktreeSource, WorktreeSpaceRef,
     enter_worktree_request, summon_scratch_request,
 };
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
@@ -141,6 +142,7 @@ struct GitWorktreeEntry {
     path: String,
     branch: Option<String>,
     head: Option<String>,
+    locked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -222,6 +224,7 @@ mod enter_support;
 mod git;
 mod helpers;
 mod limits;
+mod removal;
 mod repo;
 mod scratch_support;
 mod service;
@@ -245,7 +248,7 @@ use enter_support::{
 use git::{
     checkout_worktree, compute_branch_intent, git_behind_count, git_has_local_branch, git_location,
     git_short_head, git_symbolic_branch, git_valid_branch, git_worktree_list, read_git_catalog,
-    verify_git_checkout,
+    repository_filter_overrides, run_hardened_git, verify_git_checkout,
 };
 use helpers::{
     canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,

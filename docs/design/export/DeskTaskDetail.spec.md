@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:21504ff6f17f9779`
+- Source hash: `sha256:ccf92672b9da3d81`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -289,6 +289,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
+- **StateMark** (theme={{theme}}, state=working)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
@@ -411,7 +412,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{r.asks}}`
                 - span role=“img” aria-label=“Needs you” title=“Needs you”
               - if `{{r.runs}}`
-                - svg role=“img” aria-label=“In progress”
+                - component **StateMark**
         - if `{{composer}}`
           - each `{{composer.lines}}` as `c`
             - svg
@@ -566,7 +567,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sub-tasks”
 - “Add sub-task”
 - “Needs you”
-- “In progress”
 - “Result”
 - “The pay window opens as soon as the button is pressed”
 - “The button works with Enter and Space”

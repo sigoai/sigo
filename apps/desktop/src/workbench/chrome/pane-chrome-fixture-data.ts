@@ -1,3 +1,4 @@
+import { Storage } from "nsh";
 import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
 
 export interface PaneFixtureBoot {
@@ -114,4 +115,28 @@ export function makeFixtureLivePane(overrides: Partial<PaneSummarySnapshot>): Pa
     kittyPlacementCount: 0,
     ...overrides,
   };
+}
+
+export async function readPaneFixtureBoot(): Promise<PaneFixtureBoot> {
+  try {
+    const rawState = await Storage.getItem("sigo_fixture_state");
+    const rawTheme = await Storage.getItem("sigo_fixture_theme");
+    const theme = rawTheme === "light" ? "light" : "dark";
+    if (!rawState) return { ...DEFAULT_PANE_FIXTURE_BOOT, theme };
+    const parsed = JSON.parse(rawState) as Record<string, unknown>;
+    const s = typeof parsed["status"] === "string" ? parsed["status"] : "attention";
+    const status = s === "active" || s === "idle" || s === "exited" ? s : "attention";
+    const a = typeof parsed["agent"] === "string" ? parsed["agent"] : "claude";
+    const agent = a === "codex" || a === "agy" || a === "shell" ? a : "claude";
+    return {
+      interactive: false,
+      theme,
+      status,
+      focused: parsed["focused"] !== "false" && parsed["focused"] !== false,
+      chatAvailable: parsed["chatAvailable"] === "true" || parsed["chatAvailable"] === true,
+      agent,
+    };
+  } catch {
+    return DEFAULT_PANE_FIXTURE_BOOT;
+  }
 }

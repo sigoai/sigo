@@ -21,7 +21,9 @@ use sigo_protocol::layout::v1::{
     EditLayoutRequest, ReadLayoutRequest, layout_service::methods as layout_methods,
 };
 use sigo_protocol::terminals::v1::{
-    EnterWorktreeRequest, GetWorktreeCatalogRequest, RemoveScratchRequest, RerunTerminalRequest,
+    EndTerminalRequest, EndTerminalResponse, EnterWorktreeRequest, GetWorktreeCatalogRequest,
+    ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
+    RemoveScratchRequest, RemoveWorktreeRequest, RemoveWorktreeResponse, RerunTerminalRequest,
     StageScreenshotRequest, SummonScratchRequest, TerminalDirectoryServiceServer,
     WorktreeServiceServer, terminal_directory_service::methods as dir_methods,
     worktree_service::methods as worktree_methods,
@@ -503,6 +505,60 @@ async fn worktree_service_requires_control_permission_for_non_owner() {
             codes::CONTROL_DENIED.to_owned()
         )
     );
+
+    // Ending programs, changing machines and deleting worktrees need the same permission.
+    let machine = (harness.environment_id.clone(), "machine".to_owned());
+    let options = RpcCallOptions::default;
+    let rpc = &harness.rpc;
+    let errors = [
+        rpc.unary::<_, EndTerminalResponse>(
+            dir_methods::END_TERMINAL,
+            &EndTerminalRequest {
+                reference: Some(sigo_protocol::terminals::v1::TerminalRef {
+                    environment_id: harness.environment_id.clone(),
+                    core_id: "missing-core".to_owned(),
+                    terminal_id: "t1".to_owned(),
+                }),
+            },
+            options(),
+        )
+        .await
+        .unwrap_err(),
+        rpc.unary::<_, ReconnectMachineResponse>(
+            dir_methods::RECONNECT_MACHINE,
+            &ReconnectMachineRequest {
+                environment_id: machine.0.clone(),
+                machine_id: machine.1.clone(),
+            },
+            options(),
+        )
+        .await
+        .unwrap_err(),
+        rpc.unary::<_, RemoveMachineResponse>(
+            dir_methods::REMOVE_MACHINE,
+            &RemoveMachineRequest {
+                environment_id: machine.0,
+                machine_id: machine.1,
+            },
+            options(),
+        )
+        .await
+        .unwrap_err(),
+        rpc.unary::<_, RemoveWorktreeResponse>(
+            worktree_methods::REMOVE_WORKTREE,
+            &RemoveWorktreeRequest {
+                core_id: "missing-core".to_owned(),
+                space_id: "space-1".to_owned(),
+                ..Default::default()
+            },
+            options(),
+        )
+        .await
+        .unwrap_err(),
+    ];
+    for err in errors {
+        assert_eq!(domain_code(err).1, codes::CONTROL_DENIED);
+    }
     harness.finish().await;
 }
 

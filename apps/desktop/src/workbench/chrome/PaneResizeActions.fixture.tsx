@@ -9,14 +9,14 @@ import { DEFAULT_PANE_FIXTURE_BOOT, mapBootToFixtureSlice } from "./pane-chrome-
 import { NO_PANE_SPACE } from "./pane-space.ts";
 import { PaneChrome } from "./PaneChrome.tsx";
 
-// The first card with the sidebar hidden, in Resize mode, at each width where its keys move.
+// A card in Resize mode, at the widths where its keys lose their words and at the smallest one.
 const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot("dark", false, true));
 const slice = mapBootToFixtureSlice(DEFAULT_PANE_FIXTURE_BOOT);
 const width = signal(960);
 
 mount(() => (
   <View class="flex-1 bg-surface-ground">
-    {[186, 185, 96].map((next) => (
+    {[260, 259, 96].map((next) => (
       <View
         testID={`resize-at-${next}`}
         role="button"
@@ -42,7 +42,6 @@ mount(() => (
         paneSlice={() => slice}
         around={{
           space: () => NO_PANE_SPACE,
-          leadInset: () => 106,
           split: () => true,
           tucked: () => [],
           files: null,

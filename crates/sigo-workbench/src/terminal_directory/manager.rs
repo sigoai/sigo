@@ -235,6 +235,43 @@ impl TerminalDirectoryManager {
         }
     }
 
+    /// Ends a program and forgets its terminal. One that is gone already counts as ended.
+    pub async fn end_terminal(
+        &self,
+        req: EndTerminalRequest,
+        environment_id: &str,
+        may_control: bool,
+    ) -> Result<EndTerminalResponse, Trailer> {
+        let reference = validate_terminal_ref(req.reference.as_ref())?;
+        if !may_control {
+            return Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::CONTROL_DENIED,
+                "Control permission is required to end a terminal.",
+            ));
+        }
+        if reference.environment_id != environment_id {
+            return Err(terminal_unavailable_trailer());
+        }
+        let Some(target) = self.resolve_core_target(&reference.core_id).await else {
+            return Err(terminal_unavailable_trailer());
+        };
+        let routed = target.route_address(&reference.terminal_id);
+        match kill_and_rm_terminal(&target.session, &routed).await {
+            Ok(()) => Ok(EndTerminalResponse {}),
+            Err(err) if err.is_write_outcome_unknown() => Err(Trailer::error(
+                StatusCode::DeadlineExceeded,
+                codes::OUTCOME_UNKNOWN,
+                "It is not known whether the terminal ended.",
+            )),
+            Err(err) => Err(Trailer::error(
+                StatusCode::Unavailable,
+                codes::CORE_UNAVAILABLE,
+                err.to_string(),
+            )),
+        }
+    }
+
     async fn execute_rerun(&self, reference: &TerminalRef) -> Result<String, RerunError> {
         let Some(target) = self.resolve_core_target(&reference.core_id).await else {
             return Err(RerunError {

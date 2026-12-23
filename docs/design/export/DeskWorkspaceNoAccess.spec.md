@@ -3,7 +3,7 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:b2453d051b6107b6`
+- Source hash: `sha256:d6cedc12b07ced3c`
 - Page title: Desktop · No access to a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -94,9 +94,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ask to join”
 - “Not sent. You are offline.”
 - “You asked to join”
-- “This opens as soon as someone lets you in. You see it on Home too.”
+- “This opens as soon as someone lets you in. You get an email too.”
 - “Take it back”
 - “Payments”
 - “You are no longer in Payments”
 - “What you wrote there stays. Ask its Owner if you think this is a mistake.”
-- “Go to Home”
+- “Go to Workspaces”

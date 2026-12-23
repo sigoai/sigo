@@ -87,7 +87,7 @@ function choice<T extends string>(
   choose: (next: T) => void,
 ) {
   return (
-    <SettingsRow title={name}>
+    <SettingsRow dense title={name}>
       <SettingsMenuButton
         label={labels[value()] ?? ""}
         accessibilityLabel={`${name}, ${labels[value()] ?? ""}`}
@@ -301,7 +301,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
             {scopes.length > 1
               ? choice("Works", SCOPE_LABELS, scope, (next) => scope.set(next))
               : null}
-            <SettingsRow title="Or">
+            <SettingsRow dense title="Or">
               <SettingsButton
                 label="No key"
                 onPress={() => write({ action: props.action, scope: scope(), kind: "disabled" })}

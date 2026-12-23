@@ -22,7 +22,16 @@ import {
 
 import { terminalInFront } from "../../shell/terminal-ref.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
-import { AgentMark, IconButton, popupMenu, StatusIndicator, toast } from "../../ui/index.ts";
+import {
+  AGENT_STATE_WORDS,
+  AgentMark,
+  agentMarkState,
+  IconButton,
+  popupMenu,
+  StateMark,
+  toast,
+} from "../../ui/index.ts";
+import { PaneApprovalBar } from "../chrome/PaneApprovalBar.tsx";
 import { copyTerminalId } from "../copy-terminal-id.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
@@ -32,6 +41,8 @@ import {
   resolvePeekStrip,
 } from "./peek-model.ts";
 import { TerminalPeekBody } from "./TerminalPeekBody.tsx";
+
+const NO_TERMINAL = { environmentId: "", coreId: "", terminalId: "" };
 
 export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
@@ -52,6 +63,7 @@ export interface TerminalPeekOverlayProps {
 export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const peek = computed(() => props.layout().peek);
   const open = computed(() => peek().open);
+  const mark = computed(() => agentMarkState(peek().agentState));
   const loading = computed(() => peek().loading);
   const menuOpen = computed(() => peek().menuOpen);
   const controlled = computed(() => peek().controlMode === "Controlled" && !peek().exited);
@@ -223,9 +235,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   role="status"
                   class="flex-row items-center gap-1.5"
                 >
-                  <StatusIndicator state={peek().agentState} dotOnly />
+                  {() => {
+                    const state = mark();
+                    return state ? <StateMark state={state} labelled /> : null;
+                  }}
                   <Text class="text-(--text-label) text-fg-muted select-none">
-                    {peek().agentState}
+                    {mark() === "working" ? AGENT_STATE_WORDS.working : peek().agentState}
                   </Text>
                 </View>
 
@@ -341,6 +356,13 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                 onFocusTerminal={focusTerminal}
                 onSearchFocusChange={(focused) => searchFocused.set(focused)}
                 onToggleFit={() => dispatch({ type: "peekToggleFit" })}
+              />
+
+              <PaneApprovalBar
+                paneId="peek"
+                terminal={() => terminalInFront(props.layout()) ?? NO_TERMINAL}
+                shown={open}
+                {...(props.sidebarInbox && { inbox: props.sidebarInbox })}
               />
 
               {hasHelpers() ? (

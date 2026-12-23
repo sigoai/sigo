@@ -118,7 +118,7 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
         .value.spaces.flatMap(({ tabs }) => tabs.flatMap((tab) => filePanes(tab.root)));
 
     await expectPrompt("");
-    await clickView(client, `pane-files-${PANE}`);
+    await clickView(client, "tab-files");
 
     await test.step("Insert path puts the escaped absolute path at the prompt", async () => {
       const rows = await openMenuFrom(client, "files-tree-row-a b.txt", "right");

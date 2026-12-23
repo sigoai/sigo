@@ -17,7 +17,7 @@ export const FIXTURE_STATES = [
   { requestMode: "question", status: "open", activity: "none", plan: "none" },
   { requestMode: "terminal", status: "open", activity: "none", plan: "none" },
   { status: "open", next: "next" },
-  { status: "open", next: "home" },
+  { status: "open", next: "last" },
   { status: "loading" },
   { status: "notStarted" },
   { status: "unavailable" },
@@ -64,7 +64,7 @@ interface ThreadState {
   readonly activity: string;
   readonly plan: string;
   readonly notice: string;
-  /** What waits after an answer: `none` was given yet, `next` somebody, `home` nobody. */
+  /** What waits after an answer: `none` was given yet, `next` somebody, `last` nobody. */
   readonly next: string;
   readonly loadingOlder: boolean;
   readonly jumpToLatest: boolean;

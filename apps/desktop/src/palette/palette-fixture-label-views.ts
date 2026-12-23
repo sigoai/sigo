@@ -77,7 +77,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "terminal",
                   tile("E", 2),
                   plain("codex — Review MR 769"),
-                  "In progress · edgex-web",
+                  "Working · edgex-web",
                   {
                     kindLabel: "Terminal",
                     statusDot: "active",

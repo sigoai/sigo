@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Members (DeskWorkspaceMembers)
 
 - Source: [DeskWorkspaceMembers.dc.html](../DeskWorkspaceMembers.dc.html)
-- Source hash: `sha256:d9ccf9a340711a1b`
+- Source hash: `sha256:ec68fe765b2279a0`
 - Page title: Desktop · Workspace settings · Members
 - Group: Desktop / Web
 - Preview size: 1440 × 900

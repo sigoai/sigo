@@ -1,4 +1,4 @@
-import type { InboxTargetVm } from "sigo-native";
+import type { InboxTargetVm, OperationApprovalSliceVm } from "sigo-native";
 import { z } from "zod";
 
 /** Parses an Inbox target that crossed a text boundary: a palette row or a notification id. */
@@ -22,6 +22,14 @@ export function inboxTargetKey(target: InboxTargetVm): string {
   return target.kind === "terminal"
     ? `terminal:${target.environmentId}:${target.coreId}:${target.terminalId}`
     : `botTask:${target.environmentId}:${target.botId}:${target.taskId}`;
+}
+
+/** Who asks for approval: the agent of a terminal, or the request itself when it has no terminal. */
+export function approvalKey(approval: OperationApprovalSliceVm): string {
+  const { environmentId, coreId, terminalId, id } = approval;
+  return terminalId === ""
+    ? `approval:${environmentId}:${id}`
+    : inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId });
 }
 
 /** Whether two targets open the same place: the tasks of one Bot share its page. */

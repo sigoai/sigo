@@ -1,7 +1,7 @@
 //! Unified multi-Computer workbench projection engine (`sigo-shell-client`, ADR-0087, SIGO-1116).
 //!
 //! Consumes local and remote Environments' directory streams, layout scenes, Inbox streams, and
-//! Service computer metadata, and publishes 6 fine-grained `PartialEq` view-model slices with
+//! Service computer metadata, and publishes 7 fine-grained `PartialEq` view-model slices with
 //! zero-notification deduplication on unchanged slices.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,7 +15,8 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
-    group_spaces_by_worktree,
+    TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
+    tab_display_title,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use tokio_util::sync::CancellationToken;
@@ -23,8 +24,8 @@ use tokio_util::sync::CancellationToken;
 use crate::coalesce::MetadataCoalescer;
 use crate::error::ShellClientError;
 use crate::inbox::{
-    ComputerInboxSource, InboxProjectionOptions, agent_state_for_terminal, higher_agent_state,
-    project_unified_inbox,
+    ComputerInboxSource, InboxProjectionOptions, agent_state_for_terminal, canonical_agent_state,
+    higher_agent_state, inbox_entry_for_terminal, project_unified_inbox,
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
@@ -32,8 +33,8 @@ use crate::slices::{
     PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TerminalTarget,
-    ThemePreference, WindowChromeSlice,
+    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
+    TerminalTarget, ThemePreference, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -110,7 +111,6 @@ pub struct PaneRuntimeInput {
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
-    pub focused: bool,
     pub control_state: String,
     pub other_holder: String,
     pub viewers: Vec<String>,
@@ -592,6 +592,7 @@ struct ProjectionInner {
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
+    tab_bar: SliceSlot<TabBarSlice>,
     pane_chromes: Mutex<BTreeMap<String, SliceSlot<PaneChromeSlice>>>,
     palette_index: SliceSlot<PaletteIndexSlice>,
 }
@@ -619,6 +620,7 @@ impl WorkbenchProjection {
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
                 sidebar_inbox: SliceSlot::new(SidebarInboxSlice::default()),
+                tab_bar: SliceSlot::new(TabBarSlice::default()),
                 pane_chromes: Mutex::new(BTreeMap::new()),
                 palette_index: SliceSlot::new(PaletteIndexSlice::default()),
             }),
@@ -777,6 +779,21 @@ impl WorkbenchProjection {
     #[must_use]
     pub fn sidebar_inbox_notifications(&self) -> u64 {
         self.inner.sidebar_inbox.notification_count()
+    }
+
+    #[must_use]
+    pub fn tab_bar(&self) -> TabBarSlice {
+        self.inner.tab_bar.current()
+    }
+
+    #[must_use]
+    pub fn subscribe_tab_bar(&self) -> SliceReceiver<TabBarSlice> {
+        self.inner.tab_bar.subscribe()
+    }
+
+    #[must_use]
+    pub fn tab_bar_notifications(&self) -> u64 {
+        self.inner.tab_bar.notification_count()
     }
 
     #[must_use]
@@ -1409,8 +1426,19 @@ impl WorkbenchProjection {
             .map(|space| space.display_name.clone())
             .unwrap_or_default();
 
-        let (active_tab_id, pane_slices, active_viewer_presence) =
+        let (active_tab_id, mut tab_bar_slice, pane_slices, active_viewer_presence) =
             project_active_tab_and_panes(active_record, &state);
+        tab_bar_slice.space_name = sidebar_spaces_slice
+            .computers
+            .iter()
+            .flat_map(|computer| &computer.spaces)
+            .find(|space| {
+                space.environment_id == tab_bar_slice.environment_id
+                    && space.core_id == tab_bar_slice.core_id
+                    && space.space_id == tab_bar_slice.space_id
+            })
+            .map(|space| space.display_name.clone())
+            .unwrap_or_default();
 
         let window_chrome_slice = WindowChromeSlice {
             window_title: state.window_title.clone(),
@@ -1447,6 +1475,7 @@ impl WorkbenchProjection {
         self.inner.sidebar_spaces.publish(sidebar_spaces_slice);
         self.inner.sidebar_bots.publish(sidebar_bots_slice);
         self.inner.sidebar_inbox.publish(inbox_slice);
+        self.inner.tab_bar.publish(tab_bar_slice);
         self.inner.palette_index.publish(palette_slice);
 
         let mut pane_slots = self
@@ -1562,7 +1591,8 @@ fn project_target_spaces(
         let mut terminals = Vec::new();
         if let Some(space) = space_model {
             for tab in &space.tabs {
-                for pane in tab.panes() {
+                let panes = tab.panes();
+                for pane in &panes {
                     if let Some(tid) = pane.terminal_id() {
                         let listed = terminal_lookup.get(tid);
                         let core_id = listed
@@ -1581,7 +1611,7 @@ fn project_target_spaces(
                             sidebar_terminal(
                                 core,
                                 term,
-                                pane.title.as_deref(),
+                                given_name(tab, &panes, pane),
                                 state_from_inbox.is_some(),
                             )
                         }));
@@ -1634,11 +1664,21 @@ fn machine_online(machine: &ProjectedMachineTargetInfo) -> bool {
     )
 }
 
+/// The name a person gave a terminal: that of its pane, else that of its tab when it is alone there.
+fn given_name<'a>(tab: &'a TabModel, panes: &[&PaneNode], pane: &'a PaneNode) -> Option<&'a str> {
+    let named = |name: &'a Option<String>| {
+        name.as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    };
+    named(&pane.title).or_else(|| named(&tab.name).filter(|_| panes.len() == 1))
+}
+
 /// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
 fn sidebar_terminal(
     core: &ProjectedCoreDirectoryInfo,
     term: &ProjectedTerminalInfo,
-    pane_title: Option<&str>,
+    given_name: Option<&str>,
     in_inbox: bool,
 ) -> Option<SidebarTerminalSlice> {
     let program = term.program.as_ref();
@@ -1647,17 +1687,15 @@ fn sidebar_terminal(
     if term.scratch.is_some() {
         return None;
     }
-    let title = pane_title
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .map_or_else(
-            || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
-            str::to_owned,
-        );
+    let title = given_name.map_or_else(
+        || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
+        str::to_owned,
+    );
     Some(SidebarTerminalSlice {
         core_id: core.core_id.clone(),
         terminal_id: term.terminal_id.clone(),
         title,
+        given_name: given_name.map(str::to_owned),
         program_key: program.map(|p| p.key.clone()).unwrap_or_default(),
         is_agent,
         resting: !(is_agent || running),
@@ -1704,6 +1742,7 @@ fn project_remote_machines(
                 freshness,
                 terminal_count: terminal_counts.get(&machine.id).copied().unwrap_or(0),
                 space_count: space_counts.get(machine.id.as_str()).copied().unwrap_or(0),
+                since_ms: machine.since_ms,
             }
         })
         .collect();
@@ -1722,22 +1761,40 @@ fn non_empty_title(title: &str, name: Option<&str>, fallback: &str) -> String {
     fallback.to_owned()
 }
 
-/// The active tab, every pane of the active Space, and who else watches the active tab.
+/// The active tab, the tabs of the active Space (`space_name` is left to the caller), every pane
+/// in them, and who else watches the active tab.
 fn project_active_tab_and_panes(
     active_record: Option<&ComputerRecord>,
     state: &ProjectionState,
-) -> (String, BTreeMap<String, PaneChromeSlice>, String) {
+) -> (
+    String,
+    TabBarSlice,
+    BTreeMap<String, PaneChromeSlice>,
+    String,
+) {
+    let mut tab_bar = TabBarSlice::default();
     let Some(record) = active_record else {
-        return (String::new(), BTreeMap::new(), String::new());
+        return (String::new(), tab_bar, BTreeMap::new(), String::new());
     };
+    tab_bar
+        .environment_id
+        .clone_from(&record.meta.environment_id);
     let Some(layout) = state
         .active_scene
         .as_ref()
         .filter(|active| active.environment_id == record.meta.environment_id)
         .map(|active| &active.scene)
     else {
-        return (state.active_tab_id.clone(), BTreeMap::new(), String::new());
+        tab_bar.space_id.clone_from(&state.active_space_id);
+        return (
+            state.active_tab_id.clone(),
+            tab_bar,
+            BTreeMap::new(),
+            String::new(),
+        );
     };
+
+    tab_bar.core_id.clone_from(&layout.core_id);
 
     let term_lookup = record.terminal_lookup(&layout.core_id);
     let active_space = layout
@@ -1748,8 +1805,9 @@ fn project_active_tab_and_panes(
         .or_else(|| layout.model.spaces.first());
 
     let Some(space) = active_space else {
-        return (String::new(), BTreeMap::new(), String::new());
+        return (String::new(), tab_bar, BTreeMap::new(), String::new());
     };
+    tab_bar.space_id.clone_from(&space.id);
 
     let active_tab_id = if !state.active_tab_id.is_empty()
         && space.tabs.iter().any(|t| t.id == state.active_tab_id)
@@ -1765,6 +1823,15 @@ fn project_active_tab_and_panes(
     for tab in &space.tabs {
         let is_active_tab = tab.id == active_tab_id;
         let panes = tab.panes();
+        tab_bar.tabs.push(build_tab_item(
+            tab,
+            &panes,
+            is_active_tab,
+            record,
+            layout,
+            &term_lookup,
+            state,
+        ));
         let solo = panes.len() == 1;
         for pane in panes {
             let slice = build_pane_chrome(
@@ -1783,7 +1850,98 @@ fn project_active_tab_and_panes(
         }
     }
 
-    (active_tab_id, pane_slices, viewer_presence)
+    (active_tab_id, tab_bar, pane_slices, viewer_presence)
+}
+
+/// One tab, named and marked by the pane that leads it: the first agent, else the first pane.
+fn build_tab_item(
+    tab: &TabModel,
+    panes: &[&PaneNode],
+    active: bool,
+    record: &ComputerRecord,
+    layout: &LayoutSceneView,
+    term_lookup: &BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
+    state: &ProjectionState,
+) -> TabItemSlice {
+    let mut addresses: Vec<String> = Vec::new();
+    let mut terminals: Vec<TabLabelTerminalInfo> = Vec::new();
+    let mut agent_state: Option<String> = None;
+    let mut unread = false;
+    let mut available = panes.is_empty();
+
+    for pane in panes {
+        let PaneContent::Terminal { terminal_id } = &pane.content else {
+            available = true;
+            addresses.push(pane.id.clone());
+            continue;
+        };
+        addresses.push(terminal_id.clone());
+        let dir_entry = term_lookup.get(terminal_id).copied();
+        available |= record.meta.online && dir_entry.is_some();
+        let title = state
+            .coalescer
+            .published(&pane.id)
+            .and_then(|c| c.title.as_deref())
+            .or_else(|| dir_entry.map(|(_, t)| t.title.as_str()))
+            .or(pane.title.as_deref())
+            .unwrap_or_default()
+            .to_owned();
+        terminals.push(TabLabelTerminalInfo {
+            address: terminal_id.clone(),
+            title,
+            program: dir_entry.and_then(|(_, t)| t.program.as_ref()).map(|p| {
+                TabTerminalProgramInfo {
+                    key: p.key.clone(),
+                    name: p.name.clone(),
+                    agent: p.agent,
+                }
+            }),
+        });
+        let core_id = dir_entry.map_or(layout.core_id.as_str(), |(c, _)| c.core_id.as_str());
+        if let Some(entry) = inbox_entry_for_terminal(&record.inbox_entries, core_id, terminal_id) {
+            unread |= !entry.mark.read && canonical_agent_state(&entry.state) == Some("Done");
+            agent_state = higher_agent_state(agent_state, Some(&entry.state));
+        }
+    }
+
+    let lead = terminals
+        .iter()
+        .find(|t| t.program.as_ref().is_some_and(|p| p.agent))
+        .or_else(|| {
+            terminals
+                .iter()
+                .find(|t| addresses.first() == Some(&t.address))
+        });
+    let mut terminal_ids: Vec<String> = Vec::with_capacity(terminals.len());
+    for terminal in lead.into_iter().chain(&terminals) {
+        if !terminal_ids.contains(&terminal.address) {
+            terminal_ids.push(terminal.address.clone());
+        }
+    }
+    let lead = lead.and_then(|t| t.program.as_ref());
+    // A file that leads its tab names it; the label rule only knows terminals.
+    let file_name = match panes.first().map(|pane| &pane.content) {
+        Some(PaneContent::File { path }) if lead.is_none() => path.rsplit(['/', '\\']).next(),
+        _ => None,
+    };
+
+    TabItemSlice {
+        id: tab.id.clone(),
+        title: tab_display_title(
+            tab.name.as_deref().or(file_name),
+            &addresses,
+            &terminals,
+            false,
+        ),
+        explicit_name: tab.name.clone(),
+        active,
+        available,
+        program_key: lead.map(|p| p.key.clone()),
+        is_agent: lead.is_some_and(|p| p.agent),
+        agent_state,
+        unread,
+        terminal_ids,
+    }
 }
 
 fn build_pane_chrome(
@@ -1829,7 +1987,7 @@ fn build_pane_chrome(
                 cols: 0,
                 rows: 0,
                 visible: layout.visible_pane_ids.contains(&pane.id),
-                focused: state.active_pane_id == pane.id || runtime.is_some_and(|r| r.focused),
+                focused: state.active_pane_id == pane.id,
                 zoomed,
                 solo,
                 exited: false,
@@ -1874,23 +2032,21 @@ fn build_pane_chrome(
             let is_agent = program.is_some_and(|p| p.agent);
             let chat_available = dir_entry.is_some_and(|(_, t)| t.chat_hook);
 
+            // A terminal without a title is titled with its own address, which names nothing.
+            let telling = |text: Option<&str>| {
+                text.map(str::trim)
+                    .filter(|t| !t.is_empty() && t != terminal_id)
+                    .map(str::to_owned)
+            };
             let title = pane
                 .title
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
-                .or_else(|| coalesced.and_then(|c| c.title.clone()))
-                .or_else(|| {
-                    dir_entry.and_then(|(_, t)| {
-                        let trimmed = t.title.trim();
-                        if trimmed.is_empty() {
-                            t.name.clone()
-                        } else {
-                            Some(trimmed.to_owned())
-                        }
-                    })
-                })
+                .or_else(|| telling(coalesced.and_then(|c| c.title.as_deref())))
+                .or_else(|| telling(dir_entry.map(|(_, t)| t.title.as_str())))
+                .or_else(|| telling(dir_entry.and_then(|(_, t)| t.name.as_deref())))
                 .or_else(|| program_name.clone())
                 .unwrap_or_else(|| String::from("Terminal"));
 
@@ -1948,7 +2104,7 @@ fn build_pane_chrome(
                 cols: runtime.map_or(0, |r| r.cols),
                 rows: runtime.map_or(0, |r| r.rows),
                 visible: runtime.is_some_and(|r| r.visible),
-                focused: state.active_pane_id == pane.id || runtime.is_some_and(|r| r.focused),
+                focused: state.active_pane_id == pane.id,
                 zoomed,
                 solo,
                 exited,

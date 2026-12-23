@@ -9,20 +9,20 @@ The notice shown while this computer's terminals do not answer ([DeskStateCoreLo
 
 ## Structure
 
-- One notice at the bottom center of `DeskMainStage`, over the dimmed panes. The sidebar stays mounted and interactive.
+- One `Notice` of `src/ui` at the bottom center of the page, over the dimmed panes, which take no input. The sidebar stays mounted and usable.
 - `View connection log` opens `CoreLogDialog`. It reads the Host daemon's connection log through `SigoComputer.coreLog` each time it opens and lists it newest first. It stays open when the terminals answer again.
-- Choosing another core stays in Settings, under General.
 
 ## Variants
 
-- None.
+- `reconnecting`: Sigo tries by itself, so there is a working mark and no button.
+- `warning`: it did not work, so there is one line that says how old the view is, `View connection log` and `Reconnect`.
 
 ## States
 
 - `phase`: reconnecting / warning
 - `log`: closed / entries / loading / empty / failed
 
-`reconnecting` has a spinner and no button. `warning` has one sentence, one line that says how old the view is, `View connection log` and `Reconnect`. In code `connected` and `grace` render nothing. `failed` offers `Try again`.
+In code there are also `connected` and `grace`, which show nothing. A log that `failed` offers `Try again`.
 
 ## Props mapping
 
@@ -33,24 +33,17 @@ The notice shown while this computer's terminals do not answer ([DeskStateCoreLo
 
 ## Tokens
 
-- `surface-popover`: notice and connection log dialog surface
-- `line-overlay`: notice border
-- `fg-on-popover`: notice sentence
-- `fg-muted`: notice line, dialog description and entry times
-- `fg`: `View connection log` and log entries
-- `fill-regular`: `Reconnect`
-- `radius-card`: notice corner radius
-- `radius-capsule`: `Reconnect`
-- `radius-panel`: dialog corner radius
+- `surface-popover`, `line-overlay`, `radius-card`, `fg-on-popover`, `fg-muted`, `text-body`, `text-label`, all from `Notice`.
+- `radius-panel`: dialog corner radius; `fg` and `fg-muted`: log entries and their times.
 
 ## Accessibility
 
-- `reconnecting` is a `status`, `warning` an `alert`.
+- `reconnecting` is a status and `warning` an alert, each named by its whole text.
 - The connection log is a modal `dialog` labeled `Connection log`; Escape, a press outside it and `Close` close it. Loading is a `status`, a failure an `alert`.
 
 ## Do not
 
-- Do not block or dim the 264px sidebar while the terminals do not answer.
-- Do not show the notice during planned Host daemon restarts (`plannedRestartInFlight`).
+- Do not block or dim the sidebar.
+- Do not show a notice during a planned restart of the Host (`plannedRestartInFlight`).
+- Do not ask for a socket here: which core it is, and how to choose another, is in Settings.
 - Do not name internal parts (`core`, `socket`, `daemon`) in the notice.
-- Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.

@@ -44,6 +44,15 @@ export function resolveComputerUpdate(
   }
 }
 
+/** The computer in front of the person needs no name: its host name is long and says nothing new. */
+export function computerName(computer: Pick<ComputerGroupSliceVm, "isSelf" | "name">): string {
+  return computer.isSelf ? "This computer" : computer.name;
+}
+
+export function folderName(path: string): string {
+  return path.replace(/\/+$/, "").split("/").at(-1) ?? path;
+}
+
 /**
  * Formats an unreachable duration for an offline Computer header (e.g., `"Offline 12 min"`).
  */
@@ -160,6 +169,31 @@ export function listedParentKey(
   return spaces.some((other) => spaceRefKey(other) === key) ? key : null;
 }
 
+/** A Space with its worktrees after it. A worktree whose checkout is not there stands alone. */
+export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly {
+  readonly space: SidebarSpaceSliceVm;
+  /** The Space itself first. */
+  readonly members: readonly SidebarSpaceSliceVm[];
+}[] {
+  const parentOf = (space: SidebarSpaceSliceVm) => listedParentKey(space, spaces);
+  return spaces
+    .filter((space) => parentOf(space) === null)
+    .map((space) => ({
+      space,
+      members: [space, ...spaces.filter((other) => parentOf(other) === spaceRefKey(space))],
+    }));
+}
+
+/** The checkout that a worktree belongs to, or `null` when the Space is no worktree. */
+export function worktreeOf(
+  space: SidebarSpaceSliceVm,
+  computer: Pick<ComputerGroupSliceVm, "spaces">,
+): string | null {
+  if (!space.linked && !space.nested) return null;
+  const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId ?? "" });
+  return computer.spaces.find((other) => spaceRefKey(other) === key)?.displayName ?? "";
+}
+
 /**
  * Returns true when the given Space is backed by a Git checkout (enabling New Worktree).
  */
@@ -169,8 +203,8 @@ export function isGitCheckoutSpace(space: SidebarSpaceSliceVm | undefined): bool
 }
 
 /**
- * What the row of a Remote machine (`hc machine`) says, or `null` when its Spaces stand for it
- * (decision 0168).
+ * What the row of a Remote machine (`hc machine`) says, or `null` when it is online and has
+ * Spaces, which stand below it.
  */
 export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): {
   readonly label: string;

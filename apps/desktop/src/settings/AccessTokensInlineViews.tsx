@@ -1,14 +1,12 @@
-import { type Accessor, Clipboard, Text, View } from "nsh";
+import { type Accessor, Clipboard, signal, Text, View } from "nsh";
 
 import {
   Dialog,
-  SettingsButton,
-  SettingsDialogBody,
+  DialogBody,
   SettingsField,
   SettingsInput,
   SettingsMenuButton,
   SettingsRow,
-  toast,
 } from "../ui/index.ts";
 import {
   type CreatedPersonalAccessTokenData,
@@ -18,15 +16,6 @@ import {
   PAT_LIMIT,
   type PersonalAccessTokenSummaryData,
 } from "./access-tokens-helpers.ts";
-
-async function copyToClipboard(text: string, done: string) {
-  try {
-    await Clipboard.writeText(text);
-    toast({ title: done, tone: "success" });
-  } catch {
-    toast({ title: "Couldn't copy it. Try again", tone: "danger" });
-  }
-}
 
 export interface CreateTokenDialogProps {
   readonly nameDraft: Accessor<string>;
@@ -52,7 +41,7 @@ export function CreateTokenDialog(props: CreateTokenDialogProps) {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       closeOnEscape
       accessibilityLabel="Create token"
       testID="desk-settings-tokens-create-panel"
@@ -60,25 +49,15 @@ export function CreateTokenDialog(props: CreateTokenDialogProps) {
         if (!open) props.onCancel();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Create token"
-        actions={
-          <>
-            <SettingsButton
-              inset
-              testID="desk-settings-tokens-create-cancel"
-              label="Cancel"
-              onPress={() => props.onCancel()}
-            />
-            <SettingsButton
-              testID="desk-settings-tokens-create-submit"
-              variant="primary"
-              label={props.pending() ? "Creating…" : "Create"}
-              disabled={props.pending()}
-              onPress={() => props.onSubmit()}
-            />
-          </>
-        }
+        cancel={{ testID: "desk-settings-tokens-create-cancel", onPress: () => props.onCancel() }}
+        action={{
+          testID: "desk-settings-tokens-create-submit",
+          label: "Create token",
+          busy: props.pending() ? "Creating…" : undefined,
+          onPress: () => props.onSubmit(),
+        }}
       >
         <SettingsField tight label="What will use it" error={props.createError() || undefined}>
           <SettingsInput
@@ -138,92 +117,56 @@ export function CreateTokenDialog(props: CreateTokenDialogProps) {
             </Text>
           ) : null
         }
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
   );
 }
 
-/** The only time the token is shown, so only Done closes it. */
+/** The only time the token is shown: one press takes it and goes on, and Escape does nothing. */
 export function CreatedTokenDialog(props: {
   readonly token: CreatedPersonalAccessTokenData;
   readonly onDone: () => void;
 }) {
-  const secret = props.token.token;
+  const failed = signal(false);
+  const copyAndClose = () => {
+    void Clipboard.writeText(props.token.token).then(props.onDone, () => failed.set(true));
+  };
   return (
     <Dialog
       open
-      size="wide"
+      size="form"
       closeOnEscape={false}
       closeOnBackdropPress={false}
       accessibilityLabel="Copy your token now"
       testID="desk-settings-tokens-created-panel"
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Copy your token now"
-        description="You won't be able to see it again."
-        actions={
-          <SettingsButton
-            testID="desk-settings-tokens-created-done"
-            variant="primary"
-            label="Done"
-            onPress={() => props.onDone()}
-          />
-        }
+        description="Sigo shows it only this once."
+        problem={failed() ? "Could not copy it. Try again." : undefined}
+        {...(failed() && { other: { label: "Close", onPress: () => props.onDone() } })}
+        action={{
+          testID: "desk-settings-tokens-created-copy",
+          label: "Copy and close",
+          onPress: copyAndClose,
+        }}
       >
-        <View class="min-h-8 flex-row items-center gap-2 pl-2.5 pr-[3px] rounded-(--radius-row) bg-fill-faint">
-          <Text
-            testID="desk-settings-tokens-created-secret"
-            accessibilityLabel="Personal access token"
-            class="flex-1 min-w-0 truncate font-mono text-(--text-label) text-fg"
-          >
-            {secret}
+        <View class="flex-col gap-1.5">
+          <View class="min-h-9 flex-row items-center px-3 rounded-(--radius-row) corner-squircle bg-fill-faint border border-line-well">
+            <Text
+              testID="desk-settings-tokens-created-secret"
+              accessibilityLabel="Personal access token"
+              class="flex-1 min-w-0 font-mono text-(--text-label) leading-[16px] text-fg"
+            >
+              {props.token.token}
+            </Text>
+          </View>
+          <Text class="text-(--text-label) leading-[16px] text-fg-subtle">
+            A script finds it when you put it in SIGO_TOKEN.
           </Text>
-          <SettingsButton
-            inset
-            testID="desk-settings-tokens-copy-secret"
-            variant="fix"
-            label="Copy"
-            accessibilityLabel="Copy token"
-            onPress={() => void copyToClipboard(secret, "Token copied")}
-          />
         </View>
-        <View class="flex-col">
-          <UseRow
-            title="Link a computer"
-            shown="sigo computer link --token …"
-            action="Copy command"
-            testID="desk-settings-tokens-copy-link-cmd"
-            onCopy={() =>
-              void copyToClipboard(`sigo computer link --token ${secret}`, "Command copied")
-            }
-          />
-          <UseRow
-            title="Scripts and CI"
-            shown="SIGO_TOKEN=…"
-            action="Copy line"
-            testID="desk-settings-tokens-copy-env"
-            onCopy={() => void copyToClipboard(`SIGO_TOKEN=${secret}`, "Line copied")}
-          />
-        </View>
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
-  );
-}
-
-function UseRow(props: {
-  readonly title: string;
-  readonly shown: string;
-  readonly action: string;
-  readonly testID: string;
-  readonly onCopy: () => void;
-}) {
-  return (
-    <SettingsRow
-      title={props.title}
-      detail={<Text class="font-mono text-(--text-label) text-fg-subtle">{props.shown}</Text>}
-    >
-      <SettingsButton testID={props.testID} label={props.action} onPress={() => props.onCopy()} />
-    </SettingsRow>
   );
 }
 
@@ -237,7 +180,7 @@ export function RevokeTokenDialog(props: {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       role="alertdialog"
       closeOnEscape
       accessibilityLabel={title}
@@ -246,26 +189,17 @@ export function RevokeTokenDialog(props: {
         if (!open) props.onCancel();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title={title}
         description="Scripts and apps using this token stop working immediately. This can't be undone."
-        actions={
-          <>
-            <SettingsButton
-              inset
-              testID="desk-settings-tokens-revoke-cancel"
-              label="Cancel"
-              onPress={() => props.onCancel()}
-            />
-            <SettingsButton
-              testID="desk-settings-tokens-revoke-confirm"
-              variant="danger"
-              label="Revoke token"
-              disabled={props.pending()}
-              onPress={() => props.onConfirm()}
-            />
-          </>
-        }
+        cancel={{ testID: "desk-settings-tokens-revoke-cancel", onPress: () => props.onCancel() }}
+        action={{
+          testID: "desk-settings-tokens-revoke-confirm",
+          tone: "danger",
+          label: "Revoke token",
+          busy: props.pending() ? "Revoking…" : undefined,
+          onPress: () => props.onConfirm(),
+        }}
       />
     </Dialog>
   );

@@ -69,7 +69,8 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
     const { environmentId } = await client.snapshot();
     const localRow = `sidebar-row-space:${environmentId}:${frontCore}:sp-1`;
     const remoteRow = `sidebar-row-space:${environmentId}:${machineCore}:sp-1`;
-    const machineRow = `sidebar-row-machine:${environmentId}:${machineCore}`;
+    /** `Offline` at the end of the row of the machine, which itself is always there. */
+    const machineState = `sidebar-extra-machine:${environmentId}:${machineCore}`;
 
     await test.step("open the Space of the Remote machine, then the local one", async () => {
       await clickView(client, remoteRow);
@@ -91,7 +92,7 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
     await test.step("an offline Remote machine keeps its Space and says what to do", async () => {
       await machine?.stop();
       machine = undefined;
-      await expect(() => expectViewVisible(client, machineRow)).toPass({ timeout: 60_000 });
+      await expect(() => expectViewVisible(client, machineState)).toPass({ timeout: 60_000 });
       await clickView(client, remoteRow);
       const message = await messageText(client);
       expect(message).toContain("is offline");

@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:7461eed79beb033c`
+- Source hash: `sha256:2a0eb6c5db2bd48c`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -266,7 +266,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{home}}`
   - a → IOSInbox “Back to Home”
 - if `{{beside}}`
-  - section aria-label=“In progress”
+  - section aria-label=“Working”
     - each `{{beside}}` as `r`
       - button aria-expanded=“{{r.open}}” type=“button”
         - “{{r.name}}”
@@ -371,7 +371,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Next: Iris”
 - “Needs you”
 - “Add an index to the orders table?”
-- “In progress”
+- “Working”
 - “Show the options”
 - “Next step”
 - “Open a pull request”

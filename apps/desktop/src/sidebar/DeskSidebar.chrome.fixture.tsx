@@ -42,7 +42,7 @@ mount(() => (
       spaces={spaces}
       computerFolds={folds}
       bots={bots}
-      stageMode={() => "home"}
+      stageMode={() => "workbench"}
       onOpenNewTerminal={() => {}}
       actions={{
         setComputerOpen: (environmentId, open) =>

@@ -120,7 +120,7 @@ test("rare things wait behind the dots", async () => {
   await app.press("id:keyboard-more");
   await app.chooseMenuItem("Test a shortcut…");
   await app.waitFor("id:shortcut-test-dialog");
-  await app.press("Done");
+  await app.press("label:Close");
   await app.waitUntil(() => !app.shows("id:shortcut-test-dialog"));
 
   await app.press("id:keyboard-more");

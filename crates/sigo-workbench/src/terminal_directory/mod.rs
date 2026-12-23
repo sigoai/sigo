@@ -23,14 +23,15 @@ use herdr_client::types::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::terminals::v1::{
-    DirectoryFreshness, EnvironmentDirectory, ListDirectoryRequest, ListDirectoryResponse,
-    LocalCoreConnectionState, LocalCoreStatus, PreviewTopicCursor, ProjectedCoreDirectory,
-    ProjectedMachineTarget, ProjectedTerminal, ProjectedTerminalProgram, ProjectedTerminalScratch,
-    ReadFinishedScreenRequest, ReadFinishedScreenResponse, ReadTerminalPreviewsRequest,
-    ReadTerminalPreviewsResponse, RerunTerminalRequest, RerunTerminalResponse,
-    StageScreenshotRequest, StageScreenshotResponse, StreamTerminalPreviewsRequest,
-    StreamTerminalPreviewsResponse, TerminalDirectoryService, TerminalPreviewCaughtUp,
-    TerminalPreviewDelta, TerminalRef, stream_terminal_previews_response,
+    DirectoryFreshness, EndTerminalRequest, EndTerminalResponse, EnvironmentDirectory,
+    ListDirectoryRequest, ListDirectoryResponse, LocalCoreConnectionState, LocalCoreStatus,
+    PreviewTopicCursor, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
+    ProjectedTerminalProgram, ProjectedTerminalScratch, ReadFinishedScreenRequest,
+    ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
+    ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
+    RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
+    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse, TerminalDirectoryService,
+    TerminalPreviewCaughtUp, TerminalPreviewDelta, TerminalRef, stream_terminal_previews_response,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_terminal_streams::TerminalStreams;
@@ -42,7 +43,7 @@ use uuid::Uuid;
 
 use crate::config::Config;
 use crate::environment_projection::EnvironmentProjectionHub;
-use crate::layout::{LayoutManager, VersionedSnapshot};
+use crate::layout::{LayoutManager, VersionedSnapshot, kill_and_rm_terminal};
 
 const HERDR_SEEN_LABEL: &str = "herdr.seen";
 const SCRATCH_LABEL: &str = "sigo.scratch";
@@ -59,6 +60,8 @@ const MAX_PREVIEW_REPLAY_KEYS: usize = 32;
 const MAX_PREVIEW_CHECKPOINTS: usize = 64;
 
 const RERUN_TIMEOUT: Duration = Duration::from_secs(15);
+/// SSH gives up by itself long before this.
+const RECONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 const REPLACE_ATTEMPTS: usize = 3;
 
@@ -196,6 +199,7 @@ pub struct TerminalDirectoryManager {
 }
 
 mod layout_swap;
+mod machines;
 mod manager;
 mod projection;
 mod service;
@@ -218,6 +222,6 @@ use layout_swap::{
 use projection::{diff_preview_maps, project_machine};
 use upload::upload_local_core_file;
 use validation::{
-    core_unavailable_trailer, invalid_request_trailer, session_required_trailer,
+    core_unavailable_trailer, invalid_request_trailer, is_valid_ref_part, session_required_trailer,
     terminal_unavailable_trailer, validate_preview_request, validate_terminal_ref,
 };

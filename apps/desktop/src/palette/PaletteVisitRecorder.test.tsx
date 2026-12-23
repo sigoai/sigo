@@ -62,11 +62,11 @@ test("the palette opened right after a navigation already has it in Recent", asy
 test("without a previous place no row is chosen until someone chooses one", async () => {
   const { app } = await start({
     palette_favorites: serializeFavorites(
-      togglePaletteFavorite(loadPaletteFavorites(""), { kind: "command", commandId: "home" }),
+      togglePaletteFavorite(loadPaletteFavorites(""), { kind: "command", commandId: "new-space" }),
     ),
   });
   await app.press("id:open-palette");
-  const row = "id:palette-row-command:home";
+  const row = "id:palette-row-command:new-space";
   await app.waitFor(row);
   expect(app.accessibility(row)?.selected).toBe(false);
   await app.keyboard.press("ArrowDown");
@@ -80,7 +80,7 @@ test("the native index finds the stored visits and Favorites, so both groups are
       recordPaletteVisit(loadPaletteMemory(""), command("settings"), 1_000),
     ),
     palette_favorites: serializeFavorites(
-      togglePaletteFavorite(loadPaletteFavorites(""), command("home")),
+      togglePaletteFavorite(loadPaletteFavorites(""), command("new-space")),
     ),
   });
   await app.press("id:open-palette");
@@ -88,5 +88,5 @@ test("the native index finds the stored visits and Favorites, so both groups are
   await app.waitFor("id:palette-row-command:settings");
   expect(app.accessibility("id:palette-row-command:settings")?.selected).toBe(true);
   await app.waitFor("Favorites");
-  await app.waitFor("id:palette-row-command:home");
+  await app.waitFor("id:palette-row-command:new-space");
 });

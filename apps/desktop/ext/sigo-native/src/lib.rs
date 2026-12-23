@@ -98,10 +98,11 @@ pub use crate::files::{
 pub use crate::handoff::{HandoffController, HandoffStateVm};
 pub use crate::inbox::{InboxController, InboxJumpResultVm};
 pub use crate::keychain::DesktopKeychain;
+use crate::layout::LayoutTarget;
 pub use crate::layout::{
     AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
-    WorktreeEntryVm, WorktreePickerVm,
+    WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
@@ -127,7 +128,7 @@ pub use crate::projection::{
     PaletteWorkspaceItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm,
     ShellProjectionController, SidebarBotItemSliceVm, SidebarBotsSliceVm, SidebarInboxSliceVm,
     SidebarSpaceSliceVm, SidebarSpacesSliceVm, SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm,
-    TerminalTargetVm, WindowChromeSliceVm,
+    TabBarSliceVm, TabItemSliceVm, TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -305,6 +306,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
+        layout.attach_sidebar(projection.subscribe_sidebar_spaces());
         projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
             workbench.clone(),
@@ -934,30 +936,6 @@ impl SigoLayout {
         Ok(updated)
     }
 
-    /// Goes to the terminal at `position` (from 1) of the Space in front, or to its last one for
-    /// `0`. Nothing happens when there is none.
-    pub async fn focus_terminal_at(position: u32) -> Result<(), ShellError> {
-        let active = root()?;
-        let layout = active.layout.clone();
-        let web_surface = active.web_surface.clone();
-        let Some(terminal_id) =
-            layout.space_terminal_id(usize::try_from(position).unwrap_or(usize::MAX))
-        else {
-            return Ok(());
-        };
-        active
-            .runtime
-            .run_tracked(async move {
-                let intent = LayoutShellIntent::FocusTerminal {
-                    target: None,
-                    terminal_id,
-                };
-                dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
-            })
-            .await??;
-        Ok(())
-    }
-
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
     /// (`SIGO-1110`, Decision 0082).
     #[expect(
@@ -989,6 +967,47 @@ impl SigoLayout {
             .run_tracked(async move { layout.agent_availability().await })
             .await??;
         Ok(availability)
+    }
+
+    /// Reads what removing the worktree of a Space would mean. Changes nothing.
+    pub async fn worktree_state(
+        environment_id: String,
+        core_id: String,
+        space_id: String,
+    ) -> Result<WorktreeStateVm, ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        let target = LayoutTarget {
+            environment_id,
+            core_id,
+        };
+        active
+            .runtime
+            .run_tracked(async move { layout.worktree_state(target, space_id).await })
+            .await?
+    }
+
+    /// Deletes the worktree of a Space and closes the Space. Its branch stays.
+    pub async fn remove_worktree(
+        environment_id: String,
+        core_id: String,
+        space_id: String,
+        discard_changes: bool,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        let target = LayoutTarget {
+            environment_id,
+            core_id,
+        };
+        active
+            .runtime
+            .run_tracked(async move {
+                layout
+                    .remove_worktree(target, space_id, discard_changes)
+                    .await
+            })
+            .await?
     }
 }
 
@@ -1625,6 +1644,46 @@ impl SigoComputers {
             }
         });
         Ok(active.computers.snapshot())
+    }
+
+    /// Dials a machine of a computer again. Rejects with the reason when it stays away.
+    pub async fn reconnect_machine(
+        environment_id: String,
+        machine_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                let computer = layout.reachable_computer(&environment_id).await?;
+                computer
+                    .env
+                    .reconnect_machine(&environment_id, &machine_id)
+                    .await
+                    .map_err(|error| ShellError::from_environment(&computer.name, error))
+            })
+            .await?
+    }
+
+    /// Forgets a machine of a computer. Its programs keep running there.
+    pub async fn remove_machine(
+        environment_id: String,
+        machine_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                let computer = layout.reachable_computer(&environment_id).await?;
+                computer
+                    .env
+                    .remove_machine(&environment_id, &machine_id)
+                    .await
+                    .map_err(|error| ShellError::from_environment(&computer.name, error))
+            })
+            .await?
     }
 
     /// Navigates back in cross-computer history (`DP-036`).
@@ -2523,34 +2582,13 @@ impl SigoInbox {
             .await?
     }
 
-    /// Answers the question of a Home card with the keys of an option. `"Sent"` when it was
-    /// pressed; any other status means the question is no longer there.
-    pub async fn reply(
-        core_id: String,
-        terminal_id: String,
-        created_at: f64,
-        turn: f64,
-        blocked_at: f64,
-        keys_json: String,
-    ) -> Result<String, ShellError> {
-        let keys: Vec<String> = serde_json::from_str(&keys_json)
-            .map_err(|err| ShellError::InvalidIntent(format!("invalid reply keys: {err}")))?;
+    /// Ends the program of a terminal, wherever it runs, and takes its entry out of the list.
+    pub async fn end_terminal(target: TerminalTargetVm) -> Result<(), ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
         active
             .runtime
-            .run_tracked(async move {
-                inbox
-                    .reply_async(
-                        core_id,
-                        terminal_id,
-                        numeric::u64_from_f64(created_at),
-                        numeric::u64_from_f64(turn),
-                        numeric::u64_from_f64(blocked_at),
-                        keys,
-                    )
-                    .await
-            })
+            .run_tracked(async move { inbox.end_terminal_async(&target.into()).await })
             .await?
     }
 
@@ -2747,11 +2785,6 @@ impl SigoWebSurface {
         let active = root()?;
         let updated = active.web_surface.close_tab(&tab_id);
         Ok(updated)
-    }
-
-    /// Shows the native Home page (decision 0169).
-    pub fn show_home(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
-        Ok(root()?.web_surface.show_home())
     }
 
     /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
@@ -3051,6 +3084,22 @@ impl SigoProjection {
             drop(spawn(async move {
                 while rx.changed().await.is_ok() {
                     let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the tabs of the active Space.
+    pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
+        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_tab_bar();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
                     sig.set(next);
                 }
             }));

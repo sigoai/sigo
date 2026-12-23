@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Empty page art</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The picture of an empty page: the halftone of the Sigo mark (decision 0042) with what the page is for in the place of the S. For whole pages only: a short list or a menu that is empty has words and nothing else -->
+<span class="{{themeClass}}" aria-hidden="true" style="display: block; width: {{size}}px; height: {{size}}px; color: var(--fg)">
+  <svg width="{{size}}" height="{{size}}" viewBox="{{viewBox}}" fill="currentColor" style="display: block"><path d="{{ground}}" fill-opacity=".45"></path><path d="{{dots}}"></path></svg>
+</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"shape":{"editor":"enum","options":["mark","terminal","computer","power","folder","tasks","page","design"],"default":"mark"},"$preview":{"width":320,"height":320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // mark = the very first time, and only then: the mark itself, and the ground of dots runs on around it until it fades. It breathes like the loading mark (BrandHalftone); reduced motion shows this frame.
+    // The others stand still: terminal = nothing is open in a Space; computer = something is missing on this computer; power = Sigo is turned off there; folder = Projects; tasks, page and design = the pages of a Workspace
+    const theme = this.props.theme ?? 'dark', shape = this.props.shape ?? 'mark', first = shape === 'mark';
+    const arc = (cx, cy, r, from, sweep) => Array.from({ length: 41 }, (_, i) => { const a = (from + sweep * i / 40) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+    const lines = {
+      mark: [arc(12, 8.1, 3.9, 0, -270), arc(12, 15.9, 3.9, -90, 270)],
+      terminal: [[[6.6, 7.4], [11.2, 12], [6.6, 16.6]], [[13, 16.6], [18, 16.6]]],
+      computer: [[[6.4, 7], [17.6, 7], [17.6, 14], [6.4, 14], [6.4, 7]], [[4.4, 17.2], [19.6, 17.2]]],
+      power: [arc(12, 12.8, 5.6, -50, 280), [[12, 5], [12, 11.4]]],
+      folder: [[[5, 7.4], [9.6, 7.4], [11.4, 9.2], [19, 9.2], [19, 16.8], [5, 16.8], [5, 7.4]]],
+      tasks: [[[6.4, 12.4], [10.4, 16.4], [17.8, 8]]],
+      page: [[[7.4, 5.8], [16.6, 5.8], [16.6, 18.2], [7.4, 18.2], [7.4, 5.8]], [[10.2, 10.4], [13.8, 10.4]], [[10.2, 13.6], [13.8, 13.6]]],
+      design: [[[8.2, 5], [8.2, 19]], [[15.8, 5], [15.8, 19]], [[5, 8.2], [19, 8.2]], [[5, 15.8], [19, 15.8]]]
+    }[shape];
+    const far = (points, x, y) => Math.min(...points.flatMap((line) => line.slice(1).map(([c, e], i) => {
+      const [a, b] = line[i], t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (e - b)) / ((c - a) ** 2 + (e - b) ** 2)));
+      return Math.hypot(x - a - t * (c - a), y - b - t * (e - b));
+    })));
+    const arms = !first ? null : [1, -1].map((side) => Array.from({ length: 41 }, (_, i) => { const a = (-45 + 115 * i / 40) * Math.PI / 180, rho = side * (5.5 + 3.4 * i / 40); return [12 + rho * Math.cos(a), 12 + rho * Math.sin(a)]; }));
+    const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
+    const smooth = (v) => { const u = Math.max(0, Math.min(1, v)); return u * u * (3 - 2 * u); };
+    // The mark keeps its 13 by 13 dots; a finer shape needs 17 by 17 to be read
+    const n = first ? 13 : 17, reach = first ? 2.975 : 2.1, edge = first ? 27 : 10.5, step = 20 / (n - 1), half = Math.ceil(edge / step);
+    const dots = [], ground = [];
+    for (let i = -half; i <= half; i++) for (let j = -half; j <= half; j++) {
+      const x = 12 + i * step, y = 12 + j * step, away = Math.hypot(x - 12, y - 12);
+      if (away > edge) continue;
+      const near = Math.max(Math.max(0, 1 - far(lines, x, y) / reach) ** 1.555, arms ? 0.12 * Math.max(0, 1 - far(arms, x, y) / 2.4) ** 1.555 : 0), ease = smooth((edge - away) / (first ? 20 : 3.2));
+      const r = Math.min(step * (0.087 + 0.4 * near) * (ease + (1 - ease) * near * 0.6), edge - away);
+      if (r > 0.04) (near > 0.02 ? dots : ground).push(circle(x, y, r));
+    }
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', size: first ? 320 : 112, viewBox: first ? '-15 -15 54 54' : '0 0 24 24', dots: dots.join(''), ground: ground.join('') };
+  }
+}
+</script>
+</body>
+</html>

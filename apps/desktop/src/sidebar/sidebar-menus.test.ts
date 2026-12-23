@@ -1,10 +1,24 @@
 import { expect, test } from "nsh/test";
-import type { ComputerGroupSliceVm, SidebarSpaceSliceVm } from "sigo-native";
+import type {
+  ComputerGroupSliceVm,
+  RemoteMachineGroupSliceVm,
+  SidebarSpaceSliceVm,
+} from "sigo-native";
 
-import { makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import { makeFixtureInboxEntry, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
+import { endQuestion, removeWorktreeQuestion } from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import { computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
+import { agentGroupMenu, agentMenu } from "./sidebar-agent-menus.ts";
+import {
+  computerMenu,
+  createInSpaceMenu,
+  createPlaceMenu,
+  machineMenu,
+  spaceMenu,
+} from "./sidebar-menus.ts";
+import type { SidebarAgentTarget } from "./sidebar-row.ts";
+import { spaceIconOf } from "./space-icons.ts";
 import { resolveSpacePath } from "./space-path.ts";
 
 const NOW_MS = 1_750_000_000_000;
@@ -47,10 +61,31 @@ const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm)
   kind: "space" as const,
   computer,
   space,
-  openSpace: { ...space, spaceId: "the-active-worktree" },
 });
+const NOTHING = () => undefined;
+const spaceOptions = {
+  onRename: NOTHING,
+  onIcon: null,
+  onClose: NOTHING,
+  onRemoveWorktree: NOTHING,
+};
 const spaceRows = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) =>
-  rows(spaceMenu(spaceTarget(space, computer), recordingActions().actions, { onRename: () => {} }));
+  rows(spaceMenu(spaceTarget(space, computer), recordingActions().actions, spaceOptions));
+
+function pick(entries: readonly DesktopMenuEntry[], label: string) {
+  for (const entry of entries) {
+    if (entry && "onSelect" in entry && entry.label === label) entry.onSelect?.();
+  }
+}
+
+const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): SidebarAgentTarget => {
+  const entry = makeFixtureInboxEntry({ terminalId, unread: false });
+  return { target: entry.target, entry, placed: true, ...over };
+};
+const ofBot = (taskId: string): SidebarAgentTarget => {
+  const target = { kind: "botTask", environmentId: "local", botId: "iris", taskId } as const;
+  return { target, entry: makeFixtureInboxEntry({ target }), placed: false };
+};
 
 test("a computer menu: this computer, another online, offline, and not reachable", () => {
   expect(computerRows(local)).toEqual([
@@ -116,6 +151,8 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "New worktree…",
     "Open worktree…",
     "---",
+    "Close Space",
+    "---",
   ];
   expect(spaceRows(git, local)).toEqual([...usable, "main (off)"]);
   expect(spaceRows({ ...git, behind: 3 }, local)).toEqual([
@@ -129,6 +166,8 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "---",
     "New worktree… (not a Git repository) (off)",
     "Open worktree… (not a Git repository) (off)",
+    "---",
+    "Close Space",
   ]);
   expect(spaceRows(git, { ...local, ...off })).toEqual([
     "Rename (offline) (off)",
@@ -137,6 +176,8 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "---",
     "New worktree… (offline) (off)",
     "Open worktree… (offline) (off)",
+    "---",
+    "Close Space (offline) (off)",
     "---",
     "main (off)",
   ]);
@@ -150,6 +191,8 @@ test("a Space on another computer has no Finder and says how far behind it is", 
     "New worktree…",
     "Open worktree…",
     "---",
+    "Close Space",
+    "---",
     "main · 1 commit behind remote (off)",
   ]);
   expect(spaceRows(git, { ...other, ...off })).toEqual([
@@ -158,6 +201,8 @@ test("a Space on another computer has no Finder and says how far behind it is", 
     "---",
     "New worktree… (offline) (off)",
     "Open worktree… (offline) (off)",
+    "---",
+    "Close Space (offline) (off)",
     "---",
     "main (off)",
   ]);
@@ -172,17 +217,52 @@ test("a Space of a Remote machine has no Finder, and says why it has no worktree
     "New worktree… (not available on a Remote machine) (off)",
     "Open worktree… (not available on a Remote machine) (off)",
     "---",
+    "Close Space",
+    "---",
     "main (off)",
   ]);
   // The computer is online, the Remote machine is not.
   expect(spaceRows({ ...remote, online: false }, local)).toContain("Rename (offline) (off)");
 });
 
+test("a Space can change its icon and close, and a worktree can be removed", () => {
+  const { actions } = recordingActions();
+  let closed = 0;
+  const options = { ...spaceOptions, onIcon: NOTHING, onClose: () => (closed += 1) };
+  const menu = spaceMenu(spaceTarget(git, local), actions, options);
+  expect(rows(menu).slice(0, 3)).toEqual(["Rename", "Icon…", "Open in Finder"]);
+  pick(menu, "Close Space");
+  expect(closed).toBe(1);
+
+  const worktree = {
+    ...git,
+    spaceId: "pay",
+    linked: true,
+    nested: true,
+    parentSpaceId: git.spaceId,
+    branch: "fix/pay",
+  };
+  const withBoth = { ...local, spaces: [git, worktree] };
+  expect(spaceRows(worktree, withBoth)).toEqual([
+    "Rename",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "Close Space",
+    "Remove worktree…",
+    "---",
+    `Worktree of ${git.displayName} (off)`,
+  ]);
+  expect(spaceRows(worktree, { ...withBoth, ...off })).toContain(
+    "Remove worktree… (offline) (off)",
+  );
+});
+
 test("a worktree action opens the picker on the clicked Space without going there", () => {
   const { calls, actions } = recordingActions();
   const target = spaceTarget(git, local);
   const menus = [
-    spaceMenu(target, actions, { onRename: () => {} }),
+    spaceMenu(target, actions, spaceOptions),
     createInSpaceMenu(target, actions, { scratch: undefined, onOpenNewTerminal: () => {} }),
   ];
   for (const entry of menus.flat()) {
@@ -201,4 +281,120 @@ test("a Space path is its checkout root, then its folder", () => {
   expect(resolveSpacePath({ checkoutPath: null, folder: "/notes" })).toBe("/notes");
   expect(resolveSpacePath({ checkoutPath: "", folder: "/notes" })).toBe("/notes");
   expect(resolveSpacePath({ checkoutPath: null, folder: " " })).toBe(null);
+});
+
+test("the + of Spaces says why no Space can be made", () => {
+  const { calls, actions } = recordingActions();
+  const menu = createPlaceMenu(other, actions);
+  expect(rows(menu)).toEqual(["New Space", "New computer…"]);
+  pick(menu, "New Space");
+  expect(calls).toEqual([["createSpace", "tokyo"]]);
+  expect(rows(createPlaceMenu({ ...other, ...off }, actions))[0]).toBe("New Space (offline) (off)");
+});
+
+test("an agent ends from its menu, what a Bot works on does not", () => {
+  const { calls, actions } = recordingActions();
+  const options = { onRename: NOTHING, onEnd: NOTHING };
+  const menu = agentMenu(agent("t1"), actions, options);
+  expect(rows(menu)[0]).toBe("Rename");
+  expect(rows(menu).slice(-2)).toEqual(["---", "End…"]);
+  // A mark goes to the computer and core of the terminal.
+  pick(menu, "Pin");
+  expect(calls).toEqual([["markAgent", agent("t1").target, "pin"]]);
+  // Outside the Spaces there is no pane that could keep a name.
+  const loose = agent("t2", { placed: false, entry: null });
+  expect(rows(agentMenu(loose, actions, options))).toEqual(["---", "End…"]);
+  expect(rows(agentMenu(ofBot("task"), actions, options))).toEqual([]);
+});
+
+test("Done and Idle are read and ended together, the other groups are not", () => {
+  const { calls, actions } = recordingActions();
+  let ending: readonly SidebarAgentTarget[] = [];
+  const unread = agent("t1", { entry: makeFixtureInboxEntry({ terminalId: "t1", unread: true }) });
+  const members = [
+    unread,
+    agent("t2"),
+    ofBot("task"),
+    agent("t4", {
+      entry: makeFixtureInboxEntry({ terminalId: "t4", unread: false, computerOffline: true }),
+    }),
+  ];
+  const menu = agentGroupMenu({ state: "done", members }, actions, (agents) => {
+    ending = agents;
+  });
+  // The one of a Bot and the one out of reach stay.
+  expect(rows(menu)).toEqual(["Mark all as read", "---", "End all 2…"]);
+  pick(menu, "Mark all as read");
+  pick(menu, "End all 2…");
+  expect(calls).toEqual([["markAgent", unread.target, "read"]]);
+  expect(ending).toEqual(members.slice(0, 2));
+  for (const state of ["needs", "working", "snoozed", null] as const) {
+    expect(agentGroupMenu({ state, members }, actions, NOTHING)).toEqual([]);
+  }
+});
+
+test("a Remote machine out of reach says why and can be tried again or removed", () => {
+  const { actions } = recordingActions();
+  const options = { nowMs: NOW_MS, onReconnect: NOTHING, onRemove: NOTHING };
+  const machine: RemoteMachineGroupSliceVm = {
+    environmentId: "local",
+    id: "build-box",
+    name: "build-box",
+    state: "offline",
+    why: "cannot reach box: ssh: connect to host box port 22: Operation timed out",
+    sinceMs: NOW_MS - 3_600_000,
+    host: null,
+    online: false,
+    freshness: "live",
+    terminalCount: 0,
+    spaceCount: 0,
+  };
+  expect(rows(machineMenu({ kind: "machine", machine }, actions, options))).toEqual([
+    "Reconnect",
+    "New Space (offline) (off)",
+    "---",
+    "Remove…",
+    "---",
+    "Operation timed out. Offline 1h (off)",
+  ]);
+  const online = { ...machine, online: true };
+  expect(rows(machineMenu({ kind: "machine", machine: online }, actions, options))).toEqual([
+    "New Space",
+    "---",
+    "Remove…",
+  ]);
+});
+
+test("a question says what is lost and what stays", () => {
+  const end = async () => undefined;
+  const one = endQuestion({ noun: "agent", count: 1, name: "Review MR 769" }, end);
+  expect([one.title, one.action]).toEqual(["End Review MR 769?", "End agent"]);
+  const many = endQuestion({ noun: "agent", count: 3, name: "One of them" }, end);
+  expect([many.title, many.action]).toEqual(["End 3 agents?", "End 3 agents"]);
+  expect(endQuestion({ noun: "terminal", count: 1 }, end).title).toBe("End the terminal?");
+
+  const says3 = (branch: string, changedFiles: number, terminals: number) =>
+    removeWorktreeQuestion(
+      { name: "pay", path: "/repo/web-pay", branch, changedFiles, terminals },
+      end,
+    ).description;
+  expect(says3("fix/pay", 0, 0)).toBe(
+    "This deletes the folder web-pay, and the branch fix/pay stays.",
+  );
+  expect(says3("fix/pay", 3, 1)).toBe(
+    "This deletes the folder web-pay, 3 files with changes that are not committed and 1 terminal, and the branch fix/pay stays.",
+  );
+  // Without a branch nothing keeps its commits, so nothing is promised.
+  expect(says3("", 1, 0)).toBe(
+    "This deletes the folder web-pay and 1 file with changes that are not committed.",
+  );
+});
+
+test("a picked icon wins over the one of the turn", () => {
+  const picked = { color: "label-gray", shape: "ring" } as const;
+  expect(spaceIconOf({ "space:local:a": picked }, "space:local:a", 1)).toEqual(picked);
+  expect(spaceIconOf({}, "space:local:b", 4)).toEqual({
+    color: "label-violet",
+    shape: "bottom-left",
+  });
 });

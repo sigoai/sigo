@@ -22,8 +22,8 @@ use sigo_shell_client::{
     BotAvatarSlice, BotTaskTarget, BoxFuture, ComputerMetadataInput, ComputerOfflineState,
     FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget,
     PaletteQueryRequest, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
-    TITLE_COALESCE_INTERVAL_MS, TerminalTarget, WorkbenchProjection, parse_last_seen_at_ms,
-    query_palette,
+    TITLE_COALESCE_INTERVAL_MS, TabBarSlice, TerminalTarget, WorkbenchProjection,
+    parse_last_seen_at_ms, query_palette,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -245,7 +245,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
                         state: String::from("connected"),
                         raw_state: None,
                         freshness: Some(DirectoryFreshnessKind::Fresh),
-                        since_ms: None,
+                        since_ms: Some(1_700_000_000_000),
                         why: None,
                         host: Some(String::from("gpu.internal")),
                         version: None,
@@ -301,6 +301,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
     assert_eq!(mac.remote_machines[0].name, "gpu-box");
     assert!(mac.remote_machines[0].online);
     assert_eq!(mac.remote_machines[0].terminal_count, 1);
+    assert_eq!(mac.remote_machines[0].since_ms, Some(1_700_000_000_000));
 
     // Opening the Remote machine lists its Spaces after those of the Computer itself.
     assert!(mac.spaces.iter().all(|space| !space.is_remote_machine));
@@ -430,6 +431,11 @@ fn a_target_layout_never_replaces_the_spaces_of_another_target() {
         ["mac/space", "gpu/space*", "vps/api"]
     );
     assert_eq!(projection.sidebar_spaces().active_core_id, "gpu");
+    let tabs = projection.tab_bar();
+    assert_eq!(
+        (tabs.core_id.as_str(), tabs.space_id.as_str()),
+        ("gpu", "space")
+    );
 
     // A target on another Computer goes in front, and the Mac keeps both of its targets.
     projection.set_active_scene("env-vps", empty_layout_scene("vps", vec![space("api")]));
@@ -643,6 +649,249 @@ fn agent_state_strictly_from_inbox() {
     assert_eq!(projection.pane_chrome("pane-shell").agent_state, None);
 }
 
+fn directory_terminal(id: &str, title: &str, key: &str, agent: bool) -> ProjectedTerminalInfo {
+    ProjectedTerminalInfo {
+        shell_completion: None,
+        terminal_id: id.to_owned(),
+        name: None,
+        title: title.to_owned(),
+        state: String::from("live"),
+        cwd: None,
+        exit_code: None,
+        finished_at_ms: None,
+        program: Some(ProjectedTerminalProgramInfo {
+            key: key.to_owned(),
+            name: key.to_owned(),
+            agent,
+        }),
+        chat_hook: false,
+        scratch: None,
+    }
+}
+
+fn tab(id: &str, name: Option<&str>, panes: Vec<PaneNode>) -> TabModel {
+    TabModel {
+        id: id.to_owned(),
+        name: name.map(str::to_owned),
+        root: SplitNode::Split {
+            id: format!("split-{id}"),
+            axis: sigo_layout_client::SplitAxis::Row,
+            title: None,
+            children: panes.into_iter().map(SplitNode::Pane).collect(),
+            weight: 1.0,
+        },
+    }
+}
+
+/// One Space with a mixed tab (shell, then two agents), a named shell tab and a file tab.
+fn projection_with_tabs() -> WorkbenchProjection {
+    let projection = WorkbenchProjection::new();
+    projection.upsert_computer(ComputerMetadataInput {
+        environment_id: String::from("env-1"),
+        name: String::from("Workstation"),
+        is_self: true,
+        status: String::from("online"),
+        online: true,
+        ..ComputerMetadataInput::default()
+    });
+    let file = PaneNode {
+        id: String::from("pane-file"),
+        title: None,
+        weight: 1.0,
+        content: PaneContent::File {
+            path: String::from("/Users/dev/sigo/README.md"),
+        },
+    };
+    projection.set_active_scene(
+        "env-1",
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: String::from("sp-1"),
+                name: Some(String::from("Sigo")),
+                folder: None,
+                tabs: vec![
+                    tab(
+                        "tab-mixed",
+                        None,
+                        vec![
+                            terminal_pane("pane-shell", "term-shell"),
+                            terminal_pane("pane-a", "term-a"),
+                            PaneNode {
+                                title: Some(String::from("Tests")),
+                                ..terminal_pane("pane-b", "term-b")
+                            },
+                        ],
+                    ),
+                    tab(
+                        "tab-named",
+                        Some("Deploy"),
+                        vec![terminal_pane("pane-deploy", "term-deploy")],
+                    ),
+                    tab("tab-file", None, vec![file]),
+                ],
+            }],
+        ),
+    );
+    projection.set_directory(
+        "env-1",
+        EnvironmentDirectoryInfo {
+            environment_id: String::from("env-1"),
+            name: String::from("Workstation"),
+            freshness: DirectoryFreshnessKind::Fresh,
+            core_status: None,
+            cores: vec![ProjectedCoreDirectoryInfo {
+                core_id: String::from("core-1"),
+                name: String::from("local"),
+                machine: None,
+                freshness: DirectoryFreshnessKind::Fresh,
+                terminals: vec![
+                    directory_terminal("term-shell", "~/sigo", "zsh", false),
+                    directory_terminal("term-a", "⠋ Fix the layout", "claude", true),
+                    directory_terminal("term-b", "Write the tests", "codex", true),
+                    directory_terminal("term-deploy", "~/sigo", "zsh", false),
+                ],
+            }],
+        },
+    );
+    projection
+}
+
+fn set_agent_states(projection: &WorkbenchProjection, states: &[(&str, &str, bool)]) {
+    projection.set_inbox_snapshot(
+        "env-1",
+        InboxSnapshotInfo {
+            entries: states
+                .iter()
+                .map(|&(terminal, state, read)| {
+                    let mut entry =
+                        make_inbox_entry("env-1", "core-1", terminal, state, state, "", 1);
+                    entry.mark.read = read;
+                    entry
+                })
+                .collect(),
+            has_fallback: false,
+            fallback: Vec::new(),
+            handoff: None,
+            approvals: Vec::new(),
+        },
+    );
+}
+
+#[test]
+fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
+    let bar = projection_with_tabs().tab_bar();
+    assert_eq!(bar.environment_id, "env-1");
+    assert_eq!(bar.space_id, "sp-1");
+    assert_eq!(bar.space_name, "Sigo");
+
+    let [mixed, named, file] = bar.tabs.as_slice() else {
+        panic!("expected three tabs, got {:?}", bar.tabs);
+    };
+    // The first agent leads, although a shell comes first.
+    assert_eq!(mixed.title, "Fix the layout");
+    assert_eq!(mixed.explicit_name, None);
+    assert_eq!(mixed.program_key.as_deref(), Some("claude"));
+    assert!(mixed.is_agent && mixed.active && mixed.available);
+    assert_eq!(mixed.terminal_ids, ["term-a", "term-shell", "term-b"]);
+    // Without an Inbox entry there is no state, whatever the terminal catalog says.
+    assert_eq!(mixed.agent_state, None);
+
+    assert_eq!(named.title, "Deploy");
+    assert_eq!(named.explicit_name.as_deref(), Some("Deploy"));
+    assert_eq!(named.program_key.as_deref(), Some("zsh"));
+    assert!(!named.is_agent && !named.active && named.available);
+
+    assert_eq!(file.title, "README.md");
+    assert_eq!(file.explicit_name, None);
+    assert_eq!(file.program_key, None);
+    assert!(file.available);
+    assert_eq!(file.terminal_ids, Vec::<String>::new());
+}
+
+#[test]
+fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
+    let spaces = projection_with_tabs().sidebar_spaces();
+    let given = |terminal: &str| {
+        let row = spaces.computers[0].spaces[0]
+            .terminals
+            .iter()
+            .find(|row| row.terminal_id == terminal)
+            .unwrap();
+        (row.given_name.as_deref(), row.title.as_str())
+    };
+    assert_eq!(given("term-b"), (Some("Tests"), "Tests"));
+    assert_eq!(given("term-deploy"), (Some("Deploy"), "Deploy"));
+    // Without a name of its own it follows its program.
+    assert_eq!(given("term-shell"), (None, "~/sigo"));
+}
+
+#[test]
+fn tab_bar_shows_the_most_urgent_agent_and_unread_results() {
+    let projection = projection_with_tabs();
+    let mixed = |a, b| {
+        set_agent_states(&projection, &[("term-a", a, false), ("term-b", b, true)]);
+        let tab = projection.tab_bar().tabs[0].clone();
+        (tab.agent_state.unwrap_or_default(), tab.unread)
+    };
+    assert_eq!(mixed("Idle", "Done"), (String::from("Done"), false));
+    assert_eq!(mixed("Done", "Idle"), (String::from("Done"), true));
+    // A result nobody has seen stays unread while the other agent works.
+    assert_eq!(
+        mixed("Done", "In progress"),
+        (String::from("In progress"), true)
+    );
+    assert_eq!(
+        mixed("In progress", "Needs you"),
+        (String::from("Needs you"), false)
+    );
+    assert_eq!(mixed("Error", "Done"), (String::from("Error"), false));
+
+    let tabs = projection.tab_bar().tabs;
+    assert_eq!(tabs[1].agent_state, None);
+    assert!(!tabs[1].unread);
+}
+
+#[test]
+fn tab_bar_without_a_space_or_tabs_and_on_an_offline_computer() {
+    assert_eq!(WorkbenchProjection::new().tab_bar(), TabBarSlice::default());
+
+    let projection = projection_with_tabs();
+    set_agent_states(&projection, &[("term-a", "Needs you", false)]);
+    projection.set_computer_offline("env-1", ComputerOfflineState::default());
+    let offline = projection.tab_bar().tabs;
+    // The tabs stay with their last known state, but their terminals cannot be reached.
+    assert_eq!(offline[0].title, "Fix the layout");
+    assert_eq!(offline[0].agent_state.as_deref(), Some("Needs you"));
+    assert!(!offline[0].available && !offline[1].available);
+    assert!(offline[2].available);
+
+    projection.set_active_scene(
+        "env-1",
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: String::from("sp-1"),
+                name: Some(String::from("Sigo")),
+                folder: None,
+                tabs: Vec::new(),
+            }],
+        ),
+    );
+    let bar = projection.tab_bar();
+    assert_eq!(
+        (bar.space_id.as_str(), bar.space_name.as_str()),
+        ("sp-1", "Sigo")
+    );
+    assert_eq!(bar.tabs, Vec::new());
+
+    projection.set_active_scene("env-1", empty_layout_scene("core-1", Vec::new()));
+    let bar = projection.tab_bar();
+    assert_eq!(bar.environment_id, "env-1");
+    assert_eq!((bar.space_id.as_str(), bar.space_name.as_str()), ("", ""));
+    assert_eq!(bar.tabs, Vec::new());
+}
+
 #[test]
 fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     let projection = WorkbenchProjection::new();
@@ -839,8 +1088,9 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     assert!(!inbox.groups[0].collapsed); // Pinned
     assert!(inbox.groups[5].collapsed); // Snoozed
 
-    // t-parent and the pending approval. t-err is on an offline Computer, and t-snoozed waits.
-    assert_eq!(inbox.needs_you_count, 2);
+    // t-parent once, although it also has a pending approval. t-err is on an offline Computer, and
+    // t-snoozed waits.
+    assert_eq!(inbox.needs_you_count, 1);
 
     // Verify exact flattened order & parent-child nesting depth.
     let ordered_ids: Vec<(&str, u32, bool)> = inbox
@@ -975,7 +1225,6 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
             cols: 120,
             rows: 40,
             visible: true,
-            focused: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             viewers: vec![String::from("iPad")],
@@ -1044,6 +1293,10 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     let flushed_title = projection.flush_coalesced(1000 + TITLE_COALESCE_INTERVAL_MS);
     assert_eq!(flushed_title, vec![String::from("pane-term")]);
     assert_eq!(projection.pane_chrome("pane-term").title, "t2");
+
+    // A terminal without a title reports its own address, which is no name for a pane.
+    assert!(projection.push_pane_title("pane-term", String::from("term-1"), 5000));
+    assert_eq!(projection.pane_chrome("pane-term").title, "initial");
 }
 
 #[test]
@@ -1083,12 +1336,14 @@ fn zero_notifications_on_unrelated_updates() {
     let mut rx_window = projection.subscribe_window_chrome();
     let mut rx_spaces = projection.subscribe_sidebar_spaces();
     let mut rx_inbox = projection.subscribe_sidebar_inbox();
+    let mut rx_tabs = projection.subscribe_tab_bar();
     let mut rx_pane1 = projection.subscribe_pane_chrome("pane-1");
     let mut rx_pane2 = projection.subscribe_pane_chrome("pane-2");
     let mut rx_palette = projection.subscribe_palette_index();
     let _ = rx_window.borrow_and_update_clone();
     let _ = rx_spaces.borrow_and_update_clone();
     let _ = rx_inbox.borrow_and_update_clone();
+    let _ = rx_tabs.borrow_and_update_clone();
     let _ = rx_pane1.borrow_and_update_clone();
     let _ = rx_pane2.borrow_and_update_clone();
     let _ = rx_palette.borrow_and_update_clone();
@@ -1096,6 +1351,7 @@ fn zero_notifications_on_unrelated_updates() {
     let n_window = projection.window_chrome_notifications();
     let n_spaces = projection.sidebar_spaces_notifications();
     let n_inbox = projection.sidebar_inbox_notifications();
+    let n_tabs = projection.tab_bar_notifications();
     let n_pane1 = projection.pane_chrome_notifications("pane-1");
     let n_pane2 = projection.pane_chrome_notifications("pane-2");
     let n_palette = projection.palette_index_notifications();
@@ -1107,7 +1363,6 @@ fn zero_notifications_on_unrelated_updates() {
             cols: 90,
             rows: 30,
             visible: true,
-            focused: false,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -1121,11 +1376,13 @@ fn zero_notifications_on_unrelated_updates() {
     assert!(!rx_window.has_changed());
     assert!(!rx_spaces.has_changed());
     assert!(!rx_inbox.has_changed());
+    assert!(!rx_tabs.has_changed());
     assert!(!rx_palette.has_changed());
     assert_eq!(projection.pane_chrome_notifications("pane-1"), n_pane1);
     assert_eq!(projection.window_chrome_notifications(), n_window);
     assert_eq!(projection.sidebar_spaces_notifications(), n_spaces);
     assert_eq!(projection.sidebar_inbox_notifications(), n_inbox);
+    assert_eq!(projection.tab_bar_notifications(), n_tabs);
     assert_eq!(projection.palette_index_notifications(), n_palette);
 
     // 2. Re-applying identical pane-2 runtime emits ZERO notifications everywhere.
@@ -1136,7 +1393,6 @@ fn zero_notifications_on_unrelated_updates() {
             cols: 90,
             rows: 30,
             visible: true,
-            focused: false,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -1151,6 +1407,7 @@ fn zero_notifications_on_unrelated_updates() {
     assert_eq!(projection.sidebar_inbox_notifications(), n_inbox + 1);
     assert!(!rx_window.has_changed());
     assert!(!rx_spaces.has_changed());
+    assert!(!rx_tabs.has_changed());
     assert!(!rx_pane1.has_changed());
     assert!(!rx_pane2.has_changed());
     assert!(!rx_palette.has_changed());
@@ -1645,6 +1902,25 @@ fn only_pending_approvals_need_you_also_without_agents() {
     let inbox = projection.sidebar_inbox();
     assert_eq!(inbox.needs_you_count, 1);
     assert_eq!(inbox.approvals.len(), 7);
+
+    // Two requests of one agent are one row; one from outside a terminal is another.
+    let second = approval("env-local", "second", OperationApprovalStateKind::Pending);
+    let outside = OperationApprovalInfo {
+        terminal_id: String::new(),
+        ..approval("env-local", "outside", OperationApprovalStateKind::Pending)
+    };
+    projection.set_inbox_snapshot(
+        "env-local",
+        InboxSnapshotInfo {
+            approvals: vec![
+                approval("env-local", "waits", OperationApprovalStateKind::Pending),
+                second,
+                outside,
+            ],
+            ..fallback_snapshot("env-local", "t-shell")
+        },
+    );
+    assert_eq!(projection.sidebar_inbox().needs_you_count, 2);
 
     // Decided on another client.
     projection.set_inbox_snapshot(

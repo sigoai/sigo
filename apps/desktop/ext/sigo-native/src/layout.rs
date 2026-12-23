@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
-use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager};
+use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager, computer_offline};
 pub use targets::LayoutTarget;
 use worktree_picker::WorktreeEntry;
 
@@ -60,14 +60,18 @@ fn current_input_binding<'a>(
 
 mod file_actions;
 mod pane_resize;
+mod row_actions;
 mod shell_completion;
 mod targets;
 mod worktree_picker;
 
 pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
+pub use row_actions::WorktreeStateVm;
+pub(crate) use targets::refusal;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const CLOSED_HISTORY_VERSION: u32 = 2;
+const LAST_SPACES_FILE: &str = "last-spaces.json";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
 
 /// File-backed closed-history store (`0600` on Unix) so Reopen Closed survives
@@ -149,6 +153,41 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
             let _ = std::fs::remove_file(&temp_path);
             tracing::warn!(%error, "could not save Reopen Closed history");
         }
+    }
+}
+
+/// Where the last Space of a target is kept: its core ID, after its Computer when that is another
+/// one, because core IDs repeat across Computers.
+fn last_space_key(handle: &ConnectedCoreHandle) -> String {
+    if handle.own_computer {
+        handle.core_id.clone()
+    } else {
+        format!("{}/{}", handle.environment_id, handle.core_id)
+    }
+}
+
+/// The Space last in front on each target; empty when the file cannot be read.
+fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(state_dir.join(LAST_SPACES_FILE))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_last_space(state_dir: &Path, key: &str, space_id: &str) {
+    let mut spaces = load_last_spaces(state_dir);
+    if spaces
+        .insert(key.to_owned(), space_id.to_owned())
+        .as_deref()
+        == Some(space_id)
+    {
+        return;
+    }
+    let saved = std::fs::create_dir_all(state_dir)
+        .and_then(|()| serde_json::to_string(&spaces).map_err(std::io::Error::from))
+        .and_then(|json| std::fs::write(state_dir.join(LAST_SPACES_FILE), json));
+    if let Err(error) = saved {
+        tracing::warn!(%error, "could not save the last used Space");
     }
 }
 
@@ -274,6 +313,8 @@ pub struct UndoToastVm {
     pub text: String,
     pub detail: String,
     pub can_undo: bool,
+    /// Terminals the close took off the screen, so their rows can show that they still run.
+    pub terminal_ids: Vec<String>,
 }
 
 /// Solved flat-stage rectangle for one leaf pane (`sigo-layout-machine`, SIGO-1117).
@@ -460,6 +501,20 @@ pub enum LayoutShellIntent {
         #[serde(rename = "recoveryId")]
         recovery_id: String,
     },
+    /// Closes every tab of a Space and keeps its programs running, under one undo notice.
+    /// Its target goes in front first, because the notice belongs to the layout in front.
+    CloseSpace {
+        target: Option<LayoutTarget>,
+        #[serde(rename = "spaceId")]
+        space_id: String,
+    },
+    /// Names a terminal in whichever tab shows it, without bringing it to the front.
+    RenameTerminal {
+        target: Option<LayoutTarget>,
+        #[serde(rename = "terminalId")]
+        terminal_id: String,
+        name: String,
+    },
     CreateSpace {
         name: Option<String>,
         folder: Option<String>,
@@ -534,6 +589,11 @@ pub enum LayoutShellIntent {
         #[serde(rename = "paneId")]
         pane_id: Option<String>,
         disposition: Option<CloseDisposition>,
+    },
+    /// Runs the command of an exited pane again; the new terminal takes its place.
+    RerunPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
     },
     CloseTab {
         #[serde(rename = "spaceId")]
@@ -873,6 +933,10 @@ struct LayoutControllerInner {
     stage_size: RwLock<StageSize>,
     /// Cancellation token for the active window-open layout subscription/coalesce task.
     active_task_cancel: Mutex<Option<CancellationToken>>,
+    sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
+    worktree_paths: Mutex<BTreeMap<(LayoutTarget, String), String>>,
+    /// One edit of a layout in the background at a time, so edits of one core do not collide.
+    background_edit: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
@@ -912,6 +976,9 @@ impl LayoutController {
                 worktree_picker: Mutex::default(),
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
                 active_task_cancel: Mutex::new(None),
+                sidebar: OnceLock::new(),
+                worktree_paths: Mutex::default(),
+                background_edit: Arc::default(),
             }),
         }
     }
@@ -1320,24 +1387,6 @@ impl LayoutController {
         }
     }
 
-    /// The terminal at `position` (from 1) of the active Space, or its last one for `0`. The order
-    /// is the one of the sidebar and the title menu.
-    pub(crate) fn space_terminal_id(&self, position: usize) -> Option<String> {
-        let scene = self.current_client()?.snapshot();
-        let active = scene.active_space_id.as_deref()?;
-        let space = scene.model.spaces.iter().find(|space| space.id == active)?;
-        let mut terminals = space
-            .tabs
-            .iter()
-            .flat_map(|tab| tab.panes())
-            .filter_map(|pane| pane.terminal_id());
-        match position.checked_sub(1) {
-            Some(index) => terminals.nth(index),
-            None => terminals.next_back(),
-        }
-        .map(str::to_owned)
-    }
-
     pub(crate) fn can_split_focused_terminal(&self) -> bool {
         let Some(client) = self.current_client() else {
             return false;
@@ -1606,10 +1655,16 @@ impl LayoutController {
                 space_id,
                 name,
             } => return self.rename_space(target, space_id, name).await,
+            LayoutShellIntent::RenameTerminal {
+                target,
+                terminal_id,
+                name,
+            } => return self.rename_terminal(target, &terminal_id, name).await,
             other => other,
         };
         let client = match &intent {
             LayoutShellIntent::CreateTab { target, .. }
+            | LayoutShellIntent::CloseSpace { target, .. }
             | LayoutShellIntent::SelectSpace { target, .. }
             | LayoutShellIntent::FocusTerminal { target, .. } => {
                 self.open_target(target.as_ref()).await?
@@ -1882,6 +1937,9 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)
             }
+            LayoutShellIntent::CloseSpace { space_id, .. } => {
+                self.close_space(&client, space_id).await
+            }
             LayoutShellIntent::RenameTab {
                 space_id,
                 tab_id,
@@ -1899,6 +1957,30 @@ impl LayoutController {
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::RerunPane { pane_id } => {
+                let connected = self
+                    .inner
+                    .workbench
+                    .connected_core()
+                    .ok_or_else(|| ShellError::Notice(computer_offline("")))?;
+                let terminal_id = client
+                    .with_current_view(|view| {
+                        view.model
+                            .locate_pane(&pane_id)
+                            .and_then(|(_, _, pane)| pane.terminal_id().map(str::to_owned))
+                    })
+                    .ok_or_else(|| ShellError::Workbench("no terminal in this pane".into()))?;
+                connected
+                    .env
+                    .rerun_terminal(&connected.environment_id, &connected.core_id, &terminal_id)
+                    .await
+                    .map_err(|err| ShellError::from_environment(&connected.computer_name, err))?;
+                client
+                    .refresh()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::RenamePane {
                 space_id,
@@ -2035,7 +2117,8 @@ impl LayoutController {
             | LayoutShellIntent::DiscardPendingInput { .. }
             | LayoutShellIntent::SelectRemoteMachine { .. }
             | LayoutShellIntent::CreateSpace { .. }
-            | LayoutShellIntent::RenameSpace { .. } => Ok(self.snapshot()),
+            | LayoutShellIntent::RenameSpace { .. }
+            | LayoutShellIntent::RenameTerminal { .. } => Ok(self.snapshot()),
             LayoutShellIntent::EqualizeSplit { split_id } => {
                 self.equalize_split_async(&split_id).await
             }
@@ -2556,6 +2639,10 @@ impl LayoutController {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         client.set_theme(preferred);
+        // The Space used last is in front again (decision 0179); one that is gone changes nothing.
+        if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&last_space_key(&handle)) {
+            client.select_space(space_id);
+        }
         #[cfg(target_os = "macos")]
         let presenter_active = Arc::new(AtomicBool::new(true));
         #[cfg(target_os = "macos")]
@@ -2622,6 +2709,7 @@ impl LayoutController {
                 .work("layout.subscription");
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut last_space = String::new();
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -2631,7 +2719,14 @@ impl LayoutController {
                             break;
                         }
                         let _ = rx.borrow_and_update();
-                        controller.reconcile_and_publish().await;
+                        let front = controller.reconcile_and_publish().await;
+                        if front.core_id == handle.core_id
+                            && !front.active_space_id.is_empty()
+                            && front.active_space_id != last_space
+                        {
+                            last_space = front.active_space_id;
+                            save_last_space(&handle.state_dir, &last_space_key(&handle), &last_space);
+                        }
                     }
                     _ = coalesce_tick.tick() => {
                         let Some(active_client) = controller.client_for_target(&handle) else {
@@ -3177,6 +3272,7 @@ impl LayoutController {
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
                 can_undo: t.can_undo,
+                terminal_ids: t.terminal_ids.clone(),
             },
             None => UndoToastVm::default(),
         };
@@ -3465,12 +3561,13 @@ mod tests {
     /// control that does nothing.
     #[test]
     fn every_layout_intent_sent_by_the_window_has_a_variant() {
-        const CALLS: [&str; 2] = ["dispatchLayout({", "SigoLayout.dispatch(JSON.stringify({"];
-        // `Rerun` of a finished program does nothing yet: no native code can do it. Add no
-        // other name here.
-        const UNHANDLED: [&str; 1] = ["rerunPane"];
+        const CALLS: [&str; 3] = [
+            "dispatchLayout({",
+            " layout({",
+            "SigoLayout.dispatch(JSON.stringify({",
+        ];
         let mut sent = BTreeMap::<String, PathBuf>::new();
-        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src")];
+        let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src")];
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
@@ -3503,7 +3600,7 @@ mod tests {
             serde_json::from_value::<LayoutShellIntent>(serde_json::json!({ "type": name }))
                 .is_err_and(|err| err.to_string().contains("unknown variant"))
         });
-        assert!(sent.keys().eq(UNHANDLED), "without a variant: {sent:?}");
+        assert!(sent.is_empty(), "without a variant: {sent:?}");
     }
 
     #[test]
@@ -3550,6 +3647,21 @@ mod tests {
     }
 
     #[test]
+    fn last_space_is_kept_for_each_core_and_a_broken_file_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("sigo-last-spaces-{}", uuid::Uuid::new_v4()));
+        assert!(load_last_spaces(&dir).is_empty());
+        save_last_space(&dir, "core-a", "sp-1");
+        save_last_space(&dir, "core-b", "sp-9");
+        save_last_space(&dir, "core-a", "sp-2");
+        let spaces = load_last_spaces(&dir);
+        assert_eq!(spaces["core-a"], "sp-2");
+        assert_eq!(spaces["core-b"], "sp-9");
+        std::fs::write(dir.join(LAST_SPACES_FILE), "{not json").unwrap();
+        assert!(load_last_spaces(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn default_layout_snapshot_uses_canonical_title_and_windowed_chrome_metrics() {
         let store = ShellStore::new();
         let wb = WorkbenchManager::new(store);
@@ -3587,5 +3699,30 @@ mod tests {
         assert_eq!(vm.codex, "missing");
         assert_eq!(vm.opencode, "unspecified");
         assert_eq!(vm.antigravity, "missing");
+    }
+
+    #[test]
+    fn parses_the_row_menu_intents_as_the_ui_sends_them() {
+        let parse = |json| serde_json::from_str::<LayoutShellIntent>(json).expect(json);
+        assert_eq!(
+            parse(r#"{"type":"closeSpace","spaceId":"sp-1"}"#),
+            LayoutShellIntent::CloseSpace {
+                target: None,
+                space_id: String::from("sp-1")
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"type":"renameTerminal","target":{"environmentId":"vps","coreId":"gpu"},"terminalId":"t1","name":""}"#
+            ),
+            LayoutShellIntent::RenameTerminal {
+                target: Some(LayoutTarget {
+                    environment_id: String::from("vps"),
+                    core_id: String::from("gpu"),
+                }),
+                terminal_id: String::from("t1"),
+                name: String::new()
+            }
+        );
     }
 }

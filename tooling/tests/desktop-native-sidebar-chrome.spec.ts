@@ -97,7 +97,7 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
     await test.step("choose the frame: Files open, the Computer folded, the sidebar hidden", async () => {
       await clickView(client, spaceRow("sp-b"));
       await expect.poll(async () => (await client.layoutSnapshot()).activeSpaceId).toBe("sp-b");
-      await clickView(client, "pane-files-p-sp-b-0");
+      await clickView(client, "tab-files");
       await expect.poll(railRoot, { timeout: 25_000 }).toBe(beta);
 
       await clickView(client, computerRow);

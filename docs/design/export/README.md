@@ -54,7 +54,7 @@ pnpm design:render PaneCard MainChanges  # Specific boards
 pnpm design:render PaneCard --state changesState=failed --theme light   # Single state outside the table
 pnpm design:render MainChanges --out .scratch/boards                     # Custom output directory
 pnpm design:render:twice                 # Render every state twice and fail on any pixel difference
-pnpm design:render:twice DeskHome --theme light --out .scratch/twice     # Specific boards; differing pairs are written as <file>.first.png / .second.png
+pnpm design:render:twice DeskShell --theme light --out .scratch/twice     # Specific boards; differing pairs are written as <file>.first.png / .second.png
 ```
 
 The renderer ([`tooling/design/src/render.ts`](../../../tooling/design/src/render.ts)) runs in node and expands each board into static HTML following the canvas template semantics: it runs `renderVals()` (the script runs in a vm sandbox that only receives `DCLogic`), resolves `{{ path }}` dot lookups, handles `sc-if` / `sc-for`, and recursively mounts child boards for `<dc-import>`. `/_blob/…` stylesheets are swapped back to the generated stylesheets in the repo according to [`canvas-stylesheets.json`](../canvas-stylesheets.json). Playwright then takes screenshots ([`render-shots.ts`](../../../tooling/design/src/render-shots.ts)) at the `w × h` from `canvas.json` with a device pixel ratio of 2, locale `en-US`, and time zone UTC. The whole repo yields about 1,800 images and takes a few minutes.

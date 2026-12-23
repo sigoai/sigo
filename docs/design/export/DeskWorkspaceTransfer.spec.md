@@ -3,7 +3,7 @@
 # Desktop · Transfer a Workspace (DeskWorkspaceTransfer)
 
 - Source: [DeskWorkspaceTransfer.dc.html](../DeskWorkspaceTransfer.dc.html)
-- Source hash: `sha256:7e88ca458d02e561`
+- Source hash: `sha256:0c38342cfb0ee09d`
 - Page title: Desktop · Transfer a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceTransfer` into `docs/des
 
 - **DeskWorkspaceGeneral** (theme={{theme}}, platform={{platform}}, state=owner)
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{p.letter}}, size=22)
-- **DeskHome** (theme={{theme}}, state=transfer)
+- **DeskWorkspaceWaiting** (theme={{theme}}, platform={{platform}}, state=transfer)
 
 ## Token
 
@@ -82,7 +82,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Ask Mei”
       - kbd “⌘⏎”
 - if `{{answering}}`
-  - component **DeskHome**
+  - component **DeskWorkspaceWaiting**
   - div role=“dialog” aria-modal=“true”
     - h2 “Take over Design Crit?”
     - p “{{takeText}}”

@@ -1,6 +1,6 @@
-import { type Accessor, computed, effect, Image, reduceMotion, Text, View } from "nsh";
+import { type Accessor, computed, Image, View } from "nsh";
 
-import { acquireBrailleClock, currentBrailleGlyph, Icon } from "../ui/index.ts";
+import { Icon } from "../ui/index.ts";
 import type { ComposerAttachmentVm } from "./types.ts";
 
 export interface ChatComposerAttachmentsProps {
@@ -8,17 +8,7 @@ export interface ChatComposerAttachmentsProps {
   readonly onRemove: (id: string) => void;
 }
 
-/** The in-progress glyph in the text color (`ChatComposer.dc.html` `state=image`). */
-function UploadSpinner() {
-  effect(() => (reduceMotion() ? undefined : acquireBrailleClock()));
-  return (
-    <Text class="font-mono text-(--text-body-xl) text-fg select-none">
-      {() => currentBrailleGlyph()}
-    </Text>
-  );
-}
-
-/** 56px thumbnails above the draft; one still uploading dims under a spinner (decision 0090). */
+/** 56px thumbnails above the draft; one still uploading dims under a working mark (decision 0090). */
 export function ChatComposerAttachments(props: ChatComposerAttachmentsProps) {
   // Its own computed: the thumbnails stay mounted while images come, finish and go.
   const any = computed(() => props.attachments().length > 0);
@@ -64,7 +54,7 @@ export function ChatComposerAttachments(props: ChatComposerAttachmentsProps) {
                           class="absolute inset-0 items-center justify-center"
                           style={{ pointerEvents: "none" }}
                         >
-                          <UploadSpinner />
+                          <Icon name="loader-2" size="md" class="animate-spin" />
                         </View>
                       ) : null
                     }

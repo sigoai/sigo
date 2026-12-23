@@ -25,6 +25,15 @@ import type {
   PaletteResultRowVm,
 } from "./palette-types.ts";
 
+/** Goes to the terminal of a row, on the core that has it: two cores can number them the same. */
+export function focusTerminalIntent({ environmentId, coreId, targetId }: PaletteResultRowVm) {
+  return {
+    type: "focusTerminal",
+    terminalId: targetId,
+    ...(coreId !== null && { target: { environmentId, coreId } }),
+  };
+}
+
 export function executePaletteRowActivation(params: {
   readonly row: PaletteResultRowVm | undefined;
   readonly alternate?: boolean;
@@ -80,7 +89,7 @@ export function executePaletteRowActivation(params: {
         });
       });
     } else {
-      void SigoLayout.dispatch(JSON.stringify({ type: "focusTerminal", terminalId: row.targetId }));
+      void SigoLayout.dispatch(JSON.stringify(focusTerminalIntent(row)));
     }
     void SigoShortcuts.closePalette();
     return;

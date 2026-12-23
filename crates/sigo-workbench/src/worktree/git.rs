@@ -172,6 +172,7 @@ pub(super) fn apply_worktree_porcelain_field(
             path: value.to_owned(),
             branch: None,
             head: None,
+            locked: false,
         });
         return;
     }
@@ -185,6 +186,9 @@ pub(super) fn apply_worktree_porcelain_field(
         }
         "HEAD" => {
             entry.head = (!value.is_empty()).then(|| value.to_owned());
+        }
+        "locked" => {
+            entry.locked = true;
         }
         "prunable" => {
             *prunable = true;
@@ -306,29 +310,28 @@ pub(super) fn untrusted_filter_overrides(listing: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// Git options that keep the filters a repository brings along from running.
+pub(super) async fn repository_filter_overrides(cwd: &str) -> Option<Vec<String>> {
+    let listing = run_hardened_git(
+        &["config", "--show-scope", "--list", "-z"],
+        cwd,
+        GIT_READ_TIMEOUT,
+    )
+    .await
+    .ok()
+    .filter(|out| out.ok)?;
+    untrusted_filter_overrides(&listing.stdout)
+}
+
 pub(super) async fn checkout_worktree(
     base: &str,
     target: &str,
     branch: &str,
     create_branch: bool,
 ) -> bool {
-    let Ok(cfg) = run_hardened_git(
-        &["config", "--show-scope", "--list", "-z"],
-        base,
-        GIT_READ_TIMEOUT,
-    )
-    .await
-    else {
+    let Some(mut args) = repository_filter_overrides(base).await else {
         return false;
     };
-    if !cfg.ok {
-        return false;
-    }
-    let Some(filter_overrides) = untrusted_filter_overrides(&cfg.stdout) else {
-        return false;
-    };
-
-    let mut args: Vec<String> = filter_overrides;
     args.push("-c".to_owned());
     args.push("submodule.recurse=false".to_owned());
     args.push("-c".to_owned());
@@ -384,6 +387,7 @@ pub(super) async fn read_git_catalog(source: &WorktreeLocation) -> Result<GitCat
                 path: verified,
                 branch: entry.branch,
                 head: entry.head.as_deref().map(short_sha),
+                locked: entry.locked,
             });
         }
     }

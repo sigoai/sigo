@@ -105,6 +105,7 @@ pub struct SidebarTerminalSliceVm {
     pub core_id: String,
     pub terminal_id: String,
     pub title: String,
+    pub given_name: Option<String>,
     pub program_key: String,
     pub is_agent: bool,
     pub resting: bool,
@@ -116,6 +117,7 @@ impl From<sigo_shell_client::SidebarTerminalSlice> for SidebarTerminalSliceVm {
             core_id: s.core_id,
             terminal_id: s.terminal_id,
             title: s.title,
+            given_name: s.given_name,
             program_key: s.program_key,
             is_agent: s.is_agent,
             resting: s.resting,
@@ -162,6 +164,7 @@ pub struct RemoteMachineGroupSliceVm {
     pub freshness: String,
     pub terminal_count: u32,
     pub space_count: u32,
+    pub since_ms: Option<i64>,
 }
 
 impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSliceVm {
@@ -177,6 +180,7 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             freshness: s.freshness,
             terminal_count: s.terminal_count,
             space_count: s.space_count,
+            since_ms: s.since_ms,
         }
     }
 }
@@ -600,6 +604,62 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
                 left_at: h.left_at,
                 expires_at: h.expires_at,
             }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct TabItemSliceVm {
+    pub id: String,
+    pub title: String,
+    pub explicit_name: Option<String>,
+    pub active: bool,
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+    pub unread: bool,
+    pub terminal_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSliceVm {
+    pub environment_id: String,
+    pub core_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub tabs: Vec<TabItemSliceVm>,
+}
+
+impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
+    fn from(s: sigo_shell_client::TabBarSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            core_id: s.core_id,
+            space_id: s.space_id,
+            space_name: s.space_name,
+            tabs: s
+                .tabs
+                .into_iter()
+                .map(|t| TabItemSliceVm {
+                    id: t.id,
+                    title: t.title,
+                    explicit_name: t.explicit_name,
+                    active: t.active,
+                    available: t.available,
+                    program_key: t.program_key,
+                    is_agent: t.is_agent,
+                    agent_state: t.agent_state,
+                    unread: t.unread,
+                    terminal_ids: t.terminal_ids,
+                })
+                .collect(),
         }
     }
 }
@@ -1034,6 +1094,19 @@ impl ShellProjectionController {
         }
     }
 
+    /// Drops an ended program from the list before its computer reports that it is gone.
+    pub(crate) fn remove_inbox_entry(&self, target: &TerminalTarget) {
+        self.projection.apply_inbox_event(
+            &target.environment_id,
+            InboxStreamEvent::Removed {
+                cursor: None,
+                environment_id: target.environment_id.clone(),
+                core_id: target.core_id.clone(),
+                terminal_id: target.terminal_id.clone(),
+            },
+        );
+    }
+
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
     pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
         self.spawn_shell_and_account_watcher(runtime);
@@ -1138,6 +1211,16 @@ impl ShellProjectionController {
     }
 
     #[must_use]
+    pub fn tab_bar(&self) -> TabBarSliceVm {
+        self.projection.tab_bar().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_tab_bar(&self) -> SliceReceiver<sigo_shell_client::TabBarSlice> {
+        self.projection.subscribe_tab_bar()
+    }
+
+    #[must_use]
     pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSliceVm {
         self.projection.pane_chrome(pane_id).into()
     }
@@ -1232,7 +1315,6 @@ impl ShellProjectionController {
                                 cols: pane.cols,
                                 rows: pane.rows,
                                 visible: pane.visible,
-                                focused: pane.focused,
                                 control_state: pane.control_state,
                                 other_holder: pane.other_holder,
                                 viewers: pane.viewers,

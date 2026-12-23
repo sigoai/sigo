@@ -1,26 +1,60 @@
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
+  InboxTargetVm,
+  OperationApprovalSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarBotItemSliceVm,
-  SidebarInboxSliceVm,
   SidebarSpaceSliceVm,
   TerminalTargetVm,
 } from "sigo-native";
 
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
-import type { IconName } from "../ui/index.ts";
-import { listedParentKey } from "./spaces-model.ts";
+import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
 
-/** Red dot, gray spinner, clock, or nothing (decision 0168). */
-export type SidebarMark = "needs" | "work" | "snoozed" | null;
+/** What stands at the end of a row: the mark of an agent, or the clock of a reminder. */
+export type SidebarRowState = AgentMarkState | "snoozed";
 
-export interface SidebarAgentTarget extends TerminalTargetVm {
+/** The disc of dots of a Bot. Without a tone it is gray. */
+export interface SidebarBotMark {
+  readonly seed: number;
+  readonly tone: number | null;
+}
+
+/** What a folded level hides (rule M4). */
+export interface SidebarTail {
+  readonly needs: number;
+  readonly working: number;
+}
+
+/** What is in front in the work area. */
+export interface SidebarCurrent {
+  /** The Space and its tabs are in view, not a page over them. */
+  readonly work: boolean;
+  /** Route of the page over the work area, or empty. */
+  readonly route: string;
+  /** Terminal in front: a Peek first, then the focused pane. */
+  readonly terminal: TerminalTargetVm | null;
+}
+
+/** What a person opened and folded. It wins over what is open by itself. */
+export interface SidebarFolds {
+  readonly unfolded: ReadonlySet<string>;
+  readonly folded: ReadonlySet<string>;
+}
+
+export interface SidebarAgentTarget {
+  /** The terminal of the agent, or the task that a Bot works on. */
+  readonly target: InboxTargetVm;
   readonly entry: InboxEntrySliceVm | null;
+  /** A Space within reach has a pane of it, which can be given a name. */
+  readonly placed: boolean;
+  /** An operation to approve that came from outside a terminal, so it has no tab to open. */
+  readonly request?: OperationApprovalSliceVm;
 }
 
 export type SidebarRowTarget =
-  | { readonly kind: "home" }
   | { readonly kind: "newBot" }
   | { readonly kind: "bot"; readonly bot: SidebarBotItemSliceVm }
   | { readonly kind: "computer"; readonly computer: ComputerGroupSliceVm }
@@ -29,28 +63,35 @@ export type SidebarRowTarget =
       readonly kind: "space";
       readonly computer: ComputerGroupSliceVm;
       readonly space: SidebarSpaceSliceVm;
-      /** The Space's active worktree, else the Space itself: where a click goes. */
-      readonly openSpace: SpaceRef;
     }
+  | { readonly kind: "newSpace"; readonly computer: ComputerGroupSliceVm }
   | { readonly kind: "agent"; readonly agent: SidebarAgentTarget };
 
 export interface SidebarRow {
   readonly key: string;
   readonly target: SidebarRowTarget;
-  /** 0 = Home, a Bot, a computer or a pinned agent; 1 = a Space; 2 = an agent; 3 = a helper. */
+  /** 0 = a Bot, a computer or an agent; 1 = a Space; 2 = its worktree; 3 = a helper. */
   readonly level: 0 | 1 | 2 | 3;
   readonly name: string;
-  /** Icon of the row, or `null` when `program` picks the mark. */
+  /** The place before the title of an agent, or empty. */
+  readonly lead: string;
+  /** Icon of the row, or `null` when `bot`, `space` or `program` picks the mark. */
   readonly icon: IconName | null;
-  /** The agent in the row, or empty for a plain terminal. */
+  /** A Bot, or an agent that works for one. */
+  readonly bot: SidebarBotMark | null;
+  /** The dots of a Space, and whether they move. */
+  readonly space: { readonly icon: SpaceIcon; readonly working: boolean } | null;
   readonly program: string;
   readonly selected: boolean;
   readonly unread: boolean;
   /** Cannot be reached or not running: name and icon go quiet. */
   readonly off: boolean;
-  readonly mark: SidebarMark;
+  /** Matters less than the rows around it. */
+  readonly quiet: boolean;
+  readonly state: SidebarRowState | null;
+  readonly tail: SidebarTail | null;
   readonly extra: string;
-  /** `null` when the row holds nothing. */
+  /** `null` when the row cannot be folded. */
   readonly expanded: boolean | null;
   /** Name of the `+` button; empty when the row has none. */
   readonly addLabel: string;
@@ -58,50 +99,55 @@ export interface SidebarRow {
   readonly addOff: boolean;
   /** Name of the button that tries a computer again; empty when the row has none. */
   readonly retryLabel: string;
-  /** Last row of a branch, followed by a little room. */
+  /** Last row of a computer, followed by a little room. */
   readonly last: boolean;
   readonly tip: string;
 }
 
-export interface SidebarGroups {
-  readonly home: SidebarRow;
-  readonly pinned: readonly SidebarRow[];
-  readonly bots: readonly SidebarRow[];
-  readonly computers: readonly SidebarRow[];
+/** What a row has when nothing else is said about it. */
+export const PLAIN_ROW = {
+  level: 0,
+  lead: "",
+  icon: null,
+  bot: null,
+  space: null,
+  program: "",
+  selected: false,
+  unread: false,
+  off: false,
+  quiet: false,
+  state: null,
+  tail: null,
+  extra: "",
+  expanded: null,
+  addLabel: "",
+  addOff: false,
+  retryLabel: "",
+  last: false,
+} as const satisfies Partial<SidebarRow>;
+
+/** What a Bot works on ends with its Bot, and what cannot be reached does not end. */
+export function canEnd({ target, entry, request }: SidebarAgentTarget): boolean {
+  return target.kind === "terminal" && !request && !entry?.computerOffline;
 }
 
-/** An Inbox entry of a terminal, next to the terminal it is about. */
-export type AgentEntry = SidebarAgentTarget & { readonly entry: InboxEntrySliceVm };
-
-/** The entries that belong to a terminal. A Bot task belongs to its Bot. */
-export function agentEntries(entries: readonly InboxEntrySliceVm[]): readonly AgentEntry[] {
-  return entries.flatMap((entry) =>
-    entry.target.kind === "terminal" ? [{ ...entry.target, entry }] : [],
-  );
+/** Identity of an agent, the same as the one of its place in `Needs you`. */
+export function agentIdentity({ target, request }: SidebarAgentTarget): string {
+  return request ? approvalKey(request) : inboxTargetKey(target);
 }
 
-/** Row key of a computer, and row and fold key of a Space. */
+export function agentKey(agent: SidebarAgentTarget): string {
+  return `agent:${agentIdentity(agent)}`;
+}
+
+/** Row and fold key of a computer. */
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
+
+/** Row key of a Space, and the key its icon is kept under. */
 export function spaceKey(space: SpaceRef): string {
   return `space:${spaceRefKey(space)}`;
-}
-
-export interface SpaceGroup {
-  readonly space: SidebarSpaceSliceVm;
-  /** The Space and its worktrees, whose agents are listed with it (decision 0168). */
-  readonly members: readonly SidebarSpaceSliceVm[];
-}
-
-export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGroup[] {
-  const parentOf = (space: SidebarSpaceSliceVm) => listedParentKey(space, spaces);
-  return spaces
-    .filter((space) => parentOf(space) === null)
-    .map((space) => ({
-      space,
-      members: [space, ...spaces.filter((other) => parentOf(other) === spaceRefKey(space))],
-    }));
 }
 
 export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
@@ -112,22 +158,15 @@ export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
   );
 }
 
-/** What waits for the person: the number on Home. The native projection counts the Inbox. */
-export function countNeedsYou(inbox: SidebarInboxSliceVm | undefined, deviceApprovals = 0): number {
-  return (inbox?.needsYouCount ?? 0) + deviceApprovals;
+export function isOpen(folds: SidebarFolds, key: string, byItself: boolean): boolean {
+  return (byItself || folds.unfolded.has(key)) && !folds.folded.has(key);
 }
 
-export function markOf(entry: InboxEntrySliceVm | null, running: boolean): SidebarMark {
-  if (!entry) return running ? "work" : null;
-  if (entry.snoozed) return "snoozed";
-  if (entryNeedsYou(entry)) return "needs";
-  return entry.state === "In progress" && !entry.computerOffline ? "work" : null;
-}
-
-/** A folded row says what is inside: something needs you first, then something runs. */
-export function rollUp(marks: readonly SidebarMark[]): SidebarMark {
-  if (marks.includes("needs")) return "needs";
-  return marks.includes("work") ? "work" : null;
+/** The tail of a folded level, or `null` when nothing in it works or waits. */
+export function tailOf(agents: readonly { readonly state: SidebarRowState }[]): SidebarTail | null {
+  const needs = agents.filter((agent) => agent.state === "needs").length;
+  const working = agents.filter((agent) => agent.state === "working").length;
+  return needs + working > 0 ? { needs, working } : null;
 }
 
 /**
@@ -145,18 +184,4 @@ export function rowKeyAction(key: string): "open" | "fold" | "unfold" | null {
   if (key === "Enter" || key === " ") return "open";
   if (key === "ArrowRight") return "unfold";
   return key === "ArrowLeft" ? "fold" : null;
-}
-
-export interface AgentItem {
-  readonly target: SidebarAgentTarget;
-  readonly name: string;
-  readonly program: string;
-  readonly place: string;
-  readonly branch: string;
-  readonly mark: SidebarMark;
-  readonly helpers: readonly AgentEntry[];
-}
-
-export function isUnpinned(item: AgentItem): boolean {
-  return !item.target.entry?.pinned;
 }

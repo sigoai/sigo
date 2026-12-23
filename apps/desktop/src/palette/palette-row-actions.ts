@@ -15,7 +15,7 @@ import { isGitCheckoutSpace, listedParentKey } from "../sidebar/spaces-model.ts"
 import { copyText, toastFailure } from "../ui/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import { openWorktreePicker } from "../workbench/worktree/open-worktree-picker.ts";
-import { executePaletteRowActivation } from "./palette-actions.ts";
+import { executePaletteRowActivation, focusTerminalIntent } from "./palette-actions.ts";
 import {
   isItemFavorited,
   itemRefForPaletteRow,
@@ -185,8 +185,7 @@ function renameTerminal(params: PaletteItemActionParams): void {
   const couldNot = toastFailure("Could not go to this terminal. Open it, then rename it.");
   closePalette(params);
   if (!paneId) return;
-  const intent = { type: "focusTerminal", terminalId: row.targetId };
-  void SigoLayout.dispatch(JSON.stringify(intent)).then((snapshot) => {
+  void SigoLayout.dispatch(JSON.stringify(focusTerminalIntent(row))).then((snapshot) => {
     if (snapshot.focusedPaneId === paneId) requestTargetedCommand("rename-pane", paneId);
     else couldNot();
   }, couldNot);

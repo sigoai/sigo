@@ -1,4 +1,5 @@
 use super::availability::parse_agent_availability_output;
+use super::removal::{delete_worktree, plan_worktree_removal};
 use super::scratch_support::is_inside_root_path;
 use super::*;
 use std::process::Command as StdCommand;
@@ -304,4 +305,94 @@ async fn scratch_root_matches_files_local_root_rule() {
         assert_eq!(scratch.1, files.name);
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+/// `demo` with the linked worktree `demo.worktrees/pay` on the branch `pay`.
+fn repo_with_worktree(root: &Path) -> (String, String) {
+    let repo = root.join("demo");
+    run_git(root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    fs::write(repo.join("README.md"), "hello\n").unwrap();
+    run_git(&repo, &["add", "README.md"]);
+    run_git(&repo, &["commit", "-q", "-m", "init"]);
+    let linked = root.join("demo.worktrees/pay");
+    let linked = linked.to_str().unwrap().to_owned();
+    run_git(&repo, &["worktree", "add", "-q", "-b", "pay", &linked]);
+    (repo.to_str().unwrap().to_owned(), linked)
+}
+
+#[tokio::test]
+async fn a_clean_worktree_goes_and_its_branch_stays() {
+    let root = temp_dir("sigo-wt-remove");
+    let (repo, linked) = repo_with_worktree(&root);
+    fs::create_dir(Path::new(&linked).join("src")).unwrap();
+
+    // A Space may work in a folder inside the checkout.
+    let plan = plan_worktree_removal(&format!("{linked}/src"), &[&repo])
+        .await
+        .unwrap();
+    assert_eq!(plan.refusal, WorktreeRemovalRefusal::Unspecified);
+    assert_eq!((&plan.path, plan.branch.as_str()), (&linked, "pay"));
+    assert_eq!(plan.changed_files, 0);
+    assert!(Path::new(&linked).exists(), "looking changes nothing");
+
+    delete_worktree(&plan, false).await.unwrap();
+    assert!(!Path::new(&linked).exists());
+    assert!(run_git(Path::new(&repo), &["branch", "--list", "pay"]).contains("pay"));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn changed_files_are_counted_and_only_go_when_that_was_asked_for() {
+    let root = temp_dir("sigo-wt-dirty");
+    let (_, linked) = repo_with_worktree(&root);
+    fs::write(Path::new(&linked).join("README.md"), "changed\n").unwrap();
+    fs::create_dir(Path::new(&linked).join("new")).unwrap();
+    fs::write(Path::new(&linked).join("new/one.txt"), "1").unwrap();
+    fs::write(Path::new(&linked).join("new/two.txt"), "2").unwrap();
+
+    let plan = plan_worktree_removal(&linked, &[]).await.unwrap();
+    assert_eq!(plan.changed_files, 3);
+    delete_worktree(&plan, false).await.unwrap_err();
+    assert!(Path::new(&linked).join("new/two.txt").exists());
+    delete_worktree(&plan, true).await.unwrap();
+    assert!(!Path::new(&linked).exists());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn only_a_linked_worktree_of_one_space_can_go() {
+    let root = temp_dir("sigo-wt-refuse");
+    let (repo, linked) = repo_with_worktree(&root);
+    let plain = root.join("plain");
+    fs::create_dir(&plain).unwrap();
+    let refusal = async |place: &str, others: &[&str]| {
+        plan_worktree_removal(place, others).await.unwrap().refusal
+    };
+
+    assert_eq!(
+        refusal(&repo, &[]).await,
+        WorktreeRemovalRefusal::MainCheckout
+    );
+    assert_eq!(
+        refusal(plain.to_str().unwrap(), &[]).await,
+        WorktreeRemovalRefusal::NotWorktree
+    );
+    assert_eq!(
+        refusal(root.join("gone").to_str().unwrap(), &[]).await,
+        WorktreeRemovalRefusal::NoFolder
+    );
+    assert_eq!(
+        refusal(&linked, &[&linked]).await,
+        WorktreeRemovalRefusal::Shared
+    );
+    run_git(Path::new(&repo), &["worktree", "lock", &linked]);
+    assert_eq!(refusal(&linked, &[]).await, WorktreeRemovalRefusal::Locked);
+
+    // Git itself refuses the main checkout too, whatever the plan says.
+    let mut forged = plan_worktree_removal(&repo, &[]).await.unwrap();
+    forged.refusal = WorktreeRemovalRefusal::Unspecified;
+    let err = delete_worktree(&forged, true).await.unwrap_err();
+    assert!(err.message.contains("main working tree"), "{}", err.message);
+    assert!(Path::new(&repo).join("README.md").exists());
+    let _ = fs::remove_dir_all(root);
 }

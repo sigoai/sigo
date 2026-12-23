@@ -18,7 +18,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
 </style>
 </helmet>
-<!-- What runs the terminals of this computer is off, broken or newer than the app. Only the work area says so: Home, Bots and the other computers go on, and Settings stays in reach.
+<!-- What runs the terminals of this computer is off, broken or newer than the app. Only the work area says so: Bots and the other computers go on, and Settings stays in reach.
      Loading and the first set-up are DeskStateEmptyWork; a connection that is lost while you work is DeskStateCoreLost -->
 <div class="{{themeClass}} page">
   <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" focus="none" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import></div>
@@ -31,9 +31,9 @@ class Component extends DCLogic {
     // offline = someone turned Sigo off on this computer; startFailed = it did not start after four tries; updateDesktop = the part that runs terminals was updated from elsewhere, and the app is too old for it.
     // The other way round needs nobody: the app updates that part by itself
     const workEmpty = {
-      offline: { title: 'Sigo is turned off on this computer', detail: 'Turn it on to open your terminals here and to reach them from your phone.', primary: 'Turn on' },
-      startFailed: { title: 'Sigo could not start on this computer', detail: 'It tried four times. Your files are not affected, and saved conversations can go on.', primary: 'Try again', secondary: 'Copy details' },
-      updateDesktop: { title: 'Update Sigo to open your terminals', detail: 'The app is older than what runs your terminals. The update takes a minute, and your agents keep running.', primary: 'Update Sigo' }
+      offline: { shape: 'power', title: 'Sigo is turned off on this computer', detail: 'Turn it on to use your terminals here and on your phone.', primary: 'Turn on' },
+      startFailed: { shape: 'computer', title: 'Sigo could not start on this computer', detail: 'Your files and saved conversations are not affected.', primary: 'Try again', secondary: 'Copy details' },
+      updateDesktop: { shape: 'computer', title: 'Update Sigo to open your terminals', detail: 'It takes a minute, and your agents keep running.', primary: 'Update Sigo' }
     }[this.props.state ?? 'offline'];
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], workEmpty };
   }

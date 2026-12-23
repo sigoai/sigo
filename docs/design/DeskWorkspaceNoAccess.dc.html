@@ -49,9 +49,9 @@ class Component extends DCLogic {
     const ask = { place: 'Workspace', title: 'You cannot open this yet', body: 'It belongs to a Workspace you are not in. Ask to join, and someone there will answer.', action: 'Ask to join', cls: 'main', account: true, problem: '' };
     const page = {
       request: ask, notSent: { ...ask, problem: 'Not sent. You are offline.' },
-      pending: { ...ask, title: 'You asked to join', body: 'This opens as soon as someone lets you in. You see it on Home too.', action: 'Take it back', cls: 'soft', account: false },
+      pending: { ...ask, title: 'You asked to join', body: 'This opens as soon as someone lets you in. You get an email too.', action: 'Take it back', cls: 'soft', account: false },
       // The page does not say whether the person was taken out or the Workspace was deleted
-      removed: { ...ask, place: 'Payments', title: 'You are no longer in Payments', body: 'What you wrote there stays. Ask its Owner if you think this is a mistake.', action: 'Go to Home', account: false }
+      removed: { ...ask, place: 'Payments', title: 'You are no longer in Payments', body: 'What you wrote there stays. Ask its Owner if you think this is a mistake.', action: 'Go to Workspaces', account: false }
     }[state];
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', ...page };
   }

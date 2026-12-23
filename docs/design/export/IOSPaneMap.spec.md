@@ -3,7 +3,7 @@
 # iOS · Pane map (IOSPaneMap)
 
 - Source: [IOSPaneMap.dc.html](../IOSPaneMap.dc.html)
-- Source hash: `sha256:5338c918d11765df`
+- Source hash: `sha256:e4d5ba58b5dcb8ba`
 - Page title: Phone · Split
 - Group: iOS
 - Preview size: 390 × 844
@@ -38,10 +38,11 @@ State screenshots (run `pnpm design:render IOSPaneMap` into `docs/design/export/
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{p.who}}, letter=, quiet={{p.off}}, size=18)
+- **StateMark** (theme={{theme}}, platform=ios, size=16, state=working)
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-scrim`, `--fill-strong`, `--line`, `--line-focus`, `--status-attention`, `--surface-modal`, `--surface-terminal`
+`--fg`, `--fg-muted`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-scrim`, `--fill-strong`, `--line`, `--line-focus`, `--status-attention`, `--surface-modal`, `--surface-terminal`
 
 ## Structure
 
@@ -63,7 +64,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{p.needs}}`
           - span role=“img” aria-label=“Needs you”
         - if `{{p.runs}}`
-          - span role=“img” aria-label=“In progress” “⠹”
+          - component **StateMark**
         - each `{{p.lines}}` as `l` “{{l}}”
   - if `{{canAdd}}`
     - button type=“button” “New terminal here”
@@ -77,8 +78,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close”
 - “Panes”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “New terminal here”
 
 ### Script (default data and state-switched copy)
@@ -111,5 +110,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo · MacBook Pro”
 - “Offline. This is from 12 minutes ago.”
 - “Needs you”
-- “In progress”
+- “Working”
 - “Open now”

@@ -658,13 +658,14 @@ impl ComputersManager {
 
     /// Starts the tracked account-sync background task:
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
+    /// - Lists the local Host as this computer once it connects, signed in or not.
     /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
     /// - Tears down remote sessions and wipes device identity on sign-out.
-    /// - While signed out, lists this computer as soon as its Environment connects.
     pub fn start_background(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut account_rx = self.inner.account.subscribe();
         let mut environment_rx = self.inner.workbench.subscribe_environment();
+        // The local Host may have connected before this subscription.
         environment_rx.mark_changed();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
@@ -677,20 +678,25 @@ impl ComputersManager {
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
-                    res = account_rx.changed() => {
-                        if res.is_err() {
-                            break;
-                        }
-                    }
                     res = environment_rx.changed() => {
                         if res.is_err() {
                             break;
                         }
                         let connected = environment_rx.borrow_and_update().is_some();
-                        if connected && last_phase != "signedIn" {
+                        // Only a refresh marks the local Host as this computer and names it, also
+                        // while signed out. Signed in, it opens Relay channels: not without a window.
+                        if connected
+                            && (last_phase != "signedIn"
+                                || manager.inner.workbench.window_demand().is_open())
+                        {
                             let _ = manager.refresh_computers().await;
                         }
                         continue;
+                    }
+                    res = account_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
                     }
                 }
                 let next = account_rx.borrow_and_update().clone();
@@ -1989,17 +1995,17 @@ impl ComputersManager {
                 .map(|entry| (entry.name.clone(), entry.status, entry.is_self))
         };
         let Some((name, status, own_computer)) = listed else {
-            return Err(ShellError::Target(String::from(
+            return Err(ShellError::Notice(String::from(
                 "This computer is no longer available. Check My computers, then try again.",
             )));
         };
         if !own_computer && status != ComputerStatus::Online {
-            return Err(ShellError::Target(unreachable_computer(&name, status)));
+            return Err(ShellError::Notice(unreachable_computer(&name, status)));
         }
         let (env, own_computer) = self
             .resolve_environment_client(environment_id)
             .await
-            .map_err(|_| ShellError::Target(computer_offline(&name)))?;
+            .map_err(|_| ShellError::Notice(computer_offline(&name)))?;
         Ok(ReachableComputer {
             env,
             own_computer,

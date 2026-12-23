@@ -48,7 +48,7 @@ body{margin:0}
             <sc-if value="{{r.menu}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></sc-if>
             <sc-if value="{{r.opens}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
             <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: var(--font-mono); font-size: 13px; line-height: 16px">&#x2839;</span></sc-if>
+            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
             <sc-if value="{{r.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}}">{{r.button}}</button></sc-if>
             <sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}"><button type="button" role="switch" aria-checked="{{r.toggle.on}}" aria-label="{{r.name}}" style="{{r.toggle.track}}"><span style="{{r.toggle.thumb}}"></span></button></sc-if>
           </div>
@@ -117,7 +117,7 @@ class Component extends DCLogic {
     const pages = {
       tasks: [
         section('Needs you', [row('Add an index to the orders table', { sub: 'SIDE-12 · 9m', needs: true })]),
-        section('In progress', [row('Make the checkout page open faster', { sub: 'SIDE-13 · measuring', runs: true }), row('Let two coupons work together', { sub: 'SIDE-11 · waits for the checks', runs: true })]),
+        section('Working', [row('Make the checkout page open faster', { sub: 'SIDE-13 · measuring', runs: true }), row('Let two coupons work together', { sub: 'SIDE-11 · waits for the checks', runs: true })]),
         section('Planned', [row('Remove the old payment code', { sub: 'SIDE-14' })]),
         section('Done', [row('Fix Safari pay click', { sub: 'PAY-41 · 20m' }), row('Show all 12', { opens: true })])
       ],
@@ -161,7 +161,7 @@ class Component extends DCLogic {
     };
     const titles = { rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: 'Iris: ' + (tab || titles[view]),
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: 'Iris: ' + (tab || titles[view]),
       tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
       page: tab ? null : { title: titles[view] }, more: tab ? 'More for Iris' : view.startsWith('import') ? '' : 'More for ' + titles[view],
       empty: view === 'tasksEmpty', sections: tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,

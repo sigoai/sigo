@@ -3,7 +3,7 @@
 # Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
 - Source: [DeskExplainerWorkspace.dc.html](../DeskExplainerWorkspace.dc.html)
-- Source hash: `sha256:a0094d7c6a7fa3b4`
+- Source hash: `sha256:96963978696551cb`
 - Page title: Desktop · Explainers in a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900

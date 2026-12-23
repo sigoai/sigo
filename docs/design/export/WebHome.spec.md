@@ -3,7 +3,7 @@
 # Web · Home page (WebHome)
 
 - Source: [WebHome.dc.html](../WebHome.dc.html)
-- Source hash: `sha256:4cbf650ac78fd7ac`
+- Source hash: `sha256:2501113f7f70015a`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
 - Preview size: 1440 × 4760
@@ -41,7 +41,7 @@ State screenshots (run `pnpm design:render WebHome` into `docs/design/export/Web
 - **BrandMark** (paint=mono, size=24, frame=none)
 - **MainCards** (theme=dark, mode=auto)
 - **IOSLockScreen** (state=needsYou)
-- **DeskHome** (theme=dark, state=needsYou)
+- **DeskShell** (theme=dark, claude-view=chat)
 - **RequestCard** (platform=desk, theme={{theme}}, request-mode=options)
 - **BrandField** (shape=mark, w={{fieldW}}, h={{markH}}, cx={{markCx}}, frame=none)
 
@@ -97,7 +97,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - li “/”
     - li “Anything that runs in a terminal”
   - section
-    - component **DeskHome**
+    - component **DeskShell**
     - p “How it works”
     - h2
       - “Hand it off.”
@@ -109,7 +109,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Needs you”
       - li
         - “3”
-        - “In progress”
+        - “Working”
       - li
         - “4”
         - “Done today”
@@ -117,7 +117,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “01”
     - h3 “Hand it off”
     - p “Say what you want, where it runs and who does it. One message starts the agent.”
-    - div role=“img” aria-label=“The message field on Home, aimed at the Space sigo on MacBook Pro”
+    - div role=“img” aria-label=“The first message to a new agent, in the Space sigo on MacBook Pro”
       - p “Fix the failing check on main”
       - svg
       - “sigo”
@@ -127,7 +127,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - ul
         - li “Fix the failing check”
         - li “Explain this repo to me”
-        - li “Try it with three agents”
   - article
     - p “02”
     - h3 “It runs on your computers”
@@ -249,19 +248,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Across your computers right now”
 - “3”
 - “Needs you”
-- “In progress”
+- “Working”
 - “4”
 - “Done today”
 - “01”
 - “Hand it off”
 - “Say what you want, where it runs and who does it. One message starts the agent.”
-- “The message field on Home, aimed at the Space sigo on MacBook Pro”
+- “The first message to a new agent, in the Space sigo on MacBook Pro”
 - “Fix the failing check on main”
 - “sigo”
 - “MacBook Pro”
 - “Fix the failing check”
 - “Explain this repo to me”
-- “Try it with three agents”
 - “02”
 - “It runs on your computers”
 - “A laptop, a desktop, a remote machine. Agents keep working in real terminals while you do something else.”
@@ -332,10 +330,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mac mini”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”
-- “In progress · 6 min”
+- “Working · 6 min”
 - “Metrics API”
 - “cargo test --package api”
-- “In progress · 23 min”
+- “Working · 23 min”
 - “M2.5 3.5h11v9h-11zM5 6.5 7 8l-2 1.5M8.5 10H11”
 - “Real terminals”
 - “Agents run unmodified in real terminals. If it runs in a terminal, it runs in Sigo.”

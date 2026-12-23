@@ -4,16 +4,18 @@ import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
 import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-picker.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import type { SidebarAgentTarget, SidebarRowTarget } from "./sidebar-row.ts";
+import type { SidebarRowTarget } from "./sidebar-row.ts";
 import { resolveSpacePath } from "./space-path.ts";
 import {
   type ComputerUpdateNotice,
   formatOfflineDuration,
   isGitCheckoutSpace,
   resolveComputerUpdate,
+  worktreeOf,
 } from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
+type MachineTarget = Extract<SidebarRowTarget, { kind: "machine" }>;
 type SpaceTarget = Extract<SidebarRowTarget, { kind: "space" }>;
 
 /** The line under a menu: what the row does not have room to say. */
@@ -111,7 +113,7 @@ export function computerMenu(
         id: "computer-new-space",
         label: "New Space",
         icon: "plus",
-        shortcut: "mod+shift+n",
+        shortcut: "mod+n",
         onSelect: () => actions.createSpace(environmentId),
       },
       newSpaceUnavailableReason(computer),
@@ -145,6 +147,74 @@ export function computerMenu(
   ];
 }
 
+/** A remote machine. What keeps it from being reached is the line under the menu. */
+export function machineMenu(
+  { machine }: MachineTarget,
+  actions: SidebarActions,
+  options: {
+    readonly nowMs: number;
+    readonly onReconnect: () => void;
+    readonly onRemove: () => void;
+  },
+): readonly DesktopMenuEntry[] {
+  // ssh names the address and the port first, and the reason last.
+  const why = (machine.why ?? "").trim().replace(/\.$/, "").split(": ").at(-1) ?? "";
+  const offline = formatOfflineDuration(machine.sinceMs, options.nowMs);
+  return [
+    machine.online
+      ? null
+      : {
+          id: "machine-reconnect",
+          label: "Reconnect",
+          icon: "refresh-cw",
+          onSelect: options.onReconnect,
+        },
+    row(
+      {
+        id: "machine-new-space",
+        label: "New Space",
+        icon: "plus",
+        onSelect: () => actions.createSpace(machine.environmentId, machine.id),
+      },
+      machine.online ? null : "Offline",
+    ),
+    { type: "separator" },
+    {
+      id: "machine-remove",
+      label: "Remove…",
+      icon: "trash-2",
+      destructive: true,
+      onSelect: options.onRemove,
+    },
+    ...footer(machine.online ? "" : [why, offline].filter(Boolean).join(". ")),
+  ];
+}
+
+/** The `+` of Spaces: a Space on the computer in use, or one more computer. */
+export function createPlaceMenu(
+  computer: ComputerGroupSliceVm | undefined,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  return [
+    row(
+      {
+        id: "place-new-space",
+        label: "New Space",
+        icon: "plus",
+        shortcut: "mod+n",
+        ...(computer && { onSelect: () => actions.createSpace(computer.environmentId) }),
+      },
+      computer ? newSpaceUnavailableReason(computer) : "Offline",
+    ),
+    {
+      id: "place-new-computer",
+      label: "New computer…",
+      icon: "laptop",
+      onSelect: () => actions.openSettings("devices"),
+    },
+  ];
+}
+
 /** `New worktree…` and `Open worktree…` of the Space, which does not have to be in front. */
 function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly DesktopMenuEntry[] {
   const { space } = target;
@@ -172,18 +242,30 @@ function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly De
 export function spaceMenu(
   target: SpaceTarget,
   actions: SidebarActions,
-  options: { readonly onRename: () => void },
+  options: {
+    readonly onRename: () => void;
+    /** `null` when the row has no dots to change. */
+    readonly onIcon: (() => void) | null;
+    readonly onClose: () => void;
+    readonly onRemoveWorktree: () => void;
+  },
 ): readonly DesktopMenuEntry[] {
   const { space, computer } = target;
   const path = resolveSpacePath(space);
   const behind = space.behind ?? 0;
   const branch = space.branch?.trim() ?? "";
   const commits = behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
+  const checkout = worktreeOf(space, computer);
+  const reason = spaceUnavailableReason(target);
+  const about = [checkout ? `Worktree of ${checkout}` : branch, behind > 0 ? commits : ""];
   return [
     row(
       { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
-      spaceUnavailableReason(target),
+      reason,
     ),
+    options.onIcon
+      ? { id: "space-icon", label: "Icon…", icon: "grip", onSelect: options.onIcon }
+      : null,
     computer.isSelf && !space.isRemoteMachine && path
       ? {
           id: "space-open-in-finder",
@@ -200,9 +282,23 @@ export function spaceMenu(
           onSelect: () => actions.copyPath(path),
         }
       : null,
-    ...worktreeRows(target, actions),
+    ...(checkout === null ? worktreeRows(target, actions) : []),
+    { type: "separator" },
+    row({ id: "space-close", label: "Close Space", icon: "x", onSelect: options.onClose }, reason),
+    checkout === null
+      ? null
+      : row(
+          {
+            id: "space-remove-worktree",
+            label: "Remove worktree…",
+            icon: "trash-2",
+            destructive: true,
+            onSelect: options.onRemoveWorktree,
+          },
+          reason,
+        ),
     // How long a computer is offline is a fact of the computer, and stands in its own menu.
-    ...footer([branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ")),
+    ...footer(about.filter(Boolean).join(" · ")),
   ];
 }
 
@@ -215,29 +311,22 @@ export function createInSpaceMenu(
     readonly onOpenNewTerminal: () => void;
   },
 ): readonly DesktopMenuEntry[] {
-  const { openSpace } = target;
+  const { space } = target;
   const { scratch } = options;
   const scratchOff = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
   return [
-    {
-      id: "create-agent",
-      label: "New agent",
-      icon: "pencil",
-      shortcut: "mod+n",
-      onSelect: () => actions.openSpace(openSpace, actions.openHome),
-    },
     {
       id: "create-terminal",
       label: "Terminal",
       icon: "terminal",
       shortcut: "mod+t",
-      onSelect: () => actions.createTerminal(openSpace),
+      onSelect: () => actions.createTerminal(space),
     },
     {
       id: "open-new-terminal-dialog",
       label: "New terminal…",
       icon: "square",
-      onSelect: () => actions.openSpace(openSpace, options.onOpenNewTerminal),
+      onSelect: () => actions.openSpace(space, options.onOpenNewTerminal),
     },
     {
       id: "create-scratch",
@@ -250,42 +339,6 @@ export function createInSpaceMenu(
       ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
     },
     ...worktreeRows(target, actions),
-  ];
-}
-
-/** An agent under a Space or in Pinned (decision 0166). No row of this menu affects another. */
-export function agentMenu(
-  { environmentId, coreId, terminalId, entry }: SidebarAgentTarget,
-  actions: SidebarActions,
-): readonly DesktopMenuEntry[] {
-  if (!entry) return [];
-  const mark = (name: Parameters<SidebarActions["markAgent"]>[1]) => () =>
-    actions.markAgent({ environmentId, coreId, terminalId }, name);
-  return [
-    entry.pinned
-      ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
-      : { id: "agent-pin", label: "Pin", icon: "pin", onSelect: mark("pin") },
-    {
-      id: "agent-unread",
-      label: "Mark as unread",
-      icon: "check",
-      ...(entry.unread ? { disabled: true } : { onSelect: mark("unread") }),
-    },
-    entry.snoozed
-      ? {
-          id: "agent-unsnooze",
-          label: "Cancel reminder",
-          icon: "clock",
-          onSelect: mark("unsnooze"),
-        }
-      : { id: "agent-snooze", label: "Remind in 1 hour", icon: "clock", onSelect: mark("snooze") },
-    { type: "separator" },
-    {
-      id: "agent-mute",
-      label: entry.muted ? "Unmute" : "Mute (push only)",
-      icon: entry.muted ? "bell" : "bell-off",
-      onSelect: mark(entry.muted ? "unmute" : "mute"),
-    },
   ];
 }
 

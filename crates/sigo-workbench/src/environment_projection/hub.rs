@@ -348,6 +348,25 @@ impl EnvironmentProjectionHub {
         })
     }
 
+    /// The local core that a machine belongs to and its name there, also when its identity changed.
+    pub fn machine_route(&self, machine_id: &str) -> Option<(String, String)> {
+        let state = self.inner.state.lock_unpoisoned();
+        state.hosts.iter().find_map(|(core_id, host)| {
+            let machine = host.tracked_machines.get(machine_id)?;
+            Some((core_id.clone(), machine.name.clone()))
+        })
+    }
+
+    /// Lets the next sync drop a machine that a person removed, although its identity was locked.
+    pub fn unlock_removed_machine(&self, machine_id: &str) {
+        let mut state = self.inner.state.lock_unpoisoned();
+        for host in state.hosts.values_mut() {
+            if let Some(machine) = host.tracked_machines.get_mut(machine_id) {
+                machine.identity_locked = false;
+            }
+        }
+    }
+
     /// Marks one host core as `Stale` (`Syncing`) while keeping `local_core.state = Connected`
     /// and preserving all currently projected terminals/panes (ADR-0028, SIGO-259).
     pub(super) fn set_host_syncing(&self, core_id: &str) {

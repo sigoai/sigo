@@ -17,7 +17,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- The question an agent waits on, inside its own chat, so who and where are already on the screen and the question is enough (rule A1). Desktop: the chat or its message box draws the frame. Phone: the same card as on Home, above the message field -->
+<!-- The question an agent waits on, inside its own chat, so who and where are already on the screen and the question is enough (rule A1). Desktop: the chat or its message box draws the frame. Phone: the same card as on its Home, above the message field -->
 <section class="{{themeClass}}" aria-label="{{label}}" style="{{s.box}}">
   <!-- An operation on another computer that an agent asks for. Sigo names the action itself, so Approve is filled; Return alone never approves (rule A8) -->
   <sc-if value="{{approval}}" hint-placeholder-val="{{ false }}">
@@ -39,7 +39,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
-    <!-- How long it has waited is on Home and in the sidebar; Desktop repeats it only above options that are rows -->
+    <!-- How long it has waited is in the sidebar, and on the phone's Home; Desktop repeats it only above options that are rows -->
     <sc-if value="{{hasWait}}" hint-placeholder-val="{{ false }}"><p style="{{s.waited}}">{{waited}}</p></sc-if>
     <p style="{{s.question}}">{{question}}</p>
     <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><p style="{{s.about}}">{{about}}</p></sc-if>

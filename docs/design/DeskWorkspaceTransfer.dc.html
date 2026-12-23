@@ -51,7 +51,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Transfer a Workspace (ADR-0052, decision 0105): the Owner asks one Member; the other person answers. One picture shows one moment.
-     After sending, General shows who was asked (DeskWorkspaceGeneral, waiting). The answer arrives on Home as an update -->
+     After sending, General shows who was asked (DeskWorkspaceGeneral, waiting). The answer arrives on Workspaces as an update (DeskWorkspaceWaiting) -->
 <div class="{{themeClass}} dlg-scene">
   <sc-if value="{{sending}}" hint-placeholder-val="{{ true }}"><div class="dlg-behind" aria-hidden="true"><dc-import name="DeskWorkspaceGeneral" theme="{{theme}}" platform="{{platform}}" state="owner" hint-size="100%,900px"></dc-import></div>
   <div class="dlg-scrim" aria-hidden="true" style="inset: 170px 340px; border-radius: var(--radius-card)"></div>
@@ -62,9 +62,9 @@ body{margin:0}
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="color: var(--danger); margin-top: 14px">{{problem}}</p></sc-if>
     <div class="dlg-actions"><button type="button" class="dlg-btn">Cancel</button><button type="submit" class="dlg-btn main">Ask Mei<kbd aria-hidden="true">⌘⏎</kbd></button></div>
   </form></sc-if>
-  <sc-if value="{{answering}}" hint-placeholder-val="{{ false }}"><div class="dlg-behind" aria-hidden="true"><dc-import name="DeskHome" theme="{{theme}}" state="transfer" hint-size="100%,900px"></dc-import></div>
+  <sc-if value="{{answering}}" hint-placeholder-val="{{ false }}"><div class="dlg-behind" aria-hidden="true"><dc-import name="DeskWorkspaceWaiting" theme="{{theme}}" platform="{{platform}}" state="transfer" hint-size="100%,900px"></dc-import></div>
   <div class="dlg-scrim" aria-hidden="true"></div>
-  <!-- Opened with Review on the card. Escape and Cancel leave the request on Home -->
+  <!-- Opened with Review on the card. Escape and Cancel leave the request there -->
   <div class="dlg ask" role="dialog" aria-modal="true" aria-labelledby="take-title" aria-describedby="take-body">
     <h2 id="take-title">Take over Design Crit?</h2>
     <p id="take-body">{{takeText}}</p>

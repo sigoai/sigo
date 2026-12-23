@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| phase=reconnecting | desktop | partial | 0 |
-| phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 0 |
+| phase=reconnecting | desktop | partial | 1 |
+| phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/export/DeskStateCoreLost/`, 2×, not committed):
 

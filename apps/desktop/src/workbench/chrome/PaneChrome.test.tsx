@@ -57,6 +57,8 @@ test("bars inside a pane say what happens to it", async () => {
   // Not for the moment a pane needs to take control when it opens.
   expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
   await app.waitFor("id:terminal-pane-observing-p1");
+  expect(app.shows("iPhone is typing here")).toBe(true);
+  expect(app.shows("Continue here")).toBe(true);
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
   await app.press("id:btn-p1-observing");
 
@@ -77,12 +79,51 @@ test("bars inside a pane say what happens to it", async () => {
 
   await app.press("id:btn-p1-exited");
   expect(app.shows("id:pane-exit-bar-p1")).toBe(true);
+  expect(app.shows("Ended with an error")).toBe(true);
+  expect(app.shows("Exit code 137.")).toBe(true);
   expect(app.shows("id:pane-exit-rerun-p1")).toBe(true);
   expect(app.shows("id:pane-exit-close-p1")).toBe(true);
 
   await app.press("id:btn-p1-offline");
   expect(app.shows("id:pane-offline-bar-p1")).toBe(true);
   expect(app.shows("id:pane-offline-retry-p1")).toBe(true);
+});
+
+test("an operation that needs approval is answered below the terminal, once at a time", async () => {
+  const decided: unknown[][] = [];
+  let state = "";
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+    modules: {
+      "sigo-native": {
+        "SigoInbox.decideOperationApproval": (...args: unknown[]) => {
+          decided.push(args);
+          return state;
+        },
+      },
+    },
+  });
+  expect(app.shows("id:pane-approval-bar-p1")).toBe(false);
+  await app.press("id:btn-p1-approval");
+  await app.waitFor("codex asks for approval");
+  expect(app.shows("id:pane-approval-bar-p2")).toBe(false);
+
+  // Nobody knows whether this one arrived, so the person is told and can look.
+  await app.press("id:pane-approval-approve-p1");
+  await app.waitFor("Could not confirm the decision. Check the Request before trying again.");
+  state = "declined";
+  await app.press("id:pane-approval-decline-p1");
+  await app.waitUntil(() => decided.length === 2);
+  expect(decided.map(([, id, decision]) => [id, decision])).toEqual([
+    ["operation-1", "approve"],
+    ["operation-1", "decline"],
+  ]);
+
+  // The computer has to be there for an answer.
+  await app.press("id:btn-p1-offline");
+  expect(app.shows("id:pane-approval-bar-p1")).toBe(false);
 });
 
 test("the search field steps through matches with its fixed keys", async () => {

@@ -1,4 +1,4 @@
-import type { InboxEntrySliceVm, TerminalTargetVm } from "sigo-native";
+import type { InboxEntrySliceVm, TerminalTargetVm, OperationApprovalSliceVm } from "sigo-native";
 
 export function makeFixtureInboxEntry({
   environmentId = "local",
@@ -51,5 +51,30 @@ export function makeFixtureQuestion(
       options: options.map((text, index) => ({ key: String(index + 1), text })),
       escape: null,
     },
+  };
+}
+
+/** An operation that the coding agent of a terminal asks approval for. */
+export function makeFixtureApproval(
+  over: Partial<OperationApprovalSliceVm> = {},
+): OperationApprovalSliceVm {
+  const now = Date.now();
+  return {
+    id: "operation-1",
+    origin: "local",
+    agent: "codex",
+    environmentId: "local",
+    computerName: "This computer",
+    computerOffline: false,
+    coreId: "core",
+    terminalId: "asks-approval",
+    action: "Restart Computer service",
+    target: "This computer",
+    createdAt: now,
+    expiresAt: now + 60_000,
+    state: "pending",
+    decidedBy: null,
+    explainer: null,
+    ...over,
   };
 }

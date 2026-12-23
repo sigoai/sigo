@@ -3,7 +3,7 @@
 # Desktop · Computer service tray menu (DeskComputerTray)
 
 - Source: [DeskComputerTray.dc.html](../DeskComputerTray.dc.html)
-- Source hash: `sha256:be809ef0791be416`
+- Source hash: `sha256:5b1d14c5be54ba11`
 - Page title: Desktop · Menu bar
 - Group: Desktop / Web
 - Preview size: 308 × 380

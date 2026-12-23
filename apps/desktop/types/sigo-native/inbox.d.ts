@@ -50,14 +50,7 @@ export interface SigoInboxModule {
   ): Promise<string>;
   openEntry(target: InboxTargetVm): Promise<InboxJumpResultVm>;
   markTerminal(target: TerminalTargetVm, action: string): Promise<void>;
-  /** Answers a question with the keys of an option. Any status but `"Sent"` means it is gone. */
-  reply(
-    coreId: string,
-    terminalId: string,
-    createdAt: number,
-    turn: number,
-    blockedAt: number,
-    keysJson: string,
-  ): Promise<string>;
+  /** Ends the program on the Computer that runs it, and takes its entry out of the list. */
+  endTerminal(target: TerminalTargetVm): Promise<void>;
   handoffState(): Promise<HandoffStateVm>;
 }

@@ -9,6 +9,8 @@ date: 2026-11
 
 > Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop sidebar and Home): the spinner is `fg-subtle` there, so red is the only color. Blue stays for in progress everywhere else.
 
+> Partly superseded by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): an agent at work is amber moving dots on every platform; on the desktop done is a green dot and idle a gray ring. Red stays for needs you.
+
 ## Context
 
 Agent status is the most important information in the interface.

@@ -61,6 +61,42 @@ where
             .await
     }
 
+    async fn end_terminal(
+        &self,
+        caller: A::WorkbenchCtx,
+        request: EndTerminalRequest,
+    ) -> Result<EndTerminalResponse, Trailer> {
+        let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
+        let env_id = self.directory.config.environment_scope.environment_id();
+        self.directory
+            .end_terminal(request, &env_id, may_control)
+            .await
+    }
+
+    async fn reconnect_machine(
+        &self,
+        caller: A::WorkbenchCtx,
+        request: ReconnectMachineRequest,
+    ) -> Result<ReconnectMachineResponse, Trailer> {
+        let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
+        let env_id = self.directory.config.environment_scope.environment_id();
+        self.directory
+            .reconnect_machine(request, &env_id, may_control)
+            .await
+    }
+
+    async fn remove_machine(
+        &self,
+        caller: A::WorkbenchCtx,
+        request: RemoveMachineRequest,
+    ) -> Result<RemoveMachineResponse, Trailer> {
+        let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
+        let env_id = self.directory.config.environment_scope.environment_id();
+        self.directory
+            .remove_machine(request, &env_id, may_control)
+            .await
+    }
+
     async fn read_finished_screen(
         &self,
         caller: A::WorkbenchCtx,

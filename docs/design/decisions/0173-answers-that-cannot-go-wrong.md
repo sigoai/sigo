@@ -7,6 +7,8 @@ date: 2026-12-23
 
 # 0173 Answers that cannot go wrong: one key press answers one card, a guardrail looks the same everywhere, an answer from Home can be taken back, and an option shows all its words
 
+> Partly superseded by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): the desktop has no Home. Taking an answer back for five seconds holds on the phone's Home, and for what people ask on Workspaces and Explainers.
+
 > 2026-12-23, from a review of all boards. The owner asked for the five problems that could make a person give a wrong answer or approve by mistake to be fixed first.
 
 > Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): the phone's Inbox takes answers too, with the same hold.

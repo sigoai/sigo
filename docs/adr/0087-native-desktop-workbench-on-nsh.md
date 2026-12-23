@@ -1,5 +1,5 @@
 ---
-status: accepted (unsafe quarantine mechanism, thread rule, machine crate constraints, and `sigo-native` declaration revised by ADR-0097)
+status: accepted (unsafe quarantine mechanism, thread rule, machine crate constraints, and `sigo-native` declaration revised by ADR-0097; section 6 superseded by ADR-0098)
 ---
 
 # Native Desktop Workbench on NSH with Web Surfaces
@@ -176,6 +176,8 @@ Layer 4:
 
 ### 6. Web retires the workbench
 
+> Superseded by [ADR-0098](./0098-web-workbench-through-the-relay.md): the Web workbench returns, connects only through the Relay, and is never hosted inside Desktop. The loopback workbench stays removed.
+
 The Web app no longer has a workbench: Spaces, terminals, the Chat view, Files, Scratch, the loopback Local workbench, and Inbox agent rows are removed. Browser Web keeps Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and keeps its Environment connection for the non-terminal features in section 5, so the TS Secure channel stays (Mobile needs it anyway). Under `host: "desktop"`, Web hides its own Settings routes and entries because Desktop Settings are fully native (section 5).
 
 Every CLI entry that opened a browser workbench launches the Desktop app instead: `sigo open`, `sigo space open` (its `--web` flag is removed), and the terminal and agent views.
@@ -334,7 +336,7 @@ No precondition depended on a third party.
 ## Considered Options
 
 - **Electron and NSH as long-term peers with a shared Rust core:** rejected; the UI and IME glue would be written twice forever.
-- **Keep a Web workbench on the shared Rust core compiled to wasm:** rejected. A browser keeps the compositor pipeline that causes the latency this ADR removes, and a second shell, IME path, and test matrix would be maintained for the slower surface.
+- **Keep a Web workbench on the shared Rust core compiled to wasm:** rejected (reversed in part by [ADR-0098](./0098-web-workbench-through-the-relay.md)). A browser keeps the compositor pipeline that causes the latency this ADR removes, and a second shell, IME path, and test matrix would be maintained for the slower surface.
 - **Run TS contexts in QuickJS for Mobile parity:** rejected (section 2). Parity comes from the daemon owning domain state, not from sharing client code.
 - **NSH's pure-Rust mode, with no QuickJS:** rejected. NSH's compatibility promise covers the TSX surface and excludes the Rust host API, so a Rust shell would widen exposure to the unstable half, and Commands and shortcuts would stop sharing a definition with Mobile. The rules of section 2 contain the collector instead.
 - **Native Metal canvas inside Electron:** rejected earlier by ADR-0019 and not revisited.

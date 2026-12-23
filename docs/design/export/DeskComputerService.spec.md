@@ -3,7 +3,7 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:7c1e909ac46588d4`
+- Source hash: `sha256:6f25803473292624`
 - Page title: This computer
 - Group: Desktop / Web
 - Preview size: 540 × 240

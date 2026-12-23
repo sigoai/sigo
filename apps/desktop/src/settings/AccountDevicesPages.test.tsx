@@ -79,6 +79,17 @@ test("Devices lists computers, then phones and browsers, and says only what is n
   await app.waitFor("Calls:  Opened: add-phone");
 });
 
+test("a line stands between two rows of a group, and none above the first", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({}));
+  await app.waitFor("id:device-iphone");
+  const lineAbove = (row: string) => app.viewStyle(`id:${row}`)?.borderColors?.[0];
+  const line = lineAbove("computer-row-env-tokyo");
+  expect(line).toMatch(/^#[0-9a-f]{6}(?!00)/);
+  expect(lineAbove("computer-row-env-offline")).toBe(line);
+  expect(lineAbove("computer-row-env-local")).toMatch(/00$/);
+  expect(lineAbove("device-iphone")).toMatch(/00$/);
+});
+
 test("a device is revoked from its menu and restored from Revoked", async () => {
   const app = await open("./DeskDevices.fixture.tsx", at({}));
   await app.waitFor("id:device-iphone");
@@ -164,8 +175,11 @@ test("a computer without a browser is linked with its code", async () => {
   await app.press("id:desk-settings-devices-more");
   await app.chooseMenuItem("Link a computer with a code…");
   await app.waitFor("id:desk-settings-device-code-input");
-  await app.press("Approve");
+  expect(app.enabled("id:desk-settings-device-code-approve")).toBe(false);
+  await app.press("Deny");
   await app.waitFor("Enter the code that computer shows");
+  await app.type("id:desk-settings-device-code-input", "ABCD-2345");
+  expect(app.enabled("id:desk-settings-device-code-approve")).toBe(true);
   await app.press("Cancel");
   expect(app.shows("id:desk-settings-device-code-dialog")).toBe(false);
 });

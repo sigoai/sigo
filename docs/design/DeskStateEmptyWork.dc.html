@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px">
-  <dc-import name="DeskShell" theme="{{theme}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskShell" theme="{{theme}}" bots="{{bots}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
   <sc-if value="{{loading}}" hint-placeholder-val="{{ true }}">
     <!-- The page's own shape (rule M10): a title row and lines of text, in the split that was open last -->
     <div aria-hidden="true" style="position: absolute; z-index: 1; top: 8px; right: 8px; bottom: 8px; left: 264px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; background: var(--surface-ground)">
@@ -27,17 +27,20 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","loadingLong","noCore"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","loadingLong","noCore","noSpace","emptySpace"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // The terminals of this computer are not there yet; the sidebar, Home and other computers work meanwhile. The very first launch is DeskHome, state firstUse.
-    // loading = after 300ms; loadingLong = after 10 seconds; noCore = what runs terminals is missing or has never started here, and Sigo sets it up
-    const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', loading = kind !== 'noCore';
+    // The page while nothing is open; the sidebar and other computers work meanwhile.
+    // loading = after 300ms; loadingLong = after 10 seconds; noCore = what runs terminals is missing or has never started here, and Sigo sets it up;
+    // noSpace = the very first launch, signed out: no Space on any computer; emptySpace = the last tab of a Space was closed, the Space stays and its + too
+    const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', loading = kind === 'loading' || kind === 'loadingLong';
     const bar = (w, first) => 'display: block; width: ' + w + '%; height: 10px; margin-bottom: ' + (first ? 28 : 9) + 'px; border-radius: var(--radius-capsule); background: var(' + (first ? '--fill-strong' : '--fill-regular') + ');';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading,
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: kind === 'noSpace' ? 'signedOut' : 'populated',
       workEmpty: loading ? { title: '', spaces: ['sigo', 'edgex-web', 'acme-app'] }
-        : { title: 'Set up this computer to run agents', detail: 'Sigo adds a small helper that keeps your terminals running, also when the window is closed.', primary: 'Set up' },
+        : kind === 'noSpace' ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [], newSpace: true }
+        : kind === 'emptySpace' ? { shape: 'terminal', title: 'What’s next in sigo?', detail: 'Start an agent, or open a terminal.', space: 'sigo', spaces: ['sigo', 'edgex-web', 'acme-app'] }
+        : { shape: 'computer', title: 'Get this computer ready for agents', detail: 'Your terminals will keep running when you close the window.', primary: 'Set up' },
       notice: kind === 'loadingLong' ? { title: 'Your terminals take longer than usual', detail: 'What is running is not affected.', primary: 'Try again' } : null,
       bones: [[24, 62, 48, 55, 36, 58, 41], [30, 70, 52, 64]].map(([title, ...lines], i) => ({
         style: 'box-sizing: border-box; padding: 17px 24px; border-radius: var(--radius-card); background: var(' + (i ? '--surface-pane-dim' : '--surface-pane') + '); box-shadow: 0 0 0 .5px var(--line);', bars: [bar(title, true), ...lines.map((w) => bar(w))] }))

@@ -15,7 +15,7 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Bot tasks on Home and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
+// Bot tasks in the sidebar and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
 // real isolated core, and the Host daemon's own Bot store.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -115,12 +115,12 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     const sidebar = async () => sidebarSchema.parse(await client.call("inbox.sidebar"));
     // The window runs this Command, so choose the real item once the window knows who waits.
     const next = async (waiting: number) => {
-      const home = { testId: "sidebar-row-home" };
+      const head = { testId: "sidebar-fold-group:needs" };
       await expect
-        .poll(async () => JSON.stringify(await client.call("test.window.elementLabel", home)), {
+        .poll(async () => JSON.stringify(await client.call("test.window.elementLabel", head)), {
           timeout: 25_000,
         })
-        .toContain(`${waiting} waiting`);
+        .toContain(String(waiting));
       const item = ["Terminal", "Navigation", "Next needing you  ⇧⌘J"];
       expect(await client.applicationMenuItem(item, true)).toBe(true);
     };
@@ -129,50 +129,51 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       const { peek } = await client.layoutSnapshot();
       return {
         page: web.presentation.kind === "page" ? web.activeRoute : null,
-        home: web.presentation.kind === "home",
         peek: peek.open ? peek.terminalId : null,
       };
     };
 
-    const { bot, waiting } = await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
-      const { bot } = await createBot(rpc, {
-        name: "Iris",
-        preset: "blank",
-        avatar: { seed: 5, tone: 5 },
-      });
-      const add = async (title: string, status: "done" | "in_progress") => {
-        const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
-        await updateBotTask(rpc, {
-          botId: bot.id,
-          taskId: task.id,
-          action: "set_status",
-          status,
+    const { bot, finished, waiting } = await withLocalDaemon(
+      join(root, "state"),
+      async ({ rpc }) => {
+        const { bot } = await createBot(rpc, {
+          name: "Iris",
+          preset: "blank",
+          avatar: { seed: 5, tone: 5 },
         });
-        return task;
-      };
-      await add("Weekly report", "done");
-      return {
-        bot,
-        waiting: await add("Approve the release", "in_progress"),
-      };
-    });
-    const botPage = { page: `/?bot=${bot.id}&env=${bot.environmentId}`, home: false, peek: null };
+        const add = async (title: string, status: "done" | "in_progress") => {
+          const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
+          await updateBotTask(rpc, {
+            botId: bot.id,
+            taskId: task.id,
+            action: "set_status",
+            status,
+          });
+          return task;
+        };
+        const finished = await add("Weekly report", "done");
+        return {
+          bot,
+          finished,
+          waiting: await add("Approve the release", "in_progress"),
+        };
+      },
+    );
+    const botPage = { page: `/?bot=${bot.id}&env=${bot.environmentId}`, peek: null };
 
     // Opening the finished task shows its Bot, never a peek, and the row leaves Done.
     await expect
       .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
       .toEqual(["Done", "In progress"]);
-    await click("sidebar-row-home");
-    // Home shows the one result as its card.
-    await click("home-open");
+    await click(`sidebar-row-agent:botTask:${bot.environmentId}:${bot.id}:${finished.id}`);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
     await expect
       .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
       .toEqual(["In progress"]);
 
     // The sidebar row of the Bot does the same for a result that finished meanwhile.
-    await click("sidebar-row-home");
-    await expect.poll(mainArea).toEqual({ page: null, home: true, peek: null });
+    await client.webviewHide();
+    await expect.poll(mainArea).toEqual({ page: null, peek: null });
     await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
       const { task } = await createBotTask(rpc, {
         botId: bot.id,
@@ -196,8 +197,8 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       .toEqual(["In progress"]);
 
     // Only the Bot waits: Next opens it.
-    await click("sidebar-row-home");
-    await expect.poll(mainArea).toEqual({ page: null, home: true, peek: null });
+    await client.webviewHide();
+    await expect.poll(mainArea).toEqual({ page: null, peek: null });
     await withLocalDaemon(join(root, "state"), ({ rpc }) =>
       updateBotTask(rpc, {
         botId: bot.id,
@@ -247,7 +248,7 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     await next(2);
     await expect
       .poll(mainArea, { timeout: 25_000 })
-      .toEqual({ page: null, home: false, peek: agent?.terminalId });
+      .toEqual({ page: null, peek: agent?.terminalId });
     await next(2);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
   });

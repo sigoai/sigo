@@ -113,18 +113,21 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
               return <SettingsRow {...row} onPress={() => editing.set(action)} />;
             }
             return (
-              <ShortcutBindingEditor
-                action={action}
-                preferences={preferences()}
-                effective={effective()}
-                onSave={(next) => {
-                  failure.set("");
-                  SigoShortcuts.savePreferences(JSON.stringify(next)).catch((error: unknown) =>
-                    failure.set(`Couldn't save this shortcut. ${String(error)}`),
-                  );
-                }}
-                onClose={() => editing.set(null)}
-              />
+              // It has a fill of its own, so it covers the line of the next row.
+              <View class="z-10 -mb-px pb-px bg-surface-pane">
+                <ShortcutBindingEditor
+                  action={action}
+                  preferences={preferences()}
+                  effective={effective()}
+                  onSave={(next) => {
+                    failure.set("");
+                    SigoShortcuts.savePreferences(JSON.stringify(next)).catch((error: unknown) =>
+                      failure.set(`Couldn't save this shortcut. ${String(error)}`),
+                    );
+                  }}
+                  onClose={() => editing.set(null)}
+                />
+              </View>
             );
           })
         }

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Agent state</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.state-dot{transform-box:fill-box;transform-origin:center}
+.state-run{animation:state-end .8s linear infinite alternate}
+.state-run.mid{animation-name:state-mid}
+.state-run.low{animation-direction:alternate-reverse}
+@keyframes state-end{0%{transform:scale(1);opacity:1}60%,100%{transform:scale(.42);opacity:.4}}
+@keyframes state-mid{0%,100%{transform:scale(.5);opacity:.5}50%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.state-run{animation:none}}
+</style>
+</helmet>
+<!-- What an agent is doing, the same on every screen. What stands still is one dot: red needs you, green is done, a ring is idle. Only what works is a group of dots, the dots of the Sigo mark (decision 0042), 2 wide and 3 high, and its light goes up and down. A Space is square and its light goes left and right -->
+<span class="{{themeClass}}" role="img" aria-label="{{name}}" style="display: block; width: {{width}}px; height: {{size}}px; color: {{color}}">
+  <svg width="{{width}}" height="{{size}}" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true" style="display: block; overflow: visible">
+    <sc-if value="{{dot}}" hint-placeholder-val="{{ false }}"><circle cx="4" cy="7" r="3.5"></circle></sc-if>
+    <sc-if value="{{ring}}" hint-placeholder-val="{{ false }}"><circle cx="4" cy="7" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle></sc-if>
+    <sc-for list="{{dots}}" as="d" hint-placeholder-count="6"><path class="{{d.cls}}" d="{{d.d}}" style="{{d.style}}"></path></sc-for>
+  </svg>
+</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["needs","working","done","idle"],"default":"working"},"size":{"editor":null},"$preview":{"width":48,"height":48}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // working: down and up again in 1.6 s, half the time of the loading mark. The still frame, also what reduced motion shows, has the light at the top
+    const theme = this.props.theme ?? 'dark', state = this.props.state ?? 'working';
+    const size = Number(this.props.size ?? 14);
+    const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
+    const still = [[1, 1], [0.68, 0.7], [0.42, 0.4]];
+    const dots = state !== 'working' ? [] : [0, 1, 2].flatMap((row) => [1.7, 6.3].map((x) => ({ d: circle(x, 2.4 + row * 4.6, 1.8), cls: 'state-dot state-run' + ['', ' mid', ' low'][row],
+      style: 'transform: scale(' + still[row][0] + '); opacity: ' + still[row][1] })));
+    return { themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[this.props.platform ?? 'desk'] + (theme === 'light' ? 'light' : 'dark'), size, width: +(size * 8 / 14).toFixed(2), dots, dot: state === 'needs' || state === 'done', ring: state === 'idle', name: { needs: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' }[state],
+      color: 'var(' + { needs: '--status-attention', working: '--status-active', done: '--status-done', idle: '--status-idle' }[state] + ')' };
+  }
+}
+</script>
+</body>
+</html>

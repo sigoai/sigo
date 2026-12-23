@@ -1,5 +1,5 @@
 //! Integration tests for `sigo.terminals.v1.TerminalDirectoryService`
-//! (`ListDirectory`, `RerunTerminal`, `ReadFinishedScreen`, `ReadTerminalPreviews`,
+//! (`ListDirectory`, `RerunTerminal`, `EndTerminal`, `ReconnectMachine`, `RemoveMachine`, `ReadFinishedScreen`, `ReadTerminalPreviews`,
 //! `StreamTerminalPreviews`, `StageScreenshot`) over a real `sigo-daemon` and isolated `hc`
 //! (ADR-0072, SIGO-842).
 
@@ -18,11 +18,13 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon}
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    ListDirectoryRequest, ListDirectoryResponse, ReadFinishedScreenRequest,
-    ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
-    RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
-    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse, TerminalRef,
-    stream_terminal_previews_response, terminal_directory_service::methods as dir_methods,
+    EndTerminalRequest, EndTerminalResponse, ListDirectoryRequest, ListDirectoryResponse,
+    ReadFinishedScreenRequest, ReadFinishedScreenResponse, ReadTerminalPreviewsRequest,
+    ReadTerminalPreviewsResponse, ReconnectMachineRequest, ReconnectMachineResponse,
+    RemoveMachineRequest, RemoveMachineResponse, RerunTerminalRequest, RerunTerminalResponse,
+    StageScreenshotRequest, StageScreenshotResponse, StreamTerminalPreviewsRequest,
+    StreamTerminalPreviewsResponse, TerminalRef, stream_terminal_previews_response,
+    terminal_directory_service::methods as dir_methods,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use sigo_types::error::codes;
@@ -507,6 +509,176 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     ));
 
     session.close("test complete");
+    core_session.close("test complete");
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(&state_dir);
+}
+
+/// Adds `machine` to `core` as `box`, through a script instead of SSH.
+fn add_machine(core: &IsolatedHc, machine: &IsolatedHc) {
+    use std::os::unix::fs::PermissionsExt;
+    let script = core.root.join("box.sh");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nexport HOME=\"{d}\" XDG_RUNTIME_DIR=\"{d}\" XDG_CONFIG_HOME=\"{d}\" \
+             XDG_DATA_HOME=\"{d}\" XDG_STATE_HOME=\"{d}\" XDG_CACHE_HOME=\"{d}\" \
+             HC_SOCKET=\"{s}\" PATH=\"{hc}:$PATH\"\nexec /bin/sh -c \"$1\"\n",
+            d = machine.root.display(),
+            s = machine.socket.display(),
+            hc = core.hc.parent().unwrap().display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let added = Command::new(&core.hc)
+        .args(["machine", "add", "--via"])
+        .arg(&script)
+        .args(["--name", "box", "--json"])
+        .env("HOME", &core.root)
+        .env("HC_SOCKET", &core.socket)
+        .env("XDG_RUNTIME_DIR", &core.root)
+        .env("XDG_CONFIG_HOME", &core.root)
+        .env("XDG_STATE_HOME", &core.root)
+        .env("XDG_DATA_HOME", &core.root)
+        .env("XDG_CACHE_HOME", &core.root)
+        .output()
+        .expect("hc machine add");
+    assert!(
+        added.status.success(),
+        "hc machine add failed: {}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+}
+
+fn domain_error(error: RpcError) -> (String, String) {
+    match error {
+        RpcError::Status {
+            domain_code,
+            message,
+            ..
+        } => (domain_code, message),
+        other => panic!("expected a domain error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
+    let Some(hc) = find_hc() else {
+        eprintln!("skipping real-hc test: `hc` not found in PATH or SIGO_TEST_HC");
+        return;
+    };
+    // The core that dials the machine stops before the machine does.
+    let machine = IsolatedHc::start(hc.clone());
+    let core = IsolatedHc::start(hc);
+    add_machine(&core, &machine);
+    let state_dir = temp_dir("sigo-term-dir-state");
+    let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
+        .await
+        .expect("connect core");
+    let run = |script: &str| {
+        core_session.terminal_run(TerminalRunParams {
+            argv: Some(["/bin/sh", "-c", script].map(str::to_owned).to_vec()),
+            keep: Some(true),
+            ..Default::default()
+        })
+    };
+    let live = run("sleep 60").await.expect("run").address;
+    let finished = run("exit 3").await.expect("run").address;
+
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![core.socket.clone()],
+        },
+        handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        panic!("failed to start daemon")
+    };
+    let environment_id = daemon.streams.local_environment_id();
+    let (session, rpc) = connect_rpc(&daemon.socket_path).await;
+    let opts = RpcCallOptions {
+        deadline_ms: 40_000,
+        ..Default::default()
+    };
+
+    // A live program, one that finished, and one that is already gone all count as ended.
+    for terminal_id in [&live, &finished, &live] {
+        rpc.unary::<_, EndTerminalResponse>(
+            dir_methods::END_TERMINAL,
+            &EndTerminalRequest {
+                reference: Some(TerminalRef {
+                    environment_id: environment_id.clone(),
+                    core_id: core_session.core_id().to_owned(),
+                    terminal_id: terminal_id.clone(),
+                }),
+            },
+            opts.clone(),
+        )
+        .await
+        .expect("EndTerminal");
+        assert!(core_session.terminal_get(terminal_id).await.is_err());
+    }
+
+    let machine_session = CoreSession::connect(&machine.socket, CoreSessionOptions::default())
+        .await
+        .expect("connect machine");
+    let machine_id = machine_session.core_id().to_owned();
+    let reconnect = ReconnectMachineRequest {
+        environment_id: environment_id.clone(),
+        machine_id: machine_id.clone(),
+    };
+    rpc.unary::<_, ReconnectMachineResponse>(
+        dir_methods::RECONNECT_MACHINE,
+        &reconnect,
+        opts.clone(),
+    )
+    .await
+    .expect("ReconnectMachine");
+
+    let remove = RemoveMachineRequest {
+        environment_id: environment_id.clone(),
+        machine_id,
+    };
+    rpc.unary::<_, RemoveMachineResponse>(dir_methods::REMOVE_MACHINE, &remove, opts.clone())
+        .await
+        .expect("RemoveMachine");
+    let known = core_session.machine_list().await.unwrap().machines;
+    assert_eq!(known.len(), 0, "{known:?}");
+    let left = machine_session
+        .terminal_list(herdr_client::types::TerminalListParams::default())
+        .await
+        .unwrap();
+    assert!(!left.terminals.is_empty(), "its programs keep running");
+    let listed: ListDirectoryResponse = rpc
+        .unary(
+            dir_methods::LIST_DIRECTORY,
+            &ListDirectoryRequest::default(),
+            opts.clone(),
+        )
+        .await
+        .expect("ListDirectory");
+    assert!(!format!("{listed:?}").contains("\"box\""), "{listed:?}");
+
+    let error = rpc
+        .unary::<_, ReconnectMachineResponse>(dir_methods::RECONNECT_MACHINE, &reconnect, opts)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        domain_error(error).1,
+        "This machine is no longer in the list."
+    );
+
+    session.close("test complete");
+    machine_session.close("test complete");
     core_session.close("test complete");
     daemon.stop().await;
     let _ = fs::remove_dir_all(&state_dir);

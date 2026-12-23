@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:38484dcc7412a529`
+- Source hash: `sha256:3bf509ef12991aac`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -272,7 +272,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “GET 304 /src/ui/tokens.css 2 ms”
 - “GET 404 /favicon.ico 1 ms”
 - “README.md”
-- “docs/design/export/DeskHome · 2880 × 1800 · 412 KB”
+- “docs/design/export/DeskShell · 2880 × 1800 · 412 KB”
 - “logs · 6.1 MB”
 - “SIGO-13 wrap-up is writing this file”
 - “This file was deleted 2 minutes ago. This is what was in it.”

@@ -5,46 +5,48 @@ component: apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkV
 
 # DeskStateEmptyWorkView (Native macOS NSH)
 
-Empty workbench Main Stage surface inside persistent `DeskShell` ([DeskStateEmptyWork.dc.html](../../../../docs/design/DeskStateEmptyWork.dc.html), `DP-012`, `DP-013`, `SIGO-1104`).
+What the page shows while there is nothing to show ([DeskStateEmptyWork.dc.html](../../../../docs/design/DeskStateEmptyWork.dc.html), `DP-012`, `DP-013`, `SIGO-1104`, decision 0179).
 
 ## Structure
 
-- Renders centered inside `DeskMainStage` on `bg-surface-pane` with `rounded-(--radius-card) corner-squircle` while the 264px Sidebar remains mounted and interactive.
-- Uses semantic theme classes from `apps/desktop/theme.json` and `Button` from `apps/desktop/src/ui/`.
+- `loading`: the shape of two panes, each with a title and lines of text. One pane in a narrow window.
+- The other kinds are one card with a picture (`EmptyArt`), a sentence, one line and what fills the page (rule M9):
+  - `noCore`: nothing on this computer runs terminals. `Look again` and `Open Settings`.
+  - `noSpace`: there is no Space, as on the very first launch. `New Space`.
+  - `emptySpace`: the last tab of the Space in front was closed. The agents of the `+` menu and `Terminal`, all equal (decision 0174). The tab strip stays above it with its `+`.
+- The sidebar stays mounted and usable.
 
 ## Variants
 
-- `loading`: the workbench is connecting or its initial layout is loading.
-- `noCore`: default `herdr-core` socket is not found; offers `Find again` and `Choose core in Settings`.
+- None.
 
 ## States
 
-- `kind`: loading / loadingLong / noCore
+- `kind`: loading / loadingLong / noCore / noSpace / emptySpace
 
-Without terminals the shell shows Home (`src/home/HomePage.tsx`, decision 0169). `loadingLong` (after 10 seconds) is not implemented. The state selects the heading, the line under it and the buttons.
+`loading` shows nothing for the first 300ms. After 10 seconds it becomes `loadingLong`: the same shape with a notice and `Try again`, which starts the wait again. Time counts only while the page is in front (`active`).
 
 ## Props mapping
 
 | Board  | Code                               | Notes                                                               |
 | ------ | ---------------------------------- | ------------------------------------------------------------------- |
-| `kind` | `DeskStateEmptyWorkViewProps.kind` | Derived from core health, connection, and initial layout readiness. |
+| `kind` | `DeskStateEmptyWorkViewProps.kind` | From the state of the core, the connection, the Spaces and the tabs |
 
 ## Tokens
 
-- `surface-pane`: empty workbench stage card surface
-- `fill-primary`, `fg-on-primary`: primary button
-- `fill-regular`: secondary button
-- `fg`: heading text
-- `fg-muted`: body guidance copy
-- `radius-card`: empty stage card corner radius
-- `radius-row`: action button corner radius
+- `surface-pane`, `surface-pane-dim`, `line`, `radius-card`: the cards
+- `fill-strong`, `fill-regular`, `radius-capsule`: the bars of the title and of the text
+- `fill-primary`, `fg-on-primary`: the filled button
+- `fill-regular`: the agents and `Terminal`
+- `fg`, `fg-muted`: text
 
 ## Accessibility
 
-- Root container exposes `role="region"` and `accessibilityLabel` matching the active heading.
-- Action buttons (`Find again`, `Choose core in Settings`) expose `accessibilityLabel` and keyboard activation via `nsh/base` `Button`.
+- The shape is a region named `Loading your terminals`; its bars have no names.
+- An empty page is a region with its title as the name. Its picture is hidden from screen readers.
+- The notice is a status, and the buttons work from the keyboard.
 
 ## Do not
 
-- Do not hide or unmount the 264px Sidebar when showing empty states.
-- Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.
+- Do not hide or unmount the sidebar.
+- Do not promise to set up the core: Desktop cannot install it.

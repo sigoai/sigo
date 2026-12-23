@@ -62,7 +62,7 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
   const { layout, spaces, webSurface, settings, signedIn } = input;
   const { activeEnvironmentId, activeCoreId, activeSpaceId } = spaces;
   const { kind } = webSurface.presentation;
-  const panesShown = kind !== "page" && kind !== "home";
+  const panesShown = kind !== "page";
   const terminal = terminalInFront(layout, panesShown);
   const space = panesShown
     ? refOf("space", activeSpaceId, activeEnvironmentId, activeCoreId)

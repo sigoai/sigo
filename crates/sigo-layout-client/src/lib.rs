@@ -14,8 +14,8 @@ mod watch_hub;
 
 pub use client::{LayoutClient, LayoutSceneView};
 pub use naming::{
-    GroupedSpaceEntry, SpaceWorktreeSummary, group_spaces_by_worktree, is_default_branch,
-    space_display_name,
+    GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelTerminalInfo, TabTerminalProgramInfo,
+    group_spaces_by_worktree, is_default_branch, space_display_name, tab_display_title,
 };
 pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;

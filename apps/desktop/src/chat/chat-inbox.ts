@@ -1,8 +1,8 @@
 import { type Accessor, computed, signal } from "nsh";
 import { type SidebarInboxSliceVm, SigoProjection, type TerminalTargetVm } from "sigo-native";
 
-import { buildHomeStack, inFront, nextAsk } from "../home/home-stack.ts";
-import { mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
+import { isPending, mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
+import { inFront, nextWaiting } from "../inbox/needs-you.ts";
 import { sameTerminal } from "../shell/terminal-ref.ts";
 
 export interface ChatInbox {
@@ -29,16 +29,11 @@ export function createChatInbox(
 
   return {
     approval: computed(() => {
-      const match = inbox()?.approvals.find((one) => sameTerminal(terminal(), one));
+      const asked = inbox()?.approvals.filter((one) => sameTerminal(terminal(), one)) ?? [];
+      // An older decision of the same agent must not hide what it asks now.
+      const match = asked.find(isPending) ?? asked[0];
       return match ? mapOperationApprovalSlice(match) : null;
     }),
-    nextName: computed(() => {
-      const cards = buildHomeStack({
-        inbox: inbox(),
-        devices: [],
-        selfEnvironmentId: "",
-      });
-      return nextAsk(cards, inFront(terminal(), ""))?.name ?? "";
-    }),
+    nextName: computed(() => nextWaiting(inbox(), inFront(terminal(), ""))?.name ?? ""),
   };
 }

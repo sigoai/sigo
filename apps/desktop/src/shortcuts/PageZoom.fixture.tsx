@@ -4,7 +4,7 @@ import { SigoShortcuts, type WebSurfaceSnapshot } from "sigo-native";
 import { makeFixtureWebSurface } from "../shell/fixture-snapshots.ts";
 import { DesktopShortcutsBootstrap } from "./DesktopShortcutsBootstrap.tsx";
 
-const KINDS = ["workbench", "home", "page", "peek"] as const;
+const KINDS = ["workbench", "page", "peek"] as const;
 
 const shortcuts = await SigoShortcuts.snapshot();
 const webSurface = signal<WebSurfaceSnapshot>(makeFixtureWebSurface("dark"));

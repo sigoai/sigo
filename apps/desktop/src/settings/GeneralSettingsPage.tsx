@@ -9,8 +9,8 @@ import {
 import { ComputerServiceCard } from "../computer/index.ts";
 import {
   Dialog,
+  DialogBody,
   SettingsButton,
-  SettingsDialogBody,
   SettingsField,
   SettingsInput,
   SettingsRow,
@@ -134,7 +134,7 @@ function RemoveSigoDialog(props: { readonly onClose: () => void }) {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       role="alertdialog"
       closeOnEscape
       accessibilityLabel="Remove Sigo from this computer?"
@@ -143,23 +143,19 @@ function RemoveSigoDialog(props: { readonly onClose: () => void }) {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Remove Sigo from this computer?"
         description="It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app."
-        actions={
-          <>
-            <SettingsButton inset label="Cancel" onPress={() => props.onClose()} />
-            <SettingsButton
-              testID="desk-settings-remove-confirm"
-              variant="danger"
-              label="Remove Sigo"
-              onPress={() => {
-                void SigoComputer.removeSigo();
-                props.onClose();
-              }}
-            />
-          </>
-        }
+        cancel={{ onPress: () => props.onClose() }}
+        action={{
+          testID: "desk-settings-remove-confirm",
+          tone: "danger",
+          label: "Remove Sigo",
+          onPress: () => {
+            void SigoComputer.removeSigo();
+            props.onClose();
+          },
+        }}
       />
     </Dialog>
   );
@@ -187,7 +183,7 @@ function ChooseCoreDialog(props: { readonly socket: string; readonly onClose: ()
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       closeOnEscape
       accessibilityLabel="Choose core"
       testID="desk-settings-core-dialog"
@@ -195,24 +191,15 @@ function ChooseCoreDialog(props: { readonly socket: string; readonly onClose: ()
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Choose core"
-        actions={
-          <>
-            <SettingsButton
-              inset
-              label="Cancel"
-              disabled={busy()}
-              onPress={() => props.onClose()}
-            />
-            <SettingsButton
-              variant="primary"
-              label="Choose core"
-              disabled={busy() || !socket().trim()}
-              onPress={() => void choose()}
-            />
-          </>
-        }
+        cancel={{ disabled: busy(), onPress: () => props.onClose() }}
+        action={{
+          label: "Choose core",
+          waiting: !socket().trim(),
+          disabled: busy(),
+          onPress: () => void choose(),
+        }}
       >
         <SettingsField label="Core socket path" error={error()}>
           <SettingsInput
@@ -224,7 +211,7 @@ function ChooseCoreDialog(props: { readonly socket: string; readonly onClose: ()
             onChange={({ value }) => socket.set(value)}
           />
         </SettingsField>
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
   );
 }

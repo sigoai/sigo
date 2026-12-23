@@ -6,40 +6,42 @@ ticket: SIGO-1111
 
 # WorktreePickerOverlay
 
-Centered 525px native NSH modal `Dialog` for opening existing Git worktree checkouts or creating a new branch worktree (`DP-078`, `DU-012`).
+Makes a worktree of the Space in front, or opens one that is there ([DeskWorktrees.dc.html](../../../../../docs/design/DeskWorktrees.dc.html), decision [0178](../../../../../docs/design/decisions/0178-one-dialog-and-plain-words.md), `DP-078`, `DU-012`).
 
 ## Structure
 
-- Centered `Dialog` (`w-[525px]`, `p-[19px]`, `bg-surface-card`, `border-line-hair`, `rounded-(--radius-panel)`, `bg-fill-scrim`).
-- Header with title (`Open worktree` / `New worktree`), source checkout path, mode toggle pill, and circular `Close` button.
-- 40px capsule input (`Filter worktrees` or `Branch name`), optional `role="alert"` error banner, `role="listbox"` checkout list (in `open` mode), `role="status"` hint with computed `.worktrees/<branch>` preview (in `new` mode), and footer with keyboard hints, `Cancel`, and primary confirm button.
+- **New worktree (`NewWorktree`)**: `Dialog` of 480px with `DialogBody`: one field for the branch, then `Cancel` and `Create worktree`.
+- **Open a worktree (`OpenWorktree`)**: a close button instead of `Cancel`, a search field, and one row for each worktree with its branch, its folder and `Open now` when a Space shows it.
 
 ## Variants
 
-- `open`: live-filtered checkout list with `Main checkout` and `Space open` badges.
-- `new`: branch creation backed by `EnterWorktreeChoice::Branch` (`SIGO-1102`).
+- With no worktrees yet, the list has one sentence and `New worktree`.
 
 ## States
 
 - `mode`: new / blank / taken / creating / open / noMatch / none
 
-Also surfaces inline `role="alert"` errors when checkout or branch creation fails.
+A branch that has a worktree already is said under the field, and the button becomes `Open worktree`.
 
 ## Props mapping
 
-| Board prop | Component prop                 | Notes               |
-| ---------- | ------------------------------ | ------------------- |
-| `mode`     | `layout().worktreePicker.mode` | `"open"` or `"new"` |
+| Board  | Code                                      | Notes                                       |
+| ------ | ----------------------------------------- | ------------------------------------------- |
+| `mode` | `layout().worktreePicker`, the text typed | The list comes from the Host with the event |
 
 ## Tokens
 
-- `surface-card`, `fill-scrim`, `fill-regular`, `fill-hover`, `fill-primary`, `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `line`, `line-hair`, `line-focus`, `line-well-focus`, `danger`, `radius-panel`, `radius-capsule`, `radius-row`, `radius-inner`, `text-title-lg`, `text-body-lg`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
+- `surface-float`, `fill-scrim`, `line`, `radius-panel`: the dialog
+- `fill-faint`, `line-well`, `line-focus`: text field
+- `fill-hover`, `fill-selected`, `radius-row`: rows
+- `fill-primary`, `fg-on-primary`, `fg-disabled`: the filled button
+- `fg`, `fg-muted`, `fg-subtle`, `danger`: text
 
 ## Accessibility
 
-- `Dialog` sets `accessibilityLabel` (`Open worktree` / `New worktree`), `closeOnEscape`, and `closeOnBackdropPress`.
-- Checkout list uses `role="listbox"` and `role="option"` with `ArrowUp`/`ArrowDown` and `Enter` keyboard support.
+- The list is a `listbox`. The arrow keys move through it from the search field, and `⏎` opens the row.
+- `⌘⏎` presses the filled button. `Escape` closes the dialog, also from a field.
 
 ## Do not
 
-- Do not render inline in the workbench flow or alter underlying terminal PTY sizes.
+- Do not draw it in the page: panes keep their size while it is open.

@@ -3,7 +3,7 @@
 # iOS · Space (IOSSpaceDetail)
 
 - Source: [IOSSpaceDetail.dc.html](../IOSSpaceDetail.dc.html)
-- Source hash: `sha256:eada911344890d13`
+- Source hash: `sha256:09bc521096cfd8ba`
 - Page title: Phone · Space
 - Group: iOS
 - Preview size: 390 × 844
@@ -50,10 +50,11 @@ State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/exp
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-subtle`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -74,7 +75,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
-            - span role=“img” aria-label=“In progress” “⠹”
+            - component **StateMark**
           - if `{{r.time}}` “{{r.time}}”
           - “{{r.line}}”
     - if `{{changes}}`
@@ -115,8 +116,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Agents and terminals”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “Changes”
 - “View changes, 5 files, 46 lines added, 12 removed”
 - “5 files, not committed yet”
@@ -134,7 +133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “SIGO-13 wrap-up”
 - “Mark the Android items as unverified and move on to done?”

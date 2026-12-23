@@ -14,7 +14,7 @@
 <style>
 body{margin:0}
 /* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
-   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface, without boxes: a hairline between two rows of a group, space between groups, one line beside the pages (rule D9) */
 .set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
 .set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
@@ -27,7 +27,7 @@ body{margin:0}
 .set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
 .set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
 .set-kit svg{flex:none}
-.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px;box-shadow:inset -1px 0 0 var(--line)}
 .set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
 .set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
 .set-kit .set-corner button:first-child{background:var(--danger)}
@@ -39,10 +39,12 @@ body{margin:0}
 .set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
-.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-kit .set-label{margin:0 0 2px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
 .set-label span{margin-left:auto}
-.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
-.set-kit .set-row.two{min-height:46px}
+.set-kit .set-row{width:100%;min-height:40px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:52px}
+.set-kit .set-row + .set-row{box-shadow:inset 0 1px 0 var(--line)}
+.set-kit .set-row.go:hover,.set-kit .set-row.go:hover + .set-row{box-shadow:none}
 .set-text{flex:1;min-width:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
@@ -93,7 +95,9 @@ body{margin:0}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 .search{margin-bottom:6px;color:var(--fg-subtle)}
 .set-kit .keys .set-row{min-height:34px}
-.set-kit .keys .set-row.two{min-height:44px}
+.set-kit .keys .set-row.two{min-height:48px}
+.set-kit .keys li:not(.edit) + li:not(.edit) .set-row{box-shadow:inset 0 1px 0 var(--line)}
+.set-kit .keys li:not(.edit) + li:not(.edit):hover .set-row,.set-kit .keys li:not(.edit):hover + li:not(.edit) .set-row{box-shadow:none}
 .edit .say{color:var(--fg)}
 .key{flex:none;font-size:12px;letter-spacing:.04em;color:var(--fg-subtle)}
 .key.word{letter-spacing:0}
@@ -225,10 +229,9 @@ class Component extends DCLogic {
       fixedRow('Return to terminal output', '⇧Esc')
     ];
     const rows = !isWeb && state === 'terminalKeys' ? terminalRows : [
-      row('Home', isWeb ? 'No key' : '⌘N', '', isWeb ? 'word' : ''),
       row('Next that needs you', '⇧⌘J'),
       row('Command palette', '⌘K'),
-      ...(isWeb ? [] : [row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
+      ...(isWeb ? [] : [row('New Space', '⌘N'), row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
       row('Split right', '⌘D', "Instead of the browser's bookmark"),
       row('Split down', '⇧⌘D', "Instead of the browser's bookmark all tabs"),
       { ...row('Collapse sidebar', none ?? (isWeb ? 'No key' : '⌘B'), '', none || isWeb ? 'word' : ''), plain: !editing, editing },
@@ -237,7 +240,7 @@ class Component extends DCLogic {
       // Web opens the test in TerminalKeyboardAccess: the old key stays until a new one is tested and saved. On Desktop the key is fixed
       isWeb ? row('Leave the terminal', unset ? 'Set a key' : 'Ctrl+Shift+F9', '', unset ? 'fix' : '') : fixedRow('Return to terminal output', '⇧Esc'),
       ...(isWeb ? [] : [row('Bigger terminal text', '⌘+ or ⌘=')])
-    ].filter((r) => state !== 'position' || !['Home', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
+    ].filter((r) => state !== 'position' || !['New Space', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       rows, conflictsOpen: String(conflicts), conflictToggle: conflicts ? 'Hide' : 'Show',

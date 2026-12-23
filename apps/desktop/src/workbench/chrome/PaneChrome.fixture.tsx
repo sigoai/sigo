@@ -1,4 +1,4 @@
-import { mount, signal, Storage, Text, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
@@ -9,8 +9,10 @@ import {
 } from "sigo-native";
 
 import {
+  makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
+  makeFixtureSidebarInbox,
 } from "../../shell/fixture-snapshots.ts";
 import {
   Button,
@@ -19,11 +21,10 @@ import {
   ToastViewport,
 } from "../../ui/index.ts";
 import {
-  DEFAULT_PANE_FIXTURE_BOOT,
   makeFixtureLivePane,
   makeFixturePaneSlice,
   mapBootToFixtureSlice,
-  type PaneFixtureBoot,
+  readPaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
 import { NO_PANE_SPACE } from "./pane-space.ts";
@@ -60,32 +61,7 @@ export const FIXTURE_STATES = [
   { status: "exited", focused: "false", view: "terminal", chatAvailable: "false", agent: "shell" },
 ] as const;
 
-async function readBoot(): Promise<PaneFixtureBoot> {
-  try {
-    const rawState = await Storage.getItem("sigo_fixture_state");
-    const rawTheme = await Storage.getItem("sigo_fixture_theme");
-    const theme = rawTheme === "light" ? "light" : "dark";
-    if (!rawState) return { ...DEFAULT_PANE_FIXTURE_BOOT, theme };
-    const parsed = JSON.parse(rawState) as Record<string, unknown>;
-    const s = typeof parsed["status"] === "string" ? parsed["status"] : "attention";
-    const status = s === "active" || s === "idle" || s === "exited" ? s : "attention";
-    const a = typeof parsed["agent"] === "string" ? parsed["agent"] : "claude";
-    const agent = a === "codex" || a === "agy" || a === "shell" ? a : "claude";
-    return {
-      interactive: false,
-      theme,
-      status,
-      focused: parsed["focused"] !== "false" && parsed["focused"] !== false,
-      chatAvailable: parsed["chatAvailable"] === "true" || parsed["chatAvailable"] === true,
-      agent,
-    };
-  } catch {
-    return DEFAULT_PANE_FIXTURE_BOOT;
-  }
-}
-
-const boot = await readBoot();
-const filesOpen = signal(false);
+const boot = await readPaneFixtureBoot();
 const around: PaneSurroundings = {
   space: () => ({
     ...NO_PANE_SPACE,
@@ -93,13 +69,10 @@ const around: PaneSurroundings = {
     branch: "main",
     worktrees: [{ spaceId: "space-1", label: "main", current: true }],
   }),
-  leadInset: () => 0,
   split: () => boot.interactive,
   tucked: () => [],
   files: {
-    open: filesOpen,
-    toggle: () => filesOpen.set(!filesOpen()),
-    showChanges: () => filesOpen.set(true),
+    showChanges: () => undefined,
     changes: () => ({ added: 12, removed: 3 }),
   },
 };
@@ -134,6 +107,7 @@ const shellSnap = signal<ShellSnapshot>({
 });
 const offlineP1 = signal(false);
 const transferP1 = signal<PaneTransferNotice | null>(null);
+const inboxP1 = signal(makeFixtureSidebarInbox());
 const menuIdLabel = signal("menu:none");
 const menuCopyLabel = signal("copy:none");
 const menuEndFlag = signal("end:no");
@@ -247,6 +221,19 @@ mount(() => (
                   onCancel: () => transferP1.set(null),
                 })
               }
+            />
+            <Button
+              testID="btn-p1-approval"
+              size="sm"
+              label="Ask Approval"
+              onPress={() => {
+                const { environmentId, coreId, terminalId } = sliceP1();
+                inboxP1.set(
+                  makeFixtureSidebarInbox({
+                    approvals: [makeFixtureApproval({ environmentId, coreId, terminalId })],
+                  }),
+                );
+              }}
             />
             <Button
               testID="btn-p1-search"
@@ -377,6 +364,7 @@ mount(() => (
               around={around}
               offline={offlineP1}
               transfer={transferP1}
+              inbox={inboxP1}
               skipNativeMenuPopup={true}
             />
             <PaneChrome

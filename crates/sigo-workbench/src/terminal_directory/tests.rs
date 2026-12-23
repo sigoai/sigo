@@ -1,4 +1,5 @@
 use super::layout_swap::replace_terminal_in_document;
+use super::machines::connect_failure;
 use super::*;
 use serde_json::json;
 
@@ -132,4 +133,38 @@ fn resolve_program_matches_agent_and_shell_wrapper_rules() {
     let shell = resolve_program(None, &["-zsh".to_owned()]);
     assert_eq!(shell.key, "shell");
     assert_eq!(shell.name, "zsh");
+}
+
+#[test]
+fn a_failed_reconnect_says_what_to_do() {
+    let machine = |state: &str, why: &str| -> MachineView {
+        serde_json::from_value(json!({
+            "id": "box-id", "name": "box", "target": "box", "host": "box", "version": "1.0.0",
+            "state": state, "why": why,
+        }))
+        .unwrap()
+    };
+    let said = |state: &str, why: &str| connect_failure(&machine(state, why), "box-id");
+
+    assert_eq!(said("connected", ""), None);
+    assert_eq!(
+        said("needs_login", "").as_deref(),
+        Some("It needs a login. Run `hc machine login box` in a terminal.")
+    );
+    assert_eq!(
+        said(
+            "unreachable",
+            "cannot reach box: ssh: connect to host box port 22: Operation timed out"
+        )
+        .as_deref(),
+        Some("It did not answer in time. Check that it is on and in reach.")
+    );
+    assert_eq!(
+        said("unreachable", "").as_deref(),
+        Some("Check that it is on and in reach.")
+    );
+    assert!(
+        connect_failure(&machine("connected", ""), "old-id")
+            .is_some_and(|message| message.contains("Another machine"))
+    );
 }

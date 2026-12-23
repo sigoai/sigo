@@ -5,23 +5,26 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BoxFuture, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    EnvironmentCatalog, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
-    EnvironmentConnectionPort, EnvironmentConnector, HelloInfo, InboxMarkActionKind,
-    InboxMarkTarget, LayoutEditOutcome, LayoutSnapshot, OperationApprovalDecisionKind,
-    OperationApprovalInfo, OperationApprovalStateKind, RecordsStreamPort, TerminalStreamPriority,
-    TransportTarget,
+    BoxFuture, CatalogTargetInfo, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
+    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
+    InboxMarkActionKind, InboxMarkTarget, LayoutEditOutcome, LayoutSnapshot,
+    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+    RecordsStreamPort, TerminalStreamPriority, TransportTarget, WorktreeRemovalInfo,
+    WorktreeRemovalStep,
 };
 use sigo_types::time::SystemClock;
 
 type Recorded<T> = Arc<Mutex<Vec<T>>>;
 
-/// Host daemon that records the decisions and the Inbox marks it receives.
+/// Host daemon with one core and no Spaces. It records the changes it is asked for.
 #[derive(Clone)]
 pub(crate) struct FakeHost {
     environment_id: &'static str,
     decisions: Recorded<(String, OperationApprovalDecisionKind)>,
     marks: Recorded<(InboxMarkActionKind, InboxMarkTarget)>,
+    /// Terminals to end and worktrees to check or remove, as `call core/id`.
+    row_calls: Recorded<String>,
 }
 
 /// A client connected to its own [`FakeHost`].
@@ -36,6 +39,7 @@ impl FakeHost {
             environment_id,
             decisions: Recorded::default(),
             marks: Recorded::default(),
+            row_calls: Recorded::default(),
         };
         let client = EnvironmentClient::connect_with_ports(
             TransportTarget::Local {
@@ -56,6 +60,10 @@ impl FakeHost {
 
     pub(crate) fn marks(&self) -> Vec<(InboxMarkActionKind, InboxMarkTarget)> {
         self.marks.lock().unwrap().clone()
+    }
+
+    pub(crate) fn row_calls(&self) -> Vec<String> {
+        self.row_calls.lock().unwrap().clone()
     }
 }
 
@@ -158,7 +166,61 @@ impl EnvironmentConnectionPort for FakeHost {
         &self,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async { unsupported() })
+        let catalog = EnvironmentCatalog {
+            environment_id: self.environment_id.to_owned(),
+            name: self.environment_id.to_owned(),
+            targets: vec![CatalogTargetInfo {
+                id: String::from("core-1"),
+                name: String::new(),
+                socket_path: String::from("/nonexistent/core.sock"),
+                status: String::from("ready"),
+                spaces: Vec::new(),
+                terminals: Vec::new(),
+            }],
+        };
+        Box::pin(async move { Ok(catalog) })
+    }
+
+    fn end_terminal<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        assert_eq!(environment_id, self.environment_id);
+        let call = format!("end {core_id}/{terminal_id}");
+        self.row_calls.lock().unwrap().push(call);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn remove_worktree<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        step: &'a WorktreeRemovalStep,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
+        let path = format!("/{}/{space_id}", self.environment_id);
+        let removed = match step {
+            WorktreeRemovalStep::Check => false,
+            WorktreeRemovalStep::Remove { expected_path, .. } => {
+                assert_eq!(*expected_path, path);
+                true
+            }
+        };
+        let call = if removed { "remove" } else { "check" };
+        let call = format!("{call} {core_id}/{space_id}");
+        self.row_calls.lock().unwrap().push(call);
+        Box::pin(async move {
+            Ok(WorktreeRemovalInfo {
+                removed,
+                path,
+                branch: String::from("fix/pay"),
+                changed_files: 0,
+                refusal: None,
+            })
+        })
     }
 
     fn read_layout<'a>(
@@ -167,6 +229,17 @@ impl EnvironmentConnectionPort for FakeHost {
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         Box::pin(async { unsupported() })
+    }
+
+    /// An empty message is an empty layout.
+    fn unary_rpc_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        _request: Vec<u8>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        let read = method.ends_with("/ReadLayout");
+        Box::pin(async move { if read { Ok(Vec::new()) } else { unsupported() } })
     }
 
     fn create_terminal<'a>(

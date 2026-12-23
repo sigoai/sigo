@@ -14,7 +14,7 @@
 <style>
 body{margin:0}
 /* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
-   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface, without boxes: a hairline between two rows of a group, space between groups, one line beside the pages (rule D9) */
 .set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
 .set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
@@ -27,7 +27,7 @@ body{margin:0}
 .set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
 .set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
 .set-kit svg{flex:none}
-.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px;box-shadow:inset -1px 0 0 var(--line)}
 .set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
 .set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
 .set-kit .set-corner button:first-child{background:var(--danger)}
@@ -39,10 +39,12 @@ body{margin:0}
 .set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
-.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-kit .set-label{margin:0 0 2px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
 .set-label span{margin-left:auto}
-.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
-.set-kit .set-row.two{min-height:46px}
+.set-kit .set-row{width:100%;min-height:40px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:52px}
+.set-kit .set-row + .set-row{box-shadow:inset 0 1px 0 var(--line)}
+.set-kit .set-row.go:hover,.set-kit .set-row.go:hover + .set-row{box-shadow:none}
 .set-text{flex:1;min-width:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
@@ -111,6 +113,8 @@ body{margin:0}
 .set-kit .ws-icon.on{background:var(--fill-selected);color:var(--fg)}
 .set-row.on{margin:0 -10px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-hover)}
 .set-kit .set-row.on{width:auto}
+/* The row under the pointer or with its menu open has a fill of its own, so no line touches it */
+.set-kit .set-row.on,.set-kit .set-row.on + .set-row{box-shadow:none}
 .set-kit .set-menu button.on{background:var(--fill-strong)}
 .set-kit .set-menu button.on .set-sub,.set-kit .set-menu button.on .set-value{color:var(--fg-muted)}
 .set-kit .set-menu button[aria-disabled=true]{color:var(--fg-disabled)}

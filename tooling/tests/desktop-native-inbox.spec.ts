@@ -58,7 +58,7 @@ for line in commands():
     elif command == 'q': sys.exit(0)
 `;
 
-/** What the sidebar and Home draw (`SigoProjection.sidebarInbox()`). */
+/** What the sidebar draws (`SigoProjection.sidebarInbox()`). */
 const sidebarSchema = z.object({
   needsYouCount: z.number(),
   entries: z.array(

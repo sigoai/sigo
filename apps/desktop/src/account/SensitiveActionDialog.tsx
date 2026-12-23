@@ -1,8 +1,8 @@
-import { type Accessor, effect, Text, View } from "nsh";
+import { type Accessor, effect } from "nsh";
 import { focusedWindow, Window } from "nsh/desktop";
 import { type AccountSnapshot, SigoAccount, SigoShell } from "sigo-native";
 
-import { Button, confirmAlert, Dialog } from "../ui/index.ts";
+import { confirmAlert, Dialog, DialogBody } from "../ui/index.ts";
 
 export interface SensitiveActionDialogProps {
   readonly account: Accessor<AccountSnapshot>;
@@ -71,31 +71,26 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
             accessibilityLabel={title}
             accessibilityDescription={snap.confirmMessage}
             testID="desktop-sensitive-action-dialog"
-            class="flex flex-col gap-3"
             onOpenChange={({ open }) => {
               if (!open) resolve(false);
             }}
           >
-            <Text testID="desktop-sensitive-action-title" class="font-semibold text-fg">
-              {title}
-            </Text>
-            <Text testID="desktop-sensitive-action-message" class="text-fg-muted">
-              {snap.confirmMessage}
-            </Text>
-            <View class="flex flex-row justify-end gap-2">
-              <Button
-                testID="desktop-sensitive-action-cancel"
-                variant="secondary"
-                label={snap.confirmCancelLabel || "Cancel"}
-                onPress={() => resolve(false)}
-              />
-              <Button
-                testID="desktop-sensitive-action-confirm"
-                variant={snap.confirmDestructive ? "danger" : "primary"}
-                label={snap.confirmLabel || "Confirm"}
-                onPress={() => resolve(true)}
-              />
-            </View>
+            <DialogBody
+              title={title}
+              titleTestID="desktop-sensitive-action-title"
+              description={snap.confirmMessage}
+              cancel={{
+                testID: "desktop-sensitive-action-cancel",
+                label: snap.confirmCancelLabel || "Cancel",
+                onPress: () => resolve(false),
+              }}
+              action={{
+                testID: "desktop-sensitive-action-confirm",
+                label: snap.confirmLabel || "Confirm",
+                ...(snap.confirmDestructive && { tone: "danger" }),
+                onPress: () => resolve(true),
+              }}
+            />
           </Dialog>
         );
       }}

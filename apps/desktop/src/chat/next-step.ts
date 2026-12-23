@@ -1,4 +1,3 @@
-import { hasShortAnswers } from "../home/home-stack.ts";
 import type { ChatRowVm, PermissionOptionVm, PermissionPromptVm } from "./types.ts";
 
 /** What the row above the message field offers (decision 0169). */
@@ -15,6 +14,17 @@ export interface NextStepInput {
   readonly changedFiles: number;
   /** A question was answered here, and no message went out after it. */
   readonly answered: boolean;
+}
+
+/** Short enough for a row of buttons (decision 0169). */
+const SHORT_ANSWERS = 3;
+const SHORT_ANSWER_LENGTH = 28;
+
+/** Whether the options read well as buttons: at most three, and none longer than 28 characters. */
+function hasShortAnswers(labels: readonly string[]): boolean {
+  return (
+    labels.length <= SHORT_ANSWERS && labels.every((label) => label.length <= SHORT_ANSWER_LENGTH)
+  );
 }
 
 /** An option without the number that the terminal puts in front of it: the key says that. */

@@ -74,7 +74,7 @@ test("after a restart an offline computer shows its last files and their age, th
     let client = await launch();
 
     await test.step("load the tree and quit", async () => {
-      await clickView(client, "pane-files-p-sp-a-0");
+      await clickView(client, "tab-files");
       await clickView(client, "files-tree-row-src");
       await expect.poll(() => read("files-tree-list"), { timeout: 25_000 }).toContain("kept.rs");
       await expect

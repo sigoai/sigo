@@ -44,7 +44,12 @@ mount(() => (
         onPress={() => rail.set({ ...rail(), isLocal: false })}
       />
     </View>
-    <DeskRightRailHost mode={() => "inline"} onClose={() => {}} {...(slot && { slot })} />
+    <DeskRightRailHost
+      mode={() => "inline"}
+      pageLeft={() => 0}
+      onClose={() => {}}
+      {...(slot && { slot })}
+    />
     <DeskOverlayRoot
       snapshot={shell}
       layout={layout}

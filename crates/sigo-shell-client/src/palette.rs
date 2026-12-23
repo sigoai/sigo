@@ -465,7 +465,7 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
     let state_meta = match state {
         Some("Needs you") => Some("Waiting for reply"),
         Some("Error") => Some("Error"),
-        Some("In progress") => Some("In progress"),
+        Some("In progress") => Some("Working"),
         Some("Done") => Some("Done"),
         _ => None,
     };

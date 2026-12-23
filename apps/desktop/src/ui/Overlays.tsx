@@ -1,4 +1,4 @@
-import { computed, Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
+import { computed, Overlay as NshOverlay, type JSX, Text, type ViewRef } from "nsh";
 import {
   Command as NshCommand,
   Dialog as NshDialog,
@@ -80,8 +80,8 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-/** `reading` only shows something: it has a close button and no Cancel (rules D1 and D4). */
-export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette" | "reading";
+/** `question` 400px, `form` 480px (rule D1). `reading` only shows something: it has a close button. */
+export type DialogSize = "question" | "form" | "reading" | "palette";
 
 export interface DialogProps {
   open?: boolean;
@@ -104,28 +104,23 @@ export interface DialogProps {
 }
 
 const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
-  sm: "w-[420px] max-w-[92%] p-4 rounded-(--radius-panel)",
-  confirm: "w-[380px] max-w-[92%] p-5 rounded-(--radius-panel)",
-  wide: "w-[460px] max-w-[92%] p-5 rounded-(--radius-panel)",
-  md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
-  reading: "w-[640px] max-w-[92%] p-6 rounded-(--radius-panel)",
-  palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
+  question: "w-[400px] p-6",
+  form: "w-[480px] p-6",
+  reading: "w-[640px] p-6",
+  palette: "w-[680px] overflow-hidden",
 };
 
 /**
- * Centered modal dialog wrapping `nsh/base` `Dialog`.
+ * Centered modal dialog wrapping `nsh/base` `Dialog`: one surface, with `DialogBody` inside.
  */
 export function Dialog(props: DialogProps) {
   // Closed dialogs are mounted with the shell. Building their content only once one opens keeps
   // its text fields and layout out of the startup path; it then stays for the close animation.
   const opened = computed<boolean>((previous) => previous === true || props.open !== false);
   const popupClasses = () => {
-    const size = DIALOG_SIZES[props.size ?? "md"];
-    const surface =
-      props.size === "confirm" || props.size === "wide" || props.size === "reading"
-        ? "bg-surface-popover shadow-xl"
-        : "bg-surface-modal";
-    const base = `m-auto ${surface} border border-line corner-squircle ${size}`;
+    const size = DIALOG_SIZES[props.size ?? "question"];
+    const surface = props.size === "palette" ? "bg-surface-modal" : "bg-surface-popover shadow-xl";
+    const base = `m-auto max-w-[92%] ${surface} border-[0.5px] border-line rounded-(--radius-panel) corner-squircle ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -249,7 +244,8 @@ export function Tooltip(props: TooltipProps) {
       {...(props.disabled !== undefined && { disabled: props.disabled })}
       {...(props.testID !== undefined && { testID: props.testID })}
     >
-      {props.children}
+      {/* A string handed on as `children` draws nothing outside a `Text`: the bubble was an empty dot. */}
+      <Text class="select-none">{props.children}</Text>
     </NshTooltip>
   );
 }

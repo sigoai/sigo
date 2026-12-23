@@ -41,7 +41,9 @@ export const ROW_ACTIONS_PROJECTION: PaletteQueryResultVm = {
           targetId: "env-mini",
           environmentId: "env-mini",
         }),
-        row("command:home", "command", icon("command"), plain("Home"), "", { targetId: "home" }),
+        row("command:new-space", "command", icon("command"), plain("New Space"), "", {
+          targetId: "new-space",
+        }),
         row("project:pr-1", "project", icon("target"), plain("Signal routing"), "Payments", {
           targetId: "pr-1",
           targetRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",

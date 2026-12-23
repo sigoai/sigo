@@ -69,3 +69,27 @@ test("Resize mode shows the shares on the divider and takes no pane apart", asyn
   await app.press("id:btn-divider-release");
   expect(app.shows("id:pane-resize-handle-row")).toBe(false);
 });
+
+test("a narrow stage shows the focused pane alone, at the full size for every pane", async () => {
+  const app = await open("./SplitTree.fixture.tsx");
+  await app.press("id:btn-split");
+  const beside = app.layout("id:pane-stage-slot-p1");
+  await app.press("id:btn-one-pane");
+  const alone = app.layout("id:pane-stage-slot-p1");
+  expect(alone?.width ?? 0).toBeGreaterThan(beside?.width ?? 0);
+  expect(app.shows("id:split-divider-row-1-0")).toBe(false);
+  // The one behind has the same size, so moving between them resizes no terminal.
+  await app.press("id:btn-focus-p2");
+  expect(app.layout("id:pane-stage-slot-p2")?.width).toBe(alone?.width);
+
+  await app.press("id:btn-one-pane");
+  expect(app.layout("id:pane-stage-slot-p1")?.width).toBe(beside?.width);
+  expect(app.shows("id:split-divider-row-1-0")).toBe(true);
+});
+
+test("a Space without tabs leaves the stage empty", async () => {
+  const app = await open("./SplitTree.fixture.tsx");
+  await app.press("id:btn-close-all");
+  expect(app.shows("id:pane-stage-slot-p1")).toBe(false);
+  expect(app.shows("No open terminals")).toBe(false);
+});

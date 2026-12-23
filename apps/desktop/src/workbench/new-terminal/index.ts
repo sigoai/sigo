@@ -4,12 +4,6 @@ export {
 } from "./DeskNewTerminalDialog.tsx";
 export {
   buildCreateTerminalIntent,
-  buildProgramOptions,
-  buildWhereOptions,
-  defaultCommandForProgram,
-  type NewTerminalPlacement,
-  type NewTerminalProgramKey,
-  type NewTerminalProgramOption,
-  type NewTerminalSubmitInput,
-  type NewTerminalWhereOption,
+  missingAgents,
+  missingAgentsHint,
 } from "./new-terminal-model.ts";

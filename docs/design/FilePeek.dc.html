@@ -25,7 +25,7 @@ body{margin:0}
 
   <sc-if value="{{hasTarget}}" hint-placeholder-val="{{ false }}">
     <!-- Target: while the Add button is hovered or focused, the target pane shows the accent dashed frame of decision 0045, without text because the button already names it -->
-    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 279px; top: 11px; bottom: 11px; width: 777px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 279px; top: 55px; bottom: 11px; width: 777px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
   </sc-if>
 
   <sc-if value="{{hasPeek}}" hint-placeholder-val="{{ true }}">
@@ -134,7 +134,7 @@ body{margin:0}
 
   <sc-if value="{{hasFilePane}}" hint-placeholder-val="{{ false }}">
   <!-- File pane: a pinned peek. It takes a grid cell beside terminals, a card like them (decision 0168). This overlay mirrors the DeskShell grid geometry. -->
-  <div style="position: absolute; left: 264px; right: 280px; top: 8px; bottom: 8px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; pointer-events: none">
+  <div style="position: absolute; left: 264px; right: 280px; top: 52px; bottom: 8px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; pointer-events: none">
     <section aria-label="{{file.name}} file pane" style="grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-card); box-shadow: 0 0 0 .5px var(--line); background: var(--surface-pane); overflow: hidden; pointer-events: auto">
       <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
@@ -330,7 +330,7 @@ class Component extends DCLogic {
       markdown: { name: 'README.md', dir: 'sigo' },
       loading: { name: 'pane-frame.tsx', dir: 'apps/web/src/ui' },
       gone: { name: 'pane-legacy.tsx', dir: 'apps/web/src/ui' },
-      image: { name: 'default.dark.png', dir: 'docs/design/export/DeskHome · 2880 × 1800 · 412 KB' },
+      image: { name: 'default.dark.png', dir: 'docs/design/export/DeskShell · 2880 × 1800 · 412 KB' },
       binary: { name: 'orders.sqlite', dir: 'tooling/fixtures' },
       failed: { name: 'pane-frame.tsx', dir: 'apps/web/src/ui' },
       oversized: { name: 'dev-web.log', dir: 'logs · 6.1 MB' },
@@ -384,10 +384,10 @@ class Component extends DCLogic {
         { id: 'zsh', title: 'zsh', meta: 'zsh \u00b7 sigo', status: 'idle', lines: zshLines }
       ] : null,
       grid: isPane ? { cols: 'minmax(0, 1.2fr) minmax(0, 1fr)' } : null,
-      // The agent that writes the file is in progress, so its row says so too
+      // The agent that writes the file is working, so its row says so too
       paneProps: state === 'file' ? { claude: { status: 'active' } } : null,
       hasPeek: !isPane, hasFilePane: isPane,
-      peekStyle: 'position: absolute; z-index: 3; top: 7px; bottom: 7px; right: ' + (peekRight - 1) + 'px; ' + (wide ? 'width: 821px;' : 'left: 263px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: var(--elevation-overlay); overflow: hidden;',
+      peekStyle: 'position: absolute; z-index: 3; top: 51px; bottom: 7px; right: ' + (peekRight - 1) + 'px; ' + (wide ? 'width: 821px;' : 'left: 263px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: var(--elevation-overlay); overflow: hidden;',
       hasTarget: wide && state === 'selection',
       file: { ...file, nameStyle: 'margin: 0; flex: none; font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (gone ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (gone ? ' text-decoration: line-through;' : '') },
       hasSeg: !['loading', 'gone', 'image', 'binary', 'failed', 'oversized', 'error'].includes(state),

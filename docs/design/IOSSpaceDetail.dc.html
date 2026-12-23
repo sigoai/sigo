@@ -30,7 +30,7 @@ body{margin:0}
               <span style="display: flex; align-items: center; gap: 8px">
                 <span style="{{r.nameStyle}}">{{r.name}}</span>
                 <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
-                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if>
+                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
                 <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.time}}</time></sc-if>
               </span>
               <span style="{{r.lineStyle}}">{{r.line}}</span>
@@ -95,7 +95,7 @@ class Component extends DCLogic {
     const row = (r, i, all) => {
       const off = !!r.off;
       return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'In progress' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
         style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
         nameStyle: 'flex: 1; ' + one + ' font-size: ' + body + 'px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),

@@ -6,6 +6,7 @@ import type {
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  TabBarSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -23,6 +24,7 @@ import {
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
 } from "./fixture-snapshots.ts";
+import { makeFixtureTabBar } from "./fixture-tabs.ts";
 
 /**
  * Interactive & screenshot fixture for `DeskShell` (`docs/design/DeskShell.dc.html`, SIGO-1104).
@@ -43,6 +45,7 @@ interface FixtureBootState {
   readonly sidebarCollapsed: boolean;
   readonly theme: "dark" | "light";
   readonly interactive: boolean;
+  readonly width: number;
 }
 
 async function readBootState(): Promise<FixtureBootState> {
@@ -51,7 +54,7 @@ async function readBootState(): Promise<FixtureBootState> {
     const rawTheme = await Storage.getItem("sigo_fixture_theme");
     const theme = rawTheme === "light" ? "light" : "dark";
     if (!rawState) {
-      return { fullScreen: false, sidebarCollapsed: false, theme, interactive: true };
+      return { fullScreen: false, sidebarCollapsed: false, theme, interactive: true, width: 1440 };
     }
     const parsed = JSON.parse(rawState) as Record<string, unknown>;
     return {
@@ -60,10 +63,17 @@ async function readBootState(): Promise<FixtureBootState> {
         parsed["sidebarCollapsed"] === "true" || parsed["sidebarCollapsed"] === true,
       theme,
       interactive: false,
+      width: Number(parsed["width"] ?? 1440),
     };
   } catch {
     // Fall back to default interactive fixture state when storage is absent or malformed.
-    return { fullScreen: false, sidebarCollapsed: false, theme: "dark", interactive: true };
+    return {
+      fullScreen: false,
+      sidebarCollapsed: false,
+      theme: "dark",
+      interactive: true,
+      width: 1440,
+    };
   }
 }
 
@@ -72,6 +82,7 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
+const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, boot.fullScreen, true),
@@ -82,7 +93,7 @@ const { sidebarChrome, chromeActions } = makeFixtureSidebarChrome({
 const computerSnap = signal<ComputerSnapshot>(makeFixtureComputerSnapshot("connected"));
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 
-const windowWidth = signal(1440);
+const windowWidth = signal(boot.width);
 const fullScreen = signal(boot.fullScreen);
 
 function createMountCounter() {
@@ -117,7 +128,7 @@ mount(() => (
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
     titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
-    defaultSize={{ width: 1440, height: 900 }}
+    defaultSize={{ width: boot.width, height: 900 }}
   >
     {() => (
       <View class="flex-1 flex-col bg-surface-ground">
@@ -165,7 +176,7 @@ mount(() => (
             <Button
               testID="btn-stage-empty"
               size="sm"
-              label="Stage Empty"
+              label="Stage No Space"
               onPress={() => {
                 shellSnap.set(makeFixtureShellSnapshot(false));
                 layoutSnap.set(makeFixtureLayoutSnapshot(boot.theme, fullScreen(), false));
@@ -192,11 +203,21 @@ mount(() => (
               }}
             />
             <Button
-              testID="btn-stage-home"
+              testID="btn-stage-empty-space"
               size="sm"
-              label="Stage Home"
+              label="Stage Empty Space"
               onPress={() => {
-                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "home" } });
+                shellSnap.set(makeFixtureShellSnapshot(false));
+                layoutSnap.set({
+                  ...makeFixtureLayoutSnapshot(boot.theme, fullScreen(), true),
+                  activeTabId: "",
+                  focusedPaneId: "",
+                  tabs: [],
+                  panes: [],
+                  stagePanes: [],
+                });
+                computerSnap.set({ ...computerSnap(), corePhase: "connected" });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
             />
             <Button
@@ -251,6 +272,7 @@ mount(() => (
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
           layout={layoutSnap}
+          tabBar={tabBar}
           computerSnapshot={computerSnap}
           webSurface={webSurfaceSnap}
           windowWidth={windowWidth}

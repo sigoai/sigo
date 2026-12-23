@@ -32,18 +32,18 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 
 ### After the answer
 
-| #   | Rule                                                                                                                                                                                   | Check | Why                                                                                                                                        |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| A11 | The card leaves at once and the next one, or the way back to Home, takes its place. Nobody has to look for it.                                                                         |       | [0169](../decisions/0169-one-main-line-and-home.md)                                                                                        |
-| A12 | An answer given on Home, on the desk or on the phone, can be taken back for five seconds: a notice with `Undo`, and `⌘Z`. An answer given in the chat or the terminal is sent at once. |       | [0173](../decisions/0173-answers-that-cannot-go-wrong.md), [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md) |
-| A13 | The first answer wins on every device. On the others the card stays for a moment, neutral, and says `Answered on iPhone` and what was chosen. A later tap does nothing.                |       | [0092](../decisions/0092-request-card-answered-elsewhere.md)                                                                               |
-| A14 | An answer that could not be sent brings the card back with `Not sent` and the reason. Sigo never sends it again by itself.                                                             |       | [0169](../decisions/0169-one-main-line-and-home.md)                                                                                        |
+| #   | Rule                                                                                                                                                                                                                         | Check | Why                                                                                                                                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A11 | The card leaves at once. On the phone the next one takes its place. On the desktop the tab stays, and what waits next is the first row under `Needs you`; a notice may offer it. Nobody has to look for it.                  |       | [0169](../decisions/0169-one-main-line-and-home.md), [0179](../decisions/0179-tabs-on-top-places-and-agents.md)                                                                                        |
+| A12 | An answer given on the phone's Home, and one given to a person on Workspaces or Explainers, can be taken back for five seconds: a notice with `Undo`, and `⌘Z`. An answer given in the chat or the terminal is sent at once. |       | [0173](../decisions/0173-answers-that-cannot-go-wrong.md), [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0179](../decisions/0179-tabs-on-top-places-and-agents.md) |
+| A13 | The first answer wins on every device. On the others the card stays for a moment, neutral, and says `Answered on iPhone` and what was chosen. A later tap does nothing.                                                      |       | [0092](../decisions/0092-request-card-answered-elsewhere.md)                                                                                                                                           |
+| A14 | An answer that could not be sent brings the card back with `Not sent` and the reason. Sigo never sends it again by itself.                                                                                                   |       | [0169](../decisions/0169-one-main-line-and-home.md)                                                                                                                                                    |
 
 ### Where the focus is
 
-| #   | Rule                                                                                                                                        | Check | Why                                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------- |
-| A16 | Home opens with the focus on the first card when something waits, otherwise in the message field. `⌘N` always puts it in the message field. |       | [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md) |
+| #   | Rule                                                                                                                                                                                                | Check | Why                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| A16 | What opens because it needs you has the focus on its card, never on a button in it: a tab, a Bot, Workspaces or Explainers. Opened for any other reason, a chat has the focus in its message field. |       | [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0179](../decisions/0179-tabs-on-top-places-and-agents.md) |
 
 ### Color
 
@@ -53,18 +53,19 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 
 ## Where each thing can be answered
 
-| Place                               | Question                                                | Options not readable | Guardrail                  | Delivery                |
-| ----------------------------------- | ------------------------------------------------------- | -------------------- | -------------------------- | ----------------------- |
-| Desktop: Home                       | On the card                                             | `Open`               | On the card (A8)           | `Review`                |
-| Desktop: Chat                       | Above the message field                                 | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
-| Desktop and Web: Bot chat           | On the card                                             | Typed reply          | On the card (A8)           | On the card             |
-| Phone: Home, the card               | On the card                                             | `Open terminal`      | `Review`                   | `Review`                |
-| Phone: Home, a row                  | Opens it                                                | Opens it             | `Review`                   | `Review`                |
-| Phone: Chat                         | On the card, with `Open terminal` below it              | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
-| Phone: terminal                     | Chips above the message box                             | Keys                 | Not here; it is a Bot's    | Not here; it is a Bot's |
-| Phone: long press on an agent's row | Options with their words, below the end of the terminal | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
-| Phone: lock screen                  | Options with their words, then Face ID                  | Opens it             | Opens it (A10)             | Opens it (A10)          |
-| Phone: Bot chat                     | On the card                                             | Typed reply          | On the card, by a tap (A8) | On the card             |
+| Place                                   | Question                                                | Options not readable | Guardrail                  | Delivery                |
+| --------------------------------------- | ------------------------------------------------------- | -------------------- | -------------------------- | ----------------------- |
+| Desktop: the sidebar, a tab             | Opens it                                                | Opens it             | Opens the Bot chat         | Opens the Bot chat      |
+| Desktop and Web: Workspaces, Explainers | On the card, what a person asks                         | -                    | -                          | -                       |
+| Desktop: Chat                           | Above the message field                                 | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
+| Desktop and Web: Bot chat               | On the card                                             | Typed reply          | On the card (A8)           | On the card             |
+| Phone: Home, the card                   | On the card                                             | `Open terminal`      | `Review`                   | `Review`                |
+| Phone: Home, a row                      | Opens it                                                | Opens it             | `Review`                   | `Review`                |
+| Phone: Chat                             | On the card, with `Open terminal` below it              | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
+| Phone: terminal                         | Chips above the message box                             | Keys                 | Not here; it is a Bot's    | Not here; it is a Bot's |
+| Phone: long press on an agent's row     | Options with their words, below the end of the terminal | `Open terminal`      | Not here; it is a Bot's    | Not here; it is a Bot's |
+| Phone: lock screen                      | Options with their words, then Face ID                  | Opens it             | Opens it (A10)             | Opens it (A10)          |
+| Phone: Bot chat                         | On the card                                             | Typed reply          | On the card, by a tap (A8) | On the card             |
 
 `Review` opens the Bot chat with that card in view and the focus on it. On the phone `Other reply…` is not an option of its own: the message field below the card says `Or answer in your own words`.
 
@@ -82,7 +83,7 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 
 ## Boards that show it
 
-`DeskHome` · `RequestCard` · `BotDecisionCard` · `ChatThread` · `DeskBotChat` · `DeskTries` · `PhoneHome` · `IOSInbox` · `IOSChat` · `IOSBotChat` · `IOSTerminal` · `IOSQuickReply` · `IOSLockScreen` · `AndroidInbox`
+`DeskShell` · `DeskWorkspaceWaiting` · `RequestCard` · `BotDecisionCard` · `ChatThread` · `DeskBotChat` · `DeskTries` · `PhoneHome` · `IOSInbox` · `IOSChat` · `IOSBotChat` · `IOSTerminal` · `IOSQuickReply` · `IOSLockScreen` · `AndroidInbox`
 
 When a rule here changes, go through these boards in the same change.
 

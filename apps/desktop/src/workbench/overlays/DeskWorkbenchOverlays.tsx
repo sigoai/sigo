@@ -10,7 +10,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import type { DeskShellOverlaySlots } from "../../shell/index.ts";
+import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
 import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
@@ -51,6 +51,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   const workbenchForeground = computed(
     () => (props.webSurface?.().presentation.kind ?? "workbench") === "workbench",
   );
+  const pageLeft = () => (props.sidebarCollapsed() ? CARD_GAP : SIDEBAR_OPEN_WIDTH);
   let shown = noticeId();
   effect(() => {
     const id = noticeId();
@@ -119,7 +120,10 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       {props.slots?.worktreePicker ? (
         props.slots.worktreePicker()
       ) : props.layout ? (
-        <WorktreePickerOverlay layout={props.layout} />
+        <WorktreePickerOverlay
+          layout={props.layout}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+        />
       ) : null}
 
       {props.slots?.peek ? (
@@ -174,7 +178,6 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         <DeskNewTerminalDialog
           open={props.newTerminalOpen}
           onOpenChange={props.onNewTerminalOpenChange}
-          {...(props.layout ? { layout: props.layout } : {})}
           {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
         />
       )}
@@ -182,7 +185,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       {() =>
         props.layout && workbenchForeground() ? (
           <View
-            class="absolute inset-x-0 top-12 items-center"
+            class="absolute inset-x-0 top-24 items-center"
             style={{ pointerEvents: "box-none" }}
           >
             <PendingInputRecovery layout={props.layout} />
@@ -193,8 +196,15 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         props.slots.toasts()
       ) : (
         <>
-          {props.layout ? <UndoCloseToast layout={props.layout} /> : null}
-          <ToastViewport />
+          {props.layout ? (
+            <View
+              class="absolute top-0 right-2 bottom-2"
+              style={{ left: pageLeft(), pointerEvents: "box-none" }}
+            >
+              <UndoCloseToast layout={props.layout} />
+            </View>
+          ) : null}
+          <ToastViewport pageLeft={pageLeft} />
         </>
       )}
     </View>

@@ -46,7 +46,7 @@ export const SAMPLE_MARKDOWN_CONTENT = [
   "- Computer offline",
   "",
   "## Agent states",
-  "Needs you, In progress, Done, Idle and Error. A device that watches without typing is Observing.",
+  "Needs you, Working, Done, Idle and Error. A device that watches without typing is Observing.",
 ].join("\n");
 
 export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {

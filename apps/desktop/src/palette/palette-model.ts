@@ -17,6 +17,7 @@ import {
   type ScopeStack,
 } from "@sigo/commands";
 import {
+  DESKTOP_COMMAND_IDS,
   shortcutTriggerLabel,
   type DesktopCommandId,
   type EffectiveShortcutBindings,
@@ -28,7 +29,6 @@ import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.
 import {
   desktopCommandTitle,
   desktopCommandUnavailableReason,
-  NATIVE_DESKTOP_COMMAND_IDS,
 } from "../shortcuts/desktop-command-routing.ts";
 import { itemRefForPaletteRow, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
@@ -130,7 +130,7 @@ export function buildRustCommandInputs(
 ): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
   const commands: RustCommandInput[] = [];
-  for (const action of NATIVE_DESKTOP_COMMAND_IDS) {
+  for (const action of DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
     const title = desktopCommandTitle(action, sidebarCollapsed);
     const binding = shortcuts.get(action)?.[0] ?? null;

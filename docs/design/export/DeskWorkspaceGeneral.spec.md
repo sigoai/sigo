@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · General (DeskWorkspaceGeneral)
 
 - Source: [DeskWorkspaceGeneral.dc.html](../DeskWorkspaceGeneral.dc.html)
-- Source hash: `sha256:0875a2537821c781`
+- Source hash: `sha256:962515b35bcc7a58`
 - Page title: Desktop · Workspace settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900

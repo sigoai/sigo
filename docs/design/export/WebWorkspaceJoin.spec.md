@@ -3,7 +3,7 @@
 # Web · Join a Workspace (WebWorkspaceJoin)
 
 - Source: [WebWorkspaceJoin.dc.html](../WebWorkspaceJoin.dc.html)
-- Source hash: `sha256:b6172ff25d99d374`
+- Source hash: `sha256:32302bcb30cbed75`
 - Page title: Web · Join a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -117,8 +117,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ask to join, and someone in the Workspace will answer.”
 - “Ask to join”
 - “You asked to join”
-- “When someone answers, you get an email and see it on Home.”
-- “Go to Home”
+- “When someone answers, you get an email and see it in Workspaces.”
+- “Go to Workspaces”
 - “Take it back”
 - “zio@example.com”
 - “btn primary”

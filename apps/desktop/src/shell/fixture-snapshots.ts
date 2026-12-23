@@ -11,8 +11,10 @@ import type {
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { isPending } from "../inbox/index.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
+import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
@@ -177,7 +179,7 @@ export function makeFixtureLayoutSnapshot(
       depth: 0,
       helpers: [],
     },
-    undoToast: { visible: false, seq: 0, variant: "info", text: "", detail: "", canUndo: false },
+    undoToast: HIDDEN_NOTICE,
     closedHistoryLen: 0,
     editWriteCount: 0,
     liveResizePresentCount: 0,
@@ -261,7 +263,11 @@ export function makeFixtureSidebarInbox({
   return {
     connected: true,
     inboxCollapsed: false,
-    needsYouCount: entries.filter(entryNeedsYou).length + approvals.filter(isPending).length,
+    // As the native projection counts: an agent that asks in two ways is one.
+    needsYouCount: new Set([
+      ...entries.filter(entryNeedsYou).map(({ target }) => inboxTargetKey(target)),
+      ...approvals.filter(isPending).map(approvalKey),
+    ]).size,
     hasFallback: false,
     fallback: [],
     groups: [],
@@ -271,7 +277,11 @@ export function makeFixtureSidebarInbox({
   };
 }
 
-export { makeFixtureInboxEntry, makeFixtureQuestion } from "./inbox-fixtures.ts";
+export {
+  makeFixtureApproval,
+  makeFixtureInboxEntry,
+  makeFixtureQuestion,
+} from "./inbox-fixtures.ts";
 
 export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
   return {

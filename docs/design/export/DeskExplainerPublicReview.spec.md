@@ -3,7 +3,7 @@
 # Desktop · Explainer public review (DeskExplainerPublicReview)
 
 - Source: [DeskExplainerPublicReview.dc.html](../DeskExplainerPublicReview.dc.html)
-- Source hash: `sha256:b77bc914bf117e88`
+- Source hash: `sha256:aceb5e0486806ec0`
 - Page title: Desktop · Make an Explainer public
 - Group: Desktop / Web
 - Preview size: 1440 × 900

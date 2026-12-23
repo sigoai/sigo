@@ -108,5 +108,6 @@ pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,
     ScratchSummonTarget, ScratchTerminalInfo, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
     WorktreeCatalogInfo, WorktreeCatalogKindInfo, WorktreeCheckoutInfo, WorktreeIntentInfo,
-    WorktreeIntentKindInfo, WorktreeSourceInfo, WorktreeSpaceRefInfo,
+    WorktreeIntentKindInfo, WorktreeRemovalInfo, WorktreeRemovalRefusalInfo, WorktreeRemovalStep,
+    WorktreeSourceInfo, WorktreeSpaceRefInfo,
 };

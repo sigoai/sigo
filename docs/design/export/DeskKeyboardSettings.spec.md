@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:5dc38b7d52d764a6`
+- Source hash: `sha256:722dde330844caf0`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -266,11 +266,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Enter”
 - “Return to terminal output”
 - “⇧Esc”
-- “Home”
-- “⌘N”
 - “Next that needs you”
 - “⇧⌘J”
 - “Command palette”
+- “New Space”
+- “⌘N”
 - “New terminal”
 - “⌘T”
 - “New Scratch Terminal”

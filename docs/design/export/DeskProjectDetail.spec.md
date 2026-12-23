@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:c19b70339bd32a9c`
+- Source hash: `sha256:61597d3b5be1f598`
 - Page title: Desktop · Project detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -100,6 +100,7 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
+- **StateMark** (theme={{theme}}, state=working)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 
@@ -164,7 +165,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{r.asks}}`
                 - span role=“img” aria-label=“Needs you” title=“Needs you”
               - if `{{r.runs}}`
-                - svg role=“img” aria-label=“In progress”
+                - component **StateMark**
         - button aria-expanded=“false” type=“button”
           - “{{tasks.rest}}”
           - svg
@@ -230,7 +231,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Task in {{name}}”
 - “New Task”
 - “Needs you”
-- “In progress”
 - “Documents”
 - “Add a Document”
 - “New Document”

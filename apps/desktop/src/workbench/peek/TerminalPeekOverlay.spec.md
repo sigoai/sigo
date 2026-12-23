@@ -11,8 +11,9 @@ Detached floating terminal peek covering the panes with no scrim (`Decision 0083
 ## Structure
 
 - Absolute floating container positioned over the pane stage (`top-[48px]`, `bottom-[6px]`, `left-[272px]` or `left-[6px]` when sidebar collapsed, `right-[6px]`), `bg-surface-modal`, `border-line-overlay`, `rounded-(--radius-card) corner-squircle`.
-- 40px header: `AgentMark`, title, canonical `StatusIndicator` + label, optional `from <parent>` button, `You took control` indicator, `Open as pane Cmd+Enter`, `More actions`, `Close peek`.
+- 40px header: `AgentMark`, title, `StateMark` + label (`Working` while the agent works), optional `from <parent>` button, `You took control` indicator, `Open as pane Cmd+Enter`, `More actions`, `Close peek`.
 - The body mounts the shared `TerminalSearchBar` (`Cmd+F`) over the top right of the screen while the peeked pane's search is open. There is no search button.
+- An operation that this agent asks approval for is a message below the screen with `Approve` and `Decline` (`PaneApprovalBar`, SIGO-1216).
 - 28px status strip (hidden in `control` and `loading`), terminal surface body (`sigo.pane`) with floating `Fit view` / `Actual size` button, optional helper chips bar, and 30px footer with key hints and PTY dimensions.
 
 ## Variants

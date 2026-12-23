@@ -760,7 +760,7 @@ impl WorkbenchManager {
         let catalog = env
             .get_catalog()
             .await
-            .map_err(|_| ShellError::Target(computer_offline(&name)))?;
+            .map_err(|_| ShellError::Notice(computer_offline(&name)))?;
         let target = catalog
             .targets
             .iter()
@@ -769,7 +769,7 @@ impl WorkbenchManager {
                 None => !target.socket_path.is_empty() && target.status == "ready",
             })
             .filter(|target| target.status == "ready")
-            .ok_or_else(|| ShellError::Target(target_offline(&catalog, core_id)))?;
+            .ok_or_else(|| ShellError::Notice(target_offline(&catalog, core_id)))?;
         let epoch = self
             .inner
             .connection_epoch
@@ -2613,13 +2613,18 @@ impl WorkbenchManager {
     }
 }
 
-/// Why a Computer cannot be reached, and what to do next.
-pub(crate) fn computer_offline(name: &str) -> String {
-    let name = if name.is_empty() {
+/// Name of a Computer in a message; this one can still be without a name.
+pub(crate) const fn computer_label(name: &str) -> &str {
+    if name.is_empty() {
         "This computer"
     } else {
         name
-    };
+    }
+}
+
+/// Why a Computer cannot be reached, and what to do next.
+pub(crate) fn computer_offline(name: &str) -> String {
+    let name = computer_label(name);
     format!("{name} is offline. Check that it is on and connected, then try again.")
 }
 

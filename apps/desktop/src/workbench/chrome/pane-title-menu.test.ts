@@ -26,11 +26,13 @@ function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       fontSizePx: 13,
       chatView: null,
       split: "shown",
+      tucked: [],
+      canShowChanges: true,
       changes: null,
       ...context,
     },
     {
-      goToTerminal: noop,
+      show: noop,
       rename: noop,
       split: noop,
       openWorktree: noop,
@@ -102,4 +104,36 @@ test("Insert file needs a terminal in the pane", () => {
   on?.onSelect?.();
   expect(ran).toBe(1);
   expect(find(menu({ terminalId: "" }), "insert-file")?.disabled).toBe(true);
+});
+
+test("the menu of a name starts with the panes out of view", () => {
+  const shown: string[] = [];
+  const labels = (rows: readonly DesktopMenuEntry[]) =>
+    rows.flatMap((row) => (row && "label" in row && row.label ? [row.label] : []));
+  expect(labels(menu({}))[0]).toBe("Rename");
+  const rows = menu(
+    { tucked: ["a", "b", "c"].map((paneId) => ({ paneId, title: paneId })) },
+    { show: (paneId) => shown.push(paneId) },
+  );
+  expect(labels(rows).slice(0, 4)).toEqual(["Show a", "Show b", "Show c", "Rename"]);
+  find(rows, "show-c")?.onSelect?.();
+  expect(shown).toEqual(["c"]);
+});
+
+test("Changes is in the menu only where a Files card can show them", () => {
+  const changes = (canShowChanges: boolean) =>
+    find(
+      menu({
+        space: {
+          ...NO_PANE_SPACE,
+          branch: "main",
+          worktrees: [{ spaceId: "s1", label: "main", current: true }],
+        },
+        canShowChanges,
+        changes: { added: 12, removed: 3 },
+      }),
+      "changes",
+    );
+  expect(changes(true)?.label).toBe("Changes  +12 −3");
+  expect(changes(false)).toBe(undefined);
 });

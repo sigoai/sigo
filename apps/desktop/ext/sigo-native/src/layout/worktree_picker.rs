@@ -183,7 +183,7 @@ impl LayoutController {
             .env
             .get_worktree_catalog(&core.core_id, &space_id, None, None)
             .await
-            .map_err(|err| ShellError::Target(worktree_failure(&core, &err)))?;
+            .map_err(|err| ShellError::Notice(worktree_failure(&core, &err)))?;
 
         let mut next = WorktreePickerState {
             open: true,

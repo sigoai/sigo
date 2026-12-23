@@ -6,15 +6,15 @@ ticket: SIGO-1122
 
 # Settings window (Native Desktop)
 
-App-level Settings is one native macOS window (Decisions 0160 and 0167). The workbench stays mounted and usable.
+App-level Settings is one native macOS window (Decisions 0160, 0167 and 0180). The workbench stays mounted and usable.
 
 ## Structure
 
 - The `settings` window is 760 by 560 points. Its width is fixed; dragging changes its height, which it keeps (`sigo.settings.height`).
 - NSH places each new window over the workbench's center, within that display's work area. When the workbench is unavailable, Settings opens centered on the primary display. An open window keeps its position when focused.
-- A 172-point sidebar holds the window controls and `DeskSettingsNav`. There is no line between it and the page. Close is enabled; minimize and zoom are disabled.
+- A 172-point sidebar holds the window controls and `DeskSettingsNav`. A 1-point `line` stands between it and the page. Close is enabled; minimize and zoom are disabled.
 - `SettingsPageFrame` draws each page: a 52-point header with the title, a way back when the page is inside another, and one action, then the scrolling rows. The header drags the window.
-- Rows, buttons and fields come from `ui/SettingsForm.tsx` and `ui/SettingsBlocks.tsx`. No cards, no lines between rows.
+- Rows, buttons and fields come from `ui/SettingsForm.tsx` and `ui/SettingsBlocks.tsx`. No cards. A 1-point `line` stands between two rows of a group: `SettingsRow` draws it above itself, except as the first child of its parent, so every row belongs in a `SettingsSection` or a `View` that holds only rows. The row under the pointer hides the lines at both its edges. Rows are 40 points, 52 with a second line; `dense` ones 34 and 48.
 
 ## Navigation and integration
 
@@ -44,7 +44,7 @@ General (`GeneralSettingsPage.tsx`) holds this computer, notifications and the v
 
 ## Tokens
 
-- `surface-pane`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-switch-on`, `fill-switch-off`, `accent`, `fg`, `fg-muted`, `fg-subtle`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`, `text-body`, `text-label`.
+- `surface-pane`, `line`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-switch-on`, `fill-switch-off`, `accent`, `fg`, `fg-muted`, `fg-subtle`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`, `text-body`, `text-label`.
 
 ## Accessibility
 

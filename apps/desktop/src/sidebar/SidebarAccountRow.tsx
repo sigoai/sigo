@@ -12,13 +12,15 @@ export interface SidebarAccountRowProps {
   readonly route: Accessor<string>;
   /** This computer needs attention (decision 0152). */
   readonly computerNotice: Accessor<boolean>;
+  /** A device waits for approval on this computer. */
+  readonly deviceWaiting: Accessor<boolean>;
   readonly actions: SidebarActions;
   readonly onOpenWorkspaces: () => void;
   readonly skipNativePopup?: boolean;
 }
 
 /**
- * The last row of the sidebar (`DeskShell.dc.html`, decision 0168): who is signed in, with
+ * The last row of the sidebar (`DeskShell.dc.html`, decision 0179): who is signed in, with
  * Explainers and Workspaces beside it. Signed out it reads `Sign in`, with Settings beside it.
  */
 export function SidebarAccountRow(props: SidebarAccountRowProps) {
@@ -29,14 +31,17 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
     const account = props.account();
     return account?.accountName.trim() || account?.accountEmail.trim() || "Account";
   });
-  const deviceNotice = computed(() => Boolean(props.bots()?.footerAttentionDot));
+  const deviceNotice = computed(
+    () => props.deviceWaiting() || Boolean(props.bots()?.footerAttentionDot),
+  );
   const notice = computed(() => props.computerNotice() || deviceNotice());
   const explainers = computed(() => Boolean(props.bots()?.explainerEntryVisible));
   const workspaces = computed(() => Boolean(props.bots()?.hasWorkspacesEntry));
 
   const openSettings = () =>
     props.actions.openSettings(
-      props.computerNotice() ? "general" : deviceNotice() ? "devices" : undefined,
+      // Someone waits at the other device, so that comes first.
+      deviceNotice() ? "devices" : props.computerNotice() ? "general" : undefined,
     );
   const openExplainers = () =>
     props.actions.openPage("explainers", "/?explainers=list", "Explainers");
@@ -113,9 +118,11 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
             <AttentionDot
               testID="sidebar-account-notice"
               accessibilityLabel={
-                props.computerNotice()
-                  ? "This computer needs attention"
-                  : "Account and devices needs attention"
+                props.deviceWaiting()
+                  ? "A device waits for approval"
+                  : props.computerNotice()
+                    ? "This computer needs attention"
+                    : "Account and devices needs attention"
               }
             />
           ) : null

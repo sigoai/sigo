@@ -4,13 +4,7 @@ import { type Accessor, Picker, signal } from "nsh";
 import { pickSavePath } from "nsh/desktop";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
-import {
-  Dialog,
-  SettingsButton,
-  SettingsDialogBody,
-  SettingsMenuButton,
-  showAlertDialog,
-} from "../ui/index.ts";
+import { Dialog, DialogBody, SettingsMenuButton, showAlertDialog } from "../ui/index.ts";
 import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
 import { ShortcutTestDialog } from "./ShortcutTestDialog.tsx";
 
@@ -83,7 +77,7 @@ export function KeyboardPageMenu(props: { readonly shortcuts: Accessor<Shortcuts
         restoring() ? (
           <Dialog
             open
-            size="confirm"
+            size="question"
             role="alertdialog"
             closeOnEscape
             accessibilityLabel="Restore default shortcuts?"
@@ -92,23 +86,19 @@ export function KeyboardPageMenu(props: { readonly shortcuts: Accessor<Shortcuts
               if (!open) restoring.set(false);
             }}
           >
-            <SettingsDialogBody
+            <DialogBody
               title="Restore default shortcuts?"
               description="Every shortcut goes back to how Sigo shipped. The key you tested for leaving a terminal stays."
-              actions={
-                <>
-                  <SettingsButton inset label="Cancel" onPress={() => restoring.set(false)} />
-                  <SettingsButton
-                    testID="keyboard-restore-confirm"
-                    variant="danger"
-                    label="Restore"
-                    onPress={() => {
-                      attempt("Couldn't restore the defaults", () => SigoShortcuts.resetAll());
-                      restoring.set(false);
-                    }}
-                  />
-                </>
-              }
+              cancel={{ onPress: () => restoring.set(false) }}
+              action={{
+                testID: "keyboard-restore-confirm",
+                tone: "danger",
+                label: "Restore",
+                onPress: () => {
+                  attempt("Couldn't restore the defaults", () => SigoShortcuts.resetAll());
+                  restoring.set(false);
+                },
+              }}
             />
           </Dialog>
         ) : null

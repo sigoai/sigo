@@ -44,12 +44,12 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 </style>
 </helmet>
 <!-- Three agents get the same task, each in its own copy of the Space, and one result is kept. The facts are compared line by line; below them are the changes of the chosen one, so nobody has to leave the page to decide.
-     Left and right choose a column, Command-Return keeps it. Keeping one closes the others, and Undo opens them again -->
+     It is a tab of its Space, like an agent. Left and right choose a column, Command-Return keeps it. Keeping one closes the others, and Undo opens them again -->
 <div class="{{themeClass}} page">
   <div class="behind">
-    <dc-import name="DeskShell" theme="{{theme}}" home="true" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
-  <main aria-label="{{name}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <main aria-label="{{name}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 18px">
       <sc-if value="{{comparing}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16"></path></svg></sc-if>
       <sc-if value="{{kept}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{kept.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if>
@@ -69,7 +69,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
               <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{t.name}}</h2>
               <span style="flex: 1; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{t.time}}</span>
               <sc-if value="{{t.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-              <sc-if value="{{t.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="display: grid; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin" style="flex: none"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></span></sc-if>
+              <sc-if value="{{t.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
             </header>
             <p style="{{t.textStyle}}">{{t.text}}</p>
             <sc-if value="{{t.facts}}" hint-placeholder-val="{{ true }}"><sc-for list="{{t.facts}}" as="f" hint-placeholder-count="4"><span class="{{f.cls}}">{{f.text}}<sc-if value="{{f.added}}" hint-placeholder-val="{{ false }}"> <span style="font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+{{f.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{f.removed}}</span></span></sc-if></span></sc-for></sc-if>
@@ -99,7 +99,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
       </div>
     </section>
     <sc-if value="{{kept}}" hint-placeholder-val="{{ false }}">
-      <!-- Rule D10: keeping one does not ask, it can be taken back. The same notice as on Home -->
+      <!-- Rule D10: keeping one does not ask, it can be taken back. -->
       <div role="status" class="notice">
         <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">Codex is kept</span><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">Claude Code and Antigravity are closed</span></span>
         <button type="button" class="btn small" style="background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">Undo<span class="key" aria-hidden="true">⌘Z</span></button>

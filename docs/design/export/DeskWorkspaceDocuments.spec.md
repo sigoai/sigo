@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:294d921ee71762d2`
+- Source hash: `sha256:ffc698cfd3ec3f1e`
 - Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -120,6 +120,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
+- **EmptyArt** (theme={{theme}}, shape=page)
 
 ## Token
 
@@ -294,8 +295,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.other}}` “{{r.other}}”
   - if `{{empty}}`
     - section aria-label=“No Documents yet”
-      - h2 “No Documents yet”
-      - p “Write down plans, steps and decisions. Everyone here can edit them, and Bots read them before they work.”
+      - component **EmptyArt**
+      - h2 “Write it down once”
+      - p “Plans, steps and decisions that everyone can edit and Bots read first.”
       - button type=“button” “New Document”
   - if `{{loading}}`
     - section aria-label=“Loading”
@@ -341,7 +343,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Restore {{r.name}}”
 - “Restore”
 - “No Documents yet”
-- “Write down plans, steps and decisions. Everyone here can edit them, and Bots read them before they work.”
+- “Write it down once”
+- “Plans, steps and decisions that everyone can edit and Bots read first.”
 - “Loading”
 - “Undo”
 - “⌘Z”

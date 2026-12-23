@@ -1,4 +1,4 @@
-import type { ShortcutOverride, ShortcutPress } from "@sigo/keymap";
+import { DESKTOP_COMMAND_IDS, type ShortcutOverride, type ShortcutPress } from "@sigo/keymap";
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot } from "sigo-native";
 
@@ -7,7 +7,6 @@ import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   desktopCommandTitle,
-  NATIVE_DESKTOP_COMMAND_IDS,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
 } from "./desktop-command-routing.ts";
@@ -42,7 +41,7 @@ test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTa
 
 test("desktop command titles mark the dialog-opening new-terminal command", () => {
   expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
-  expect(desktopCommandTitle("new-tab", false)).toBe("New terminal on its own");
+  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
   expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
     desktopCommandTitle("toggle-sidebar", false),
   );
@@ -62,7 +61,7 @@ test("native application menu and Command palette expose New terminal…", () =>
   expect(menuNewTerminal?.title).toBe("New terminal…");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
-  expect(menuNewTab?.title).toBe("New terminal on its own");
+  expect(menuNewTab?.title).toBe("New tab");
   expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {
@@ -145,7 +144,22 @@ test("default bindings reach a focused terminal without taking a text field's ke
   ]);
 });
 
-test("a Command without an implementation is not shown", () => {
+test("a saved key of a removed Command does not reset the other keys", () => {
+  const kept = {
+    action: "new-tab",
+    scope: "workbench",
+    kind: "bind",
+    trigger: { kind: "character", key: "y", modifiers: ["Meta"] },
+  };
+  const stored = {
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ action: "home", scope: "workbench", kind: "unbound" }, kept],
+  };
+  const parsed = parseDesktopKeyboardPreferences(JSON.stringify(stored));
+  expect(parsed.bindings.map(({ action }) => action)).toEqual(["new-tab"]);
+});
+
+test("every Command has a menu item and a palette row", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const menu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
@@ -154,12 +168,12 @@ test("a Command without an implementation is not shown", () => {
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   }).map(({ id }) => id);
-  const palette = new Set(
-    buildRustCommandInputs(undefined, effective, false, false).map(({ targetId }) => targetId),
+  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+    ({ targetId }) => targetId,
   );
-  for (const hidden of ["rename-tab", "move-tab"]) {
-    expect(menu.some((id) => id === hidden)).toBe(false);
-    expect(palette.has(hidden)).toBe(false);
+  expect(menu).toEqual([...DESKTOP_COMMAND_IDS]);
+  for (const id of ["rename-tab", "next-tab", "resize-split", "open-ready-explainer"]) {
+    expect(palette).toContain(id);
   }
 });
 
@@ -222,8 +236,8 @@ test("the palette says what an unavailable Command needs", () => {
   expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
   expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
   expect(alone.get("resize-split")).toBe("Requires a resizable split");
-  expect(alone.get("next-tab")).toBe("Requires another terminal to switch to");
-  expect(alone.get("select-tab-2")).toBe("Requires a terminal at this position");
+  expect(alone.get("next-tab")).toBe("Requires another tab to switch to");
+  expect(alone.get("select-tab-2")).toBe("Requires a tab at this position");
   expect(alone.get("reopen-closed")).toBe("Nothing closed to reopen");
   expect(alone.get("split-right")).toBe(null);
   expect(alone.get("select-tab-1")).toBe(null);
@@ -235,7 +249,6 @@ test("the palette says what an unavailable Command needs", () => {
   const split = {
     ...single,
     closedHistoryLen: 1,
-    // Both terminals are in one split, and each has its own place in the Space.
     tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
     focusDirections: ["right"],
@@ -249,8 +262,12 @@ test("the palette says what an unavailable Command needs", () => {
   const zoomed = reasons({ ...split, zoomedPaneId: "p1" });
   expect(zoomed.get("resize-split")).toBe("Requires a resizable split");
   expect(beside.get("reopen-closed")).toBe(null);
-  expect(beside.get("select-tab-2")).toBe(null);
-  expect(beside.get("next-tab")).toBe("Requires another terminal to switch to");
+  // Both terminals are in one tab.
+  expect(beside.get("select-tab-2")).toBe("Requires a tab at this position");
+  expect(beside.get("next-tab")).toBe("Requires another tab to switch to");
+  const tabs = reasons({ ...split, tabs: [firstTab, { ...firstTab, id: "tab-2" }] });
+  expect(tabs.get("select-tab-2")).toBe(null);
+  expect(tabs.get("next-tab")).toBe(null);
 
   const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false));
   expect(empty.get("split-right")).toBe("Requires an editable terminal pane");
@@ -307,7 +324,7 @@ test("the menu bar and the palette agree on which Commands can run", () => {
       buildRustCommandInputs(layout, effective, false, false)
         .filter((command) => command.unavailableReason === null)
         .map((command) => command.targetId)
-        .filter((id) => NATIVE_DESKTOP_COMMAND_IDS.some((action) => action === id)),
+        .filter((id) => DESKTOP_COMMAND_IDS.some((action) => action === id)),
     );
   }
   expect(enabled(single)).not.toContain("resize-split");

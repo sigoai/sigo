@@ -107,13 +107,15 @@ test("each kind of row lists only what can be done with it", () => {
     "terminal.copy-id",
     "item.favorite",
   ]);
-  expect(idsFor("command:home")).toEqual(["command.run", "item.favorite"]);
+  expect(idsFor("command:new-space")).toEqual(["command.run", "item.favorite"]);
   expect(idsFor("computer:env-mini")).toEqual(["item.open"]);
   expect(idsFor("tab:tb-2")).toEqual(["item.open"]);
   expect(idsFor("project:pr-1")).toEqual(["item.open"]);
   expect(idsFor("bot-conversation:iris")).toEqual(["item.open"]);
   expect(
-    actionsForPaletteRow({ ...rowOf("command:home"), disabled: true }, none).map(({ id }) => id),
+    actionsForPaletteRow({ ...rowOf("command:new-space"), disabled: true }, none).map(
+      ({ id }) => id,
+    ),
   ).toEqual(["item.favorite"]);
 });
 
@@ -243,7 +245,12 @@ test("terminal actions act on the chosen terminal, not on the focused one", asyn
 test("renaming a terminal goes to its pane, then edits the title there", async () => {
   const { app, named, choose } = await openOn("terminal:t2", { focusedPaneId: "p2" });
   await choose("terminal.rename");
-  expect(named("layout")).toEqual([{ type: "focusTerminal", terminalId: "t2" }]);
+  expect(named("layout")).toEqual([
+    {
+      type: "focusTerminal",
+      terminalId: "t2",
+    },
+  ]);
   expect(app.shows("id:pane-rename-input-p2")).toBe(false);
   await app.press("id:btn-pane-in-front");
   await app.waitFor("id:pane-rename-input-p2");

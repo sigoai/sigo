@@ -3,9 +3,8 @@ import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
-  buildProgramOptions,
-  buildWhereOptions,
-  defaultCommandForProgram,
+  missingAgents,
+  missingAgentsHint,
 } from "../new-terminal/index.ts";
 import {
   resolveAdjacentInboxTarget,
@@ -13,104 +12,29 @@ import {
   resolvePeekFooterHints,
   resolvePeekStrip,
 } from "../peek/peek-model.ts";
-import { previewWorktreeBranchPath } from "../worktree/WorktreePickerOverlay.tsx";
 
-test("new-terminal model builds program cards, where options, and placement intents", () => {
-  const programs = buildProgramOptions("claude", {
+test("new-terminal model names what is missing and builds the intents", () => {
+  expect(missingAgentsHint(missingAgents(null), "Mac mini")).toBe("");
+  const missing = missingAgents({
     claude: "available",
-    codex: "available",
+    codex: "missing",
     opencode: "missing",
-    antigravity: "available",
+    antigravity: "missing",
   });
-  expect(programs.length).toBe(4);
-  expect(programs[0]?.subLabel).toBe("Last used");
-  expect(programs[2]?.available).toBe(false);
-  expect(programs[2]?.subLabel).toBe("Not installed");
-  expect(programs[3]?.subLabel).toBe("zsh");
-  expect(defaultCommandForProgram("codex")).toBe("codex");
-
-  const where = buildWhereOptions(
-    {
-      signedIn: true,
-      activeEnvironmentId: "local",
-      activeCoreId: "core",
-      activeSpaceId: "sp-1",
-      computers: [
-        {
-          environmentId: "local",
-          name: "MacBook Pro",
-          isSelf: true,
-          status: "online",
-          online: true,
-          serviceOnline: true,
-          lastSeenAtMs: null,
-          latencyMs: null,
-          statusMessage: "",
-          canCreate: true,
-          canRemove: false,
-          freshness: "fresh",
-          spaces: [
-            {
-              environmentId: "local",
-              coreId: "core",
-              spaceId: "sp-1",
-              displayName: "sigo",
-              nested: false,
-              parentSpaceId: null,
-              branch: "main",
-              isDefaultBranch: true,
-              behind: 0,
-              linked: false,
-              highestAgentState: "In progress",
-              tabCount: 1,
-              terminals: [],
-              active: true,
-              folder: "/Users/dev/sigo",
-              checkoutPath: "/Users/dev/sigo",
-              isRemoteMachine: false,
-              machineName: null,
-              online: true,
-            },
-            {
-              environmentId: "local",
-              coreId: "core",
-              spaceId: "sp-wt-1",
-              displayName: "sigo-13",
-              nested: true,
-              parentSpaceId: "sp-1",
-              branch: "feat/sigo-13",
-              isDefaultBranch: false,
-              behind: 2,
-              linked: true,
-              highestAgentState: "In progress",
-              tabCount: 1,
-              terminals: [],
-              active: false,
-              folder: "/Users/dev/sigo.worktrees/feat+sigo-13",
-              checkoutPath: "/Users/dev/sigo.worktrees/feat+sigo-13",
-              isRemoteMachine: false,
-              machineName: null,
-              online: true,
-            },
-          ],
-          remoteMachines: [],
-        },
-      ],
-    },
-    null,
+  expect(missing.map(({ key }) => key)).toEqual(["codex", "antigravity"]);
+  expect(missingAgentsHint(missing.slice(0, 1), "Mac mini")).toBe(
+    "Codex is not installed on Mac mini.",
   );
-  expect(where.length).toBe(2);
-  expect(where[0]?.spaceId).toBe("sp-1");
-  expect(where[1]?.worktreeName).toBe("sigo-13");
-  expect(where[1]?.branch).toBe("feat/sigo-13");
+  expect(missingAgentsHint(missing, "Mac mini")).toBe(
+    "Codex and Antigravity are not installed on Mac mini.",
+  );
 
+  const space = { environmentId: "local", coreId: "core", spaceId: "sp-1" };
   expect(
     buildCreateTerminalIntent({
-      spaceId: "sp-1",
-      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
-      program: "claude",
+      space,
       command: "claude --model opus",
-      taskName: "SIGO-1111",
+      name: "SIGO-1111",
       placement: "newTab",
     }),
   ).toEqual({
@@ -120,36 +44,17 @@ test("new-terminal model builds program cards, where options, and placement inte
     command: "claude --model opus",
     name: "SIGO-1111",
   });
-
+  expect(
+    buildCreateTerminalIntent({ space, command: "", name: "", placement: "splitRight" }),
+  ).toEqual({ type: "createSplit", direction: "right" });
   expect(
     buildCreateTerminalIntent({
-      spaceId: "sp-1",
-      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
-      program: "shell",
-      command: "",
-      taskName: "",
-      placement: "splitRight",
-    }),
-  ).toEqual({
-    type: "createSplit",
-    direction: "right",
-  });
-
-  expect(
-    buildCreateTerminalIntent({
-      spaceId: "sp-1",
-      space: { environmentId: "local", coreId: "core", spaceId: "sp-1" },
-      program: "codex",
-      command: "",
-      taskName: "Review",
+      space,
+      command: "codex",
+      name: " Review ",
       placement: "splitBelow",
     }),
-  ).toEqual({
-    type: "createSplit",
-    direction: "down",
-    command: "codex",
-    name: "Review",
-  });
+  ).toEqual({ type: "createSplit", direction: "down", command: "codex", name: "Review" });
 });
 
 test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox browsing, and outside click", () => {
@@ -303,11 +208,6 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   expect(resolveAdjacentInboxTarget({ ...inbox, entries: [botRow] }, peeked, 1)).toBe(null);
   expect(resolveAdjacentInboxTarget(inbox, peeked, 1)?.terminalId).toBe("t3m");
   expect(resolveAdjacentInboxTarget(inbox, peeked, -1)?.terminalId).toBe("t3m");
-
-  // Worktree branch path preview helper.
-  expect(previewWorktreeBranchPath("/Users/dev/Code/sigo", "feature/worktree-menu")).toBe(
-    "/Users/dev/Code/sigo.worktrees/feature+worktree-menu",
-  );
 });
 
 test("Terminal Peek shows the pane search bar, and Escape closes the search before the Peek", async () => {
@@ -350,6 +250,28 @@ test("Terminal Peek shows the pane search bar, and Escape closes the search befo
   expect(dispatched).toEqual([closeSearch]);
 });
 
+test("an agent without a pane is answered in its Peek", async () => {
+  const decided: unknown[][] = [];
+  const app = await open("./WorkbenchOverlays.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+    modules: {
+      "sigo-native": {
+        "SigoInbox.decideOperationApproval": (...args: unknown[]) => {
+          decided.push(args);
+          return "approved";
+        },
+      },
+    },
+  });
+  await app.press("id:harness-open-peek-observing");
+  await app.waitFor("id:pane-approval-bar-peek");
+  await app.press("id:pane-approval-approve-peek");
+  await app.waitUntil(() => decided.length === 1);
+  expect(decided[0]?.slice(1)).toEqual(["operation-1", "approve"]);
+});
+
 test("floating workbench overlays open and close without changing pane stage or PTY dimensions", async () => {
   const app = await open("./WorkbenchOverlays.fixture.tsx", {
     platform: "macos",
@@ -366,6 +288,7 @@ test("floating workbench overlays open and close without changing pane stage or 
   await app.waitFor("id:desk-new-terminal-dialog");
   expect(app.shows("New terminal")).toBe(true);
   await app.press("id:desk-new-terminal-program-codex");
+  await app.press("id:desk-new-terminal-options");
   await app.press("id:desk-new-terminal-place-splitRight");
   await app.press("id:desk-new-terminal-submit");
   await app.waitFor('text:intent:{"type":"createSplit","direction":"right","command":"codex"}');
@@ -403,21 +326,21 @@ test("floating workbench overlays open and close without changing pane stage or 
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 
-  // 5. WorktreePicker: open -> switch to new branch mode -> close.
+  // 5. WorktreePicker: only the main checkout -> New worktree -> cancel.
   await app.press("id:harness-open-worktree");
   await app.waitFor("id:worktree-picker-dialog");
   expect(app.shows("Open worktree")).toBe(true);
-  await app.press("id:worktree-picker-mode-toggle");
-  expect(app.shows("New worktree")).toBe(true);
-  await app.press("id:worktree-picker-close");
+  expect(app.shows("sigo has no worktrees yet")).toBe(true);
+  await app.press("id:worktree-picker-create");
+  await app.waitFor("id:worktree-picker-branch-input");
+  await app.press("id:worktree-picker-cancel");
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 
-  // 6. UndoCloseToast: show -> verify shortcut pill -> dismiss.
+  // 6. The close notice has one button, with its key.
   await app.press("id:harness-open-undo-toast");
   await app.waitFor("id:workbench-undo-toast");
-  expect(app.shows("Shift+Cmd+T")).toBe(true);
-  await app.press("id:workbench-undo-dismiss");
+  expect(app.shows("⇧⌘T")).toBe(true);
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 });

@@ -3,7 +3,7 @@
 # Desktop · Account (DeskAccount)
 
 - Source: [DeskAccount.dc.html](../DeskAccount.dc.html)
-- Source hash: `sha256:cbf25bd65beb8f12`
+- Source hash: `sha256:21b255970652df2d`
 - Page title: Desktop · Account
 - Group: Desktop / Web
 - Preview size: 1440 × 900

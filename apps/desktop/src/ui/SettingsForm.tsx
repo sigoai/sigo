@@ -5,8 +5,9 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { type DesktopMenuEntry, popupMenu } from "./Menu.ts";
 
 /**
- * Settings form kit (Decision 0167): plain rows on the window surface, with no line above a row and
- * no box around a group. Every Settings page and startup recovery composes these parts.
+ * Settings form kit (Decisions 0167 and 0180): plain rows on the window surface, a line between two
+ * rows of a group, and no box around a group. Every Settings page and startup recovery composes
+ * these parts.
  */
 
 export type SettingsButtonVariant = "plain" | "fix" | "primary" | "danger";
@@ -69,6 +70,9 @@ export function SettingsButton(props: SettingsButtonProps) {
   );
 }
 
+/** Line above every row but the first of its parent, so rows stand in a `SettingsSection`. */
+export const SETTINGS_ROW_LINE = "border-t border-line first:border-transparent";
+
 export interface SettingsSectionProps {
   /** Only when the rows need a name. */
   title?: string;
@@ -82,7 +86,7 @@ export function SettingsSection(props: SettingsSectionProps) {
   return (
     <View class="flex-col" {...(props.testID !== undefined && { testID: props.testID })}>
       {props.title !== undefined ? (
-        <View class="mb-1 flex-row">
+        <View class="mb-0.5 flex-row">
           <Text role="header" class="flex-1 text-(--text-label) text-fg-subtle">
             {props.title}
           </Text>
@@ -91,7 +95,7 @@ export function SettingsSection(props: SettingsSectionProps) {
           ) : null}
         </View>
       ) : null}
-      {props.children}
+      <View class="flex-col">{props.children}</View>
     </View>
   );
 }
@@ -129,12 +133,10 @@ const TONES = {
 } as const;
 
 export function SettingsRow(props: SettingsRowProps) {
-  const height = () =>
-    props.description || props.detail
-      ? "min-h-[46px]"
-      : props.dense
-        ? "min-h-[34px]"
-        : "min-h-[38px]";
+  const height = () => {
+    if (props.description || props.detail) return props.dense ? "min-h-[48px]" : "min-h-[52px]";
+    return props.dense ? "min-h-[34px]" : "min-h-[40px]";
+  };
   const content = () => (
     <>
       {props.mark}
@@ -182,24 +184,29 @@ export function SettingsRow(props: SettingsRowProps) {
   );
   const press = props.onPress;
   if (press) {
+    // Under the pointer the row has a fill, so its line goes, and it covers the line of the next row.
     return (
-      <NshButton
-        class={`-mx-2 px-2 flex-row items-center gap-3.5 rounded-(--radius-inner) cursor-default hover:bg-fill-hover active:bg-fill-selected ${FOCUS} ${height()}`}
-        accessibilityLabel={props.value ? `${props.title}, ${props.value}` : props.title}
-        {...(props.chevron !== undefined &&
-          props.chevron !== "page" && {
-            accessibilityState: { expanded: props.chevron === "open" },
-          })}
-        {...(props.testID !== undefined && { testID: props.testID })}
-        onPress={() => press()}
+      <View
+        class={`-mb-px pb-px ${SETTINGS_ROW_LINE} hover:z-10 hover:border-transparent hover:bg-surface-pane`}
       >
-        {content()}
-      </NshButton>
+        <NshButton
+          class={`-mt-px -mx-2 px-2 flex-row items-center gap-3.5 rounded-(--radius-inner) cursor-default hover:bg-fill-hover active:bg-fill-selected ${FOCUS} ${height()}`}
+          accessibilityLabel={props.value ? `${props.title}, ${props.value}` : props.title}
+          {...(props.chevron !== undefined &&
+            props.chevron !== "page" && {
+              accessibilityState: { expanded: props.chevron === "open" },
+            })}
+          {...(props.testID !== undefined && { testID: props.testID })}
+          onPress={() => press()}
+        >
+          {content()}
+        </NshButton>
+      </View>
     );
   }
   return (
     <View
-      class={`flex-row items-center gap-3.5 ${height()}`}
+      class={`flex-row items-center gap-3.5 ${SETTINGS_ROW_LINE} ${height()}`}
       {...(props.role !== undefined && { role: props.role })}
       {...(props.testID !== undefined && { testID: props.testID })}
     >
@@ -281,7 +288,9 @@ export function SettingsField(props: SettingsFieldProps) {
   return (
     <View class={`flex-col gap-1.5 ${props.class ?? ""}`}>
       <View class={`flex-row justify-between ${props.tight ? "" : "mb-1"}`}>
-        <Text class="text-(--text-label) text-fg-subtle">{props.label}</Text>
+        <Text class="text-(--text-label) leading-[16px] font-medium text-fg-muted">
+          {props.label}
+        </Text>
         {props.note !== undefined ? (
           <Text class="text-(--text-label) text-fg-subtle">{props.note}</Text>
         ) : null}
@@ -291,13 +300,13 @@ export function SettingsField(props: SettingsFieldProps) {
         props.error ? (
           <Text
             role="alert"
-            class="text-(--text-label) text-danger"
+            class="text-(--text-label) leading-[16px] text-danger"
             {...(props.errorTestID !== undefined && { testID: props.errorTestID })}
           >
             {props.error}
           </Text>
         ) : props.helper ? (
-          <Text class="text-(--text-label) text-fg-subtle">{props.helper}</Text>
+          <Text class="text-(--text-label) leading-[16px] text-fg-subtle">{props.helper}</Text>
         ) : null
       }
     </View>
@@ -314,15 +323,15 @@ export type SettingsInputProps = Omit<InputProps, "class" | "accessibilityLabel"
 
 export function SettingsInput(props: SettingsInputProps) {
   return (
-    <View class="relative w-full h-8 justify-center">
+    <View class="relative w-full h-9 justify-center">
       <Input
         {...props}
-        class={`w-full h-8 rounded-(--radius-row) bg-fill-faint text-(--text-body) text-fg disabled:opacity-45 focus:outline-2 focus:outline-line-focus ${props.icon ? "pl-8" : "pl-2.5"} ${props.end ? "pr-16" : "pr-2.5"} ${props.mono ? "font-mono" : ""}`}
+        class={`w-full h-9 rounded-(--radius-row) border border-line-well bg-fill-faint text-fg disabled:opacity-45 focus:border-transparent focus:outline-2 focus:-outline-offset-2 focus:outline-line-focus ${props.icon ? "pl-9" : "pl-3"} ${props.end ? "pr-16" : "pr-3"} ${props.mono ? "font-mono text-(--text-label)" : "text-(--text-body)"}`}
       />
       {props.icon ? (
-        <Icon name={props.icon} size="sm" tone="subtle" class="absolute left-2.5" />
+        <Icon name={props.icon} size="sm" tone="subtle" class="absolute left-3" />
       ) : null}
-      {props.end ? <View class="absolute right-[3px]">{props.end}</View> : null}
+      {props.end ? <View class="absolute right-1">{props.end}</View> : null}
     </View>
   );
 }

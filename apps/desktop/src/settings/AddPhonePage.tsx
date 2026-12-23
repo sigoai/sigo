@@ -155,7 +155,7 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
               accessibilityLabel="Add another phone"
               onPress={pairing.refresh}
             />
-            {main("Done", "desk-add-phone-done", props.onDone)}
+            {main("Show devices", "desk-add-phone-devices", props.onDone)}
           </>
         );
       default:

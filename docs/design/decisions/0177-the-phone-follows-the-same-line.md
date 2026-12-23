@@ -7,6 +7,8 @@ date: 2026-12-23
 
 # 0177 The phone follows the same line: Home, Bots and Computers, one card that is answered in place, and handing something off from every screen
 
+> Amended by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): an agent at work is `Working` with moving amber dots on the phone too; done keeps its time and its bold name there. The desktop has no Home any more; the phone keeps its own.
+
 > 2026-12-23. The owner asked for the boards to be improved as one system, without regard for what is already built. This is the largest change of that pass. The boards are drawn; the owner has not confirmed them yet, and no code follows them so far.
 
 ## Background

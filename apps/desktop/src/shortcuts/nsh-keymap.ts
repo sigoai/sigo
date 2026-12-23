@@ -2,10 +2,12 @@
 // directly from `@sigo/commands` + `@sigo/keymap` with zero hand-copied shortcut tables (SIGO-1057).
 import { desktopMenuOf } from "@sigo/commands";
 import {
+  DESKTOP_COMMAND_IDS,
   desktopDefaultChords,
   desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
+  isShortcutId,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   keyboardPreferencesSchema,
@@ -28,7 +30,6 @@ import {
   DESKTOP_SHORTCUT_IDS,
   desktopCommandTitle,
   desktopCommandUnavailableReason,
-  NATIVE_DESKTOP_COMMAND_IDS,
 } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
@@ -85,7 +86,6 @@ const ALWAYS_WHEN_ACTIONS = new Set<ShortcutId>([
   "close-tab",
   "close-window",
   "new-tab",
-  "home",
   "new-space",
   "next-attention",
   "split-right",
@@ -285,7 +285,13 @@ export function nshWhenForBinding(
 
 export function parseDesktopKeyboardPreferences(rawJson: string): KeyboardPreferences {
   try {
-    const parsed = keyboardPreferencesSchema.safeParse(JSON.parse(rawJson));
+    // A saved key of a Command that is gone is left out, so the other keys still load.
+    const stored: unknown = JSON.parse(rawJson, (key, value) =>
+      key === "bindings" && Array.isArray(value)
+        ? value.filter((entry: { action?: unknown } | null) => isShortcutId(entry?.action))
+        : value,
+    );
+    const parsed = keyboardPreferencesSchema.safeParse(stored);
     if (parsed.success && parsed.data.host === "desktop") {
       return parsed.data;
     }
@@ -307,7 +313,7 @@ export function resolveDesktopBindings(
 
 /**
  * Generates NSH `keymap.bind(...)` specs directly from `@sigo/keymap`'s resolved bindings
- * over `NATIVE_DESKTOP_COMMAND_IDS` (zero hand-copied shortcut tables).
+ * over `DESKTOP_COMMAND_IDS` (zero hand-copied shortcut tables).
  */
 export function buildNshKeymapSpecs(
   effective: EffectiveShortcutBindings,
@@ -316,7 +322,7 @@ export function buildNshKeymapSpecs(
   const specs: NshKeymapSpec[] = [];
   for (const binding of effective.bindings) {
     if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
-    const action = NATIVE_DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
+    const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
     if (!action) continue;
     const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
     if (!keystroke || seenKeystrokes.has(keystroke)) continue;
@@ -404,7 +410,7 @@ export interface DesktopMenuContext {
 }
 
 /**
- * Builds native macOS menu item view-models from `NATIVE_DESKTOP_COMMAND_IDS`, `desktopCommandTitle`,
+ * Builds native macOS menu item view-models from `DESKTOP_COMMAND_IDS`, `desktopCommandTitle`,
  * and `desktopMenuOf`.
  */
 export function buildDesktopMenuItems(
@@ -419,7 +425,7 @@ export function buildDesktopMenuItems(
     byAction.set(binding.action, list);
   }
 
-  return NATIVE_DESKTOP_COMMAND_IDS.map((action) => {
+  return DESKTOP_COMMAND_IDS.map((action) => {
     const scratch = context.scratch;
     const scratchToggle = action === "toggle-scratch" && scratch !== undefined;
     const title = scratchToggle
@@ -463,12 +469,6 @@ export function buildDesktopMenuItems(
 }
 
 export function toRegisteredBindingVm(spec: NshKeymapSpec): RegisteredKeyBindingVm {
-  return {
-    action: spec.action,
-    keystroke: spec.keystroke,
-    when: spec.when,
-    repeat: spec.repeat,
-    scope: spec.scope,
-    label: spec.label,
-  };
+  const { action, keystroke, when, repeat, scope, label } = spec;
+  return { action, keystroke, when, repeat, scope, label };
 }

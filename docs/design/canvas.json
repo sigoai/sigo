@@ -6,7 +6,7 @@
       "x": 14320,
       "y": -3600,
       "w": 1904,
-      "h": 1320,
+      "h": 1740,
       "title": "Component · Sidebar and title menus"
     },
     "DeskCliInstall.dc.html": {
@@ -333,15 +333,6 @@
       "w": 152,
       "h": 494,
       "title": "Component · DeskSettingsNav settings nav"
-    },
-    "DeskHome.dc.html": {
-      "x": 7600,
-      "y": 0,
-      "w": 1440,
-      "h": 900,
-      "title": "Desktop · Home",
-      "expand": "fill",
-      "is_interactive": true
     },
     "MainChanges.dc.html": {
       "x": 9120,
@@ -971,7 +962,7 @@
       "h": 900,
       "title": "Desktop · Resize a pane with the keyboard",
       "w": 1440,
-      "x": 68080,
+      "x": 69600,
       "y": 0
     },
     "MarkIcon.dc.html": {
@@ -979,6 +970,20 @@
       "title": "Component · MarkIcon who does the work",
       "w": 48,
       "x": 16320,
+      "y": -3600
+    },
+    "EmptyArt.dc.html": {
+      "h": 320,
+      "title": "Component · EmptyArt picture of an empty page",
+      "w": 320,
+      "x": 16440,
+      "y": -3600
+    },
+    "StateMark.dc.html": {
+      "h": 48,
+      "title": "Component · StateMark what an agent is doing",
+      "w": 48,
+      "x": 16840,
       "y": -3600
     },
     "PhoneTabs.dc.html": {
@@ -1031,6 +1036,14 @@
       "w": 1200,
       "x": 6000,
       "y": -2340
+    },
+    "DeskWorkspaceWaiting.dc.html": {
+      "x": 68080,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Someone waits in Workspaces",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -1158,7 +1171,7 @@
     "IPadSplit.dc.html",
     "AndroidInbox.dc.html",
     "MainCards.dc.html",
-    "DeskHome.dc.html",
+    "DeskWorkspaceWaiting.dc.html",
     "DeskTries.dc.html",
     "MainChanges.dc.html",
     "IOSChat.dc.html",

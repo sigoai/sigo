@@ -1,8 +1,8 @@
-import { Text, type JSX, type ViewRef } from "nsh";
+import { type JSX, signal, Text, type ViewRef } from "nsh";
 import { Button as NshButton } from "nsh/base";
 
+import { AttentionDot } from "./AttentionDot.tsx";
 import { Icon, type IconName, type IconSize, type IconTone } from "./Icon.tsx";
-import { AttentionDot } from "./StatusIndicator.tsx";
 
 /** `link` reads as text inside a sentence or notice: no fill, height or padding of its own. */
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link";
@@ -114,71 +114,79 @@ const CAPSULE_TONES = {
   primary: "bg-fill-primary text-fg-on-primary hover:opacity-90 active:opacity-80",
   raised: "bg-surface-popover text-fg shadow-sm hover:opacity-90 active:opacity-80",
   filled: "bg-fill-regular text-fg hover:bg-fill-strong active:opacity-80",
-  quiet: "bg-transparent text-fg-muted hover:bg-fill-hover active:bg-fill-selected",
+  quiet: "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg active:bg-fill-selected",
+  danger: "bg-danger text-fg-on-danger hover:opacity-90 active:opacity-80",
+  waiting: "bg-fill-regular text-fg-disabled",
 } as const;
 
 const CAPSULE_SIZES = {
-  sm: { box: "h-[26px] px-3 gap-1.5", label: "text-(--text-label)", keys: "text-(--text-caption)" },
+  sm: { box: "h-[28px] px-3 gap-1.5", label: "text-(--text-label)", keys: "text-(--text-caption)" },
   lg: { box: "h-[32px] px-3.5 gap-2", label: "text-(--text-body)", keys: "text-(--text-label)" },
 } as const;
 
 export interface CapsuleButtonProps {
   /**
    * `primary` is the one thing a card asks for, `raised` and `filled` another answer (on a pane
-   * and on a card of its own), `quiet` the way out.
+   * and on a card of its own), `quiet` the way out, `danger` what cannot be undone, and `waiting`
+   * the one that needs a field first.
    */
   readonly tone?: keyof typeof CAPSULE_TONES;
-  /** `sm` (26px) in a pane, `lg` (32px) for the answers of a card on Home. */
+  /** `sm` (28px) in a pane, a row and a notice, `lg` (32px) on an empty page and in a dialog. */
   readonly size?: keyof typeof CAPSULE_SIZES;
   readonly label: string;
   /** Key that does the same, shown after the label. */
   readonly keys?: string;
   /** The red mark: it leads to something that needs you. */
   readonly needsYou?: boolean;
+  /** A 16px mark before the label, such as the one of an agent. */
+  readonly mark?: () => JSX.Element;
   readonly disabled?: boolean;
+  /** Says what it does while it works. It keeps its size and does nothing when pressed. */
+  readonly busy?: string | undefined;
   readonly accessibilityLabel?: string;
   readonly testID?: string;
   readonly ref?: (view: ViewRef) => void;
   readonly onPress: () => void;
 }
 
-/** Round button of a message in a pane and of a card on Home (`PaneCard`, `DeskHome`). */
+/** Round button of a message in a pane and of an empty page (`PaneCard`, `DeskShell`). */
 export function CapsuleButton(props: CapsuleButtonProps) {
   const size = () => CAPSULE_SIZES[props.size ?? "sm"];
+  const idleWidth = signal(0);
   return (
     <NshButton
-      class={`shrink-0 flex-row items-center justify-center ${size().box} rounded-(--radius-capsule) cursor-default select-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-line-focus ${CAPSULE_TONES[props.tone ?? "raised"]}`}
+      class={`shrink-0 flex-row items-center justify-center ${size().box} rounded-(--radius-capsule) cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${props.tone === "waiting" ? "" : "disabled:opacity-45"} ${CAPSULE_TONES[props.tone ?? "raised"]}`}
+      style={props.busy ? { minWidth: idleWidth() } : {}}
       disabled={props.disabled ?? false}
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={props.busy ?? props.accessibilityLabel ?? props.label}
+      accessibilityState={{ busy: Boolean(props.busy) }}
+      onLayout={(event) => {
+        if (!props.busy) idleWidth.set(event.bounds.size.width);
+      }}
       {...(props.testID !== undefined && { testID: props.testID })}
       {...(props.ref !== undefined && { ref: props.ref })}
-      onPress={() => props.onPress()}
+      onPress={() => {
+        if (!props.busy) props.onPress();
+      }}
     >
       {props.needsYou ? <AttentionDot /> : null}
-      <Text class={`${size().label} font-medium select-none`}>{props.label}</Text>
-      {props.keys ? (
-        <Text class={`${size().keys} opacity-60 select-none`}>{props.keys}</Text>
-      ) : null}
-    </NshButton>
-  );
-}
-
-/** A 30px button that is only words until the pointer is on it (`DeskHome`). */
-export function QuietButton(props: {
-  readonly label: string;
-  readonly testID?: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <NshButton
-      class="group h-[30px] shrink-0 px-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none hover:bg-fill-hover active:bg-fill-selected focus-visible:outline-2 focus-visible:outline-line-focus"
-      accessibilityLabel={props.label}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      onPress={() => props.onPress()}
-    >
-      <Text class="text-(--text-body) text-fg-subtle group-hover:text-fg select-none">
-        {props.label}
-      </Text>
+      {props.mark?.()}
+      {() =>
+        props.busy ? (
+          <Icon
+            name="loader-2"
+            size="sm"
+            tone={props.tone === "primary" || props.tone === "danger" ? "on-primary" : "muted"}
+            class="animate-spin"
+          />
+        ) : null
+      }
+      <Text class={`${size().label} font-medium select-none`}>{props.busy ?? props.label}</Text>
+      {() =>
+        props.keys && !props.busy && props.tone !== "waiting" ? (
+          <Text class={`${size().keys} opacity-60 select-none`}>{props.keys}</Text>
+        ) : null
+      }
     </NshButton>
   );
 }

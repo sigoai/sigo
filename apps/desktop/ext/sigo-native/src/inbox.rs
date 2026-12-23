@@ -10,10 +10,6 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_conversation_client::{
-    ConversationTarget, ConversationTransportPort as _, EnvironmentConversationTransport,
-    InboxRequestToken,
-};
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
@@ -372,38 +368,27 @@ impl InboxController {
         })
     }
 
-    /// Presses `keys` in the terminal of the question a card showed (ADR-0007). The Host checks
-    /// that the agent still waits for that very question. Anything but `"Sent"` means nothing was
-    /// pressed.
-    pub async fn reply_async(
-        &self,
-        core_id: String,
-        terminal_id: String,
-        created_at: u64,
-        turn: u64,
-        blocked_at: u64,
-        keys: Vec<String>,
-    ) -> Result<String, ShellError> {
-        let env = self
-            .inner
-            .workbench
-            .local_environment()
-            .ok_or_else(|| ShellError::Workbench(String::from("no local Host")))?;
-        let request = InboxRequestToken {
-            target: ConversationTarget {
-                environment_id: env.snapshot().environment_id,
-                core_id,
-                terminal_id,
-            },
-            created_at,
-            turn,
-            blocked_at,
+    /// Ends the program of a terminal on the Computer that runs it and takes its entry out of the
+    /// list. A tab that shows it closes with it; a program that already ended counts as done.
+    pub async fn end_terminal_async(&self, target: &TerminalTarget) -> Result<(), ShellError> {
+        let layout = &self.inner.layout;
+        let place = LayoutTarget {
+            environment_id: target.environment_id.clone(),
+            core_id: target.core_id.clone(),
         };
-        EnvironmentConversationTransport::new(env)
-            .reply_inbox(request, keys)
-            .await
-            .map(|outcome| outcome.status.as_str().to_owned())
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+        if !layout
+            .end_placed_terminal(place, &target.terminal_id)
+            .await?
+        {
+            let computer = layout.reachable_computer(&target.environment_id).await?;
+            computer
+                .env
+                .end_terminal(&target.environment_id, &target.core_id, &target.terminal_id)
+                .await
+                .map_err(|error| ShellError::from_environment(&computer.name, error))?;
+        }
+        self.inner.projection.remove_inbox_entry(target);
+        Ok(())
     }
 
     /// Marks a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
@@ -865,6 +850,68 @@ mod tests {
             assert_eq!(local.host.marks().len(), 0);
         });
         assert_eq!(mark_of(&inbox, "env-remote"), InboxMarkInfo::default());
+    }
+
+    #[test]
+    fn the_rows_of_another_computer_end_and_remove_there() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let inbox = inbox_with_twins(&runtime);
+        let layout = &inbox.inner.layout;
+        runtime.handle().block_on(async {
+            let local = FakeHost::connect("env-local").await;
+            let remote = FakeHost::connect("env-remote").await;
+            inbox.inner.workbench.bind_environment(local.client);
+            inbox.inner.workbench.window_demand().set_open(true);
+            layout.attach_computers(inbox.inner.computers.clone());
+            inbox.inner.computers.add_remote_for_test(
+                "env-remote",
+                crate::computers::ComputerStatus::Online,
+                Some(remote.client),
+            );
+
+            let agent = target("env-remote", "agent");
+            inbox.end_terminal_async(&agent).await.expect("ended");
+            // The same Space ID on two Computers is two questions.
+            let place = |environment_id: &str| LayoutTarget {
+                environment_id: environment_id.to_owned(),
+                core_id: String::from("core-1"),
+            };
+            for environment_id in ["env-remote", "env-local"] {
+                let state = layout
+                    .worktree_state(place(environment_id), String::from("space"))
+                    .await
+                    .expect("state");
+                assert_eq!(state.path, format!("/{environment_id}/space"));
+            }
+            layout
+                .remove_worktree(place("env-remote"), String::from("space"), false)
+                .await
+                .expect("removed");
+            assert_eq!(
+                remote.host.row_calls(),
+                [
+                    "end core-1/agent",
+                    "check core-1/space",
+                    "remove core-1/space"
+                ]
+            );
+            assert_eq!(local.host.row_calls(), ["check core-1/space"]);
+        });
+        let projection = inbox.inner.projection.workbench();
+        let entry = |environment_id| projection.inbox_entry(&target(environment_id, "agent"));
+        assert!(entry("env-remote").is_none());
+        assert!(entry("env-local").is_some());
+    }
+
+    #[test]
+    fn a_program_on_a_computer_out_of_reach_stays_in_the_list() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let inbox = inbox_with_twins(&runtime);
+        let agent = target("env-remote", "agent");
+        let ended = runtime.handle().block_on(inbox.end_terminal_async(&agent));
+        assert!(ended.is_err());
+        let projection = inbox.inner.projection.workbench();
+        assert!(projection.inbox_entry(&agent).is_some());
     }
 
     #[test]

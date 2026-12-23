@@ -1,0 +1,26 @@
+# Client Capabilities
+
+What each Sigo client must do under [ADR-0098](./adr/0098-web-workbench-through-the-relay.md). Core capabilities are required on all three clients. The rest may differ, and this list records the reason.
+
+Status comes from reading the code on 2026-12-23, not from running the apps. `Present` means an implementation exists.
+
+## Core
+
+| Capability                                 | Web     | Mobile  | Desktop |
+| ------------------------------------------ | ------- | ------- | ------- |
+| Inbox: see and answer what needs you       | Missing | Present | Present |
+| View a live terminal                       | Missing | Present | Present |
+| Take control and type, including CJK input | Missing | Present | Present |
+| Chat: read a conversation and reply        | Missing | Present | Present |
+| Review code changes                        | Missing | Present | Present |
+| Recover from network loss, sleep, restart  | Missing | Present | Present |
+
+## Allowed differences
+
+| Capability                       | Web                  | Mobile            | Desktop       | Reason                                                |
+| -------------------------------- | -------------------- | ----------------- | ------------- | ----------------------------------------------------- |
+| Spaces, tabs, and splits editing | Planned, wide window | No split editing  | Yes           | A phone shows one terminal at a time.                 |
+| Scratch, Peek, Files rail        | Planned              | Not required      | Yes           | These are large-screen tools.                         |
+| Local use without an account     | No                   | No                | Yes           | Only Desktop runs beside the local Host daemon.       |
+| Push notifications               | Not planned          | Yes               | Local notices | Mobile owns push delivery.                            |
+| Shortcuts such as Command-W      | Browser keeps them   | Hardware keyboard | Yes           | A page cannot safely claim keys the browser reserves. |

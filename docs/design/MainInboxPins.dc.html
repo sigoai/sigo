@@ -26,12 +26,12 @@ class Component extends DCLogic {
     // pinned: two agents are kept in Pinned, above the Bots, and leave their old place
     // rowMenu: right-click "Metrics API": Pin, Mark as unread, Remind in 1 hour, Mute
     // reminder: Remind in 1 hour on "Computer slowdown check": a clock instead of the dot, and it is not counted until then
-    // closed: a closed Space keeps the red dot of what is inside; the one whose agent is open is the selected row
+    // closed: what is folded shows what is inside. This computer: two agents need you and one works; Working: two work; vps-tokyo: one works
     const inbox = {
       pinned: { pins: ['SIGO-13 wrap-up', 'Review MR 769'] },
       rowMenu: { menu: 'Metrics API', menuOn: 'pin', unfolded: ['vps-tokyo', 'service-api'] },
       reminder: { snoozed: ['Computer slowdown check'] },
-      closed: { folded: ['sigo', 'acme-app'] }
+      closed: { folded: ['MacBook Pro', 'Working'] }
     }[this.props.state ?? 'pinned'];
     return { theme: this.props.theme ?? 'dark', inbox };
   }

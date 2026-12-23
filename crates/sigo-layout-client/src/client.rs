@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
+use crate::naming::space_display_name;
 use crate::port::LayoutTransportPort;
 use crate::proto_edge::EnvironmentLayoutTransport;
 use crate::types::{
@@ -63,6 +64,9 @@ pub struct LayoutSceneView {
     pub edit_write_count: u64,
 }
 
+/// An edit made for this focus revision never moves the focus: no real one gets this far.
+const KEEP_FOCUS: u64 = u64::MAX;
+
 struct ClientState {
     machine: WorkbenchSceneMachine,
     places: BTreeMap<String, String>,
@@ -74,6 +78,13 @@ struct ClientState {
     coalescer: CloseCoalescer,
     focus_revision: u64,
     pending_pane_edits: Vec<PendingPaneEdit>,
+}
+
+/// What a close needs to be undone and to say which Space went with it.
+struct CapturedClose {
+    entry: ClosedEntry,
+    space_id: String,
+    space_name: String,
 }
 
 static NEXT_PANE_EDIT_FRAME: AtomicU64 = AtomicU64::new(1);
@@ -892,6 +903,72 @@ impl LayoutClient {
         Ok(outcome)
     }
 
+    /// Closes every tab of a Space and keeps their programs running, under one notice whose undo
+    /// brings the whole Space back. `is_agent` tells the notice which terminals are agents.
+    ///
+    /// When a tab does not close, the ones before it stay closed and can be undone.
+    pub async fn close_space(
+        &self,
+        space_id: String,
+        is_agent: impl Fn(&str) -> bool,
+    ) -> Result<(), LayoutClientError> {
+        let _serial = self.inner.edit_lock.lock().await;
+        let tabs = {
+            let guard = self
+                .inner
+                .state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(space) = guard.machine.model().space(&space_id) else {
+                return Err(LayoutClientError::Domain {
+                    code: String::from("space_not_found"),
+                    message: String::from("This Space is no longer open."),
+                });
+            };
+            let mut tabs: Vec<String> = space.tabs.iter().map(|tab| tab.id.clone()).collect();
+            // The tab in front goes last, so nothing flashes by and an undo starts with it.
+            let front = guard.machine.front_tab_in_space(&space_id);
+            let front = tabs
+                .iter()
+                .position(|id| Some(id.as_str()) == front)
+                .unwrap_or_default();
+            if front < tabs.len() {
+                let front = tabs.remove(front);
+                tabs.push(front);
+            }
+            tabs
+        };
+
+        let mut closed = Vec::with_capacity(tabs.len());
+        for tab_id in tabs {
+            let captured = self.capture_entry(&space_id, &tab_id, None);
+            let intent = LayoutIntent::CloseTab {
+                space_id: space_id.clone(),
+                tab_id,
+                disposition: CloseDisposition::Keep,
+            };
+            match self.edit_locked(intent, None, None, None).await {
+                Ok(LayoutEditResult::Settled {
+                    obsolete: false, ..
+                }) => closed.extend(captured),
+                Ok(_) => {}
+                Err(error) => {
+                    for captured in closed {
+                        self.record_closed_entry(captured);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        if let Some(name) = closed.first().map(|captured| captured.space_name.clone()) {
+            let entries = closed.into_iter().map(|captured| captured.entry).collect();
+            self.edit_closed_history(|machine| {
+                machine.record_closed_space(entries, &name, is_agent);
+            });
+        }
+        Ok(())
+    }
+
     /// Enqueues a rapid pane/tab close into the coalescer (`DP-062`).
     pub fn queue_rapid_close(&self, intent: LayoutIntent) {
         let mut guard = self
@@ -948,6 +1025,70 @@ impl LayoutClient {
     pub async fn reopen_closed(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
         let focus_revision = self.focus_revision();
         let _serial = self.inner.edit_lock.lock().await;
+        let closed_space = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .machine
+            .closed_space_len();
+        let Some(tabs) = closed_space else {
+            let Some((entry, outcome)) = self.restore_last(Some(focus_revision)).await? else {
+                return Ok(None);
+            };
+            if let LayoutEditResult::Settled {
+                obsolete,
+                ref restored,
+                ..
+            } = outcome
+            {
+                let place = restored.as_ref().filter(|_| !obsolete);
+                self.edit_closed_history(|machine| {
+                    machine.record_restore_outcome(
+                        &entry,
+                        place.is_some(),
+                        place.is_some_and(|place| place.moved),
+                        place.map_or(0, |place| place.exited),
+                    );
+                });
+            }
+            return Ok(Some(outcome));
+        };
+
+        let (mut open, mut ended) = (0, 0);
+        let mut first = None;
+        // The tab that was in front closed last, so it comes back first and keeps the focus: no
+        // focus revision equals `KEEP_FOCUS`, so the other tabs return behind it.
+        let mut focus = focus_revision;
+        for _ in 0..tabs {
+            let Some((entry, outcome)) = self.restore_last(Some(focus)).await? else {
+                break;
+            };
+            let total = entry.terminal_count();
+            let shown = match &outcome {
+                LayoutEditResult::Settled {
+                    obsolete: false,
+                    restored: Some(place),
+                    ..
+                } => {
+                    focus = KEEP_FOCUS;
+                    total.saturating_sub(usize::try_from(place.exited).unwrap_or(usize::MAX))
+                }
+                _ => 0,
+            };
+            open += shown;
+            ended += total - shown;
+            first.get_or_insert(outcome);
+        }
+        self.edit_closed_history(|machine| machine.record_space_restore_outcome(open, ended));
+        Ok(first)
+    }
+
+    /// Puts the last closed entry back and takes it off the history once that is settled.
+    async fn restore_last(
+        &self,
+        focus_revision: Option<u64>,
+    ) -> Result<Option<(ClosedEntry, LayoutEditResult)>, LayoutClientError> {
         let entry = self
             .inner
             .state
@@ -960,7 +1101,6 @@ impl LayoutClient {
         let Some(entry) = entry else {
             return Ok(None);
         };
-
         let outcome = self
             .edit_locked(
                 LayoutIntent::RestoreClosed {
@@ -968,37 +1108,15 @@ impl LayoutClient {
                 },
                 None,
                 None,
-                Some(focus_revision),
+                focus_revision,
             )
             .await?;
-
-        if let LayoutEditResult::Settled {
-            obsolete,
-            ref restored,
-            ..
-        } = outcome
-        {
-            let mut guard = self
-                .inner
-                .state
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = guard.machine.pop_closed();
-            if obsolete || restored.is_none() {
-                guard
-                    .machine
-                    .record_restore_outcome(&entry, false, false, 0);
-            } else if let Some(loc) = restored {
-                guard
-                    .machine
-                    .record_restore_outcome(&entry, true, loc.moved, loc.exited);
-            }
-            let _ = self.publish_locked(&guard);
-            let entries = guard.machine.closed_history().to_vec();
-            drop(guard);
-            self.inner.history_store.save(&entries);
+        if matches!(outcome, LayoutEditResult::Settled { .. }) {
+            self.edit_closed_history(|machine| {
+                let _ = machine.pop_closed();
+            });
         }
-        Ok(Some(outcome))
+        Ok(Some((entry, outcome)))
     }
 
     /// Renames a Space or Tab.
@@ -1031,6 +1149,88 @@ impl LayoutClient {
             name,
         })
         .await
+    }
+
+    /// Names a terminal wherever it is shown: its tab when it is alone there, else its pane. An
+    /// empty name lets it follow its program again. Nothing else comes to the front.
+    pub async fn rename_terminal(
+        &self,
+        terminal_id: &str,
+        name: String,
+    ) -> Result<(), LayoutClientError> {
+        let place = self.with_current_view(|view| {
+            let (space, tab, pane) = view.model.locate_terminal(terminal_id)?;
+            let alone = tab.panes().len() == 1;
+            let ids = (space.id.clone(), tab.id.clone(), pane.id.clone());
+            Some((ids, alone, pane.title.is_some()))
+        });
+        let Some(((space_id, tab_id, pane_id), alone, titled)) = place else {
+            return Err(LayoutClientError::Domain {
+                code: String::from("terminal_not_found"),
+                message: String::from("This terminal is in no tab."),
+            });
+        };
+        let rename_pane = |name: String| LayoutIntent::RenamePane {
+            space_id: space_id.clone(),
+            tab_id: tab_id.clone(),
+            pane_id: pane_id.clone(),
+            name,
+        };
+        let mut edits = Vec::with_capacity(2);
+        if alone {
+            // A name from when it was in a split would hide the new one.
+            edits.extend(titled.then(|| rename_pane(String::new())));
+            edits.push(LayoutIntent::Rename {
+                space_id: space_id.clone(),
+                tab_id: Some(tab_id.clone()),
+                name,
+            });
+        } else {
+            edits.push(rename_pane(name));
+        }
+        let _serial = self.inner.edit_lock.lock().await;
+        for edit in edits {
+            self.edit_locked(edit, None, None, Some(KEEP_FOCUS)).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends a program through the panes that show it, so its place goes with it. Returns `false`
+    /// when no tab shows it.
+    pub async fn end_terminal(&self, terminal_id: &str) -> Result<bool, LayoutClientError> {
+        let places: Vec<(String, String, String)> = self.with_current_view(|view| {
+            let tabs = view
+                .model
+                .spaces
+                .iter()
+                .flat_map(|space| space.tabs.iter().map(move |tab| (space, tab)));
+            tabs.flat_map(|(space, tab)| {
+                tab.panes()
+                    .into_iter()
+                    .filter(|pane| pane.terminal_id() == Some(terminal_id))
+                    .map(|pane| (space.id.clone(), tab.id.clone(), pane.id.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+        });
+        let placed = !places.is_empty();
+        for (space_id, tab_id, pane_id) in places {
+            match self
+                .close_pane(space_id, tab_id, pane_id, CloseDisposition::End)
+                .await?
+            {
+                LayoutEditResult::Settled {
+                    release_failures, ..
+                } if release_failures.is_empty() => {}
+                _ => {
+                    return Err(LayoutClientError::Domain {
+                        code: String::from("outcome_unknown"),
+                        message: String::from("The program did not end."),
+                    });
+                }
+            }
+        }
+        Ok(placed)
     }
 
     /// Reorders a Tab inside a Space.
@@ -1662,7 +1862,7 @@ impl LayoutClient {
         space_id: &str,
         tab_id: &str,
         pane_id: Option<&str>,
-    ) -> Option<ClosedEntry> {
+    ) -> Option<CapturedClose> {
         let guard = self
             .inner
             .state
@@ -1674,17 +1874,38 @@ impl LayoutClient {
         if entry.is_tab {
             entry.focused_pane_id = guard.machine.focused_pane_in_tab(tab_id).map(str::to_owned);
         }
-        Some(entry)
+        let index = entry.space_index;
+        let space = guard.machine.model().spaces.get(index)?;
+        Some(CapturedClose {
+            space_id: space_id.to_owned(),
+            space_name: space_display_name(
+                space,
+                index,
+                &guard.repositories,
+                &guard.places,
+                guard.home.as_deref(),
+            ),
+            entry,
+        })
     }
 
-    fn record_closed_entry(&self, entry: ClosedEntry) {
+    fn record_closed_entry(&self, closed: CapturedClose) {
+        self.edit_closed_history(|machine| {
+            machine.record_closed(closed.entry);
+            if machine.model().space(&closed.space_id).is_none() {
+                machine.note_space_closed(&closed.space_name);
+            }
+        });
+    }
+
+    fn edit_closed_history(&self, edit: impl FnOnce(&mut WorkbenchSceneMachine)) {
         let entries = {
             let mut guard = self
                 .inner
                 .state
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.machine.record_closed(entry);
+            edit(&mut guard.machine);
             let _ = self.publish_locked(&guard);
             guard.machine.closed_history().to_vec()
         };
@@ -2922,6 +3143,169 @@ mod tests {
             Some("p-right")
         );
         assert_eq!(client.snapshot().closed_history_len, 0);
+    }
+
+    /// `sp-1` with three tabs, behind `sp-0`.
+    fn seed_two_spaces() -> Value {
+        let tab = |id: &str, pane: &str, terminal: &str| {
+            json!({
+                "id": id,
+                "name": id,
+                "root": { "id": pane, "type": "block", "content": { "terminal": terminal } }
+            })
+        };
+        json!({
+            "spaces": [
+                { "id": "sp-0", "name": "First", "folder": "/tmp", "tabs": [tab("tb-0", "p0", "t0")] },
+                { "id": "sp-1", "name": "sigo", "folder": "/tmp", "tabs": [
+                    tab("tb-1", "p1", "t1"), tab("tb-2", "p2", "t2"), tab("tb-3", "p3", "t3")
+                ] }
+            ]
+        })
+    }
+
+    async fn connect(server: &Arc<FakeLayoutServer>) -> LayoutClient {
+        LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            Arc::<FakeLayoutServer>::clone(server),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_closed_space_comes_back_whole_with_one_undo() {
+        let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
+        let client = connect(&server).await;
+        client.select_tab("sp-1", "tb-2");
+        let before = server.snapshot().model.spaces;
+
+        client
+            .close_space(String::from("sp-1"), |id| id != "t3")
+            .await
+            .unwrap();
+        let view = client.snapshot();
+        assert!(view.model.space("sp-1").is_none());
+        let toast = view.undo_toast.unwrap();
+        assert_eq!(toast.variant, "space");
+        assert_eq!(toast.text, "Closed sigo.");
+        assert_eq!(toast.detail.as_deref(), Some("2 agents still run."));
+        let mut terminals = toast.terminal_ids;
+        terminals.sort();
+        assert_eq!(terminals, ["t1", "t2", "t3"]);
+
+        client.reopen_closed().await.unwrap();
+        let view = client.snapshot();
+        assert_eq!(server.snapshot().model.spaces, before);
+        assert_eq!(view.active_space_id.as_deref(), Some("sp-1"));
+        assert_eq!(view.active_tab_id.as_deref(), Some("tb-2"));
+        assert_eq!(view.undo_toast, None);
+        assert_eq!(view.closed_history_len, 0);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_elsewhere_gets_its_name_and_ends_without_coming_to_the_front() {
+        let mut seed = seed_two_spaces();
+        seed["spaces"][1]["tabs"][0]["root"]["title"] = json!("Old name");
+        let server = Arc::new(FakeLayoutServer::new(seed));
+        let client = connect(&server).await;
+        client.select_space("sp-0");
+        let front = |view: &LayoutSceneView| {
+            (
+                view.active_space_id.clone(),
+                view.active_tab_id.clone(),
+                view.focused_pane_id.clone(),
+            )
+        };
+        let before = front(&client.snapshot());
+
+        client
+            .rename_terminal("t1", String::from("Payments"))
+            .await
+            .unwrap();
+        let view = client.snapshot();
+        let (_, tab, pane) = view.model.locate_terminal("t1").unwrap();
+        assert_eq!(tab.name.as_deref(), Some("Payments"));
+        assert_eq!(pane.title, None, "the older name would hide the new one");
+        assert_eq!(front(&view), before);
+
+        assert!(client.end_terminal("t2").await.unwrap());
+        let view = client.snapshot();
+        assert!(view.model.locate_terminal("t2").is_none());
+        assert_eq!(front(&view), before);
+        assert_eq!(view.undo_toast, None, "an ended program cannot come back");
+
+        assert!(!client.end_terminal("t2").await.unwrap());
+        client
+            .rename_terminal("t2", String::from("Gone"))
+            .await
+            .unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn without_its_notice_a_closed_space_comes_back_tab_by_tab() {
+        let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
+        let client = connect(&server).await;
+        client
+            .close_space(String::from("sp-1"), |_| false)
+            .await
+            .unwrap();
+        assert_eq!(
+            client.snapshot().undo_toast.unwrap().detail.as_deref(),
+            Some("3 terminals still run.")
+        );
+        client.dismiss_undo_toast(None);
+        client.reopen_closed().await.unwrap();
+        let view = client.snapshot();
+        assert_eq!(view.model.space("sp-1").unwrap().tabs.len(), 1);
+        assert_eq!(view.closed_history_len, 2);
+    }
+
+    #[tokio::test]
+    async fn a_space_that_does_not_close_keeps_what_closed_undoable() {
+        let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
+        let client = connect(&server).await;
+        let (entered, resume) = server.pause_next_edit();
+        let closing_client = client.clone();
+        let closing = tokio::spawn(async move {
+            closing_client
+                .close_space(String::from("sp-1"), |_| true)
+                .await
+        });
+        entered.await.unwrap();
+        let (second, reject) = server.pause_next_edit();
+        resume.send(()).unwrap();
+        second.await.unwrap();
+        drop(reject);
+        assert!(closing.await.unwrap().is_err());
+        let view = client.snapshot();
+        assert_eq!(view.model.space("sp-1").unwrap().tabs.len(), 2);
+        assert_eq!(view.closed_history_len, 1);
+        assert!(view.undo_toast.unwrap().can_undo);
+        client.reopen_closed().await.unwrap();
+        assert_eq!(client.snapshot().model.space("sp-1").unwrap().tabs.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn closing_the_last_tab_says_that_its_space_closed_too() {
+        let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
+        let client = connect(&server).await;
+        let close = |space: &str, tab: &str| {
+            client.close_tab(space.into(), tab.into(), CloseDisposition::Keep)
+        };
+        close("sp-1", "tb-1").await.unwrap();
+        let toast = client.snapshot().undo_toast.unwrap();
+        assert_eq!(toast.detail, None);
+        assert_eq!(toast.terminal_ids, ["t1"]);
+        client.dismiss_undo_toast(None);
+        close("sp-0", "tb-0").await.unwrap();
+        let toast = client.snapshot().undo_toast.unwrap();
+        assert_eq!(toast.text, "tb-0 is closed and keeps running");
+        assert_eq!(
+            toast.detail.as_deref(),
+            Some("It was the last tab, so First closed too.")
+        );
     }
 
     #[tokio::test]

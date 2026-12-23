@@ -2804,7 +2804,7 @@ fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {
         ShellError::ActionCancelled => (-32006, "action_cancelled"),
         ShellError::Unauthenticated(_) => (-32007, "unauthenticated"),
         ShellError::Account(_) => (-32008, "account_error"),
-        ShellError::Workbench(_) | ShellError::Target(_) | ShellError::SplitPlacement { .. } => {
+        ShellError::Workbench(_) | ShellError::Notice(_) | ShellError::SplitPlacement { .. } => {
             (-32009, "workbench_error")
         }
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),

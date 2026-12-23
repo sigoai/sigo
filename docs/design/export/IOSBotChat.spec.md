@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:42579af933f4e3e6`
+- Source hash: `sha256:522bb9d592ba7644`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -234,7 +234,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Orders page is slow”
 - “Add an index to the orders table?”
-- “In progress”
+- “Working”
 - “Release notes for 0.2.0”
 - “Done”
 - “Fix the Safari pay click”

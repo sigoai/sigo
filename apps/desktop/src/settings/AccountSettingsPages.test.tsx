@@ -176,7 +176,11 @@ test("tokens are created and revoked in dialogs, and a new one is wiped after it
   await createdApp.waitFor("id:desk-settings-tokens-created-panel");
   const oneTimeSecret = "sigo_pat_Ab3xK9mQ2vLr7TzW4nYp8sHc1dFg6j0eXq2B";
   expect(createdApp.shows(oneTimeSecret)).toBe(true);
-  await createdApp.press("id:desk-settings-tokens-created-done");
+  // One press takes it and goes on; Escape does not lose it.
+  await createdApp.keyboard.press("Escape");
+  expect(createdApp.shows(oneTimeSecret)).toBe(true);
+  await createdApp.press("id:desk-settings-tokens-created-copy");
   await createdApp.waitUntil(() => !createdApp.shows("id:desk-settings-tokens-created-panel"));
+  expect(createdApp.clipboard()).toBe(oneTimeSecret);
   expect(createdApp.shows(oneTimeSecret)).toBe(false);
 });

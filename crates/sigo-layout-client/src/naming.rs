@@ -4,9 +4,12 @@
 //! - Space display names delegate directly to [`sigo_types::space_name::space_display_name`],
 //!   the exact same implementation used by `sigo-daemon`'s `WorkbenchService/GetCatalog`.
 //! - Linked worktree grouping mirrors `groupSpaces()` in `contexts/layout/src/client.ts`.
+//! - Tab display titles delegate directly to [`herdr_client::tab_label::tab_label`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use herdr_client::programs::TerminalProgram;
+use herdr_client::tab_label::{TabLabelTerminal, tab_label};
 use sigo_layout_machine::SpaceModel;
 use sigo_types::space_name::{SpaceNameSources, space_display_name as shared_space_display_name};
 
@@ -306,6 +309,53 @@ pub fn group_spaces_by_worktree(
     out
 }
 
+/// Program metadata for a terminal participating in Tab title derivation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabTerminalProgramInfo {
+    pub key: String,
+    pub name: String,
+    pub agent: bool,
+}
+
+/// Minimal terminal facts needed to derive a Tab display title via [`tab_display_title`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabLabelTerminalInfo {
+    pub address: String,
+    pub title: String,
+    pub program: Option<TabTerminalProgramInfo>,
+}
+
+/// Derives a Tab display title reusing [`herdr_client::tab_label::tab_label`].
+///
+/// Rules:
+/// - Lead pane is the first agent pane in layout order, otherwise the first pane.
+/// - Base title is explicit `tab_name` > lead program name > `"Terminal"`.
+/// - When the lead pane is an agent, the tab is unnamed (or named after the program), and the
+///   cleaned live title is informative (not empty, not the address/program name, not a path or
+///   `user@host`), the cleaned live title replaces the base.
+/// - Zoomed tabs append `" Z"`.
+#[must_use]
+pub fn tab_display_title(
+    tab_name: Option<&str>,
+    panes: &[String],
+    terminals: &[TabLabelTerminalInfo],
+    zoomed: bool,
+) -> String {
+    let converted: Vec<TabLabelTerminal> = terminals
+        .iter()
+        .map(|t| TabLabelTerminal {
+            address: t.address.clone(),
+            title: t.title.clone(),
+            program: t.program.as_ref().map(|p| TerminalProgram {
+                key: p.key.clone(),
+                name: p.name.clone(),
+                agent: p.agent,
+            }),
+        })
+        .collect();
+    tab_label(tab_name, panes, &converted, zoomed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,5 +524,71 @@ mod tests {
         assert!(grouped[2].nested);
         assert_eq!(grouped[2].parent_space_id.as_deref(), Some("main-sp"));
         assert!(grouped[2].worktree.is_none());
+    }
+
+    #[test]
+    fn tab_display_title_covers_agent_lead_explicit_program_fallback_and_zoom() {
+        let shell = TabLabelTerminalInfo {
+            address: String::from("t1"),
+            title: String::from("~/repos/sigo"),
+            program: Some(TabTerminalProgramInfo {
+                key: String::from("zsh"),
+                name: String::from("zsh"),
+                agent: false,
+            }),
+        };
+        let agent = TabLabelTerminalInfo {
+            address: String::from("t2"),
+            title: String::from("⠋ [ ! ] Fix layout patch"),
+            program: Some(TabTerminalProgramInfo {
+                key: String::from("claude"),
+                name: String::from("Claude Code"),
+                agent: true,
+            }),
+        };
+        let terms = vec![shell, agent];
+        let panes = vec![String::from("t1"), String::from("t2")];
+
+        // First agent pane wins over earlier shell pane, cleaned live title used.
+        assert_eq!(
+            tab_display_title(None, &panes, &terms, false),
+            "Fix layout patch"
+        );
+        // Zoomed appends " Z".
+        assert_eq!(
+            tab_display_title(None, &panes, &terms, true),
+            "Fix layout patch Z"
+        );
+        // Tab named after the agent program still uses cleaned live title.
+        assert_eq!(
+            tab_display_title(Some("Claude Code"), &panes, &terms, false),
+            "Fix layout patch"
+        );
+        // Custom human tab name stays verbatim (with zoom suffix when zoomed).
+        assert_eq!(
+            tab_display_title(Some("Deploy"), &panes, &terms, true),
+            "Deploy Z"
+        );
+        // Shell-only tab uses program name, not shell path title.
+        assert_eq!(
+            tab_display_title(None, &[String::from("t1")], &terms, false),
+            "zsh"
+        );
+        // Unknown terminal falls back to "Terminal".
+        assert_eq!(tab_display_title(None, &[], &[], false), "Terminal");
+        // Agent with path-like title falls back to program name.
+        let path_agent = vec![TabLabelTerminalInfo {
+            address: String::from("t3"),
+            title: String::from("✳ /Users/dev/sigo"),
+            program: Some(TabTerminalProgramInfo {
+                key: String::from("codex"),
+                name: String::from("Codex"),
+                agent: true,
+            }),
+        }];
+        assert_eq!(
+            tab_display_title(None, &[String::from("t3")], &path_agent, false),
+            "Codex"
+        );
     }
 }

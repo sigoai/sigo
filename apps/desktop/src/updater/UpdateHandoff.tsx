@@ -11,8 +11,6 @@ import {
 } from "sigo-native";
 
 const WORKBENCH_ROUTE = "/computers/local";
-/** Home is native, so no Web route names it. */
-const HOME_ROUTE = "/home";
 /** Moving a window or stepping through Tabs settles before it is reported. */
 const REPORT_DELAY_MS = 300;
 /** The core may be away after the restart. The page then comes back without the Tab. */
@@ -22,19 +20,16 @@ const LAYOUT_WAIT_MS = 5000;
 export function handoffRoute(
   web: Pick<WebSurfaceSnapshot, "presentation" | "activeRoute">,
 ): string {
-  if (web.presentation.kind === "home") return HOME_ROUTE;
   return web.presentation.kind === "page" ? web.activeRoute : WORKBENCH_ROUTE;
 }
 
 export interface HandoffActions {
   readonly selectTab: (tabId: string) => Promise<unknown>;
-  readonly showHome: () => Promise<unknown>;
   readonly openPage: (route: string) => Promise<unknown>;
 }
 
 const nativeActions: HandoffActions = {
   selectTab: (tabId) => SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId })),
-  showHome: () => SigoWebSurface.showHome(),
   openPage: (route) => SigoWebSurface.openTab("", route, ""),
 };
 
@@ -53,7 +48,7 @@ export async function restoreView(
     await actions.selectTab(receipt.activeTab);
   }
   if (receipt.route === WORKBENCH_ROUTE || !onWorkbench()) return;
-  await (receipt.route === HOME_ROUTE ? actions.showHome() : actions.openPage(receipt.route));
+  await actions.openPage(receipt.route);
 }
 
 function readReceipt(): UpdateHandoffReceipt | null {

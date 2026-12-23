@@ -38,7 +38,7 @@ test("Add phone compares the code before it says the phone is connected", async 
   expect(app.shows("id:desk-add-phone-qr")).toBe(false);
   await app.press("id:desk-add-phone-approve");
   await app.waitFor("iPhone 17 Pro is connected");
-  await app.press("id:desk-add-phone-done");
+  await app.press("id:desk-add-phone-devices");
   await app.waitFor("Opened: devices");
 });
 

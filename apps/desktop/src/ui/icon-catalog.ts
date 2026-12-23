@@ -40,6 +40,7 @@ import gitBranchSvg from "./assets/icons/git-branch.svg";
 import globeSvg from "./assets/icons/globe.svg";
 import gripHorizontalSvg from "./assets/icons/grip-horizontal.svg";
 import gripVerticalSvg from "./assets/icons/grip-vertical.svg";
+import gripSvg from "./assets/icons/grip.svg";
 import homeSvg from "./assets/icons/home.svg";
 import imageSvg from "./assets/icons/image.svg";
 import inboxSvg from "./assets/icons/inbox.svg";
@@ -75,6 +76,7 @@ import settingsSvg from "./assets/icons/settings.svg";
 import shieldSvg from "./assets/icons/shield.svg";
 import slidersHorizontalSvg from "./assets/icons/sliders-horizontal.svg";
 import smartphoneSvg from "./assets/icons/smartphone.svg";
+import sortSvg from "./assets/icons/sort.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
 import squareSvg from "./assets/icons/square.svg";
 import sunSvg from "./assets/icons/sun.svg";
@@ -133,6 +135,7 @@ export const ICON_ASSETS = {
   "folder-open": folderOpenSvg,
   "git-branch": gitBranchSvg,
   globe: globeSvg,
+  grip: gripSvg,
   "grip-horizontal": gripHorizontalSvg,
   "grip-vertical": gripVerticalSvg,
   home: homeSvg,
@@ -170,6 +173,7 @@ export const ICON_ASSETS = {
   shield: shieldSvg,
   "sliders-horizontal": slidersHorizontalSvg,
   smartphone: smartphoneSvg,
+  sort: sortSvg,
   sparkles: sparklesSvg,
   square: squareSvg,
   sun: sunSvg,

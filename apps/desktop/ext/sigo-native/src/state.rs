@@ -6,8 +6,12 @@ use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_environment_client::EnvironmentClientError;
+use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::sync::watch;
+
+use crate::layout::refusal;
 
 use crate::terminal_keys::TerminalScrollTarget;
 
@@ -50,16 +54,16 @@ pub enum ShellError {
     #[error("workbench error: {0}")]
     Workbench(String),
 
-    /// A target could not be opened or changed. The text is shown to the user and names the next step.
-    #[error("{0}")]
-    Target(String),
-
     /// A typed split placement failure for `Open as pane`.
     #[error("split placement failed: {detail}")]
     SplitPlacement {
         kind: SplitPlacementFailure,
         detail: String,
     },
+
+    /// A finished sentence that the shell shows as it is. It names the next step.
+    #[error("{0}")]
+    Notice(String),
 
     /// User cancelled a native confirmation sheet before contacting the Service.
     #[error("action cancelled by user")]
@@ -76,6 +80,28 @@ pub enum ShellError {
     /// Internal state lock was poisoned.
     #[error("sigo-native state lock poisoned")]
     StatePoisoned,
+}
+
+impl ShellError {
+    /// Keeps the sentence the Host wrote, and says plainly when there was no answer.
+    pub(crate) fn from_environment(computer: &str, error: EnvironmentClientError) -> Self {
+        Self::Notice(match error {
+            old if old.is_unknown_call() => String::from("Update Sigo on that computer first."),
+            EnvironmentClientError::Domain { code, message } => match code.as_str() {
+                codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE => {
+                    refusal(computer, &code, &message)
+                }
+                _ => message,
+            },
+            EnvironmentClientError::DeadlineExceeded => {
+                String::from("The computer did not answer in time. Look before you try again.")
+            }
+            EnvironmentClientError::DeviceRevoked | EnvironmentClientError::PermissionDenied(_) => {
+                String::from("The computer does not let this device do that.")
+            }
+            _ => String::from("The computer did not answer. Try again."),
+        })
+    }
 }
 
 /// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).

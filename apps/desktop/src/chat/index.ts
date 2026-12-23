@@ -1,3 +1,4 @@
+export { createChatInbox } from "./chat-inbox.ts";
 export { ChatComposer } from "./ChatComposer.tsx";
 export type { ChatComposerProps } from "./ChatComposer.tsx";
 export { ChatNotice } from "./ChatNotice.tsx";

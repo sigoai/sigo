@@ -1,14 +1,7 @@
 import { signal } from "nsh";
 import { SigoAccount } from "sigo-native";
 
-import {
-  Dialog,
-  SettingsButton,
-  SettingsDialogBody,
-  SettingsField,
-  SettingsInput,
-  toast,
-} from "../ui/index.ts";
+import { Dialog, DialogBody, SettingsField, SettingsInput, toast } from "../ui/index.ts";
 
 /** Answers `sigo computer link --device-code` on a computer without a browser. macOS confirms. */
 export function LinkComputerDialog(props: { readonly onClose: () => void }) {
@@ -39,7 +32,7 @@ export function LinkComputerDialog(props: { readonly onClose: () => void }) {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       closeOnEscape
       accessibilityLabel="Link a computer with a code"
       testID="desk-settings-device-code-dialog"
@@ -47,28 +40,23 @@ export function LinkComputerDialog(props: { readonly onClose: () => void }) {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Link a computer with a code"
         description="For one without a browser. Run sigo computer link --device-code there."
-        actions={
-          <>
-            <SettingsButton inset label="Cancel" onPress={() => props.onClose()} />
-            <SettingsButton
-              inset
-              testID="desk-settings-device-code-decline"
-              label="Deny"
-              disabled={busy()}
-              onPress={() => void decide(false)}
-            />
-            <SettingsButton
-              testID="desk-settings-device-code-approve"
-              variant="primary"
-              label="Approve"
-              disabled={busy()}
-              onPress={() => void decide(true)}
-            />
-          </>
-        }
+        cancel={{ onPress: () => props.onClose() }}
+        other={{
+          testID: "desk-settings-device-code-decline",
+          label: "Deny",
+          disabled: busy(),
+          onPress: () => void decide(false),
+        }}
+        action={{
+          testID: "desk-settings-device-code-approve",
+          label: "Approve",
+          waiting: !code().trim(),
+          disabled: busy(),
+          onPress: () => void decide(true),
+        }}
       >
         <SettingsField tight label="Code" error={problem() || undefined}>
           <SettingsInput
@@ -81,7 +69,7 @@ export function LinkComputerDialog(props: { readonly onClose: () => void }) {
             onChange={({ value }) => code.set(value)}
           />
         </SettingsField>
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
   );
 }

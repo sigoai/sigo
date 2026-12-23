@@ -5,17 +5,19 @@ import type {
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  SidebarSpaceSliceVm,
   WindowChromeSliceVm,
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
-import type { EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
+import { DeskStateEmptyWorkView, type EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
+import { makeFixtureLayoutSnapshot, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import { makeFixtureTabBar } from "../shell/fixture-tabs.ts";
 
 /**
  * Component-state matrix fixture for `DeskStateEmptyWork` (`docs/design/DeskStateEmptyWork.dc.html`).
  *
- * Renders the real persistent `DesktopShell` with `DeskStateEmptyWorkView` in the Main Stage, or
- * Home when only the terminals are missing.
+ * Renders the real persistent `DesktopShell` with `DeskStateEmptyWorkView` in the Main Stage.
  * Captured via `nsh test --target macos` using `app.window("fixture").screenshot()` (see
  * `apps/desktop/scripts/capture-fixtures.mjs`).
  */
@@ -25,23 +27,30 @@ export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { kind: "loading" },
-  { kind: "noTerminals" },
+  { kind: "loadingLong" },
   { kind: "noCore" },
+  { kind: "noSpace" },
+  { kind: "emptySpace" },
 ] as const;
 
-async function readFixtureKind(): Promise<EmptyWorkKind | "noTerminals"> {
+const KINDS: readonly EmptyWorkKind[] = FIXTURE_STATES.map(({ kind }) => kind);
+
+async function readFixtureKind(): Promise<EmptyWorkKind> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
-    if (!raw) return "noTerminals";
+    if (!raw) return "loading";
     const parsed = JSON.parse(raw) as { kind?: unknown };
-    return parsed.kind === "noCore" || parsed.kind === "loading" ? parsed.kind : "noTerminals";
+    return KINDS.find((kind) => kind === parsed.kind) ?? "loading";
   } catch {
     // Fall back to default state when fixture storage is absent or malformed.
-    return "noTerminals";
+    return "loading";
   }
 }
 
 const initialKind = await readFixtureKind();
+const inSpace = initialKind === "emptySpace";
+/** The core is there and has said what runs. */
+const isReady = initialKind === "noSpace" || inSpace;
 
 const shellSnap = signal<ShellSnapshot>({
   windowTitle: "Sigo",
@@ -53,7 +62,7 @@ const shellSnap = signal<ShellSnapshot>({
   lastExternalUrl: "",
   runtimeReady: true,
   automationActive: false,
-  connectionState: initialKind === "noTerminals" ? "connected" : "disconnected",
+  connectionState: isReady ? "connected" : "disconnected",
   environmentId: "local",
   daemonPid: 0,
   terminalFontFamily: "JetBrains Mono",
@@ -74,7 +83,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
   activeSpaceName: "",
   activeTabId: "",
   activePaneId: "",
-  connectionState: initialKind === "noTerminals" ? "connected" : "disconnected",
+  connectionState: isReady ? "connected" : "disconnected",
   directoryFreshness: "fresh",
   viewerPresence: "",
   reducedMotion: true,
@@ -84,11 +93,17 @@ const windowChrome = signal<WindowChromeSliceVm>({
   density: "comfortable",
 });
 
+const emptySpace: SidebarSpaceSliceVm = {
+  ...makeFixtureSidebarSpaces().computers[0]!.spaces[0]!,
+  tabCount: 0,
+  highestAgentState: "",
+};
+
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: false,
   activeEnvironmentId: "local",
   activeCoreId: "core-fixture",
-  activeSpaceId: "",
+  activeSpaceId: inSpace ? "space-1" : "",
   computers: [
     {
       environmentId: "local",
@@ -103,7 +118,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       canCreate: true,
       canRemove: false,
       freshness: "fresh",
-      spaces: [],
+      spaces: inSpace ? [emptySpace] : [],
       remoteMachines: [],
     },
   ],
@@ -122,7 +137,7 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 });
 
 const computerSnap = signal<ComputerSnapshot>({
-  servicePhase: { loading: "starting", noCore: "offline", noTerminals: "running" }[initialKind],
+  servicePhase: initialKind === "noCore" ? "offline" : "starting",
   startupRecovery: false,
   canUpdateComputer: false,
   incompatibleDaemonVersion: "",
@@ -157,6 +172,15 @@ const computerSnap = signal<ComputerSnapshot>({
   revision: 1,
 });
 
+const layout = signal({
+  ...makeFixtureLayoutSnapshot("dark", false, inSpace),
+  activeTabId: "",
+  focusedPaneId: "",
+  tabs: [],
+  panes: [],
+  stagePanes: [],
+});
+
 mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
@@ -171,6 +195,11 @@ mount(() => (
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
+        {...(isReady && { layout, tabBar: () => makeFixtureTabBar(0) })}
+        {...(initialKind === "loadingLong" && {
+          // Ten seconds are too long for a picture.
+          slots: { mainStage: { emptyWork: () => <DeskStateEmptyWorkView kind="loadingLong" /> } },
+        })}
       />
     )}
   </Window>

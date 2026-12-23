@@ -53,7 +53,6 @@ function front(options: {
   space?: string;
   terminal?: string;
   page?: string;
-  home?: boolean;
   settings?: string;
   peek?: string;
   computer?: string;
@@ -76,7 +75,7 @@ function front(options: {
     },
     webSurface: options.page
       ? web({ presentation: { kind: "page" }, activeRoute: options.page })
-      : web({ presentation: { kind: options.home ? "home" : "workbench" } }),
+      : web({ presentation: { kind: "workbench" } }),
     settings: {
       settingsOpen: options.settings !== undefined,
       settingsSection: options.settings ?? "",
@@ -178,7 +177,6 @@ test("Settings and Peek count on their own and do not visit what is behind them 
   ]);
   expect(recentIds(memory)[0]).toBe("settings-page:devices");
   expect(front({ peek: "t9" }).terminal).toMatchObject({ address: "t9" });
-  expect(front({ home: true })).toEqual({ terminal: null, place: null, settings: null });
 });
 
 test("a terminal is recorded on the computer that runs it", () => {
@@ -196,7 +194,6 @@ test("the rows in front are the terminal, its Space and an open Settings page", 
     "settings-page:devices",
   ]);
   expect(rowIdsInFront(front({ page: "/?workspaces=ws-1" }), [])).toEqual(["workspace:ws-1"]);
-  expect(rowIdsInFront(front({ home: true }), [])).toEqual([]);
 });
 
 test("a restart in the same place adds no visit", () => {

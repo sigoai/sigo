@@ -30,6 +30,7 @@ import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
 const sidebarChrome = await SigoSidebarChrome.snapshot();
+const tabBar = await SigoProjection.tabBar();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
@@ -155,6 +156,7 @@ mount(() => (
               snapshot={snapshot}
               windowChrome={windowChrome}
               sidebarChrome={sidebarChrome}
+              tabBar={tabBar}
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}

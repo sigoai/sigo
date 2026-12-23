@@ -152,6 +152,8 @@ pub struct SidebarTerminalSlice {
     pub core_id: String,
     pub terminal_id: String,
     pub title: String,
+    /// The name a person gave it: that of its pane, else that of its tab when it is alone there.
+    pub given_name: Option<String>,
     pub program_key: String,
     pub is_agent: bool,
     /// A shell at its prompt, or a program that ended: the title menu lists it, the sidebar does not.
@@ -213,6 +215,8 @@ pub struct RemoteMachineGroupSlice {
     pub terminal_count: u32,
     /// Spaces of this machine in the list of its Computer.
     pub space_count: u32,
+    /// When it entered its present state, in Unix milliseconds. `None` while it is connected.
+    pub since_ms: Option<i64>,
 }
 
 /// One Computer group in the sidebar Spaces section.
@@ -463,6 +467,43 @@ pub struct SidebarInboxSlice {
     pub entries: Vec<InboxEntrySlice>,
     pub approvals: Vec<OperationApprovalSlice>,
     pub handoff: Option<InboxHandoffSlice>,
+}
+
+/// One tab of the active Space in the tab strip.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
+pub struct TabItemSlice {
+    pub id: String,
+    pub title: String,
+    /// The name a person gave it, or `None` while it follows its program.
+    pub explicit_name: Option<String>,
+    pub active: bool,
+    /// False while its terminals cannot be reached.
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    /// The most urgent state of the agents in it, STRICTLY from `InboxService`.
+    pub agent_state: Option<String>,
+    /// An agent in it finished and nobody has looked yet.
+    pub unread: bool,
+    /// The terminals of its panes: the one that leads the tab, then the others in layout order.
+    pub terminal_ids: Vec<String>,
+}
+
+/// The tabs of the active Space, in layout order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSlice {
+    pub environment_id: String,
+    /// The core whose layout is in front. Terminal IDs repeat across cores.
+    pub core_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub tabs: Vec<TabItemSlice>,
 }
 
 /// Per-pane chrome slice keyed by `pane_id`.

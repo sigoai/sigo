@@ -228,7 +228,7 @@ test.describe("native NSH desktop external links and local files @desktop-native
     });
     const { client } = session;
     await signInNativeDesktop(session, site.service, github);
-    await client.webviewOpenTab({ tabId: "home", route: "/", title: "Home" });
+    await client.webviewOpenTab({ tabId: "page", route: "/", title: "Page" });
     await expect
       .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
       .toBe("ready");

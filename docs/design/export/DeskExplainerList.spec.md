@@ -3,7 +3,7 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:c6a7c12c1bc666a3`
+- Source hash: `sha256:5ff3b18928e38391`
 - Page title: Desktop · Explainers
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,6 +59,7 @@ State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/
 - **DeskShell** (theme={{theme}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}})
 - **ExplainerPage** (theme={{theme}}, paper={{c.paper}}, sample={{c.sample}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{c.letter}}, size=16)
+- **StateMark** (theme={{theme}}, state=working)
 - **ExplainerPage** (theme={{theme}}, sample={{r.sample}})
 - **ExplainerPage** (theme={{theme}}, sample=build)
 - **ExplainerPage** (theme={{theme}}, sample=plan)
@@ -112,8 +113,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{c.where}}”
             - if `{{c.needs}}` “Needs you”
             - if `{{c.working}}`
-              - svg
-              - “In progress”
+              - component **StateMark**
+              - “Working”
             - if `{{c.seen}}` “{{c.seen}}”
           - if `{{c.menu}}`
             - button aria-label=“More for this page” aria-expanded=“true” type=“button”
@@ -163,7 +164,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **ExplainerPage**
     - component **ExplainerPage**
     - h2 “Have something explained”
-    - p “An agent reads the code and makes a page with pictures. You read it here, ask about it, and send it to others.”
+    - p “An agent reads the code and makes a page you can ask about and share.”
     - button type=“button” “Ask an agent”
   - if `{{none}}`
     - h2 “No page mentions “{{query}}””
@@ -193,7 +194,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Find”
 - “More: one repository only, recently deleted”
 - “Needs you”
-- “In progress”
+- “Working”
 - “More for this page”
 - “More”
 - “Share…”
@@ -204,7 +205,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Older”
 - “Bring back”
 - “Have something explained”
-- “An agent reads the code and makes a page with pictures. You read it here, ask about it, and send it to others.”
+- “An agent reads the code and makes a page you can ask about and share.”
 - “Ask an agent”
 - “No page mentions “{{query}}””
 - “An agent can read the code and make one.”

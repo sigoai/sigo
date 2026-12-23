@@ -9,6 +9,7 @@ import type {
 } from "sigo-native";
 
 import {
+  makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureScratchSnapshot,
   makeFixtureShellSnapshot,
@@ -41,6 +42,14 @@ const scratchSnap = signal<ScratchSnapshot>(
 );
 const inbox: SidebarInboxSliceVm = {
   ...makeFixtureSidebarInbox(),
+  // The agent of the Peek asks for approval.
+  approvals: [
+    makeFixtureApproval({
+      environmentId: layoutSnap().environmentId,
+      coreId: layoutSnap().coreId,
+      terminalId: "t2k",
+    }),
+  ],
   entries: [
     {
       target: { kind: "terminal", environmentId: "local", coreId: "c1", terminalId: "t3m" },
@@ -257,9 +266,10 @@ function OverlayTestHarness() {
                   visible: true,
                   seq: cur.undoToast.seq + 1,
                   variant: "offer",
-                  text: 'Closed "zsh", still running',
+                  text: "zsh is closed and keeps running",
                   detail: "",
                   canUndo: true,
+                  terminalIds: ["t1"],
                 },
               });
             }}
@@ -277,8 +287,7 @@ function OverlayTestHarness() {
           <DeskNewTerminalDialog
             open={newTerminalOpen}
             onOpenChange={(next) => newTerminalOpen.set(next)}
-            layout={layoutSnap}
-            onSubmitIntent={async (intent) => {
+            onDispatch={async (intent) => {
               lastIntent.set(JSON.stringify(intent));
             }}
           />
@@ -319,13 +328,6 @@ function OverlayTestHarness() {
           </View>
           <UndoCloseToast
             layout={layoutSnap}
-            onDismiss={() => {
-              const cur = layoutSnap();
-              layoutSnap.set({
-                ...cur,
-                undoToast: { ...cur.undoToast, visible: false },
-              });
-            }}
             onExpire={(seq) => {
               const cur = layoutSnap();
               lastIntent.set(JSON.stringify({ type: "dismissUndoToast", seq }));

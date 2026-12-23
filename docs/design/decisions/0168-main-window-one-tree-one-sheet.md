@@ -7,6 +7,8 @@ date: 2026-12-22
 
 # 0168 Main window: no top bar, a sidebar of computers, their Spaces and agents, and cards that carry their own title
 
+> Partly superseded by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): tabs are back on top, and the sidebar is places above and agents below, not one tree. The raised cards on one ground stay.
+
 > 2026-12-22, decided by the owner after nine prototypes. The seventh joined a folder tree with raised cards and was drawn first; the owner still found the window tiring to look at. The ninth has no top bar, brings the computers back and follows one main line ([0169](./0169-one-main-line-and-home.md)). The owner confirmed the boards the same day; code follows them.
 
 ## Background

@@ -1,5 +1,7 @@
 import { type JSX, Text, View } from "nsh";
 
+import { SETTINGS_ROW_LINE } from "./SettingsForm.tsx";
+
 /** The parts of a Settings page that are not rows (Decision 0167). `SettingsForm.tsx` has the rows. */
 
 export interface SettingsNoticeProps {
@@ -44,29 +46,6 @@ export function SettingsPageTitle(props: { title: string; testID?: string }) {
   );
 }
 
-export interface SettingsDialogBodyProps {
-  title: string;
-  description?: string;
-  actions: JSX.Element;
-  children?: JSX.Element;
-}
-
-/** Inside of a `Dialog size="confirm"`: title, what happens, controls, then actions on the right. */
-export function SettingsDialogBody(props: SettingsDialogBodyProps) {
-  return (
-    <View class="flex-col gap-3.5">
-      <Text role="header" class="text-[15px] leading-[20px] font-semibold text-fg">
-        {props.title}
-      </Text>
-      {props.description !== undefined ? (
-        <Text class="text-(--text-body) leading-[18px] text-fg-muted">{props.description}</Text>
-      ) : null}
-      {props.children}
-      <View class="flex-row justify-end gap-2.5">{props.actions}</View>
-    </View>
-  );
-}
-
 /** A page with nothing on it yet: one sentence, then what to do about it. */
 export function SettingsEmpty(props: { text: string; testID?: string; children?: JSX.Element }) {
   return (
@@ -89,7 +68,7 @@ export function SettingsLoading(props: { label: string; testID?: string }) {
       {...(props.testID !== undefined && { testID: props.testID })}
     >
       {(["34%", "26%", "40%"] as const).map((width) => (
-        <View class="h-[38px] justify-center">
+        <View class={`h-[40px] justify-center ${SETTINGS_ROW_LINE}`}>
           <View class="h-2 rounded-(--radius-capsule) bg-fill-regular" style={{ width }} />
         </View>
       ))}

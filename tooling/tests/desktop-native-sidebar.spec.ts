@@ -126,11 +126,14 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
     try {
       expect(await openMenuFrom(client, rowOf("sp-b"), "right")).toEqual([
         "Rename",
+        "Icon…",
         "Open in Finder",
         "Copy path",
         "---",
         "New worktree…",
         "Open worktree…",
+        "---",
+        "Close Space",
         "---",
         "main (off)",
       ]);
@@ -142,11 +145,14 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
 
     expect(await openMenuFrom(client, rowOf("sp-notes"), "right")).toEqual([
       "Rename",
+      "Icon…",
       "Open in Finder",
       "Copy path",
       "---",
       "New worktree… (not a Git repository) (off)",
       "Open worktree… (not a Git repository) (off)",
+      "---",
+      "Close Space",
     ]);
     await chooseMenuItem(client, "Rename");
     await expectViewVisible(client, "sidebar-rename-input");
@@ -182,7 +188,11 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
     );
     expect(choice).toBeTruthy();
     await chooseMenuItem(client, choice!);
-    await clickView(client, "desk-new-terminal-new-worktree");
+    // The new worktree is a row of the same menu, for the Space that is chosen now.
+    expect(await openMenuFrom(client, "desk-new-terminal-where")).toContain(
+      "New worktree of beta…",
+    );
+    await chooseMenuItem(client, "New worktree of beta…");
     await expect
       .poll(async () => (await client.layoutSnapshot()).worktreePicker?.sourceCheckout)
       .toBe(repoB.repo);

@@ -7,13 +7,7 @@ import type { RightRailPresentation, SidebarPresentation } from "./narrow-window
  * without changing the shell frame.
  */
 
-export type MainStageMode =
-  | "workbench"
-  | "emptyWork"
-  | "coreLost"
-  | "recovery"
-  | "home"
-  | "webSurface";
+export type MainStageMode = "workbench" | "emptyWork" | "coreLost" | "recovery" | "webSurface";
 
 export interface DeskShellChromeContext {
   readonly fullScreen: Accessor<boolean>;
@@ -30,14 +24,17 @@ export interface DeskShellMainStageSlots {
   /** Persistent flat pane workbench (`SplitTree`, `SIGO-1117` / `SIGO-1118`). Hidden, never unmounted. */
   readonly workbench?: (props: {
     readonly hidden: Accessor<boolean>;
-    readonly leadInset: Accessor<number>;
+    readonly onePane: Accessor<boolean>;
   }) => JSX.Element;
-  /** What is missing before there is a workbench (`DeskStateEmptyWork`). */
-  readonly emptyWork?: () => JSX.Element;
+  /** The tabs of the Space in front (decision 0179). */
+  readonly tabs?: () => JSX.Element;
+  /** What to do while there is nothing to show (`DeskStateEmptyWork`). */
+  readonly emptyWork?: (props: {
+    readonly active: Accessor<boolean>;
+    readonly onePane: Accessor<boolean>;
+  }) => JSX.Element;
   /** Disconnected local core / transport banner (`DeskStateCoreLost`). */
   readonly coreLost?: () => JSX.Element;
-  /** Home page (`DeskHome`, decision 0169). */
-  readonly home?: () => JSX.Element;
   /** Resident Web surface (`sigo.webview`). Hidden, never unmounted. */
   readonly webSurface?: (props: {
     readonly active: Accessor<boolean>;

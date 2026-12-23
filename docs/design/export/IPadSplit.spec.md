@@ -3,7 +3,7 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:4568589e4dce8150`
+- Source hash: `sha256:352494d76685643c`
 - Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 1180 × 820
@@ -40,6 +40,7 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, letter=, quiet={{r.off}}, size=20)
+- **StateMark** (theme={{theme}}, platform=ios, size=16, state=working)
 - **MarkIcon** (theme={{theme}}, platform=ios, who=person, letter=Z, quiet=false, size=24)
 - **PhoneHome** (theme={{theme}}, platform=ios, state={{home}})
 - **MarkIcon** (theme={{theme}}, platform=ios, who=claude, letter=, quiet=false, size=24)
@@ -73,7 +74,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{r.needs}}`
           - span role=“img” aria-label=“Needs you”
         - if `{{r.runs}}`
-          - span role=“img” aria-label=“In progress” “⠹”
+          - component **StateMark**
   - button aria-label=“Settings, zio-314” type=“button”
     - component **MarkIcon**
     - “zio-314”
@@ -113,8 +114,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search”
 - “Hide sidebar”
 - “Needs you”
-- “In progress”
-- “⠹”
 - “Settings, zio-314”
 - “zio-314”
 - “Hand something off”
@@ -152,7 +151,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline”
 - “need you”
 - “Needs you”
-- “In progress”
+- “Working”
 - “Done”
 - “● All four sub-tickets are merged.”
 - “SIGO-19 mobile forms merged”

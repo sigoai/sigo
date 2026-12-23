@@ -1,6 +1,6 @@
 # Rules: words and marks
 
-What holds **now** for every word, number and state mark on every platform. The [glossary](../../../GLOSSARY.md) owns the terms; decisions [0008](../decisions/0008-agent-status-colors.md), [0009](../decisions/0009-unread-bold-no-dot.md), [0164](../decisions/0164-settings-open-list-and-plain-copy.md) and [0178](../decisions/0178-one-dialog-and-plain-words.md) say why.
+What holds **now** for every word, number and state mark on every platform. The [glossary](../../../GLOSSARY.md) owns the terms; decisions [0008](../decisions/0008-agent-status-colors.md), [0009](../decisions/0009-unread-bold-no-dot.md), [0164](../decisions/0164-settings-open-list-and-plain-copy.md), [0178](../decisions/0178-one-dialog-and-plain-words.md) and [0179](../decisions/0179-tabs-on-top-places-and-agents.md) say why.
 
 ## The test
 
@@ -8,18 +8,20 @@ What holds **now** for every word, number and state mark on every platform. The 
 
 ## State marks
 
-| State            | Mark                            | Word          |
-| ---------------- | ------------------------------- | ------------- |
-| Needs you        | Red dot, `status-attention`     | `Needs you`   |
-| In progress      | Gray spinner, `fg-subtle`       | `In progress` |
-| Done, not opened | The name in 500 or 600          | `Done`        |
-| Done, idle       | None                            | `Idle`        |
-| Error            | The word itself in `danger`     | `Error`       |
-| Offline          | None; the row turns `fg-subtle` | `Offline`     |
+| State            | Mark (`StateMark`)                                              | Word        |
+| ---------------- | --------------------------------------------------------------- | ----------- |
+| Needs you        | Red dot, `status-attention`                                     | `Needs you` |
+| Working          | Amber dots, 2 by 3, `status-active`; the light goes up and down | `Working`   |
+| Done, not opened | Green dot, `status-done`, and the name in 500 or 600            | `Done`      |
+| Idle             | Gray ring                                                       | `Idle`      |
+| Error            | The word itself in `danger`                                     | `Error`     |
+| Offline          | None; the row turns `fg-subtle`                                 | `Offline`   |
 
 A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
 
-The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent.
+Only what works moves. With reduced motion the dots stand still. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
+
+The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.
 
 ## Rules
 

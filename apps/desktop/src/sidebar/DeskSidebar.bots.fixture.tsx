@@ -30,7 +30,7 @@ mount(() => (
       spaces={makeFixtureSidebarSpaces}
       inbox={() => inbox}
       bots={() => makeFixtureBotsSlice("populated", "off", false, false, false)}
-      stageMode={() => "home"}
+      stageMode={() => "workbench"}
       onOpenNewTerminal={() => {}}
       skipNativePopup
     />

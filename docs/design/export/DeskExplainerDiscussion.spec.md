@@ -3,7 +3,7 @@
 # Desktop · Explainer discussion (DeskExplainerDiscussion)
 
 - Source: [DeskExplainerDiscussion.dc.html](../DeskExplainerDiscussion.dc.html)
-- Source hash: `sha256:867cca9a91c1e285`
+- Source hash: `sha256:baf8f16b43b96ac3`
 - Page title: Desktop · Explainer discussion
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -72,6 +72,7 @@ State screenshots (run `pnpm design:render DeskExplainerDiscussion` into `docs/d
 
 - **DeskExplainerReader** (theme={{theme}}, view={{readerView}}, mark={{mark}}, scroll={{scroll}}, rail={{rail}}, count={{count}}, audience={{audience}}, asking={{asking}}, away={{away}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, letter={{m.letter}}, size=20)
+- **StateMark** (theme={{theme}}, state=working)
 
 ## Token
 
@@ -129,7 +130,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{m.time}}”
           - “{{m.text}}”
         - if `{{t.working}}`
-          - svg
+          - component **StateMark**
           - “{{t.working}}”
           - button type=“button” “Open”
         - if `{{t.waiting}}`

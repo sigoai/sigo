@@ -372,6 +372,8 @@ mod watch_rpc;
 pub use service::LayoutRpcService;
 mod wire;
 
+pub(crate) use wire::kill_and_rm_terminal;
+
 use wire::{
     CloseMode, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
     ParsedTerminalLaunch, conflict_response, home_dir, invalid_req, is_existing_dir, login_shell,

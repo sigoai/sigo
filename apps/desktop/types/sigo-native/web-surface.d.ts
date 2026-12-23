@@ -22,7 +22,7 @@ export type WebHostPhase =
 
 export interface WebSurfaceSnapshot {
   readonly host: WebHostPhase;
-  readonly presentation: { readonly kind: "workbench" | "home" | "page" | "peek" };
+  readonly presentation: { readonly kind: "workbench" | "page" | "peek" };
   readonly activeTabId: string;
   readonly activeRoute: string;
   readonly activeTitle: string;
@@ -57,8 +57,6 @@ export interface SigoWebSurfaceModule {
   selectTab(tabId: string): Promise<WebSurfaceSnapshot>;
   closeTab(tabId: string): Promise<WebSurfaceSnapshot>;
   hide(): Promise<WebSurfaceSnapshot>;
-  /** Shows Home over the panes until a terminal or page comes to the front (Decision 0169). */
-  showHome(): Promise<WebSurfaceSnapshot>;
   openExplainerPeek(route: string, title: string): Promise<WebSurfaceSnapshot>;
   pinExplainerPeek(): Promise<WebSurfaceSnapshot>;
   closeExplainerPeek(): Promise<WebSurfaceSnapshot>;

@@ -1,3 +1,4 @@
+export { decideApproval } from "./decide-approval.ts";
 export { inboxTargetKey, inboxTargetSchema, sameDestination } from "./inbox-target.ts";
 export { ApprovalFacts } from "./ApprovalFacts.tsx";
 export {

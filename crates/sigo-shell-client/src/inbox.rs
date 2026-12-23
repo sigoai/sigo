@@ -45,15 +45,24 @@ pub fn agent_state_for_terminal(
     core_id: &str,
     terminal_id: &str,
 ) -> Option<String> {
-    let entry = inbox_entries
+    let entry = inbox_entry_for_terminal(inbox_entries, core_id, terminal_id)?;
+    canonical_agent_state(&entry.state).map(str::to_owned)
+}
+
+/// The Inbox entry of a terminal, on any core when `core_id` does not match.
+pub(crate) fn inbox_entry_for_terminal<'a>(
+    inbox_entries: &'a BTreeMap<(String, String), InboxEntryDetail>,
+    core_id: &str,
+    terminal_id: &str,
+) -> Option<&'a InboxEntryDetail> {
+    inbox_entries
         .get(&(core_id.to_owned(), terminal_id.to_owned()))
         .or_else(|| {
             inbox_entries
                 .iter()
                 .find(|((_, tid), _)| tid == terminal_id)
                 .map(|(_, detail)| detail)
-        })?;
-    canonical_agent_state(&entry.state).map(str::to_owned)
+        })
 }
 
 /// Normalizes an `InboxService` agent state string to one of the 5 canonical values.
@@ -72,8 +81,8 @@ pub(crate) fn agent_state_priority(state: &str) -> u8 {
     match state {
         "Needs you" => 5,
         "Error" => 4,
-        "Done" => 3,
-        "In progress" => 2,
+        "In progress" => 3,
+        "Done" => 2,
         "Idle" => 1,
         _ => 0,
     }
@@ -447,16 +456,44 @@ pub fn project_unified_inbox(
         }
     }
 
-    let waiting_entries = all_prepared
+    // One row of `Needs you` each: an agent that asks and also has requests to approve is one.
+    let asking: BTreeSet<(&str, &str, &str)> = all_prepared
         .iter()
         .filter(|entry| is_waiting(&entry.slice))
-        .count();
-    let waiting_approvals = sources
+        .filter_map(|entry| match &entry.slice.target {
+            InboxTarget::Terminal(terminal) => Some((
+                terminal.environment_id.as_str(),
+                terminal.core_id.as_str(),
+                terminal.terminal_id.as_str(),
+            )),
+            InboxTarget::BotTask(_) => None,
+        })
+        .collect();
+    let approving: BTreeSet<(&str, &str, &str)> = sources
         .iter()
         .flat_map(|source| &source.snapshot.approvals)
         .filter(|approval| approval.state == OperationApprovalStateKind::Pending)
+        .map(|approval| {
+            (
+                approval.environment_id.as_str(),
+                approval.core_id.as_str(),
+                // A request from outside a terminal is a row of its own.
+                if approval.terminal_id.is_empty() {
+                    approval.id.as_str()
+                } else {
+                    approval.terminal_id.as_str()
+                },
+            )
+        })
+        .collect();
+    let waiting_bot_tasks = all_prepared
+        .iter()
+        .filter(|entry| {
+            matches!(entry.slice.target, InboxTarget::BotTask(_)) && is_waiting(&entry.slice)
+        })
         .count();
-    let needs_you_count = u32::try_from(waiting_entries + waiting_approvals).unwrap_or(u32::MAX);
+    let needs_you_count =
+        u32::try_from(asking.union(&approving).count() + waiting_bot_tasks).unwrap_or(u32::MAX);
 
     // Build parent-child nesting lookup across known keys.
     let known: BTreeSet<InboxTarget> = all_prepared

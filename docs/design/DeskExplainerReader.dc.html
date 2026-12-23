@@ -62,13 +62,13 @@ body{margin:0}
 /* One notice at the bottom center: a sentence and at most one button (rule M8) */
 .xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
 .xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
-/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+/* An agent asks or has something to show: a card at the bottom of its own pane, one look for every such card (rule M7) */
 .xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
 .xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
 .xs-ask .xs-thumb{width:152px;height:96px}
 .er.peek{inset:16px 16px 16px auto;width:820px;box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay)}
-.er.pane{inset:8px 8px 8px 857px}
+.er.pane{inset:52px 8px 8px 857px}
 /* The discussion is a card of its own beside the page (rule M1); its board draws it in this gap */
 .er.rail{right:372px}
 /* A 720px window (rule M15): the sidebar is folded, and its button and the window controls stand before the title */

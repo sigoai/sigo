@@ -7,6 +7,8 @@ date: 2026-12-22
 
 # 0169 One main line: hand it off, let it run on any computer, answer when called, look at the result, next
 
+> Partly superseded by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): the desktop has no Home any more, and `⌘N` is New Space. The main line stays.
+
 > 2026-12-22, decided by the owner. Other agent tools each have one thing they turn around: a worktree, a thread, or a terminal session. The owner asked what ours is and chose this line. The owner confirmed the boards the same day; code follows them.
 
 > Amended by [0173](./0173-answers-that-cannot-go-wrong.md) (2026-12-23): a guardrail has no number keys, keys wait until a card has been in front for 600ms, and an answer from Home can be taken back for five seconds.

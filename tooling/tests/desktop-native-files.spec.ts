@@ -178,7 +178,7 @@ test("Files entry points read the pane's own core and follow the disk @desktop-n
     });
 
     await test.step("the rail lists the repository and opens a file", async () => {
-      await press("pane-files-terminal");
+      await press("tab-files");
       await expect.poll(() => read("files-tree-list")).toContain("src");
       await press("files-tree-row-src");
       await press("files-tree-row-src/app.rs");

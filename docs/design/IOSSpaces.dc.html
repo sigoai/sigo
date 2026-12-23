@@ -45,7 +45,7 @@ body{margin:0}
               <!-- The arrow opens the Space here; its name goes to the Space (IOSSpaceDetail) -->
               <sc-if value="{{p.fold}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{p.foldLabel}}" aria-expanded="{{p.open}}" style="width: 48px; height: 52px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{p.arrow}}"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
               <sc-if value="{{p.bare}}" hint-placeholder-val="{{ false }}"><span style="width: 48px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span></sc-if>
-              <button type="button" aria-label="{{p.label}}" style="{{p.style}}"><span style="{{p.nameStyle}}">{{p.name}}</span><sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{p.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if></button>
+              <button type="button" aria-label="{{p.label}}" style="{{p.style}}"><span style="{{p.nameStyle}}">{{p.name}}</span><sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{p.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if></button>
             </div>
             <sc-for list="{{p.rows}}" as="r" hint-placeholder-count="0">
           <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
@@ -55,7 +55,7 @@ body{margin:0}
               <span style="display: flex; align-items: center; gap: 8px">
                 <span style="{{r.nameStyle}}">{{r.name}}</span>
                 <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
-                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if>
+                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
                 <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.time}}</time></sc-if>
               </span>
               <span style="{{r.lineStyle}}">{{r.line}}</span>
@@ -97,7 +97,7 @@ class Component extends DCLogic {
     const row = (r, i, all) => {
       const off = !!r.off;
       return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'In progress' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
         style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 48px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
         nameStyle: 'flex: 1; ' + one + ' font-size: 17px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
@@ -134,9 +134,9 @@ class Component extends DCLogic {
           const inside = (agents[space] ?? [])
             // The offline day is calm, as in the same state of Home
             .map((a) => state === 'offline' && !off ? { ...a, needs: false } : a).map((a) => off ? { ...a, off, needs: false, runs: false, time: '', line: 'Was running cargo test 12 minutes ago' } : a), isOpen = inside.length > 0 && open.includes(space);
-          // A folded Space says what it hides: a red dot first, otherwise the spinner (rule M4)
+          // A folded Space says what it hides: a red dot first, otherwise the moving dots (rule M4)
           const needs = !isOpen && inside.some((a) => a.needs), runs = !isOpen && !needs && inside.some((a) => a.runs), last = i === spaces.length - 1;
-          return { name: space, needs, runs, fold: inside.length > 0, bare: !inside.length, open: String(isOpen), foldLabel: (isOpen ? 'Fold ' : 'Show agents in ') + space, label: [space, needs ? 'Needs you' : runs ? 'In progress' : ''].filter(Boolean).join(', '),
+          return { name: space, needs, runs, fold: inside.length > 0, bare: !inside.length, open: String(isOpen), foldLabel: (isOpen ? 'Fold ' : 'Show agents in ') + space, label: [space, needs ? 'Needs you' : runs ? 'Working' : ''].filter(Boolean).join(', '),
             arrow: isOpen ? 'transform: rotate(90deg);' : '',
             style: 'flex: 1; min-width: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;' + (last || isOpen ? '' : ' box-shadow: inset 0 -.5px 0 var(--line-hair);'),
             nameStyle: 'flex: 1; ' + one + ' font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + (isOpen || needs ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),

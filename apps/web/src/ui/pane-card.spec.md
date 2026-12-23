@@ -27,7 +27,7 @@ No platform variants: Desktop and Web share one card (only Web displays the offl
 - `view`: terminal / chat / summary / changes (changes: read-only diff view per decision 0038; summary: card below 60 cols or 8 rows or `⌘−` overview per decision 0035)
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight / below (Desktop only, decision 0183).
+- `resize`: none / on / tight (Desktop only, decision 0183).
 - `agent`: claude / codex / agy / shell (leading bare brand SVG; other known agents resolve from the `herdr-app` catalog, unknown reported agents show the generic Agent mark, plain terminals show the Shell mark)
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter (pane drag-to-rearrange, decision 0082; implemented in SIGO-433/SIGO-439).
 

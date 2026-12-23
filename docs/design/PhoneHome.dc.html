@@ -80,7 +80,7 @@ body{margin:0}
                 <span style="display: flex; align-items: center; gap: 8px">
                   <span style="{{r.nameStyle}}">{{r.name}}</span>
                   <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
-                  <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if>
+                  <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
                   <sc-if value="{{r.time}}" hint-placeholder-val="{{ true }}"><time style="{{s.time}}">{{r.time}}</time></sc-if>
                 </span>
                 <span style="{{r.lineStyle}}">{{r.line}}</span>
@@ -158,7 +158,7 @@ class Component extends DCLogic {
     const row = (r, i, all) => {
       const off = !!r.off;
       return { letter: '', time: '', needs: false, runs: false, swiped: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'In progress' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
         style: 'position: relative; width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: var(--surface-card); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-168px);' : ''),
         // The separator starts at the text and ends at the row's edge
         body: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 11px 0; margin-right: -16px; padding-right: 16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
@@ -188,7 +188,7 @@ class Component extends DCLogic {
       { label: 'Left open on MacBook Pro', rows: handoff ? [{ who: 'shell', name: 'zsh', line: 'edgex-web' }] : [] },
       { label: 'Next', rows: waiting },
       { label: 'To look at', rows: ['result', 'longOptions'].includes(state) ? [] : done },
-      { label: 'In progress', rows: quietRun }
+      { label: 'Working', rows: quietRun }
     ].filter((g) => g.rows.length).map((g) => ({ ...g, rows: g.rows.map(row) }));
     return {
       theme, platform, s, card, groups,

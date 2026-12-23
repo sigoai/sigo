@@ -144,6 +144,10 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .poll(async () => (await session!.client.layoutSnapshot()).activeTabId, { timeout: 15_000 })
       .toBe("tb-split");
 
+    // Signed out, the local Host is still this computer.
+    const computers = () => session!.client.call("computers.snapshot");
+    await expect.poll(computers).toMatchObject({ computers: [{ isSelf: true }] });
+
     // Verify both split panes mounted with real probe output.
     await expect
       .poll(async () => (await session!.client.paneGridText("p-left")).text, { timeout: 20_000 })
@@ -564,6 +568,14 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     await sendKeys(command.terminalId, ["enter"]);
     await expectRetainedExit(command, 0, "CMD!");
 
+    // `Run again` starts the same command in a new terminal, in the same pane.
+    const { paneId } = command;
+    const { panes } = await client.layoutDispatchIntent({ type: "rerunPane", paneId });
+    const rerun = panes.find((item) => item.paneId === paneId);
+    expect(rerun?.terminalId).not.toBe(command.terminalId);
+    await expect.poll(async () => (await client.paneGridText(paneId)).text).toContain("CMD!");
+    expect(await coreTerminal(rerun?.terminalId ?? "")).toMatchObject({ state: "live" });
+
     const withAgent = await client.layoutDispatchIntent({
       type: "createAgentTab",
       preset: "claude",
@@ -762,9 +774,9 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       },
     });
 
-    await expect
-      .poll(async () => (await session!.client.layoutSnapshot()).connected, { timeout: 20_000 })
-      .toBe(true);
+    // A pane has its real size only once it is measured and takes control (ADR-0095).
+    const control = async () => (await session!.client.layoutSnapshot()).panes[0]?.controlState;
+    await expect.poll(control, { timeout: 20_000 }).toBe("Controlled");
     await expect
       .poll(async () => (await session!.client.paneGridText("p-main")).text, { timeout: 20_000 })
       .toContain("KEYS[]");

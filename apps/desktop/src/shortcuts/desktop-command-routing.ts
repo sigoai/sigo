@@ -8,27 +8,11 @@ import type { LayoutShellSnapshot } from "sigo-native";
  */
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal…";
 
-/**
- * Catalog Commands the NSH workbench does not implement: names of splits, which the window no longer
- * shows (decision 0168). They have no key, menu item, palette row or Settings row.
- */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["rename-tab"] as const;
-export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
-export type NativeDesktopCommandId = Exclude<DesktopCommandId, UnsupportedDesktopCommandId>;
-
-function isNativeDesktopCommand(action: DesktopCommandId): action is NativeDesktopCommandId {
-  return !UNSUPPORTED_DESKTOP_COMMANDS.some((id) => id === action);
-}
-
-/** Every Command people can see, bind and run in the NSH app. */
-export const NATIVE_DESKTOP_COMMAND_IDS: readonly NativeDesktopCommandId[] =
-  DESKTOP_COMMAND_IDS.filter(isNativeDesktopCommand);
-
 /** A shortcut whose key people can set: a Command, or a line-editing key of a focused terminal. */
-export type DesktopShortcutId = NativeDesktopCommandId | (typeof TERMINAL_EDIT_SHORTCUTS)[number];
+export type DesktopShortcutId = DesktopCommandId | (typeof TERMINAL_EDIT_SHORTCUTS)[number];
 
 export const DESKTOP_SHORTCUT_IDS: readonly DesktopShortcutId[] = [
-  ...NATIVE_DESKTOP_COMMAND_IDS,
+  ...DESKTOP_COMMAND_IDS,
   ...TERMINAL_EDIT_SHORTCUTS,
 ];
 
@@ -40,10 +24,8 @@ const FOCUS_DIRECTIONS = {
 } as const;
 
 /** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
-function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot): boolean {
+function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boolean {
   const tabs = layout.tabs.length;
-  /** `Cmd+1` to `Cmd+9` count the terminals of the Space, not its splits. */
-  const terminals = layout.tabs.reduce((sum, tab) => sum + tab.paneCount, 0);
   const inTerminal = layout.panes.some(
     (pane) => pane.paneId === layout.focusedPaneId && pane.terminalId.length > 0,
   );
@@ -79,7 +61,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "next-tab":
       return tabs > 1;
     case "select-last-tab":
-      return terminals > 0;
+      return tabs > 0;
     case "select-tab-1":
     case "select-tab-2":
     case "select-tab-3":
@@ -88,7 +70,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "select-tab-6":
     case "select-tab-7":
     case "select-tab-8":
-      return terminals >= Number.parseInt(action.slice("select-tab-".length), 10);
+      return tabs >= Number.parseInt(action.slice("select-tab-".length), 10);
     case "previous-pane":
     case "next-pane":
     case "toggle-pane-zoom":
@@ -110,7 +92,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
  * `explainerReady` says that the focused terminal has a ready Explainer.
  */
 export function desktopCommandUnavailableReason(
-  action: NativeDesktopCommandId,
+  action: DesktopCommandId,
   layout: LayoutShellSnapshot | undefined,
   explainerReady = false,
 ): string | null {

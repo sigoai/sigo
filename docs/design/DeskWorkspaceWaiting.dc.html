@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Someone waits in Workspaces</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.wait{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.wait .behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.wait .card{position:absolute;z-index:3;left:calc(50% + 128px);bottom:24px;transform:translateX(-50%);width:712px;max-width:calc(100% - 320px);box-sizing:border-box;padding:14px 16px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer);outline:none}
+.wait .btn{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-weight:500;white-space:nowrap}
+.wait .btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.wait .btn.quiet{background:transparent;color:var(--fg-muted)}
+</style>
+</helmet>
+<!-- What people ask, not agents: an invitation, a request to join, a Workspace handed over, an Explainer to share. The sidebar has a red dot on the icon of the page it belongs to; that page opens with this card at its bottom center, in the look of the next step of a Task (rule M14), and with the focus on it (rule A16).
+     Later closes the card and leaves the dot. An answer can be taken back for five seconds (rule A12). One card at a time, the longest wait first -->
+<div class="{{themeClass}} wait">
+  <sc-if value="{{tasks}}" hint-placeholder-val="{{ true }}"><div class="behind"><dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import></div></sc-if>
+  <sc-if value="{{explainers}}" hint-placeholder-val="{{ false }}"><div class="behind"><dc-import name="DeskExplainerList" theme="{{theme}}" view="mine" hint-size="100%,900px"></dc-import></div></sc-if>
+  <section class="card" tabindex="0" aria-labelledby="wait-title">
+    <header style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--fg-subtle)"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="person" letter="{{letter}}" size="18" hint-size="18px,18px"></dc-import><span style="flex: 1; min-width: 0"><span style="font-weight: 500; color: var(--fg)">{{who}}</span> {{place}}</span><time style="font-size: 12px; font-variant-numeric: tabular-nums">{{time}}</time></header>
+    <h2 id="wait-title" style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{ask}}</h2>
+    <p style="margin: 2px 0 0; color: var(--fg-muted)">{{about}}</p>
+    <footer style="display: flex; align-items: center; gap: 8px; margin-top: 14px">
+      <sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" class="{{b.cls}}">{{b.text}}</button></sc-for>
+      <sc-if value="{{role}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn quiet" aria-haspopup="menu" aria-label="Role: {{role}}">{{role}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if>
+      <span style="flex: 1"></span>
+      <sc-if value="{{later}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn quiet">Later</button></sc-if>
+    </footer>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["invitation","overQuota","accessRequest","transfer","explainerRequest","update"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'invitation';
+    // overQuota: Free has room for one shared Workspace and it is taken (ADR-0052). update: news that needs no answer, so its icon has no red dot
+    const [who, place, time, ask, about, answers, role] = {
+      invitation: ['Leen', 'invited you', '2m', 'Join Payments?', 'You will be a Member and see its Tasks, Projects and Documents.', ['Join', 'Decline']],
+      overQuota: ['Leen', 'invited you', '2m', 'Join Payments?', 'Free includes one shared Workspace, and you are already in Design Crit.', ['Upgrade to join', 'Decline']],
+      accessRequest: ['Ken', 'opened a link to a Task', '9m', 'Let Ken into Design Crit?', 'Ken will see all of its Tasks, Projects and Documents.', ['Approve', 'Decline'], 'Member'],
+      transfer: ['Ana', 'owns Design Crit', '1h', 'Take over Design Crit?', 'Ana wants you to be its Owner.', ['Review']],
+      explainerRequest: ['Leen', 'opened a link to an Explainer', '6m', 'Let Leen read \u201cHow a terminal reaches your phone\u201d?', 'It is private. Leen would be able to read it and add comments.', ['Allow', 'Decline']],
+      update: ['Leen', 'answered', '3m', 'Leen is now the Owner of Side project', 'It runs on Leen\u2019s plan. You stay a Member and keep your access.', ['Got it']]
+    }[state];
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', tasks: state !== 'explainerRequest', explainers: state === 'explainerRequest',
+      who, letter: who[0], place, time, ask, about, role: role ?? '', later: state !== 'update', buttons: answers.map((text, i) => ({ text, cls: 'btn' + (i ? '' : ' main') })) };
+  }
+}
+</script>
+</body>
+</html>

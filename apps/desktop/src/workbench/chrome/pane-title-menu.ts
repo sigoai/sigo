@@ -1,10 +1,11 @@
 import type { ChatDetailMode } from "../../chat/index.ts";
-import { type DesktopMenuEntry, menuLabel, resolveAgentMark } from "../../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../../ui/index.ts";
 import { MAX_PANE_FONT_SIZE_PX, MIN_PANE_FONT_SIZE_PX } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
+import type { TuckedPane } from "./PaneTitleRow.tsx";
 
 export interface PaneMenuActions {
-  readonly goToTerminal: (terminalId: string) => void;
+  readonly show: (paneId: string) => void;
   readonly rename: () => void;
   readonly split: (direction: "right" | "down") => void;
   readonly openWorktree: (spaceId: string) => void;
@@ -21,6 +22,8 @@ export interface PaneMenuActions {
 
 export interface PaneMenuContext {
   readonly space: PaneSpace;
+  /** Panes out of view. The title row has room for two names. */
+  readonly tucked: readonly TuckedPane[];
   readonly terminalId: string;
   readonly copyableTerminalId: string;
   readonly fontSizePx: number;
@@ -28,14 +31,10 @@ export interface PaneMenuContext {
   readonly chatView: ChatDetailMode | null;
   /** Whether other panes of its split are there, and on screen. */
   readonly split: "none" | "hidden" | "shown";
+  /** There is a Files card that can show the changed files. */
+  readonly canShowChanges: boolean;
   /** Changed lines of the Space, when Files has read them. */
   readonly changes: { readonly added: number; readonly removed: number } | null;
-}
-
-/** `⌘1` to `⌘8` are places in the list and `⌘9` is its end. */
-function placeShortcut(index: number, count: number): { readonly shortcut?: string } {
-  if (index < 8) return { shortcut: `mod+${index + 1}` };
-  return index === count - 1 ? { shortcut: "mod+9" } : {};
 }
 
 function branchEntry(
@@ -146,29 +145,22 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
 }
 
 /**
- * The menu of the name in a title row (`PaneCard.dc.html`, decision 0168). The agents and
- * terminals of the Space come first, so it does what tabs did, then what this pane can do.
+ * The menu of the name in a title row (`PaneCard.dc.html`, decision 0168): the panes out of view,
+ * then what this pane can do. The other tabs are in the strip above it (decision 0179).
  */
 export function buildPaneTitleMenu(
   ctx: PaneMenuContext,
   actions: PaneMenuActions,
 ): readonly DesktopMenuEntry[] {
-  const { terminals } = ctx.space;
   const noTerminal = ctx.terminalId.length === 0;
   const { changes } = ctx;
   return [
-    ...terminals.map((terminal, index) => ({
-      id: `go-${terminal.terminalId}`,
-      label: terminal.title,
-      icon: resolveAgentMark(
-        terminal.isAgent ? terminal.programKey : null,
-        terminal.isAgent ? "agent" : "shell",
-      ).asset,
-      checked: terminal.terminalId === ctx.terminalId,
-      ...placeShortcut(index, terminals.length),
-      onSelect: () => actions.goToTerminal(terminal.terminalId),
+    ...ctx.tucked.map(({ paneId, title }) => ({
+      id: `show-${paneId}`,
+      label: `Show ${title}`,
+      onSelect: () => actions.show(paneId),
     })),
-    terminals.length > 0 ? { type: "separator" } : null,
+    ctx.tucked.length > 0 ? { type: "separator" } : null,
     { id: "rename-pane", label: "Rename", icon: "pencil", onSelect: actions.rename },
     {
       id: "split-right",
@@ -188,7 +180,7 @@ export function buildPaneTitleMenu(
     },
     { type: "separator" },
     branchEntry(ctx.space, actions),
-    ctx.space.worktrees.length > 0
+    ctx.space.worktrees.length > 0 && ctx.canShowChanges
       ? {
           id: "changes",
           label: changes ? `Changes  +${changes.added} −${changes.removed}` : "Changes",

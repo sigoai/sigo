@@ -10,8 +10,8 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
 import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
-// Requests of a coding agent on Home (SIGO-1216): a real Sigo CLI call in a real agent terminal, a
-// real Host daemon, and real clicks on the card.
+// Requests of a coding agent (SIGO-1216): a real Sigo CLI call in a real agent terminal, a real Host
+// daemon, and real clicks on the row in `Needs you` and on the answer below the terminal.
 
 const hc = process.env.SIGO_TEST_HC;
 
@@ -38,6 +38,9 @@ const sidebarSchema = z.object({
     z.object({
       id: z.string(),
       state: z.string(),
+      environmentId: z.string(),
+      coreId: z.string(),
+      terminalId: z.string(),
       agent: z.string(),
       action: z.string(),
       target: z.string(),
@@ -75,7 +78,7 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     root = undefined;
   });
 
-  test("Approve on Home runs what the agent asked for, and Decline does not", async () => {
+  test("Approve at the terminal of the agent runs what the agent asked for, and Decline does not", async () => {
     test.setTimeout(150_000);
     const sigoBin = sigoBinary();
     test.skip(!sigoBin || !hc, "Requires compiled sigo daemon and SIGO_TEST_HC.");
@@ -159,8 +162,20 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     const outside = runSigoCapture(env, ["device", "approval", "on", "--yes", "--json"]);
     expect(outside.code, outside.output).toBe(0);
     expect(policy()).toBe("approve");
-    await clickView(client, "sidebar-row-home");
-    await expectViewVisible(client, "home-page");
+    /** Opens the agent from its row in `Needs you`. It is in no Space, so it opens in a Peek. */
+    const openAsker = async (id: string) => {
+      const asked = (await sidebar()).approvals.find((approval) => approval.id === id);
+      if (!asked) throw new Error(`no request ${id}`);
+      const { environmentId, coreId, terminalId } = asked;
+      await expectViewVisible(client, "sidebar-fold-group:needs");
+      await clickView(
+        client,
+        `sidebar-row-agent:terminal:${environmentId}:${coreId}:${terminalId}`,
+      );
+      await expect
+        .poll(async () => (await client.layoutSnapshot()).peek, { timeout: 15_000 })
+        .toMatchObject({ open: true, terminalId });
+    };
 
     const approved = await ask("approve-me", "off");
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
@@ -174,15 +189,17 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     ]);
     // Nothing happens before the click.
     expect(policy()).toBe("approve");
-    await clickView(client, "home-answer-approve");
-    // Home holds an answer for five seconds, then sends it.
+    await openAsker(approved);
+    expect(policy()).toBe("approve");
+    await clickView(client, "pane-approval-approve-peek");
     await expect.poll(() => stateOf(approved), { timeout: 25_000 }).toBe("approved");
     expect(policy()).toBe("trust");
     expect((await sidebar()).needsYouCount).toBe(0);
 
     const declined = await ask("decline-me", "on");
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
-    await clickView(client, "home-answer-decline");
+    await openAsker(declined);
+    await clickView(client, "pane-approval-decline-peek");
     await expect.poll(() => stateOf(declined), { timeout: 25_000 }).toBe("declined");
     expect(policy()).toBe("trust");
     expect((await sidebar()).needsYouCount).toBe(0);

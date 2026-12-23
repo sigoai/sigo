@@ -18,11 +18,12 @@ use crate::handoff::{CoreConnectionHandoff, CoreHandoffMetadata};
 use crate::types::{
     AttachResult, Display, DocGetParams, DocGetResult, DocSetParams, DocSetResult,
     EventsSubscribeParams, InterruptResult, ListResult, METHOD_DOC_GET, METHOD_DOC_SET,
-    METHOD_EVENTS_SUBSCRIBE, METHOD_HELLO, METHOD_MACHINE_LIST, METHOD_SERVER_STATUS,
-    METHOD_TERMINAL_ATTACH, METHOD_TERMINAL_GET, METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS,
-    METHOD_TERMINAL_KILL, METHOD_TERMINAL_LABEL, METHOD_TERMINAL_LIST, METHOD_TERMINAL_READ,
-    METHOD_TERMINAL_RM, METHOD_TERMINAL_RUN, METHOD_TERMINAL_SEND, MachineListResult, ReadResult,
-    RemoveResult, RunResult, SendResult, StatusResult, SubscribeResult, Terminal,
+    METHOD_EVENTS_SUBSCRIBE, METHOD_HELLO, METHOD_MACHINE_CONNECT, METHOD_MACHINE_LIST,
+    METHOD_MACHINE_RM, METHOD_SERVER_STATUS, METHOD_TERMINAL_ATTACH, METHOD_TERMINAL_GET,
+    METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_KILL, METHOD_TERMINAL_LABEL,
+    METHOD_TERMINAL_LIST, METHOD_TERMINAL_READ, METHOD_TERMINAL_RM, METHOD_TERMINAL_RUN,
+    METHOD_TERMINAL_SEND, MachineConnectParams, MachineListResult, MachineRmParams, MachineView,
+    ReadResult, RemoveResult, RunResult, SendResult, StatusResult, SubscribeResult, Terminal,
     TerminalAttachParams, TerminalGetParams, TerminalInterruptParams, TerminalKeysParams,
     TerminalKillParams, TerminalLabelParams, TerminalListParams, TerminalReadParams,
     TerminalRmParams, TerminalRunParams, TerminalSendParams,
@@ -1491,6 +1492,41 @@ impl CoreSession {
             METHOD_MACHINE_LIST,
             &json!({}),
             CoreRpcCallOptions::default(),
+        )
+        .await
+    }
+
+    /// Dials a remote machine now and reports its line. A failed dial is an answer, not an error:
+    /// the machine then comes back as `unreachable` or `needs_login`.
+    pub async fn machine_connect(
+        &self,
+        name: impl Into<String>,
+        timeout: Duration,
+    ) -> Result<MachineView, CoreError> {
+        self.call_typed(
+            METHOD_MACHINE_CONNECT,
+            &MachineConnectParams {
+                machine: name.into(),
+            },
+            CoreRpcCallOptions {
+                write: true,
+                timeout: Some(timeout),
+            },
+        )
+        .await
+    }
+
+    /// Forgets a remote machine. Its terminals keep running there.
+    pub async fn machine_rm(&self, name: impl Into<String>) -> Result<RemoveResult, CoreError> {
+        self.call_typed(
+            METHOD_MACHINE_RM,
+            &MachineRmParams {
+                machine: name.into(),
+            },
+            CoreRpcCallOptions {
+                write: true,
+                ..Default::default()
+            },
         )
         .await
     }

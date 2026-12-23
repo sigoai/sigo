@@ -1,7 +1,7 @@
 import { type Accessor, computed, type JSX, View } from "nsh";
 
 import { CARD_CLASS } from "../ui/index.ts";
-import { CARD_GAP } from "./narrow-window.ts";
+import { CARD_GAP, PANES_TOP } from "./narrow-window.ts";
 import type { DeskShellMainStageSlots, MainStageMode } from "./slots.ts";
 
 export interface DeskMainStageProps {
@@ -11,8 +11,12 @@ export interface DeskMainStageProps {
   readonly recovery: () => JSX.Element;
   /** Gap at the left: none beside the open sidebar, which has its own padding. */
   readonly leftInset: Accessor<number>;
-  /** Room for the sidebar button and window controls in the first title row. */
+  /** A Space is in front, so its tabs are above the cards. */
+  readonly tabs: Accessor<boolean>;
+  /** Room for the sidebar button and window controls in the title row of a page. */
   readonly leadInset: Accessor<number>;
+  /** The window is too narrow for a split. */
+  readonly onePane: Accessor<boolean>;
   readonly webPeekActive: Accessor<boolean>;
   readonly hiddenWorkbenchRailWidth: Accessor<number>;
 }
@@ -28,10 +32,11 @@ function shown(visible: boolean) {
 }
 
 /**
- * Persistent Main Stage host (`DeskShell.dc.html`, `DU-001`, SIGO-1104, decision 0168).
+ * Persistent Main Stage host (`DeskShell.dc.html`, `DU-001`, SIGO-1104, decisions 0168 and 0179).
  *
- * There is no top bar: every pane and every page is a card on the ground, 8px from the window
- * edges. Workbench (`SplitTree` / `sigo.pane`) and the Web surface host (`sigo.webview`) stay
+ * Every pane and every page is a card on the ground, 8px from the window edges. The panes of a
+ * Space start below its tabs, and stay there while a page is in front, so no terminal changes its
+ * size. Workbench (`SplitTree` / `sigo.pane`) and the Web surface host (`sigo.webview`) stay
  * mounted and only toggle visibility and pointer events, so switching causes zero `sigo.pane`
  * rebuilds.
  */
@@ -59,6 +64,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
         class="absolute flex-col"
         style={{
           ...frame(),
+          top: PANES_TOP,
           visibility: showWorkbench() ? "visible" : "hidden",
           pointerEvents: showWorkbench() && !dimmed() ? "auto" : "none",
           opacity: dimmed() ? 0.75 : 1,
@@ -66,29 +72,24 @@ export function DeskMainStage(props: DeskMainStageProps) {
         }}
       >
         {props.slots.workbench
-          ? props.slots.workbench({ hidden: workbenchHidden, leadInset: props.leadInset })
+          ? props.slots.workbench({
+              hidden: workbenchHidden,
+              onePane: props.onePane,
+            })
           : null}
       </View>
 
       <View
         testID="desk-empty-work-stage-host"
-        class={`absolute flex-col ${CARD_CLASS}`}
-        style={{ ...frame(), ...shown(showEmptyWork()) }}
+        class="absolute flex-col"
+        style={{
+          ...frame(),
+          ...(props.tabs() ? { top: PANES_TOP } : {}),
+          ...shown(showEmptyWork()),
+        }}
       >
-        {props.slots.emptyWork ? props.slots.emptyWork() : null}
+        {props.slots.emptyWork?.({ active: showEmptyWork, onePane: props.onePane })}
       </View>
-
-      {() =>
-        props.mode() === "home" && props.slots.home ? (
-          <View
-            testID="desk-home-stage-host"
-            class={`absolute flex-col bg-surface-pane ${CARD_CLASS}`}
-            style={frame()}
-          >
-            {props.slots.home()}
-          </View>
-        ) : null
-      }
 
       <View
         testID="desk-web-surface-stage-host"
@@ -104,8 +105,10 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       <View
         testID="desk-core-lost-overlay-host"
-        class="absolute bottom-[24px] left-0 right-0 z-10 items-center"
+        class="absolute z-10"
         style={{
+          ...frame(),
+          top: PANES_TOP,
           visibility: showWorkbench() || showEmptyWork() ? "visible" : "hidden",
           pointerEvents: "box-none",
         }}

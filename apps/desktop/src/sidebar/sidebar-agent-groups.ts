@@ -1,0 +1,160 @@
+import { sameTerminal } from "../shell/terminal-ref.ts";
+import { AGENT_STATE_WORDS, resolveAgentMark } from "../ui/index.ts";
+import type { SidebarAgent } from "./sidebar-agents.ts";
+import {
+  agentKey,
+  isOpen,
+  PLAIN_ROW,
+  type SidebarAgentTarget,
+  type SidebarCurrent,
+  type SidebarFolds,
+  type SidebarRow,
+  type SidebarRowState,
+  type SidebarTail,
+  tailOf,
+} from "./sidebar-row.ts";
+import { formatRelativeTime } from "./spaces-model.ts";
+
+export type SidebarSort = "need" | "space";
+
+export interface SidebarAgentGroup {
+  readonly key: string;
+  readonly label: string;
+  /** The state it stands for, which colors its name. `null` for Pinned and for a place. */
+  readonly state: SidebarRowState | null;
+  readonly count: number;
+  /** Its agents without their helpers, folded or not. */
+  readonly members: readonly SidebarAgentTarget[];
+  readonly open: boolean;
+  /** What it hides while it is folded. */
+  readonly tail: SidebarTail | null;
+  readonly rows: readonly SidebarRow[];
+}
+
+export interface SidebarAgentsOptions {
+  readonly sort: SidebarSort;
+  readonly current: SidebarCurrent;
+  readonly folds: SidebarFolds;
+  readonly nowMs: number;
+}
+
+const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
+  ["needs", AGENT_STATE_WORDS.needs],
+  ["done", AGENT_STATE_WORDS.done],
+  ["working", AGENT_STATE_WORDS.working],
+  ["snoozed", "Snoozed"],
+  ["idle", AGENT_STATE_WORDS.idle],
+];
+
+function inFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
+  const { target } = agent.target;
+  return current.work && target.kind === "terminal" && sameTerminal(current.terminal, target);
+}
+
+function familyInFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
+  return [agent, ...agent.helpers].some((one) => inFront(one, current));
+}
+
+function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {
+  const { target, title, program, place, state, off } = agent;
+  const time = formatRelativeTime(agent.since, options.nowMs);
+  const detail = [
+    program && !place.bot ? resolveAgentMark(program).label : "",
+    place.name,
+    place.branch,
+    time && (time === "Now" ? "now" : `${time} ago`),
+  ].filter(Boolean);
+  return {
+    ...PLAIN_ROW,
+    key: agentKey(target),
+    target: { kind: "agent", agent: target },
+    name: title,
+    lead: withPlace ? place.name : "",
+    bot: place.bot,
+    program,
+    selected: inFront(agent, options.current),
+    unread: Boolean(target.entry?.unread) && !off,
+    off,
+    quiet: state === "idle",
+    state,
+    extra: time,
+    tip: detail.length > 0 ? `${title}\n${detail.join(", ")}` : title,
+  } satisfies SidebarRow;
+}
+
+function isPinned(agent: SidebarAgent): boolean {
+  return Boolean(agent.target.entry?.pinned);
+}
+
+/** An agent and, while it or one of its helpers is in front, those helpers. */
+function agentRows(
+  agent: SidebarAgent,
+  options: SidebarAgentsOptions,
+  withPlace: boolean,
+): readonly SidebarRow[] {
+  const helpers = familyInFront(agent, options.current) ? agent.helpers : [];
+  return [
+    agentRow(agent, options, withPlace),
+    ...helpers.map((helper) =>
+      Object.assign(agentRow(helper, options, false), {
+        level: 3 as const,
+        quiet: true,
+        extra: "",
+      }),
+    ),
+  ];
+}
+
+/** The groups of `Agents`: Pinned, then by what needs you first or by place (rule M3). */
+export function buildAgentGroups(
+  agents: readonly SidebarAgent[],
+  options: SidebarAgentsOptions,
+): readonly SidebarAgentGroup[] {
+  const group = (
+    key: string,
+    label: string,
+    members: readonly SidebarAgent[],
+    state: SidebarRowState | null = null,
+  ): readonly SidebarAgentGroup[] => {
+    if (members.length === 0) return [];
+    // Idle waits folded unless the agent in front is in it.
+    const byItself =
+      state !== "idle" || members.some((agent) => familyInFront(agent, options.current));
+    const open = isOpen(options.folds, key, byItself);
+    const withPlace = options.sort === "need" || key === "group:pinned";
+    return [
+      {
+        key,
+        label,
+        state,
+        count: members.length,
+        members: members.map((agent) => agent.target),
+        open,
+        tail: open ? null : tailOf(members),
+        rows: open ? members.flatMap((agent) => agentRows(agent, options, withPlace)) : [],
+      },
+    ];
+  };
+
+  const loose = agents.filter((agent) => !isPinned(agent));
+  const places = new Map(loose.map(({ place }) => [place.key, place.name]));
+  return [
+    ...group("group:pinned", "Pinned", agents.filter(isPinned)),
+    ...(options.sort === "need"
+      ? STATE_GROUPS.flatMap(([state, label]) =>
+          group(
+            `group:${state}`,
+            label,
+            loose.filter((agent) => agent.state === state),
+            state,
+          ),
+        )
+      : [...places].flatMap(([key, name]) =>
+          group(
+            `group:${key}`,
+            name,
+            loose.filter((agent) => agent.place.key === key),
+          ),
+        )),
+  ];
+}

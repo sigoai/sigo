@@ -162,6 +162,19 @@ export interface UndoToastVm {
   readonly text: string;
   readonly detail: string;
   readonly canUndo: boolean;
+  /** Terminals the close took off the screen; empty for the result of an undo. */
+  readonly terminalIds: readonly string[];
+}
+
+/** What removing the worktree of a Space would mean, read before the question is asked. */
+export interface WorktreeStateVm {
+  readonly path: string;
+  /** Empty when no branch is checked out. */
+  readonly branch: string;
+  readonly changedFiles: number;
+  readonly removable: boolean;
+  /** Why it cannot be removed, as a sentence; empty when it can. */
+  readonly reason: string;
 }
 
 export interface StagePaneRectVm {
@@ -214,7 +227,7 @@ export interface LayoutShellSnapshot {
   readonly tabs: readonly TabSummaryVm[];
   readonly panes: readonly PaneChromeVm[];
   readonly activeTreeJson: string;
-  readonly stagePanes?: readonly StagePaneRectVm[];
+  readonly stagePanes: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
   readonly paneResize?: PaneResizeVm;
@@ -230,10 +243,16 @@ export interface LayoutShellSnapshot {
 export interface SigoLayoutModule {
   snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
-  /** Goes to a terminal of the Space in front, by its place from 1; 0 is the last one. */
-  focusTerminalAt(position: number): Promise<void>;
   resolveDropZone(queryJson: string): string;
   agentAvailability(): Promise<AgentAvailabilityVm>;
+  worktreeState(environmentId: string, coreId: string, spaceId: string): Promise<WorktreeStateVm>;
+  /** Deletes the folder, ends the programs of the Space and closes it. The branch stays. */
+  removeWorktree(
+    environmentId: string,
+    coreId: string,
+    spaceId: string,
+    discardChanges: boolean,
+  ): Promise<void>;
 }
 
 export interface ChatViewModesSnapshot {
