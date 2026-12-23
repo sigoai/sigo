@@ -268,7 +268,7 @@ export function PaywallScreen({
             is charged to your Apple Account.{" "}
             <Text
               accessibilityRole="link"
-              className="text-accent"
+              className="text-accent underline"
               onPress={() => void openLink(TERMS_URL)}
             >
               Terms
@@ -276,7 +276,7 @@ export function PaywallScreen({
             {" · "}
             <Text
               accessibilityRole="link"
-              className="text-accent"
+              className="text-accent underline"
               onPress={() => void openLink(PRIVACY_URL)}
             >
               Privacy

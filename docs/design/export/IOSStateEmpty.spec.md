@@ -3,7 +3,7 @@
 # State · Welcome and sign-in (IOSStateEmpty)
 
 - Source: [IOSStateEmpty.dc.html](../IOSStateEmpty.dc.html)
-- Source hash: `sha256:eb7d6a04fb922142`
+- Source hash: `sha256:bebad38c49fd400e`
 - Page title: Sigo iOS First launch
 - Group: iOS states
 - Preview size: 390 × 844

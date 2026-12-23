@@ -212,7 +212,7 @@ export function BotDecisionCardFooter({
             onPress={onOpenTerminal}
             style={[styles.centerAction, disabled && styles.dimmed]}
           >
-            <Text className="text-body font-medium text-accent">Open terminal</Text>
+            <Text className="text-body font-medium text-accent underline">Open terminal</Text>
           </Pressable>
         )}
 

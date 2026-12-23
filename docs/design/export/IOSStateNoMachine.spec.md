@@ -3,7 +3,7 @@
 # State · No computer yet (IOSStateNoMachine)
 
 - Source: [IOSStateNoMachine.dc.html](../IOSStateNoMachine.dc.html)
-- Source hash: `sha256:b51aa9f67ae9df8b`
+- Source hash: `sha256:fa095d2ea452f4ae`
 - Page title: Sigo iOS No computer yet
 - Group: iOS states
 - Preview size: 390 × 844

@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:67eef4b16932466b`
+- Source hash: `sha256:63a124e2cdaed5f1`
 - Page title: Sigo iOS Settings
 - Group: iOS
 - Preview size: 390 × 844

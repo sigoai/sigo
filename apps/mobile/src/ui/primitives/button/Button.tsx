@@ -138,7 +138,8 @@ export function Button({
   const bg = dimmed ? (textOnly ? "bg-transparent" : "bg-fill-regular") : VARIANT_BG[variant];
   const foreground: keyof ThemePalette = dimmed ? "fgDisabled" : VARIANT_FOREGROUND[variant].token;
   const iconSize = SIZE_ICON[size];
-  const textClassName = `font-bold tracking-[-0.01em] ${dimmed ? "text-fg-disabled" : VARIANT_FOREGROUND[variant].text} ${SIZE_TEXT[size]}`;
+  // A link has no container, so its label carries a resting underline; ghost stays a plain text button.
+  const textClassName = `font-bold tracking-[-0.01em] ${dimmed ? "text-fg-disabled" : VARIANT_FOREGROUND[variant].text} ${SIZE_TEXT[size]} ${variant === "link" ? "underline" : ""}`;
   const height = BUTTON_SIZE_HEIGHT[size];
   const vertical = hitSlopFor(height);
   const textSlop = Math.max(TEXT_ONLY_HIT_SLOP, vertical);

@@ -145,7 +145,7 @@ export function AddProviderManageStep({
           style={[styles.actionRow, rechecking && styles.dimmed]}
         >
           {rechecking && <Spinner tone="neutral" />}
-          <Text className="text-title text-accent">Check again</Text>
+          <Text className="text-title text-accent underline">Check again</Text>
         </Pressable>
 
         {usageUrl && usageHost && (
@@ -164,7 +164,7 @@ export function AddProviderManageStep({
               rechecking && styles.dimmed,
             ]}
           >
-            <Text numberOfLines={1} className="text-title text-accent">
+            <Text numberOfLines={1} className="text-title text-accent underline">
               {`Check usage on ${usageHost}`}
             </Text>
           </Pressable>

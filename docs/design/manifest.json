@@ -1954,7 +1954,7 @@
       "legacyDeviations": [
         {
           "what": "Implementation is still tiled panes; the board has changed to pane cards (DeskShell → PaneCard); the notice bar, exit bar and disconnected bar use a neutral seg-bg background, and when sized to the other side the local sides use hover striped edges",
-          "reason": "The board's card conversion on 2026-11-27 came after implementation; indigo is reserved for interactive controls, amber only means Needs you, and errors are shown only with destructive in the status icon and terminal output",
+          "reason": "The board's card conversion on 2026-11-27 came after implementation; the accent is reserved for interactive controls, amber only means Needs you, and errors are shown only with destructive in the status icon and terminal output",
           "ticket": "SIGO-110"
         },
         {

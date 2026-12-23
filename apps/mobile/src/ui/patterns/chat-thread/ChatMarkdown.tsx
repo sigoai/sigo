@@ -13,7 +13,7 @@ const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
   code: "rounded-sm bg-fill-key font-mono text-keycap text-accent",
   bold: "font-semibold",
   em: "italic",
-  link: "text-accent",
+  link: "text-accent underline",
 };
 
 function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {

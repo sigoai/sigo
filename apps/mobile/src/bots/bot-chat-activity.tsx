@@ -146,7 +146,7 @@ export function ActivitySummaryBlock({
                         );
                       }}
                     >
-                      <Text className="text-label font-medium text-accent">Correct</Text>
+                      <Text className="text-label font-medium text-accent underline">Correct</Text>
                     </Pressable>
                   )}
                 </View>

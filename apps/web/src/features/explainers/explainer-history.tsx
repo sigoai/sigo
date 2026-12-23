@@ -102,7 +102,10 @@ export function ExplainerHistory({
               {history.hidden} older {history.hidden === 1 ? "version is" : "versions are"} kept.{" "}
               {history.days === 7 ? "Free" : "Pro"} shows the last {history.days} days.
             </span>
-            <Link {...settingsLink("plan")} className={buttonVariants({ size: "small" })}>
+            <Link
+              {...settingsLink("plan")}
+              className={cn(buttonVariants({ size: "small" }), "no-underline")}
+            >
               Compare plans
             </Link>
           </div>

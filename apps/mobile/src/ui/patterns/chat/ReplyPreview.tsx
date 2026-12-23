@@ -66,7 +66,7 @@ export function ReplyPreview({
         onPress={onCancel}
         className="px-1"
       >
-        <Text className="text-label text-accent">Cancel</Text>
+        <Text className="text-label text-accent underline">Cancel</Text>
       </Pressable>
     </View>
   );

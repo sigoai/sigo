@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:94917abdc0b44f41`
+- Source hash: `sha256:d96f428290697f35`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844

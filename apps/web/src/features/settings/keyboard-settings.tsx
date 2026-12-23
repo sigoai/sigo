@@ -167,7 +167,7 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
         type="button"
         aria-expanded={open}
         aria-controls={listId}
-        className="cursor-pointer rounded-inner border-0 bg-transparent p-0 font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="cursor-pointer rounded-inner border-0 bg-transparent p-0 font-medium text-accent underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         onClick={() => setOpen(!open)}
       >
         {open ? "Hide" : "Show which"}
