@@ -11,7 +11,9 @@ import {
 } from "nsh";
 import { SigoChat, SigoProjection, type SidebarInboxSliceVm } from "sigo-native";
 
+import { createChatActions } from "./chat-actions.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
+import { ChatNotice, type ChatNoticeVm } from "./ChatNotice.tsx";
 import { ChatStatusNotice } from "./ChatStatusNotice.tsx";
 import { ChatTranscriptList } from "./ChatTranscriptList.tsx";
 import {
@@ -50,6 +52,8 @@ export interface ChatPaneProps {
   readonly initialJumpToLatest?: boolean;
   /** Optional initial live activity expansion override for deterministic fixtures. */
   readonly initialLiveExpanded?: boolean;
+  /** Optional initial action notice for deterministic fixtures. */
+  readonly initialNotice?: ChatNoticeVm;
 }
 
 /**
@@ -67,8 +71,6 @@ export function ChatPane(props: ChatPaneProps) {
 
   const draft = signal("");
   const pendingDraftText = signal("");
-  const sending = signal(false);
-  const answering = signal(false);
   const selectedText = signal("");
   const copiedRowId = signal<string | null>(null);
   const copyTimerId = signal<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -91,6 +93,23 @@ export function ChatPane(props: ChatPaneProps) {
     },
     (message) => openError.set(message),
   );
+
+  const actions = createChatActions({
+    session: () => sessionSlot.sessionId() ?? props.paneId,
+    onSent: () => {
+      draft.set("");
+      pendingDraftText.set("");
+      attachments.set([]);
+      awayFromBottom.set(false);
+      unreadWhileAway.set(0);
+      listRef()?.scrollToEnd({ animated: false });
+    },
+    // Ahead of anything typed since, on its own line (decision 0119 section 8).
+    onHandedBack: (text) =>
+      draft.update((typed) => (typed.length > 0 ? `${text}\n${typed}` : text)),
+    onOpenTerminal: () => props.onSwitchToTerminal(),
+    ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
+  });
 
   const inboxAccessor = signal<Accessor<SidebarInboxSliceVm> | undefined>(undefined);
   if (!props.fixtureSnapshot) {
@@ -232,7 +251,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const handleSend = (replaceDraft: boolean) => {
     const text = (replaceDraft ? pendingDraftText() : draft()).trim();
-    if (text.length === 0 || sending()) return;
+    if (text.length === 0 || actions.sending()) return;
     if (props.fixtureSnapshot) {
       draft.set("");
       pendingDraftText.set("");
@@ -240,41 +259,23 @@ export function ChatPane(props: ChatPaneProps) {
       attachments.set([]);
       return;
     }
-    const sid = sessionSlot.sessionId();
-    if (!sid) return;
-    sending.set(true);
     pendingDraftText.set(text);
-    void SigoChat.sendMessage(sid, text, replaceDraft)
-      .then((raw) => {
-        if (raw.trim() !== '"sent"') return;
-        draft.set("");
-        pendingDraftText.set("");
-        attachments.set([]);
-        awayFromBottom.set(false);
-        unreadWhileAway.set(0);
-        listRef()?.scrollToEnd({ animated: false });
-      })
-      .finally(() => sending.set(false));
+    actions.send(text, replaceDraft);
   };
 
   const handleAnswer = (entryId: string, keys: readonly string[], label: string) => {
-    if (answering()) return;
+    if (actions.answering()) return;
     if (props.fixtureSnapshot) {
       const current = activePermission();
       if (current)
         fixturePermissionOverride.set({ ...current, settled: true, settledLabel: label });
       return;
     }
-    const sid = sessionSlot.sessionId();
-    if (!sid) return;
-    answering.set(true);
-    void SigoChat.answerPermission(sid, entryId, JSON.stringify(keys), label).finally(() =>
-      answering.set(false),
-    );
+    actions.answer(entryId, keys, label);
   };
 
   const handleDecideApproval = (requestId: string, decision: "approve" | "decline") => {
-    if (answering()) return;
+    if (actions.answering()) return;
     if (props.fixtureSnapshot) {
       const current = activeApproval();
       if (current) {
@@ -286,8 +287,7 @@ export function ChatPane(props: ChatPaneProps) {
       }
       return;
     }
-    answering.set(true);
-    void SigoChat.decideOperationApproval(requestId, decision).finally(() => answering.set(false));
+    actions.decideApproval(requestId, decision);
   };
 
   const handleRetry = () => {
@@ -373,16 +373,21 @@ export function ChatPane(props: ChatPaneProps) {
       }}
 
       {() =>
-        isProblemStatus() ? null : (
+        isProblemStatus() ? (
+          <View class="w-full max-w-[720px] self-center">
+            <ChatNotice notice={actions.notice} onDismiss={actions.dismissNotice} />
+          </View>
+        ) : (
           <ChatComposer
             agentName={agentName}
             composerState={composerState}
             streaming={streaming}
-            sending={sending}
-            answering={answering}
+            sending={actions.sending}
+            answering={actions.answering}
             draft={draft}
             draftConflict={draftConflict}
             needsTerminalMessage={needsTerminalMessage}
+            notice={actions.notice}
             activePermission={activePermission}
             activeApproval={activeApproval}
             activePlan={activePlan}
@@ -400,10 +405,8 @@ export function ChatPane(props: ChatPaneProps) {
               const sid = sessionSlot.sessionId();
               if (sid) SigoChat.clearDraftConflict(sid);
             }}
-            onStop={() => {
-              const sid = sessionSlot.sessionId();
-              if (sid) void SigoChat.stopTurn(sid);
-            }}
+            onDismissNotice={actions.dismissNotice}
+            onStop={actions.stop}
             onAnswerPermission={handleAnswer}
             onDecideApproval={handleDecideApproval}
             onSelectConfig={(configId, value) => {
@@ -411,8 +414,7 @@ export function ChatPane(props: ChatPaneProps) {
                 fixtureConfigOverrides.update((prev) => ({ ...prev, [configId]: value }));
                 return;
               }
-              const sid = sessionSlot.sessionId();
-              if (sid) void SigoChat.setConfig(sid, configId, value);
+              actions.setConfig(configId, value);
             }}
             onToggleDetailMode={() =>
               detailMode.set(detailMode() === "normal" ? "detailed" : "normal")

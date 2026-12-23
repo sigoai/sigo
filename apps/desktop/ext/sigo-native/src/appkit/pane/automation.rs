@@ -135,6 +135,22 @@ pub(in crate::appkit) fn find_element(
         .find_map(|child| find_element(child, test_id))
 }
 
+/// The accessibility label of the shell element with this `testID`, or `None` when it is absent.
+pub(crate) async fn element_label(test_id: String) -> Option<String> {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
+        let label = app
+            .windows()
+            .iter()
+            .find_map(|window| find_element(window.contentView()?, &test_id))
+            .and_then(|view| view.accessibilityLabel())
+            .map(|label| label.to_string());
+        let _ = tx.send(label);
+    });
+    rx.await.ok().flatten()
+}
+
 /// Clicks the center of the shell element with this `testID`. The events go through the window, so
 /// AppKit hit-tests them as it does a user's click.
 pub(crate) async fn click_element(test_id: String) -> bool {

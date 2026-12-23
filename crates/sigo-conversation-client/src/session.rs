@@ -16,12 +16,13 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::port::{ConversationChannelSender, ConversationTransportPort};
-use crate::projection::ConversationProjection;
+use crate::projection::{ConversationProjection, SendMark, UnansweredMessage};
 use crate::types::{
-    AnswerPermissionOutcome, ConversationChannelCommand, ConversationChannelEvent,
-    ConversationClientError, ConversationEntryDomain, ConversationSnapshot, ConversationStatus,
-    ConversationTarget, InboxReplyStatus, InboxStreamEvent, LoadOlderOutcome, PermissionSource,
-    SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopTurnOutcome,
+    AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind, ConversationChannelCommand,
+    ConversationChannelEvent, ConversationClientError, ConversationEntryDomain,
+    ConversationSnapshot, ConversationStatus, ConversationTarget, InboxStreamEvent,
+    LoadOlderOutcome, PermissionSource, SendFailureKind, SendMessageOutcome, SetConfigOutcome,
+    StopFailureKind, StopTurnOutcome,
 };
 
 const SUB_ID: u64 = 1;
@@ -57,16 +58,16 @@ enum SessionCommand {
     Send {
         text: String,
         replace_draft: bool,
-        reply: oneshot::Sender<Result<SendMessageOutcome, ConversationClientError>>,
+        reply: oneshot::Sender<SendMessageOutcome>,
     },
     Answer {
         entry_id: String,
         keys: Vec<String>,
         label: Option<String>,
-        reply: oneshot::Sender<Result<AnswerPermissionOutcome, ConversationClientError>>,
+        reply: oneshot::Sender<AnswerPermissionOutcome>,
     },
     Stop {
-        reply: oneshot::Sender<Result<StopTurnOutcome, ConversationClientError>>,
+        reply: oneshot::Sender<StopTurnOutcome>,
     },
     LoadOlder {
         reply: oneshot::Sender<Result<LoadOlderOutcome, ConversationClientError>>,
@@ -74,7 +75,7 @@ enum SessionCommand {
     SetConfig {
         config_id: String,
         value: String,
-        reply: oneshot::Sender<Result<SetConfigOutcome, ConversationClientError>>,
+        reply: oneshot::Sender<SetConfigOutcome>,
     },
     ListCommands,
     ClearDraftConflict,
@@ -145,20 +146,21 @@ impl ConversationSession {
 
     /// Sends a user message to the agent terminal (setting `replace_draft = true` after the user
     /// confirms `Replace and send` on a `HasDraft` conflict per ADR-0086).
-    pub async fn send_message(
-        &self,
-        text: String,
-        replace_draft: bool,
-    ) -> Result<SendMessageOutcome, ConversationClientError> {
+    pub async fn send_message(&self, text: String, replace_draft: bool) -> SendMessageOutcome {
         let (tx, rx) = oneshot::channel();
-        self.cmd_tx
+        let queued = self
+            .cmd_tx
             .send(SessionCommand::Send {
                 text,
                 replace_draft,
                 reply: tx,
             })
-            .map_err(|_| ConversationClientError::Closed)?;
-        rx.await.map_err(|_| ConversationClientError::Closed)?
+            .is_ok();
+        if !queued {
+            return SendMessageOutcome::Failed(SendFailureKind::NotOpen.into());
+        }
+        rx.await
+            .unwrap_or_else(|_| SendMessageOutcome::Failed(SendFailureKind::Unknown.into()))
     }
 
     /// Answers an active permission or question prompt using hybrid routing:
@@ -169,26 +171,33 @@ impl ConversationSession {
         entry_id: String,
         keys: Vec<String>,
         label: Option<String>,
-    ) -> Result<AnswerPermissionOutcome, ConversationClientError> {
+    ) -> AnswerPermissionOutcome {
         let (tx, rx) = oneshot::channel();
-        self.cmd_tx
+        let queued = self
+            .cmd_tx
             .send(SessionCommand::Answer {
                 entry_id,
                 keys,
                 label,
                 reply: tx,
             })
-            .map_err(|_| ConversationClientError::Closed)?;
-        rx.await.map_err(|_| ConversationClientError::Closed)?
+            .is_ok();
+        if !queued {
+            return AnswerPermissionOutcome::Failed(AnswerFailureKind::NotOpen.into());
+        }
+        rx.await
+            .unwrap_or_else(|_| AnswerPermissionOutcome::Failed(AnswerFailureKind::Unknown.into()))
     }
 
     /// Requests stopping the agent's active turn (`StopTurn`).
-    pub async fn stop_turn(&self) -> Result<StopTurnOutcome, ConversationClientError> {
+    pub async fn stop_turn(&self) -> StopTurnOutcome {
         let (tx, rx) = oneshot::channel();
-        self.cmd_tx
-            .send(SessionCommand::Stop { reply: tx })
-            .map_err(|_| ConversationClientError::Closed)?;
-        rx.await.map_err(|_| ConversationClientError::Closed)?
+        let queued = self.cmd_tx.send(SessionCommand::Stop { reply: tx }).is_ok();
+        if !queued {
+            return StopTurnOutcome::Failed(StopFailureKind::NotOpen.into());
+        }
+        rx.await
+            .unwrap_or_else(|_| StopTurnOutcome::Failed(StopFailureKind::Unknown.into()))
     }
 
     /// Loads an older page of transcript entries (`LoadOlder`).
@@ -201,20 +210,21 @@ impl ConversationSession {
     }
 
     /// Changes an agent setting (Model, Effort, Permissions) via `SetConfig` (decision 0114).
-    pub async fn set_config(
-        &self,
-        config_id: String,
-        value: String,
-    ) -> Result<SetConfigOutcome, ConversationClientError> {
+    pub async fn set_config(&self, config_id: String, value: String) -> SetConfigOutcome {
         let (tx, rx) = oneshot::channel();
-        self.cmd_tx
+        let queued = self
+            .cmd_tx
             .send(SessionCommand::SetConfig {
                 config_id,
                 value,
                 reply: tx,
             })
-            .map_err(|_| ConversationClientError::Closed)?;
-        rx.await.map_err(|_| ConversationClientError::Closed)?
+            .is_ok();
+        if !queued {
+            return SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into());
+        }
+        rx.await
+            .unwrap_or_else(|_| SetConfigOutcome::Failed(ConfigFailureKind::Unknown.into()))
     }
 
     /// Requests the agent's `/` command catalog (`ListCommands`).
@@ -345,47 +355,66 @@ async fn open_active_stream(
     })
 }
 
-type PendingSendMap =
-    HashMap<u64, oneshot::Sender<Result<SendMessageOutcome, ConversationClientError>>>;
-type PendingAnswerEntry = (
-    String,
-    Option<String>,
-    oneshot::Sender<Result<AnswerPermissionOutcome, ConversationClientError>>,
-);
-type PendingAnswerMap = HashMap<u64, PendingAnswerEntry>;
-type PendingStopMap =
-    HashMap<u64, oneshot::Sender<Result<StopTurnOutcome, ConversationClientError>>>;
-type PendingOlderMap =
-    HashMap<u64, oneshot::Sender<Result<LoadOlderOutcome, ConversationClientError>>>;
-type PendingConfigEntry = (
-    String,
-    String,
-    oneshot::Sender<Result<SetConfigOutcome, ConversationClientError>>,
-);
-type PendingConfigMap = HashMap<u64, PendingConfigEntry>;
+/// Requests written to the channel that wait for the Host daemon's reply, by sequence number.
+#[derive(Default)]
+struct PendingRequests {
+    sends: HashMap<u64, PendingSend>,
+    answers: HashMap<u64, PendingAnswer>,
+    stops: HashMap<u64, PendingStop>,
+    older: HashMap<u64, oneshot::Sender<Result<LoadOlderOutcome, ConversationClientError>>>,
+    configs: HashMap<u64, PendingConfig>,
+}
 
-fn fail_pending_requests(
-    pending_sends: &mut PendingSendMap,
-    pending_answers: &mut PendingAnswerMap,
-    pending_stops: &mut PendingStopMap,
-    pending_older: &mut PendingOlderMap,
-    pending_configs: &mut PendingConfigMap,
-    reason: &str,
-) {
-    for (_, tx) in pending_sends.drain() {
-        let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
-    }
-    for (_, (_, _, tx)) in pending_answers.drain() {
-        let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
-    }
-    for (_, tx) in pending_stops.drain() {
-        let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
-    }
-    for (_, tx) in pending_older.drain() {
-        let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
-    }
-    for (_, (_, _, tx)) in pending_configs.drain() {
-        let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
+struct PendingSend {
+    text: String,
+    mark: SendMark,
+    reply: oneshot::Sender<SendMessageOutcome>,
+}
+
+struct PendingAnswer {
+    entry_id: String,
+    label: Option<String>,
+    reply: oneshot::Sender<AnswerPermissionOutcome>,
+}
+
+struct PendingStop {
+    unanswered: Option<UnansweredMessage>,
+    reply: oneshot::Sender<StopTurnOutcome>,
+}
+
+struct PendingConfig {
+    config_id: String,
+    value: String,
+    reply: oneshot::Sender<SetConfigOutcome>,
+}
+
+impl PendingRequests {
+    /// Settles every request whose channel went away. The Host daemon may have acted on them
+    /// before it did, so the outcome is unknown rather than refused.
+    fn fail_all(&mut self, reason: &str) {
+        for (_, pending) in self.sends.drain() {
+            let _ = pending
+                .reply
+                .send(SendMessageOutcome::Failed(SendFailureKind::Unknown.into()));
+        }
+        for (_, pending) in self.answers.drain() {
+            let _ = pending.reply.send(AnswerPermissionOutcome::Failed(
+                AnswerFailureKind::Unknown.into(),
+            ));
+        }
+        for (_, pending) in self.stops.drain() {
+            let _ = pending
+                .reply
+                .send(StopTurnOutcome::Failed(StopFailureKind::Unknown.into()));
+        }
+        for (_, tx) in self.older.drain() {
+            let _ = tx.send(Err(ConversationClientError::Transport(reason.to_owned())));
+        }
+        for (_, pending) in self.configs.drain() {
+            let _ = pending
+                .reply
+                .send(SetConfigOutcome::Failed(ConfigFailureKind::Unknown.into()));
+        }
     }
 }
 
@@ -415,11 +444,7 @@ async fn run_session_actor(
     let mut has_opened_once = false;
 
     let mut next_seq: u64 = 1;
-    let mut pending_sends: PendingSendMap = HashMap::new();
-    let mut pending_answers: PendingAnswerMap = HashMap::new();
-    let mut pending_stops: PendingStopMap = HashMap::new();
-    let mut pending_older: PendingOlderMap = HashMap::new();
-    let mut pending_configs: PendingConfigMap = HashMap::new();
+    let mut pending = PendingRequests::default();
 
     let mut dirty = false;
     let mut coalesce_tick = tokio::time::interval(options.coalesce_interval);
@@ -486,14 +511,7 @@ async fn run_session_actor(
                     let _ = stream.sender.send(ConversationChannelCommand::Close { sub_id: SUB_ID }).await;
                     stream.abort();
                 }
-                fail_pending_requests(
-                    &mut pending_sends,
-                    &mut pending_answers,
-                    &mut pending_stops,
-                    &mut pending_older,
-                    &mut pending_configs,
-                    "conversation session closed",
-                );
+                pending.fail_all("conversation session closed");
                 break;
             }
             cmd = cmd_rx.recv() => {
@@ -507,23 +525,29 @@ async fn run_session_actor(
                 match cmd {
                     SessionCommand::Send { text, replace_draft, reply } => {
                         let Some(ref stream) = active else {
-                            let _ = reply.send(Err(ConversationClientError::Transport(
-                                String::from("conversation channel is reconnecting"),
-                            )));
+                            let _ = reply.send(SendMessageOutcome::Failed(
+                                SendFailureKind::NotOpen.into(),
+                            ));
                             continue;
                         };
                         let seq = next_seq;
                         next_seq += 1;
-                        pending_sends.insert(seq, reply);
-                        if let Err(err) = stream.sender.send(ConversationChannelCommand::Send {
+                        pending.sends.insert(seq, PendingSend {
+                            text: text.clone(),
+                            mark: proj.send_mark(),
+                            reply,
+                        });
+                        if stream.sender.send(ConversationChannelCommand::Send {
                             sub_id: SUB_ID,
                             seq,
                             text,
                             replace_draft,
-                        }).await
-                            && let Some(tx) = pending_sends.remove(&seq)
+                        }).await.is_err()
+                            && let Some(pending) = pending.sends.remove(&seq)
                         {
-                            let _ = tx.send(Err(err));
+                            let _ = pending.reply.send(SendMessageOutcome::Failed(
+                                SendFailureKind::Unknown.into(),
+                            ));
                         }
                     }
                     SessionCommand::Answer { entry_id, keys, label, reply } => {
@@ -531,88 +555,76 @@ async fn run_session_actor(
                         // active `AgentRequest` exists for this terminal (Claude Code / Codex
                         // PermissionRequest hooks); fall back to `ConversationsService::AnswerQuestion`.
                         if let Some(token) = proj.active_inbox_request() {
-                            match transport.reply_inbox(token, keys.clone()).await {
-                                Ok(outcome) => {
-                                    let ok = outcome.status == InboxReplyStatus::Sent;
-                                    let err = if ok {
-                                        None
-                                    } else {
-                                        Some(format!("Inbox reply status: {}", outcome.status.as_str()))
-                                    };
-                                    proj.apply_answer_result(&entry_id, ok, label, err.clone());
+                            let failure = match transport.reply_inbox(token, keys.clone()).await {
+                                Ok(outcome) => Some(outcome.status.failure()),
+                                Err(_) if entry_id.starts_with("inbox:") => {
+                                    Some(Some(AnswerFailureKind::Unknown))
+                                }
+                                // The conversation can still take the answer.
+                                Err(_) => None,
+                            };
+                            if let Some(failure) = failure {
+                                let outcome = if let Some(kind) = failure {
+                                    AnswerPermissionOutcome::Failed(kind.into())
+                                } else {
+                                    proj.apply_answered(&entry_id, label);
                                     publish(&mut proj, &snap_tx);
                                     dirty = false;
-                                    let _ = reply.send(Ok(AnswerPermissionOutcome {
-                                        ok,
-                                        via: PermissionSource::Inbox,
-                                        status: outcome.status.as_str().to_owned(),
-                                        error: err,
-                                    }));
-                                    continue;
-                                }
-                                Err(err) => {
-                                    if entry_id.starts_with("inbox:") {
-                                        let msg = format!("ReplyInbox failed: {err}");
-                                        proj.apply_answer_result(&entry_id, false, None, Some(msg.clone()));
-                                        publish(&mut proj, &snap_tx);
-                                        dirty = false;
-                                        let _ = reply.send(Ok(AnswerPermissionOutcome {
-                                            ok: false,
-                                            via: PermissionSource::Inbox,
-                                            status: String::from("Error"),
-                                            error: Some(msg),
-                                        }));
-                                        continue;
-                                    }
-                                }
+                                    AnswerPermissionOutcome::Answered { via: PermissionSource::Inbox }
+                                };
+                                let _ = reply.send(outcome);
+                                continue;
                             }
                         }
 
                         let Some(ref stream) = active else {
-                            let _ = reply.send(Err(ConversationClientError::Transport(
-                                String::from("conversation channel is reconnecting"),
-                            )));
+                            let _ = reply.send(AnswerPermissionOutcome::Failed(
+                                AnswerFailureKind::NotOpen.into(),
+                            ));
                             continue;
                         };
                         let seq = next_seq;
                         next_seq += 1;
-                        pending_answers.insert(seq, (entry_id.clone(), label, reply));
-                        if let Err(err) = stream.sender.send(ConversationChannelCommand::Answer {
+                        pending.answers.insert(seq, PendingAnswer {
+                            entry_id: entry_id.clone(),
+                            label,
+                            reply,
+                        });
+                        if stream.sender.send(ConversationChannelCommand::Answer {
                             sub_id: SUB_ID,
                             seq,
                             entry_id,
                             keys,
-                        }).await
-                            && let Some((eid, _, tx)) = pending_answers.remove(&seq)
+                        }).await.is_err()
+                            && let Some(pending) = pending.answers.remove(&seq)
                         {
-                            let msg = err.to_string();
-                            proj.apply_answer_result(&eid, false, None, Some(msg.clone()));
-                            publish(&mut proj, &snap_tx);
-                            let _ = tx.send(Ok(AnswerPermissionOutcome {
-                                ok: false,
-                                via: PermissionSource::Conversation,
-                                status: String::from("Error"),
-                                error: Some(msg),
-                            }));
+                            let _ = pending.reply.send(AnswerPermissionOutcome::Failed(
+                                AnswerFailureKind::Unknown.into(),
+                            ));
                         }
                     }
                     SessionCommand::Stop { reply } => {
                         let Some(ref stream) = active else {
-                            let _ = reply.send(Err(ConversationClientError::Transport(
-                                String::from("conversation channel is reconnecting"),
-                            )));
+                            let _ = reply.send(StopTurnOutcome::Failed(
+                                StopFailureKind::NotOpen.into(),
+                            ));
                             continue;
                         };
                         let seq = next_seq;
                         next_seq += 1;
-                        pending_stops.insert(seq, reply);
-                        if let Err(err) = stream.sender.send(ConversationChannelCommand::Stop {
+                        pending.stops.insert(seq, PendingStop {
+                            unanswered: proj.unanswered_message(),
+                            reply,
+                        });
+                        if stream.sender.send(ConversationChannelCommand::Stop {
                             sub_id: SUB_ID,
                             seq,
-                        }).await
-                            && let Some(tx) = pending_stops.remove(&seq)
+                        }).await.is_err()
+                            && let Some(pending) = pending.stops.remove(&seq)
                         {
-                            let _ = tx.send(Err(err));
+                            let _ = pending.reply.send(StopTurnOutcome::Failed(
+                                StopFailureKind::Unknown.into(),
+                            ));
                         }
                     }
                     SessionCommand::LoadOlder { reply } => {
@@ -626,12 +638,12 @@ async fn run_session_actor(
                         next_seq += 1;
                         proj.set_loading_older(true);
                         publish(&mut proj, &snap_tx);
-                        pending_older.insert(seq, reply);
+                        pending.older.insert(seq, reply);
                         if let Err(err) = stream.sender.send(ConversationChannelCommand::LoadOlder {
                             sub_id: SUB_ID,
                             seq,
                         }).await
-                            && let Some(tx) = pending_older.remove(&seq)
+                            && let Some(tx) = pending.older.remove(&seq)
                         {
                             proj.set_loading_older(false);
                             publish(&mut proj, &snap_tx);
@@ -640,23 +652,29 @@ async fn run_session_actor(
                     }
                     SessionCommand::SetConfig { config_id, value, reply } => {
                         let Some(ref stream) = active else {
-                            let _ = reply.send(Err(ConversationClientError::Transport(
-                                String::from("conversation channel is reconnecting"),
-                            )));
+                            let _ = reply.send(SetConfigOutcome::Failed(
+                                ConfigFailureKind::NotOpen.into(),
+                            ));
                             continue;
                         };
                         let seq = next_seq;
                         next_seq += 1;
-                        pending_configs.insert(seq, (config_id.clone(), value.clone(), reply));
-                        if let Err(err) = stream.sender.send(ConversationChannelCommand::SetConfig {
+                        pending.configs.insert(seq, PendingConfig {
+                            config_id: config_id.clone(),
+                            value: value.clone(),
+                            reply,
+                        });
+                        if stream.sender.send(ConversationChannelCommand::SetConfig {
                             sub_id: SUB_ID,
                             seq,
                             config_id,
                             value,
-                        }).await
-                            && let Some((_, _, tx)) = pending_configs.remove(&seq)
+                        }).await.is_err()
+                            && let Some(pending) = pending.configs.remove(&seq)
                         {
-                            let _ = tx.send(Err(err));
+                            let _ = pending.reply.send(SetConfigOutcome::Failed(
+                                ConfigFailureKind::Unknown.into(),
+                            ));
                         }
                     }
                     SessionCommand::ListCommands => {
@@ -688,14 +706,7 @@ async fn run_session_actor(
                             let _ = stream.sender.send(ConversationChannelCommand::Close { sub_id: SUB_ID }).await;
                             stream.abort();
                         }
-                        fail_pending_requests(
-                            &mut pending_sends,
-                            &mut pending_answers,
-                            &mut pending_stops,
-                            &mut pending_older,
-                            &mut pending_configs,
-                            "conversation session closed",
-                        );
+                        pending.fail_all("conversation session closed");
                         break;
                     }
                 }
@@ -713,14 +724,7 @@ async fn run_session_actor(
                         if let Some(stream) = active.take() {
                             stream.abort();
                         }
-                        fail_pending_requests(
-                            &mut pending_sends,
-                            &mut pending_answers,
-                            &mut pending_stops,
-                            &mut pending_older,
-                            &mut pending_configs,
-                            "environment reconnected; reopening conversation",
-                        );
+                        pending.fail_all("environment reconnected; reopening conversation");
                         startup_unavailable_retries = 0;
                         reopen_at = Some(tokio::time::Instant::now());
                     }
@@ -751,7 +755,7 @@ async fn run_session_actor(
                             ConversationChannelEvent::Older { seq, entries, more } => {
                                 let added = entries.len();
                                 proj.apply_older(entries, more);
-                                if let Some(tx) = pending_older.remove(&seq) {
+                                if let Some(tx) = pending.older.remove(&seq) {
                                     let _ = tx.send(Ok(LoadOlderOutcome {
                                         ok: true,
                                         added_entries: added,
@@ -790,85 +794,64 @@ async fn run_session_actor(
                                 true
                             }
                             ConversationChannelEvent::Sent { seq } => {
-                                proj.apply_send_result(true, None);
-                                if let Some(tx) = pending_sends.remove(&seq) {
-                                    let _ = tx.send(Ok(SendMessageOutcome::Sent));
+                                if let Some(PendingSend { text, mark, reply }) = pending.sends.remove(&seq) {
+                                    proj.apply_sent(text, mark);
+                                    let _ = reply.send(SendMessageOutcome::Sent);
                                 }
                                 true
                             }
                             ConversationChannelEvent::SendFailed { seq, reason, draft } => {
-                                proj.apply_send_result(false, Some((reason, draft.clone())));
-                                if let Some(tx) = pending_sends.remove(&seq) {
+                                proj.apply_send_failed(reason, draft.clone());
+                                if let Some(pending) = pending.sends.remove(&seq) {
                                     let outcome = if reason == SendFailureKind::HasDraft {
                                         SendMessageOutcome::HasDraft { draft }
                                     } else {
-                                        SendMessageOutcome::Failed { reason }
+                                        SendMessageOutcome::Failed(reason.into())
                                     };
-                                    let _ = tx.send(Ok(outcome));
+                                    let _ = pending.reply.send(outcome);
                                 }
                                 true
                             }
                             ConversationChannelEvent::Answered { seq } => {
-                                if let Some((eid, label, tx)) = pending_answers.remove(&seq) {
-                                    proj.apply_answer_result(&eid, true, label, None);
-                                    let _ = tx.send(Ok(AnswerPermissionOutcome {
-                                        ok: true,
+                                if let Some(PendingAnswer { entry_id, label, reply }) = pending.answers.remove(&seq) {
+                                    proj.apply_answered(&entry_id, label);
+                                    let _ = reply.send(AnswerPermissionOutcome::Answered {
                                         via: PermissionSource::Conversation,
-                                        status: String::from("Answered"),
-                                        error: None,
-                                    }));
+                                    });
                                 }
                                 true
                             }
                             ConversationChannelEvent::AnswerFailed { seq, reason } => {
-                                if let Some((eid, _, tx)) = pending_answers.remove(&seq) {
-                                    let msg = format!("AnswerFailed: {reason:?}");
-                                    proj.apply_answer_result(&eid, false, None, Some(msg.clone()));
-                                    let _ = tx.send(Ok(AnswerPermissionOutcome {
-                                        ok: false,
-                                        via: PermissionSource::Conversation,
-                                        status: String::from("Failed"),
-                                        error: Some(msg),
-                                    }));
+                                if let Some(pending) = pending.answers.remove(&seq) {
+                                    let _ = pending.reply.send(AnswerPermissionOutcome::Failed(reason.into()));
                                 }
-                                true
+                                false
                             }
                             ConversationChannelEvent::Stopped { seq } => {
-                                if let Some(tx) = pending_stops.remove(&seq) {
-                                    let _ = tx.send(Ok(StopTurnOutcome {
-                                        ok: true,
-                                        error: None,
-                                    }));
+                                if let Some(PendingStop { unanswered, reply }) = pending.stops.remove(&seq) {
+                                    let handed_back = proj.take_handed_back(unanswered);
+                                    let _ = reply.send(StopTurnOutcome::Stopped { handed_back });
                                 }
                                 true
                             }
                             ConversationChannelEvent::StopFailed { seq, reason } => {
-                                if let Some(tx) = pending_stops.remove(&seq) {
-                                    let _ = tx.send(Ok(StopTurnOutcome {
-                                        ok: false,
-                                        error: Some(reason),
-                                    }));
+                                if let Some(pending) = pending.stops.remove(&seq) {
+                                    let _ = pending.reply.send(StopTurnOutcome::Failed(reason.into()));
                                 }
-                                true
+                                false
                             }
                             ConversationChannelEvent::ConfigSet { seq } => {
-                                if let Some((cid, val, tx)) = pending_configs.remove(&seq) {
-                                    proj.apply_config_selected(&cid, &val);
-                                    let _ = tx.send(Ok(SetConfigOutcome {
-                                        ok: true,
-                                        error: None,
-                                    }));
+                                if let Some(PendingConfig { config_id, value, reply }) = pending.configs.remove(&seq) {
+                                    proj.apply_config_selected(&config_id, &value);
+                                    let _ = reply.send(SetConfigOutcome::Set);
                                 }
                                 true
                             }
                             ConversationChannelEvent::ConfigFailed { seq, reason } => {
-                                if let Some((_, _, tx)) = pending_configs.remove(&seq) {
-                                    let _ = tx.send(Ok(SetConfigOutcome {
-                                        ok: false,
-                                        error: Some(format!("ConfigFailed: {reason:?}")),
-                                    }));
+                                if let Some(pending) = pending.configs.remove(&seq) {
+                                    let _ = pending.reply.send(SetConfigOutcome::Failed(reason.into()));
                                 }
-                                true
+                                false
                             }
                             ConversationChannelEvent::Error { code } => {
                                 proj.set_status(ConversationStatus::Error, Some(code));
@@ -878,14 +861,7 @@ async fn run_session_actor(
                                 if let Some(stream) = active.take() {
                                     stream.abort();
                                 }
-                                fail_pending_requests(
-                                    &mut pending_sends,
-                                    &mut pending_answers,
-                                    &mut pending_stops,
-                                    &mut pending_older,
-                                    &mut pending_configs,
-                                    &reason,
-                                );
+                                pending.fail_all(&reason);
                                 // Reopen automatically on daemon shutdown / core change (DP-079).
                                 proj.set_status(ConversationStatus::Connecting, Some(reason));
                                 publish(&mut proj, &snap_tx);
@@ -906,14 +882,7 @@ async fn run_session_actor(
                             stream.abort();
                         }
                         let msg = err.to_string();
-                        fail_pending_requests(
-                            &mut pending_sends,
-                            &mut pending_answers,
-                            &mut pending_stops,
-                            &mut pending_older,
-                            &mut pending_configs,
-                            &msg,
-                        );
+                        pending.fail_all(&msg);
                         // Transport dropped (e.g. Host daemon killed/restarting): schedule reopen.
                         proj.set_status(ConversationStatus::Connecting, Some(msg));
                         publish(&mut proj, &snap_tx);
@@ -924,14 +893,7 @@ async fn run_session_actor(
                         if let Some(stream) = active.take() {
                             stream.abort();
                         }
-                        fail_pending_requests(
-                            &mut pending_sends,
-                            &mut pending_answers,
-                            &mut pending_stops,
-                            &mut pending_older,
-                            &mut pending_configs,
-                            "conversation stream closed",
-                        );
+                        pending.fail_all("conversation stream closed");
                         proj.set_status(ConversationStatus::Connecting, None);
                         publish(&mut proj, &snap_tx);
                         reopen_at = Some(tokio::time::Instant::now() + options.reopen_delay);
@@ -1439,10 +1401,13 @@ mod tests {
                 vec![String::from("1")],
                 Some(String::from("1. Yes")),
             )
-            .await
-            .unwrap();
-        assert!(answer.ok);
-        assert_eq!(answer.via, PermissionSource::Inbox);
+            .await;
+        assert_eq!(
+            answer,
+            AnswerPermissionOutcome::Answered {
+                via: PermissionSource::Inbox
+            }
+        );
         assert_eq!(transport.inbox_replies.lock().unwrap().len(), 1);
         assert_eq!(transport.inbox_replies.lock().unwrap()[0].1, vec!["1"]);
 
@@ -1501,9 +1466,12 @@ mod tests {
         };
         ch.push(ConversationChannelEvent::Answered { seq: answer_seq });
 
-        let conv_answer = answer_task.await.unwrap().unwrap();
-        assert!(conv_answer.ok);
-        assert_eq!(conv_answer.via, PermissionSource::Conversation);
+        assert_eq!(
+            answer_task.await.unwrap(),
+            AnswerPermissionOutcome::Answered {
+                via: PermissionSource::Conversation
+            }
+        );
 
         // 3. AskUserQuestion inside ToolCall also surfaces as a Conversation permission card.
         ch.push(ConversationChannelEvent::Entries {
@@ -1632,7 +1600,7 @@ mod tests {
             reason: SendFailureKind::HasDraft,
             draft: Some(String::from("typed in terminal")),
         });
-        let outcome1 = send1.await.unwrap().unwrap();
+        let outcome1 = send1.await.unwrap();
         assert_eq!(
             outcome1,
             SendMessageOutcome::HasDraft {
@@ -1668,7 +1636,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         };
         ch.push(ConversationChannelEvent::Sent { seq: seq2 });
-        assert_eq!(send2.await.unwrap().unwrap(), SendMessageOutcome::Sent);
+        assert_eq!(send2.await.unwrap(), SendMessageOutcome::Sent);
         wait_for(&session, |s| s.draft_conflict.is_none()).await;
 
         // Agent settings (`Config` + `SetConfig`).
@@ -1721,7 +1689,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         };
         ch.push(ConversationChannelEvent::ConfigSet { seq: cfg_seq });
-        assert!(cfg_task.await.unwrap().unwrap().ok);
+        assert_eq!(cfg_task.await.unwrap(), SetConfigOutcome::Set);
         let updated_cfg = wait_for(&session, |s| {
             s.config_options.first().is_some_and(|o| o.value == "opus")
         })
@@ -1795,5 +1763,308 @@ mod tests {
         assert_eq!(recovered.reopen_count, 1);
 
         session.close().await;
+    }
+
+    fn open_session(transport: &Arc<FakeTransport>) -> ConversationSession {
+        ConversationSession::open(
+            target(),
+            Arc::<FakeTransport>::clone(transport),
+            ConversationSessionOptions {
+                coalesce_interval: Duration::from_millis(10),
+                reopen_delay: Duration::from_millis(20),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn message(id: &str, kind: MessageKindDomain, text: &str) -> ConversationEntryDomain {
+        ConversationEntryDomain::Message {
+            id: id.to_owned(),
+            kind,
+            text: text.to_owned(),
+            continues: false,
+            ask: None,
+        }
+    }
+
+    fn opened(entries: Vec<ConversationEntryDomain>) -> ConversationChannelEvent {
+        ConversationChannelEvent::Opened {
+            conversation_id: String::from("conv-stop"),
+            entries,
+            more: false,
+        }
+    }
+
+    fn working(agent: &str) -> InboxStreamEvent {
+        InboxStreamEvent::Entry(Box::new(crate::types::InboxStreamEntry {
+            state: InboxAgentState::InProgress,
+            agent: agent.to_owned(),
+            message: None,
+            request: None,
+            permission: None,
+        }))
+    }
+
+    /// Waits until the session has written the `nth` command that `pick` recognizes.
+    async fn sent_seq(
+        transport: &FakeTransport,
+        nth: usize,
+        pick: fn(&ConversationChannelCommand) -> Option<u64>,
+    ) -> u64 {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let seq = transport
+                    .sent_commands
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter_map(pick)
+                    .nth(nth);
+                if let Some(seq) = seq {
+                    return seq;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("command written to the channel")
+    }
+
+    fn stop_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::Stop { seq, .. } => Some(*seq),
+            _ => None,
+        }
+    }
+
+    fn send_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::Send { seq, .. } => Some(*seq),
+            _ => None,
+        }
+    }
+
+    /// Opens a conversation of `agent` that is working on `entries`.
+    async fn open_working(
+        agent: &str,
+        entries: Vec<ConversationEntryDomain>,
+    ) -> (
+        Arc<FakeTransport>,
+        Arc<FakeChannelScript>,
+        ConversationSession,
+    ) {
+        let transport = Arc::new(FakeTransport::new());
+        let channel = transport.enqueue_channel();
+        let session = open_session(&transport);
+        let rows = entries.len();
+        channel.push(opened(entries));
+        wait_for(&session, |s| {
+            s.status == ConversationStatus::Connected && s.rows.len() == rows
+        })
+        .await;
+        transport.push_inbox(&working(agent));
+        wait_for(&session, |s| s.streaming).await;
+        (transport, channel, session)
+    }
+
+    #[tokio::test]
+    async fn stop_reports_each_typed_failure_with_the_shared_copy() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        // Copy from `CHAT_STOP_FAILURE_COPY` in contexts/conversations/src/headless/chat-status.ts.
+        let cases = [
+            (
+                StopFailureKind::NotStopped,
+                r#"{"status":"failed","reason":"not_stopped","message":"Stop didn't take effect: the agent is still working."}"#,
+            ),
+            (
+                StopFailureKind::Forbidden,
+                r#"{"status":"failed","reason":"forbidden","message":"This device can view this terminal but not stop it."}"#,
+            ),
+            (
+                StopFailureKind::Unavailable,
+                r#"{"status":"failed","reason":"unavailable","message":"This agent can't be stopped from Chat yet."}"#,
+            ),
+            (
+                StopFailureKind::NotOpen,
+                r#"{"status":"failed","reason":"not_open","message":"Chat is not connected yet. Try again in a moment."}"#,
+            ),
+            (
+                StopFailureKind::Unknown,
+                r#"{"status":"failed","reason":"unknown","message":"Could not confirm the agent stopped. Check the terminal."}"#,
+            ),
+        ];
+        for (nth, (reason, json)) in cases.into_iter().enumerate() {
+            let caller = session.clone();
+            let stop = tokio::spawn(async move { caller.stop_turn().await });
+            let seq = sent_seq(&transport, nth, stop_seq).await;
+            channel.push(ConversationChannelEvent::StopFailed { seq, reason });
+            let outcome = stop.await.unwrap();
+            assert_eq!(serde_json::to_string(&outcome).unwrap(), json);
+        }
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn actions_while_the_channel_reconnects_are_not_open() {
+        // No queued channel: every open attempt fails, so the session keeps reconnecting.
+        let transport = Arc::new(FakeTransport::new());
+        let session = open_session(&transport);
+
+        assert_eq!(
+            session.stop_turn().await,
+            StopTurnOutcome::Failed(StopFailureKind::NotOpen.into())
+        );
+        assert_eq!(
+            session.send_message(String::from("hello"), false).await,
+            SendMessageOutcome::Failed(SendFailureKind::NotOpen.into())
+        );
+        assert_eq!(
+            session
+                .answer_permission(String::from("ask"), vec![String::from("1")], None)
+                .await,
+            AnswerPermissionOutcome::Failed(AnswerFailureKind::NotOpen.into())
+        );
+        assert_eq!(
+            session
+                .set_config(String::from("model"), String::from("opus"))
+                .await,
+            SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into())
+        );
+        session.close().await;
+        assert_eq!(
+            session.stop_turn().await,
+            StopTurnOutcome::Failed(StopFailureKind::NotOpen.into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_channel_lost_after_stop_was_written_leaves_the_outcome_unknown() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        let caller = session.clone();
+        let stop = tokio::spawn(async move { caller.stop_turn().await });
+        sent_seq(&transport, 0, stop_seq).await;
+        channel.push_err("host daemon exited");
+        assert_eq!(
+            stop.await.unwrap(),
+            StopTurnOutcome::Failed(StopFailureKind::Unknown.into())
+        );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn stop_before_the_answer_hands_the_message_back_and_takes_it_out_of_the_stream() {
+        let history = vec![
+            message("u1", MessageKindDomain::User, "first"),
+            message("a1", MessageKindDomain::Assistant, "done"),
+            message("u2", MessageKindDomain::User, "fix the build"),
+        ];
+        let (transport, channel, session) = open_working("claude-code", history.clone()).await;
+        let caller = session.clone();
+        let stop = tokio::spawn(async move { caller.stop_turn().await });
+        let seq = sent_seq(&transport, 0, stop_seq).await;
+        channel.push(ConversationChannelEvent::Stopped { seq });
+        assert_eq!(
+            stop.await.unwrap(),
+            StopTurnOutcome::Stopped {
+                handed_back: Some(String::from("fix the build"))
+            }
+        );
+        let after = wait_for(&session, |s| s.rows.len() == 2).await;
+        assert!(after.rows.iter().all(|row| row.id != "u2"));
+
+        // The transcript still holds the entry when the channel reopens.
+        channel.push(opened(history));
+        channel.push(ConversationChannelEvent::Entries {
+            entries: vec![message("u3", MessageKindDomain::User, "fix the tests")],
+        });
+        let reopened = wait_for(&session, |s| s.rows.iter().any(|row| row.id == "u3")).await;
+        assert!(reopened.rows.iter().all(|row| row.id != "u2"));
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn stop_hands_back_a_message_the_agent_already_dropped_from_the_transcript() {
+        let (transport, channel, session) = open_working(
+            "claude-code",
+            vec![
+                message("a1", MessageKindDomain::Assistant, "done"),
+                message("u2", MessageKindDomain::User, "fix the build"),
+            ],
+        )
+        .await;
+        let caller = session.clone();
+        let stop = tokio::spawn(async move { caller.stop_turn().await });
+        let seq = sent_seq(&transport, 0, stop_seq).await;
+        channel.push(opened(vec![message(
+            "a1",
+            MessageKindDomain::Assistant,
+            "done",
+        )]));
+        channel.push(ConversationChannelEvent::Stopped { seq });
+        assert_eq!(
+            stop.await.unwrap(),
+            StopTurnOutcome::Stopped {
+                handed_back: Some(String::from("fix the build"))
+            }
+        );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn stop_hands_back_a_sent_message_the_transcript_has_not_recorded() {
+        let transport = Arc::new(FakeTransport::new());
+        let channel = transport.enqueue_channel();
+        let session = open_session(&transport);
+        channel.push(opened(vec![message(
+            "a1",
+            MessageKindDomain::Assistant,
+            "done",
+        )]));
+        wait_for(&session, |s| s.rows.len() == 1).await;
+        let caller = session.clone();
+        let send =
+            tokio::spawn(async move { caller.send_message(String::from("fix it"), false).await });
+        let seq = sent_seq(&transport, 0, send_seq).await;
+        channel.push(ConversationChannelEvent::Sent { seq });
+        assert_eq!(send.await.unwrap(), SendMessageOutcome::Sent);
+        transport.push_inbox(&working("claude-code"));
+        wait_for(&session, |s| s.streaming).await;
+
+        let caller = session.clone();
+        let stop = tokio::spawn(async move { caller.stop_turn().await });
+        let seq = sent_seq(&transport, 0, stop_seq).await;
+        channel.push(ConversationChannelEvent::Stopped { seq });
+        assert_eq!(
+            stop.await.unwrap(),
+            StopTurnOutcome::Stopped {
+                handed_back: Some(String::from("fix it"))
+            }
+        );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn stop_keeps_the_message_once_the_answer_began_or_when_the_agent_does_not_hand_back() {
+        // The answer begins between pressing Stop and the Host daemon's confirmation.
+        let user = || message("u1", MessageKindDomain::User, "fix the build");
+        for (agent, answer) in [("claude-code", true), ("codex", false)] {
+            let (transport, channel, session) = open_working(agent, vec![user()]).await;
+            let caller = session.clone();
+            let stop = tokio::spawn(async move { caller.stop_turn().await });
+            let seq = sent_seq(&transport, 0, stop_seq).await;
+            if answer {
+                channel.push(ConversationChannelEvent::Entries {
+                    entries: vec![message("a1", MessageKindDomain::Assistant, "On it")],
+                });
+            }
+            channel.push(ConversationChannelEvent::Stopped { seq });
+            assert_eq!(
+                stop.await.unwrap(),
+                StopTurnOutcome::Stopped { handed_back: None },
+                "{agent}"
+            );
+            assert!(session.snapshot().rows.iter().any(|row| row.id == "u1"));
+            session.close().await;
+        }
     }
 }
