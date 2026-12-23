@@ -690,6 +690,13 @@ export class NativeDesktopClient {
     return result.enabled;
   }
 
+  /** Every native alert Sigo showed, oldest first. */
+  async alerts() {
+    return z
+      .object({ alerts: z.array(z.object({ title: z.string(), description: z.string() })) })
+      .parse(await this.call("test.alert.list")).alerts;
+  }
+
   async webviewState(): Promise<WebSurfaceSnapshot> {
     return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
   }
