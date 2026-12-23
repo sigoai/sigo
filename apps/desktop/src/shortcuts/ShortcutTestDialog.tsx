@@ -1,7 +1,13 @@
 import { type Accessor, cleanup, computed, effect, signal, Text, View, type ViewRef } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
-import { Dialog, DialogBody, SettingsMenuButton, SettingsRow } from "../ui/index.ts";
+import {
+  Dialog,
+  DialogBody,
+  SettingsMenuButton,
+  SettingsRow,
+  SettingsSection,
+} from "../ui/index.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "./nsh-keymap.ts";
 import {
   type DiagnosticPreviewContext,
@@ -109,25 +115,27 @@ export function ShortcutTestDialog(props: {
         >
           {() => resultText()}
         </Text>
-        <SettingsRow title="While">
-          <SettingsMenuButton
-            testID="shortcut-diagnostic-context"
-            label={CONTEXTS[context()]}
-            accessibilityLabel={`While, ${CONTEXTS[context()]}`}
-            menuId="shortcut-diagnostic-context"
-            items={() =>
-              CONTEXT_IDS.map((id) => ({
-                id,
-                label: CONTEXTS[id],
-                checked: context() === id,
-                onSelect: () => {
-                  context.set(id);
-                  sync(true);
-                },
-              }))
-            }
-          />
-        </SettingsRow>
+        <SettingsSection>
+          <SettingsRow title="While">
+            <SettingsMenuButton
+              testID="shortcut-diagnostic-context"
+              label={CONTEXTS[context()]}
+              accessibilityLabel={`While, ${CONTEXTS[context()]}`}
+              menuId="shortcut-diagnostic-context"
+              items={() =>
+                CONTEXT_IDS.map((id) => ({
+                  id,
+                  label: CONTEXTS[id],
+                  checked: context() === id,
+                  onSelect: () => {
+                    context.set(id);
+                    sync(true);
+                  },
+                }))
+              }
+            />
+          </SettingsRow>
+        </SettingsSection>
       </DialogBody>
     </Dialog>
   );

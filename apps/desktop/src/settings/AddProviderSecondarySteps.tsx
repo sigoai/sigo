@@ -337,27 +337,29 @@ export function DisconnectProviderDialog(props: {
         }}
       >
         {inUse ? (
-          <SettingsRow
-            title={one ? "It switches to" : "They switch to"}
-            value={props.replacements.length === 0 ? "Connect another model first" : undefined}
-          >
-            {props.replacements.length > 0 ? (
-              <SettingsMenuButton
-                testID="desk-add-provider-replacement"
-                menuId="desk-add-provider-replacement"
-                label={chosen()?.label ?? ""}
-                accessibilityLabel={`Switch to ${chosen()?.label ?? ""}`}
-                items={() =>
-                  props.replacements.map((model) => ({
-                    id: model.id,
-                    label: model.label,
-                    checked: chosen()?.id === model.id,
-                    onSelect: () => chosen.set(model),
-                  }))
-                }
-              />
-            ) : null}
-          </SettingsRow>
+          <SettingsSection>
+            <SettingsRow
+              title={one ? "It switches to" : "They switch to"}
+              value={props.replacements.length === 0 ? "Connect another model first" : undefined}
+            >
+              {props.replacements.length > 0 ? (
+                <SettingsMenuButton
+                  testID="desk-add-provider-replacement"
+                  menuId="desk-add-provider-replacement"
+                  label={chosen()?.label ?? ""}
+                  accessibilityLabel={`Switch to ${chosen()?.label ?? ""}`}
+                  items={() =>
+                    props.replacements.map((model) => ({
+                      id: model.id,
+                      label: model.label,
+                      checked: chosen()?.id === model.id,
+                      onSelect: () => chosen.set(model),
+                    }))
+                  }
+                />
+              ) : null}
+            </SettingsRow>
+          </SettingsSection>
         ) : null}
       </DialogBody>
     </Dialog>

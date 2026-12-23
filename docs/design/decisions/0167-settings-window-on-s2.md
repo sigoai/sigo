@@ -7,6 +7,8 @@ date: 2026-12-22
 
 # 0167 Settings is one small window: four pages and your account, plain rows on one surface, and rare things out of sight
 
+> Partly superseded by [0180](./0180-settings-lines-between-rows.md) (2026-12-23): a hairline is back between the rows of a group and beside the pages, and rows are 40px. The rest stays.
+
 > 2026-12-22. Revised the same day. The first version put S2 in an 880-wide window with nine sections; the owner found it heavy and asked for the ease of Claude's own app and Grok's. The owner approved the lighter version from a clickable page, and these boards follow it. The owner confirmed the boards the same day; code follows them. It goes with [0168](./0168-main-window-one-tree-one-sheet.md), which does the same for the main window.
 
 ## Background

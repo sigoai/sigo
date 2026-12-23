@@ -62,7 +62,10 @@ export function SettingsContent(props: SettingsContentProps) {
 
   return (
     <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-pane overflow-hidden">
-      <View testID="desk-settings-sidebar" class="w-[172px] shrink-0 flex-col px-2.5 pb-3.5">
+      <View
+        testID="desk-settings-sidebar"
+        class="w-[172px] shrink-0 flex-col pl-2.5 pr-[9px] pb-3.5 border-r border-line"
+      >
         <View
           class="shrink-0"
           style={{ height: SETTINGS_WINDOW_HEADER_HEIGHT }}

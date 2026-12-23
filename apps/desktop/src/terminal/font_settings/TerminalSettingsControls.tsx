@@ -56,48 +56,50 @@ export function TerminalTextSettings(
           sizePx={props.snapshot().terminalFontSizePx}
         />
       )}
-      <SettingsRow title="Colors">
-        <SettingsMenuButton
-          testID="terminal-colors"
-          label={SCHEME_LABELS[scheme()]}
-          accessibilityLabel={`Colors, ${SCHEME_LABELS[scheme()]}`}
-          menuId="terminal-colors"
-          items={() =>
-            (["theme", "sigo", "contrast", "paper"] as const).map((name) => ({
-              id: name,
-              label: SCHEME_LABELS[name],
-              checked: scheme() === name,
-              onSelect: () => dispatch({ type: "setTerminalColorScheme", scheme: name }),
-            }))
-          }
-        />
-      </SettingsRow>
-      <SettingsRow title="Font">
-        <SettingsMenuButton
-          testID="terminal-font-family"
-          label={props.snapshot().terminalFontFamily}
-          accessibilityLabel={`Font, ${props.snapshot().terminalFontFamily}`}
-          menuId="terminal-font-family"
-          items={() =>
-            TERMINAL_FONT_FAMILIES.map((family) => ({
-              id: family,
-              label: family,
-              checked: props.snapshot().terminalFontFamily === family,
-              onSelect: () => dispatch({ type: "setTerminalFont", family }),
-            }))
-          }
-        />
-      </SettingsRow>
-      <SettingsRow title="Size" value={String(props.snapshot().terminalFontSizePx)}>
-        <SettingsSlider
-          testID="terminal-font-size"
-          value={props.snapshot().terminalFontSizePx}
-          min={MIN_SIZE}
-          max={MAX_SIZE}
-          accessibilityLabel="Size"
-          onChange={(sizePx) => dispatch({ type: "setTerminalFont", sizePx })}
-        />
-      </SettingsRow>
+      <View class="flex-col">
+        <SettingsRow title="Colors">
+          <SettingsMenuButton
+            testID="terminal-colors"
+            label={SCHEME_LABELS[scheme()]}
+            accessibilityLabel={`Colors, ${SCHEME_LABELS[scheme()]}`}
+            menuId="terminal-colors"
+            items={() =>
+              (["theme", "sigo", "contrast", "paper"] as const).map((name) => ({
+                id: name,
+                label: SCHEME_LABELS[name],
+                checked: scheme() === name,
+                onSelect: () => dispatch({ type: "setTerminalColorScheme", scheme: name }),
+              }))
+            }
+          />
+        </SettingsRow>
+        <SettingsRow title="Font">
+          <SettingsMenuButton
+            testID="terminal-font-family"
+            label={props.snapshot().terminalFontFamily}
+            accessibilityLabel={`Font, ${props.snapshot().terminalFontFamily}`}
+            menuId="terminal-font-family"
+            items={() =>
+              TERMINAL_FONT_FAMILIES.map((family) => ({
+                id: family,
+                label: family,
+                checked: props.snapshot().terminalFontFamily === family,
+                onSelect: () => dispatch({ type: "setTerminalFont", family }),
+              }))
+            }
+          />
+        </SettingsRow>
+        <SettingsRow title="Size" value={String(props.snapshot().terminalFontSizePx)}>
+          <SettingsSlider
+            testID="terminal-font-size"
+            value={props.snapshot().terminalFontSizePx}
+            min={MIN_SIZE}
+            max={MAX_SIZE}
+            accessibilityLabel="Size"
+            onChange={(sizePx) => dispatch({ type: "setTerminalFont", sizePx })}
+          />
+        </SettingsRow>
+      </View>
     </SettingsSection>
   );
 }

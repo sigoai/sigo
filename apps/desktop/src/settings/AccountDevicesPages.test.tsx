@@ -79,6 +79,17 @@ test("Devices lists computers, then phones and browsers, and says only what is n
   await app.waitFor("Calls:  Opened: add-phone");
 });
 
+test("a line stands between two rows of a group, and none above the first", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({}));
+  await app.waitFor("id:device-iphone");
+  const lineAbove = (row: string) => app.viewStyle(`id:${row}`)?.borderColors?.[0];
+  const line = lineAbove("computer-row-env-tokyo");
+  expect(line).toMatch(/^#[0-9a-f]{6}(?!00)/);
+  expect(lineAbove("computer-row-env-offline")).toBe(line);
+  expect(lineAbove("computer-row-env-local")).toMatch(/00$/);
+  expect(lineAbove("device-iphone")).toMatch(/00$/);
+});
+
 test("a device is revoked from its menu and restored from Revoked", async () => {
   const app = await open("./DeskDevices.fixture.tsx", at({}));
   await app.waitFor("id:device-iphone");

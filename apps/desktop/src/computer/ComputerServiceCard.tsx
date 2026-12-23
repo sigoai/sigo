@@ -115,24 +115,28 @@ function DegradedModules(props: {
       <Text class="text-(--text-body) text-fg">
         {`${COUNTS[count] ?? count} ${count === 1 ? "thing needs" : "things need"} attention. The rest keeps working`}
       </Text>
-      {props.modules.map((module) => {
-        const command = module.recoveryAction.startsWith("sigo ") ? module.recoveryAction : "";
-        return (
-          <SettingsRow
-            title={MODULE_NAMES[module.module] ?? module.module}
-            description={command ? module.message : `${module.message}. ${module.recoveryAction}`}
-            detail={<Text class="font-mono text-(--text-label) text-fg-subtle">{module.code}</Text>}
-          >
-            {command ? (
-              <SettingsButton
-                inset
-                label={`Copy ${command}`}
-                onPress={() => props.onCopy(command)}
-              />
-            ) : null}
-          </SettingsRow>
-        );
-      })}
+      <View class="flex-col">
+        {props.modules.map((module) => {
+          const command = module.recoveryAction.startsWith("sigo ") ? module.recoveryAction : "";
+          return (
+            <SettingsRow
+              title={MODULE_NAMES[module.module] ?? module.module}
+              description={command ? module.message : `${module.message}. ${module.recoveryAction}`}
+              detail={
+                <Text class="font-mono text-(--text-label) text-fg-subtle">{module.code}</Text>
+              }
+            >
+              {command ? (
+                <SettingsButton
+                  inset
+                  label={`Copy ${command}`}
+                  onPress={() => props.onCopy(command)}
+                />
+              ) : null}
+            </SettingsRow>
+          );
+        })}
+      </View>
     </View>
   );
 }

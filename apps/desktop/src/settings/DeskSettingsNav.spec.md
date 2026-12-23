@@ -10,7 +10,7 @@ Sidebar of the native Settings window (Decision 0167).
 
 ## Structure
 
-- A `tablist` of four 30-point rows, `General`, `Appearance`, `Keyboard` and `Models`, on the window's own surface with no line beside it.
+- A `tablist` of four 30-point rows, `General`, `Appearance`, `Keyboard` and `Models`, on the window's own surface. The window draws the line beside it (Decision 0180).
 - The account sits at the bottom: an initial and the account name, or a person icon and `Sign in`.
 - `Plan`, `Devices`, `Add phone` and `Personal access tokens` are pages inside Account, so they keep the account row selected.
 

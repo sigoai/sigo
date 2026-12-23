@@ -8,7 +8,7 @@ import {
 } from "sigo-native";
 
 import { TerminalTextSettings } from "../terminal/index.ts";
-import { SettingsRow, SettingsSwitch, themeColor } from "../ui/index.ts";
+import { SettingsRow, SettingsSection, SettingsSwitch, themeColor } from "../ui/index.ts";
 
 export type ThemeChoice = "system" | "light" | "dark";
 export type DensityChoice = "comfortable" | "compact";
@@ -88,17 +88,19 @@ export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
 
       <TerminalTextSettings snapshot={props.snapshot} theme={props.theme} />
 
-      <SettingsRow title="Compact sidebar">
-        <SettingsSwitch
-          testID="desk-settings-compact"
-          checked={density() === "compact"}
-          accessibilityLabel="Compact sidebar"
-          onChange={(compact) => {
-            density.set(compact ? "compact" : "comfortable");
-            save();
-          }}
-        />
-      </SettingsRow>
+      <SettingsSection>
+        <SettingsRow title="Compact sidebar">
+          <SettingsSwitch
+            testID="desk-settings-compact"
+            checked={density() === "compact"}
+            accessibilityLabel="Compact sidebar"
+            onChange={(compact) => {
+              density.set(compact ? "compact" : "comfortable");
+              save();
+            }}
+          />
+        </SettingsRow>
+      </SettingsSection>
     </View>
   );
 }
