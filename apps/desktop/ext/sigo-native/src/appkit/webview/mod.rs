@@ -884,7 +884,7 @@ pub(crate) async fn click_page(x: f64, y: f64) -> bool {
                 crate::appkit::pane::automation::send_click(
                     &view,
                     nsh_platform_macos::objc2_foundation::NSPoint::new(x, y),
-                    nsh_platform_macos::objc2_app_kit::NSEventModifierFlags::empty(),
+                    NSEventModifierFlags::empty(),
                 )
             })
             .is_some();
