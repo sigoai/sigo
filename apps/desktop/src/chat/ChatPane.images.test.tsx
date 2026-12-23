@@ -4,7 +4,8 @@ const INPUT = "id:chat-composer-input";
 const SEND = "id:chat-composer-send";
 const FIRST = "id:chat-attachment-1";
 const PASTED = new URL("./fixtures/pasted-image.png", import.meta.url);
-const UPLOADING_ONE = "Uploading 1 image. It is sent when that is done.";
+const UPLOADING_ONE = "Uploading 1 image";
+const WAITS_FOR_ONE = "Uploading 1 image. It is sent when that is done.";
 const NOT_UPLOADED = "The image did not upload. Try again.";
 const REFUSED = "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.";
 
@@ -162,9 +163,11 @@ test("Send during an upload waits, then sends once and keeps what was typed sinc
   const { app, sent, replies } = await openChat();
   let sentDuringUpload = -1;
   replies.upload = async () => {
+    // Nothing is on its way before Send.
+    expect(app.texts()).toContain(UPLOADING_ONE);
     await app.press(SEND);
     await app.press(SEND);
-    expect(app.shows(UPLOADING_ONE)).toBe(true);
+    expect(app.texts()).toContain(WAITS_FOR_ONE);
     await app.type(INPUT, " and then the footer");
     sentDuringUpload = sent.length;
     return uploaded("'/tmp/a.png'");
@@ -198,9 +201,6 @@ test("an upload that fails after Send calls the message off and keeps the rest",
   expect(sent).toEqual([["chat-1", "'/tmp/b.png' compare", false]]);
 });
 
-test("Replace and send repeats the message with its images", async () => {
-  const { app, sent, replies } = await openChat({ draftConflict: "typed in terminal" });
-  replies.send = JSON.stringify({ status: "has_draft", draft: "typed in terminal" });
 test("a failure notice stays while the next message waits for its image", async () => {
   const { app, sent, replies } = await openChat();
   replies.send = JSON.stringify({
@@ -226,6 +226,9 @@ test("a failure notice stays while the next message waits for its image", async 
   await app.waitUntil(() => !app.shows("id:chat-notice"));
 });
 
+test("Replace and send repeats the message with its images", async () => {
+  const { app, sent, replies } = await openChat({ draftConflict: "typed in terminal" });
+  replies.send = JSON.stringify({ status: "has_draft", draft: "typed in terminal" });
   await app.type(INPUT, "look");
   await pasteScreenshot(app);
   await app.waitFor("label:Picture 1");

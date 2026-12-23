@@ -1216,6 +1216,19 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
+        "state": "imageWaiting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
         "state": "mention"
       },
       "platform": "desktop",

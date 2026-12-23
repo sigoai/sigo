@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:4c3d2784833301da`
+- Source hash: `sha256:d6020277c4eda7e1`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `agent` | enum | claude / codex | "claude" |
-| `state` | enum | idle / typing / working / queue / notSent / image / plus / mention / command / skill / model / effort / permissions / usage | "idle" |
+| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / usage | "idle" |
 | `bare` | data | — | — |
 | `who` | data | — | — |
 | `placeholder` | data | — | — |
@@ -32,6 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | agent=claude, state=idle | desktop | partial | 0 |
 | agent=claude, state=typing | desktop | partial | 0 |
 | agent=claude, state=image | desktop | partial | 0 |
+| agent=claude, state=imageWaiting | desktop | partial | 0 |
 | agent=claude, state=mention | desktop | partial | 0 |
 | agent=claude, state=plus | desktop | partial | 0 |
 | agent=claude, state=usage | desktop | partial | 0 |
@@ -50,6 +51,8 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=typing | light | `ChatComposer/agent-claude__state-typing.light.png` |
 | agent=claude, state=image | dark | `ChatComposer/agent-claude__state-image.dark.png` |
 | agent=claude, state=image | light | `ChatComposer/agent-claude__state-image.light.png` |
+| agent=claude, state=imageWaiting | dark | `ChatComposer/agent-claude__state-imageWaiting.dark.png` |
+| agent=claude, state=imageWaiting | light | `ChatComposer/agent-claude__state-imageWaiting.light.png` |
 | agent=claude, state=mention | dark | `ChatComposer/agent-claude__state-mention.dark.png` |
 | agent=claude, state=mention | light | `ChatComposer/agent-claude__state-mention.light.png` |
 | agent=claude, state=plus | dark | `ChatComposer/agent-claude__state-plus.dark.png` |
@@ -237,6 +240,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare the menu with @keymap”
 - “Default permissions”
 - “Opus 5.5”
+- “Uploading 1 image”
 - “Uploading 1 image. It is sent when that is done.”
 - “Sent when”
 - “is done with this turn”

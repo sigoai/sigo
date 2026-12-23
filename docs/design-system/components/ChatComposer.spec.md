@@ -20,7 +20,7 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 ## States
 
 - `agent`: claude / codex
-- `state`: idle / typing / working / queue / notSent / image / plus / mention / command / skill / model / effort / permissions / usage
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / usage
 
 `model` is drawn while the agent works: the new choice shows at once and holds after the turn.
 
