@@ -168,10 +168,10 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
     await expect.poll(peekKeys).toBe("7a1b1b");
     expect((await probe()).keys).toBe("7a");
 
-    // An ordinary pane follows the same rule.
+    // An ordinary pane follows the same rule. It has the keyboard again without a click; one sent
+    // now could still land on the Peek, whose view leaves the window a moment later.
     await client.layoutDispatchIntent({ type: "closePeek" });
     await expect.poll(async () => (await peek()).open).toBe(false);
-    await client.call("test.window.clickTerminal", { paneId: MAIN });
     await press(KEY.find, MAIN);
     await expect.poll(async () => (await search(MAIN)).open).toBe(true);
     await client.call("test.window.clickTerminal", { paneId: MAIN });
