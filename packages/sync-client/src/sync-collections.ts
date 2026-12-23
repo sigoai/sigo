@@ -4,16 +4,19 @@ import { z } from "zod";
 import type { SyncChangeRecord } from "./protocol.ts";
 import type { SyncRowOptimisticOp } from "./sync-outbox.ts";
 import type { SyncPatchCondition } from "./sync-patch.ts";
+import type { SyncRowError } from "./sync-row-error.ts";
 
 // Collection vocabulary for the Sync client: collection descriptors, the public typed facade,
 // and the internal synced/optimistic row state each collection keeps.
 
+export type SyncRowParse =
+  | { readonly ok: true; readonly id: string; readonly item: Record<string, unknown> }
+  | { readonly ok: false; readonly error: z.ZodError };
+
 export interface SyncCollectionEntry {
   readonly name: string;
   readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
-  readonly parseEntry: (
-    raw: unknown,
-  ) => { readonly id: string; readonly item: Record<string, unknown> } | undefined;
+  readonly parseEntry: (raw: unknown) => SyncRowParse;
 }
 
 export interface SyncCollectionDescriptor<
@@ -63,13 +66,13 @@ export function defineSyncCollection<T extends Record<string, unknown>>(config: 
         const fast = fastParse(raw);
         if (fast !== undefined) {
           validatedItems.set(fast, fast);
-          return { id: config.getKey(fast), item: fast };
+          return { ok: true, id: config.getKey(fast), item: fast };
         }
       }
       const parsed = config.schema.safeParse(raw);
-      if (!parsed.success) return undefined;
+      if (!parsed.success) return { ok: false, error: parsed.error };
       validatedItems.set(parsed.data, parsed.data);
-      return { id: config.getKey(parsed.data), item: parsed.data };
+      return { ok: true, id: config.getKey(parsed.data), item: parsed.data };
     },
   };
 }
@@ -121,9 +124,12 @@ export interface InternalCollectionState {
   getCachedList(): readonly Record<string, unknown>[];
   isReady(): boolean;
   recomputeKeys(ids: Iterable<string>): void;
-  replaceAllSynced(items: readonly Record<string, unknown>[]): void;
-  upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
+  /** Loads every valid cached row and returns the first invalid one, if any. */
+  replaceAllSynced(items: readonly Record<string, unknown>[]): SyncRowError | undefined;
+  /** Applies rows in order and throws `SyncRowError` at the first invalid one. */
+  upsertSyncedBatch(items: readonly unknown[]): string[];
   pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
+  /** Throws `SyncRowError` and leaves the current row in place when the payload is invalid. */
   applySyncedChange(change: SyncChangeRecord): void;
   applyOptimistic(mutationId: string, op: SyncRowOptimisticOp): void;
   clearOptimistic(mutationId: string): void;

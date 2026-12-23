@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Statuses (DeskWorkspaceStatuses)
 
 - Source: [DeskWorkspaceStatuses.dc.html](../DeskWorkspaceStatuses.dc.html)
-- Source hash: `sha256:45179c24fec926c0`
+- Source hash: `sha256:63be185e374beea6`
 - Page title: Desktop · Workspace settings · Statuses
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,16 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | owner / adding / editing / name-taken / color / menu / menu-blocked / delete / delete-role / deleted / roles / role-moved / undo-refused | "owner" |
+| `state` | enum | owner / adding / editing / name-taken / menu / menu-blocked / delete / delete-role / deleted / roles / role-moved / undo-refused | "owner" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=owner / adding / editing / name-taken / color / menu, platform=desktop | desktop | partial | 1 |
+| state=owner / adding / editing / name-taken / menu, platform=desktop | desktop | partial | 1 |
 | state=roles / role-moved / undo-refused, platform=desktop | desktop | partial | 1 |
 | state=menu-blocked / delete / delete-role / deleted, platform=desktop | desktop | partial | 1 |
-| state=owner / adding / editing / name-taken / color / menu, platform=web | web | partial | 1 |
+| state=owner / adding / editing / name-taken / menu, platform=web | web | partial | 1 |
 | state=roles / role-moved / undo-refused, platform=web | web | partial | 1 |
 | state=menu-blocked / delete / delete-role / deleted, platform=web | web | partial | 1 |
 
@@ -42,8 +42,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=desktop, state=editing | light | `DeskWorkspaceStatuses/platform-desktop__state-editing.light.png` |
 | platform=desktop, state=name-taken | dark | `DeskWorkspaceStatuses/platform-desktop__state-name-taken.dark.png` |
 | platform=desktop, state=name-taken | light | `DeskWorkspaceStatuses/platform-desktop__state-name-taken.light.png` |
-| platform=desktop, state=color | dark | `DeskWorkspaceStatuses/platform-desktop__state-color.dark.png` |
-| platform=desktop, state=color | light | `DeskWorkspaceStatuses/platform-desktop__state-color.light.png` |
 | platform=desktop, state=menu | dark | `DeskWorkspaceStatuses/platform-desktop__state-menu.dark.png` |
 | platform=desktop, state=menu | light | `DeskWorkspaceStatuses/platform-desktop__state-menu.light.png` |
 | platform=desktop, state=roles | dark | `DeskWorkspaceStatuses/platform-desktop__state-roles.dark.png` |
@@ -68,8 +66,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=web, state=editing | light | `DeskWorkspaceStatuses/platform-web__state-editing.light.png` |
 | platform=web, state=name-taken | dark | `DeskWorkspaceStatuses/platform-web__state-name-taken.dark.png` |
 | platform=web, state=name-taken | light | `DeskWorkspaceStatuses/platform-web__state-name-taken.light.png` |
-| platform=web, state=color | dark | `DeskWorkspaceStatuses/platform-web__state-color.dark.png` |
-| platform=web, state=color | light | `DeskWorkspaceStatuses/platform-web__state-color.light.png` |
 | platform=web, state=menu | dark | `DeskWorkspaceStatuses/platform-web__state-menu.dark.png` |
 | platform=web, state=menu | light | `DeskWorkspaceStatuses/platform-web__state-menu.light.png` |
 | platform=web, state=roles | dark | `DeskWorkspaceStatuses/platform-web__state-roles.dark.png` |
@@ -90,141 +86,165 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 ## Shared components
 
 - **DeskTaskList** (theme={{theme}}, platform={{platform}}, state=all)
+- **StatusPicker** (theme={{theme}}, state={{r.pick}}, placed=true)
 - **StatusPicker** (theme={{theme}}, state=role, placed=true)
-- **StatusPicker** (theme={{theme}}, state={{r.deleteState}}, placed=true)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskTaskList**
-- section role=“dialog” aria-label=“Workspace settings: Payments” aria-modal=“true”
+- section role=“dialog” aria-label=“Payments settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Payments”
-    - “Workspace settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Workspace settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Workspace”
+    - “P”
+    - “Payments”
     - nav aria-label=“Workspace settings”
-      - each `{{nav}}` as `n`
-        - a aria-current=“{{n.current}}” “{{n.name}}”
+      - a → DeskWorkspaceGeneral
+        - svg
+        - “General”
+      - a → DeskWorkspaceMembers
+        - svg
+        - “Members”
+      - a aria-current=“page” → DeskWorkspaceStatuses
+        - svg
+        - “Statuses”
+      - a → DeskWorkspaceLabels
+        - svg
+        - “Labels”
   - header
-    - h3 “Statuses”
-    - button aria-label=“Close Workspace settings” type=“button”
-      - svg
-    - p “Every status belongs to a category. The category sets the icon, the order in lists, and whether a Task counts as done.”
+    - if `{{onRoles}}`
+      - button aria-label=“Back to Statuses” type=“button”
+        - svg
+    - h1 “{{title}}”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Workspace settings” type=“button”
+        - svg
   - main
-    - section
-      - h4 “Sigo moves Tasks”
-      - “Where a Task goes when something happens to it. Anyone can still move it by hand.”
-      - each `{{roles}}` as `r`
-        - “{{r.label}}”
-        - button aria-label=“{{r.label}}: {{r.status}}” aria-expanded=“{{r.open}}” type=“button”
-          - svg
-          - “{{r.status}}”
-          - svg
-        - “{{r.allowed}}”
-        - if `{{r.isOpen}}`
-          - component **StatusPicker**
-    - each `{{cats}}` as `c`
-      - section aria-label=“{{c.name}}”
-        - h4
-          - “{{c.name}}”
-          - “{{c.hint}}”
-          - button aria-label=“Add a status to {{c.name}}” type=“button”
-            - svg
-        - ul
+    - if `{{onList}}`
+      - each `{{cats}}` as `c`
+        - section aria-label=“{{c.name}}”
+          - h2
+            - “{{c.name}}”
+            - button aria-label=“Add a status to {{c.name}}” type=“button”
+              - svg
           - each `{{c.rows}}` as `r`
-            - li aria-label=“{{r.aria}}”
-              - if `{{r.isEditing}}`
-                - form aria-label=“{{editor.title}}”
-                  - span role=“textbox” aria-label=“Name”
-                    - svg
-                    - “{{editor.name}}”
-                  - if `{{editor.isTaken}}`
-                    - span role=“alert” “In review already exists.”
-                  - if `{{editor.isNew}}` “In Started, so Tasks in it are open. A status keeps its category.”
-                  - “When to use it”
-                  - span role=“textbox” “{{editor.about}}”
-                  - “Shown in the status menu. Agents read it too.”
-                  - div role=“radiogroup” aria-label=“Color”
-                    - each `{{palette}}` as `p`
-                      - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
-                        - svg
-                  - button type=“button” “Cancel”
-                  - button type=“submit” “{{editor.save}}”
-              - if `{{r.isRow}}`
-                - svg role=“img” aria-label=“Drag to reorder”
-                - button aria-label=“Color of {{r.name}}: {{r.color}}” aria-expanded=“{{r.colorOpen}}” type=“button”
-                  - svg
-                - button type=“button” title=“{{r.name}}” “{{r.name}}”
-                - button type=“button” title=“{{r.about}}” “{{r.aboutText}}”
-                - “{{r.roles}}”
-                - a aria-label=“{{r.countLabel}}” “{{r.count}}”
-                - button aria-label=“Actions for {{r.name}}” aria-expanded=“{{r.menuOpen}}” type=“button”
-                  - svg
-              - if `{{r.colorOpen}}`
-                - div role=“dialog” aria-label=“Color of {{r.name}}”
-                  - div role=“radiogroup” aria-label=“Color”
-                    - each `{{palette}}` as `p`
-                      - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
-                        - svg
-              - if `{{r.menuOpen}}`
-                - div role=“menu” aria-label=“Actions for {{r.name}}”
-                  - each `{{rowMenu}}` as `m`
-                    - if `{{m.isSep}}`
-                      - div role=“separator”
-                    - if `{{m.isItem}}`
-                      - button role=“menuitem” type=“button” title=“{{m.tip}}”
-                        - “{{m.label}}”
-                        - if `{{m.isSub}}`
-                          - svg
-                  - if `{{hasBlockedNote}}`
-                    - div role=“separator”
-                    - p “Accepted is the only Completed status. Add another before deleting it.”
-              - if `{{r.deleteOpen}}`
-                - component **StatusPicker**
-  - if `{{hasToast}}`
+            - if `{{r.on}}`
+              - svg
+            - svg
+            - “{{r.name}}”
+            - “{{r.about}}”
+            - a aria-label=“{{r.count}} Tasks in {{r.name}}” → DeskTaskList “{{r.count}}”
+            - button aria-label=“More for {{r.name}}” type=“button”
+              - svg
+            - if `{{r.menu}}`
+              - div role=“menu” aria-label=“{{r.name}}”
+                - button role=“menuitem” type=“button” “Edit…”
+                - button role=“menuitem” type=“button” “Move up”
+                - button role=“menuitem” type=“button” “Move down”
+                - if `{{r.canDelete}}`
+                  - button role=“menuitem” type=“button” “Delete…”
+                - if `{{r.only}}`
+                  - button role=“menuitem” type=“button”
+                    - “Delete…”
+                    - “Finished work needs one status”
+            - if `{{r.deleting}}`
+              - component **StatusPicker**
+      - section
+        - a
+          - “What Sigo moves by itself”
+          - “Where a Task goes when work starts, is reviewed or is accepted”
+          - svg
+    - if `{{onRoles}}`
+      - section aria-label=“What Sigo moves by itself”
+        - each `{{roles}}` as `r`
+          - “{{r.label}}”
+          - button aria-label=“{{r.label}}: {{r.status}}” type=“button”
+            - svg
+            - “{{r.status}}”
+            - svg
+          - if `{{r.open}}`
+            - component **StatusPicker**
+  - if `{{form}}`
+    - form role=“dialog” aria-modal=“true”
+      - h2 “{{form.title}}”
+      - if `{{form.isNew}}`
+        - p “A Task in it counts as open, like the others under Started.”
+      - label “Name”
+      - svg
+      - span role=“textbox” “{{form.name}}”
+      - if `{{form.isTaken}}`
+        - span role=“alert” “There is already an In review. Use another name.”
+      - label “When to use it”
+      - textarea placeholder=“Checked on a real iPhone and iPad before review” “{{form.about}}”
+      - “Agents read this too”
+      - “Color”
+      - div role=“radiogroup”
+        - each `{{form.colors}}` as `c`
+          - button role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}” type=“button”
+            - svg
+      - button type=“button” “Cancel”
+      - button type=“submit”
+        - “{{form.save}}”
+        - kbd “⌘⏎”
+  - if `{{toast}}`
     - div role=“status”
-      - “{{toastText}}”
-      - if `{{hasToastDetail}}` “{{toastDetail}}”
-      - if `{{toastUndo}}`
+      - “{{toast.text}}”
+      - “{{toast.more}}”
+      - if `{{toast.undo}}`
         - button type=“button”
           - “Undo”
-          - kbd “⌘Z”
-      - button aria-label=“Dismiss notice” type=“button”
-        - svg
+          - “⌘Z”
 
 ## Copy
 
 ### Template
 
-- “Workspace settings: Payments”
+- “Payments settings”
+- “Window controls”
+- “Close Workspace settings”
+- “Minimize”
+- “Zoom”
+- “Workspace”
+- “P”
 - “Payments”
 - “Workspace settings”
+- “General”
+- “Members”
 - “Statuses”
-- “Close Workspace settings”
-- “Every status belongs to a category. The category sets the icon, the order in lists, and whether a Task counts as done.”
-- “Sigo moves Tasks”
-- “Where a Task goes when something happens to it. Anyone can still move it by hand.”
-- “{{r.label}}: {{r.status}}”
+- “Labels”
+- “Back to Statuses”
 - “Add a status to {{c.name}}”
+- “{{r.count}} Tasks in {{r.name}}”
+- “More for {{r.name}}”
+- “Edit…”
+- “Move up”
+- “Move down”
+- “Delete…”
+- “Finished work needs one status”
+- “What Sigo moves by itself”
+- “Where a Task goes when work starts, is reviewed or is accepted”
+- “{{r.label}}: {{r.status}}”
+- “A Task in it counts as open, like the others under Started.”
 - “Name”
-- “In review already exists.”
-- “In Started, so Tasks in it are open. A status keeps its category.”
+- “There is already an In review. Use another name.”
 - “When to use it”
-- “Shown in the status menu. Agents read it too.”
+- “Checked on a real iPhone and iPad before review”
+- “Agents read this too”
 - “Color”
 - “Cancel”
-- “Drag to reorder”
-- “Color of {{r.name}}: {{r.color}}”
-- “Actions for {{r.name}}”
-- “Color of {{r.name}}”
-- “Accepted is the only Completed status. Add another before deleting it.”
+- “⌘⏎”
 - “Undo”
 - “⌘Z”
-- “Dismiss notice”
 
 ### Script (default data and state-switched copy)
 
@@ -251,20 +271,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Duplicate”
 - “The same work as another Task. Link to it.”
 - “New Tasks”
-- “New Tasks start in”
+- “A Task is new”
 - “Delegated work”
-- “When a Bot starts work”
+- “A Bot starts work”
 - “Review requests”
-- “When review is requested”
+- “Someone asks for review”
 - “Change requests”
-- “When changes are requested”
+- “Changes are requested”
 - “Accepted work”
-- “When work is accepted”
+- “The work is accepted”
 - “Canceled Tasks”
-- “When a Task is canceled”
+- “A Task is canceled”
 - “Duplicates”
-- “When a Task is a duplicate”
-- “QA on device”
+- “A Task is a duplicate”
 - “M”
 - “0Z”
 - “M8 8L8”
@@ -272,31 +291,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Z”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
 - “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
-- “Task”
-- “Tasks”
-- “, open in All tasks”
-- “Add when to use it”
-- “Any Backlog or Unstarted status”
-- “Any Started status”
-- “Any Completed status”
-- “Any Canceled status”
-- “Rename”
-- “Edit description”
-- “Change color”
-- “Move up”
-- “Move down”
-- “Delete…”
-- “Accepted is the only Completed status. Add another before deleting it.”
-- “New status in Started”
+- “ws-icon end”
+- “New status”
 - “Edit Staging”
-- “For example: checked on a real iPhone and iPad before review.”
+- “On device”
 - “Add status”
 - “Save”
-- “Staging deleted”
-- “New Tasks now start in Next up”
-- “Could not undo”
-- “Mei moved Review requests after you did. Nothing changed.”
-- “General”
-- “Members”
+- “What Sigo moves by itself”
 - “Statuses”
-- “Labels”
+- “Staging is deleted”
+- “Its 4 Tasks are in In review now”
+- “New Tasks start in Next up now”
+- “Tasks you already have stay where they are”
+- “In review could not come back”
+- “Mei has changed what Sigo moves since then. Nothing was changed”

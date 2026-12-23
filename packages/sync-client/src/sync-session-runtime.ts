@@ -16,7 +16,9 @@ import type {
 import type { InternalCollectionState } from "./sync-collections.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
+import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
 import { connectLeaderSocket, scheduleReconnect } from "./sync-session-connection.ts";
+import { failProtocol, reportProtocolError } from "./sync-session-errors.ts";
 import { applySyncEvent } from "./sync-session-events.ts";
 import {
   enqueueStorageWrite,
@@ -26,6 +28,7 @@ import {
 } from "./sync-session-lifecycle.ts";
 import { drainOutbox, sendOverSocket } from "./sync-session-outbox.ts";
 import { handleTabMessage } from "./sync-session-tabs.ts";
+import { requireUpgrade, type SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { TabSyncMessage, SyncTabCoordinator } from "./tab-coordinator.ts";
 
 // Mutable session state plus the callbacks the split session collaborators share. The session creates
@@ -60,6 +63,11 @@ export interface SyncSessionRuntime {
   activeRpcClient: SyncRpcClient | null;
   closed: boolean;
   revoked: boolean;
+  /**
+   * Why the live sync stopped for good: retrying alone cannot help. An explicit `reconnect()` clears
+   * a protocol error; only an updated client clears a required upgrade.
+   */
+  halt: "protocol_error" | "upgrade_required" | null;
   reconnectAttempt: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   retryDrainTimer: ReturnType<typeof setTimeout> | null;
@@ -103,6 +111,9 @@ export interface SyncSessionRuntime {
   enqueueStorageWrite(task: () => Promise<void>): Promise<void>;
   hydrateFromStorage(): Promise<void>;
   handleRevoked(reason: string, fromPeerTab?: boolean): Promise<void>;
+  reportProtocolError(error: SyncRowError, source: SyncProtocolError["source"]): void;
+  failProtocol(error: SyncRowError): void;
+  requireUpgrade(error: SyncUpgradeRequiredError): void;
   probeAccessRevocation(): Promise<boolean>;
   scheduleReconnect(): void;
   sendOverSocket(input: SyncMutateInput): Promise<SyncMutateOutput>;
@@ -143,6 +154,7 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     activeRpcClient: null,
     closed: false,
     revoked: false,
+    halt: null,
     reconnectAttempt: 0,
     reconnectTimer: null,
     retryDrainTimer: null,
@@ -214,6 +226,15 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     handleRevoked(reason, fromPeerTab) {
       return handleRevoked(runtime, reason, fromPeerTab);
     },
+    reportProtocolError(error, source) {
+      reportProtocolError(runtime, error, source);
+    },
+    failProtocol(error) {
+      failProtocol(runtime, error);
+    },
+    requireUpgrade(error) {
+      requireUpgrade(runtime, error);
+    },
     probeAccessRevocation() {
       return probeAccessRevocation(runtime);
     },
@@ -265,6 +286,9 @@ function batchCollectionChanges(runtime: SyncSessionRuntime, apply: () => void):
 function setStatus(runtime: SyncSessionRuntime, next: SyncStatus): void {
   if (runtime.status === next) return;
   if (runtime.revoked && next !== "revoked" && next !== "closed") return;
+  if (runtime.status === "upgrade-required" && next !== "revoked" && next !== "closed") return;
+  // Losing or retrying the connection does not resolve a protocol error; only a completed sync does.
+  if (runtime.status === "error" && (next === "connecting" || next === "disconnected")) return;
   runtime.status = next;
   runtime.options.onStatusChange?.(next);
   runtime.notifySession();

@@ -2,373 +2,192 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>iOS · Bot conversation</title>
+<title>iOS · Bot chat</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
-
-  <sc-if value="{{isChat}}" hint-placeholder-val="{{ true }}">
-    <!-- Native navigation bar (decision 0126): pinned standard (not large) title bar; system back button carries the source root title; the title view opens the Bot home sheet -->
-    <header aria-label="Bot navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px">
-      <a href="IOSBotsList.dc.html" aria-label="Back to Bots" style="{{backBtn}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
-        <span>Bots</span>
-      </a>
-      <span style="flex: 1; display: flex; justify-content: center">
-        <button type="button" aria-expanded="{{sheetOpen}}" style="{{pill}}">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
-          <span style="font-size: 15px; font-weight: 600">Iris</span>
-          <!-- Model readiness (decision 0122): quiet while Ready -->
-          <sc-if value="{{notReady}}" hint-placeholder-val="{{ false }}">
-            <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
-          </sc-if>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-        </button>
-      </span>
-      <span style="width: 80px; flex: none"></span>
-    </header>
-
-    <!-- Messages scroll under the pinned bar; the composer stays pinned at the bottom -->
-    <div style="position: absolute; top: {{threadTop}}; left: 0; right: 0; bottom: {{threadBottom}}; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
-      <div style="padding: 0 16px 12px; display: flex; flex-direction: column; gap: 12px">
-        <div style="align-self: flex-end; max-width: 80%; padding: 8px 14px; border-radius: 20px; background: var(--accent); color: var(--fg-on-accent)">How is the Safari payment button fix going?</div>
-        <p style="margin: 0">Fixed. The delivery card is in the task, waiting on your review.</p>
-        <button type="button" aria-expanded="false" style="align-self: flex-start; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 15px">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg>
-          Worked 6m
-          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg>
-        </button>
-        <sc-if value="{{turnNormal}}" hint-placeholder-val="{{ true }}">
-          <p style="margin: 0"><span style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: var(--fg-muted)">#43</span>  index migration needs to touch the production database, your approval required:</p>
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="guardrail" state="open" hint-size="100%,400px"></dc-import>
-        </sc-if>
-        <!-- A turn that ends without an answer ends in an Error decision card (ADR-0057, decision 0122) -->
-        <sc-if value="{{turnModelError}}" hint-placeholder-val="{{ false }}">
-          <div style="align-self: flex-end; max-width: 80%; padding: 8px 14px; border-radius: 20px; background: var(--accent); color: var(--fg-on-accent)">Draft the 2.14 release notes from the merged PRs</div>
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="failed" state="open" cause="model" hint-size="100%,420px"></dc-import>
-        </sc-if>
-        <sc-if value="{{turnInterrupted}}" hint-placeholder-val="{{ false }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="failed" state="open" cause="interrupted" hint-size="100%,380px"></dc-import>
-        </sc-if>
-      </div>
-    </div>
-
-    <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px 34px; display: flex; flex-direction: column; gap: 6px">
-      <!-- Fix card in the composer position while Model readiness is not Ready (decision 0122) -->
-      <sc-if value="{{hasFix}}" hint-placeholder-val="{{ false }}">
-        <section role="status" aria-label="{{fix.title}}" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 4px; padding: 16px; border-radius: 22px; background: var(--surface-card)">
-          <span style="display: flex; flex-direction: column; gap: 3px">
-            <span style="font-size: 17px; line-height: 22px; font-weight: 600">{{fix.title}}</span>
-            <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{fix.body}}</span>
-          </span>
-          <sc-if value="{{fix.hasCommand}}" hint-placeholder-val="{{ false }}">
-            <div style="height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border-radius: 12px; background: var(--surface-terminal); color: var(--fg-terminal); font-family: 'JetBrains Mono', monospace; font-size: 13px">
-              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{fix.command}}</span>
-              <button type="button" aria-label="Copy command" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--fg-terminal)">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg>
-              </button>
-            </div>
-          </sc-if>
-          <div style="display: flex; gap: 8px">
-            <sc-for list="{{fix.actions}}" as="a" hint-placeholder-count="2">
-              <button type="button" style="{{a.style}}">{{a.label}}</button>
-            </sc-for>
-          </div>
+<!-- Chat with a Bot. The decision cards are BotDecisionCard, the same on every platform; Review on Home and a notification open this page with the card in front, so there is no second full-screen card.
+     The bar and the message box are those of IOSChat. Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
+<main class="{{themeClass}}" aria-label="Chat with Iris" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
+  <div style="{{stream}}">
+  <sc-if value="{{thread}}" hint-placeholder-val="{{ true }}">
+      <sc-for list="{{thread}}" as="m" hint-placeholder-count="2">
+        <sc-if value="{{m.mine}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; max-width: 82%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); text-wrap: pretty">{{m.mine}}</p></sc-if>
+        <sc-if value="{{m.iris}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 0 4px; text-wrap: pretty">{{m.iris}}</p></sc-if>
+        <sc-if value="{{m.card}}" hint-placeholder-val="{{ false }}"><dc-import name="BotDecisionCard" theme="{{theme}}" platform="{{platform}}" kind="{{m.card}}" state="{{m.state}}" cause="{{m.cause}}" hint-size="358px,340px"></dc-import></sc-if>
+        <sc-if value="{{m.working}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg>{{m.working}}</p></sc-if>
+      </sc-for>
+  </sc-if>
+  <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+    <div role="status" aria-label="Loading" style="display: flex; flex-direction: column; gap: 14px; padding-left: 4px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="5"><span style="{{b}}"></span></sc-for></div>
+  </sc-if>
+  </div>
+  <sc-if value="{{composer}}" hint-placeholder-val="{{ true }}">
+    <div style="position: relative; flex: none; display: flex; flex-direction: column; gap: 10px; margin-top: -14px; padding: 14px 16px {{foot}}px; background: linear-gradient(transparent, var(--surface-grouped) 14px)">
+      <sc-if value="{{fix}}" hint-placeholder-val="{{ false }}">
+        <!-- Iris cannot answer until this is settled. The message stays in the chat and is answered by itself afterwards -->
+        <section role="status" aria-label="{{fix.title}}" style="padding: 16px 18px 18px; border-radius: {{radius}}px; background: var(--surface-card)">
+          <h2 style="margin: 0; font-size: {{ask}}; font-weight: {{strong}}; text-wrap: pretty">{{fix.title}}</h2>
+          <p style="margin: 6px 0 0; font-size: 16px; line-height: 22px; color: var(--fg-muted); text-wrap: pretty">{{fix.text}}</p>
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px"><sc-for list="{{fix.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
         </section>
       </sc-if>
-      <sc-if value="{{isTranscribed}}" hint-placeholder-val="{{ false }}">
-        <span style="padding: 0 8px; font-size: 13px; color: var(--fg-subtle)">Dictation result is in the input; review before sending</span>
-      </sc-if>
-      <div style="display: flex; align-items: flex-end; gap: 8px">
-        <sc-if value="{{isRecording}}" hint-placeholder-val="{{ false }}">
-          <div role="status" aria-live="polite" style="flex: 1; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 22px; background: var(--surface-card); box-shadow: 0 0 0 2px var(--accent)">
-            <span aria-hidden="true" style="display: flex; align-items: center; gap: 3px">
-              <sc-for list="{{wave}}" as="w" hint-placeholder-count="18"><span style="{{w}}"></span></sc-for>
-            </span>
-            <span style="flex: 1; font-size: 15px; color: var(--fg-muted); text-align: right">0:04</span>
-          </div>
-        </sc-if>
-        <sc-if value="{{notRecording}}" hint-placeholder-val="{{ true }}">
-          <label style="flex: 1; min-height: 44px; box-sizing: border-box; display: flex; align-items: center; padding: 10px 16px; border-radius: 22px; background: var(--surface-card)">
-            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Iris</span>
-            <span style="{{fieldText}}">{{field}}</span>
-          </label>
-        </sc-if>
-        <sc-if value="{{isTranscribed}}" hint-placeholder-val="{{ false }}">
-          <button type="button" aria-label="Send" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent)">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
-          </button>
-        </sc-if>
-        <button type="button" aria-label="Hold to talk" style="{{micStyle}}">
-          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"></rect><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"></path></svg>
-        </button>
+      <div style="{{s.field}}">
+        <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+        <span role="textbox" aria-label="Message Iris" style="flex: 1; min-width: 0; {{draftStyle}}">{{draft}}</span>
+        <button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button>
       </div>
-      <sc-if value="{{isRecording}}" hint-placeholder-val="{{ false }}">
-        <span style="text-align: center; font-size: 13px; color: var(--fg-subtle)">Release to transcribe; not sent automatically · swipe up to cancel</span>
-      </sc-if>
     </div>
-
-    <!-- System scroll edge effect (automatic) once messages are under the bar; illustrative only, never a custom bar background -->
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-      <div aria-hidden="true" style="{{edgeEffect}}"></div>
-    </sc-if>
-
-    <sc-if value="{{sheetOpen}}" hint-placeholder-val="{{ false }}">
-      <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; background: var(--fill-scrim)"></div>
-      <section role="dialog" aria-label="Iris home" style="{{sheetStyle}}">
-        <span aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
-        <div style="display: flex; align-items: center; gap: 12px; padding: 4px 4px 0">
-          <svg width="52" height="52" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarLarge}}" style="fill: var(--fg-bot-1)"></path></svg>
-          <span style="flex: 1; display: flex; flex-direction: column">
-            <span style="font-size: 20px; line-height: 25px; font-weight: 700">Iris</span>
-            <span style="font-size: 15px; color: var(--fg-muted)">1 task running · cloud</span>
-          </span>
-          <button type="button" aria-label="Bot settings" style="width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
-          </button>
-        </div>
-        <sc-if value="{{isSettingsSheet}}" hint-placeholder-val="{{ false }}">
-          <!-- Bot settings, model section (ADR-0057, ADR-0070, decision 0122): same structure as DeskBotChat. One radio list of coding plans and connected providers; the chosen API key shows its model picker; Add provider opens the IOSAddProvider sheet. Sign in opens a terminal on the Bot's computer -->
-          <section aria-label="Bot model" style="display: flex; flex-direction: column; gap: 8px">
-            <h3 style="margin: 0; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--fg-subtle)">Bot model</h3>
-            <sc-if value="{{hasPlanLead}}" hint-placeholder-val="{{ false }}">
-              <p style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.</p>
-            </sc-if>
-            <div role="radiogroup" aria-label="Bot model" style="border-radius: 14px; background: var(--surface-card); overflow: hidden">
-              <p style="margin: 0; padding: 10px 14px 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Coding plans</p>
-              <sc-for list="{{plans}}" as="c" hint-placeholder-count="3">
-                <div style="{{c.rowStyle}}">
-                  <span role="radio" aria-checked="{{c.on}}" aria-label="{{c.name}}" style="{{c.radio}}"><span style="{{c.radioDot}}"></span></span>
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                    <span style="font-size: 17px; line-height: 22px">{{c.name}}</span>
-                    <span style="display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 18px; color: var(--fg-muted)"><span aria-hidden="true" style="{{c.dot}}"></span>{{c.status}}</span>
-                  </span>
-                  <sc-if value="{{c.hasAction}}" hint-placeholder-val="{{ false }}">
-                    <button type="button" style="{{smallBtn}}">{{c.action}}</button>
-                  </sc-if>
-                </div>
-              </sc-for>
-              <p style="margin: 0; padding: 10px 14px 0; border-top: 0.5px solid var(--line-hair); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">API keys</p>
-              <sc-for list="{{keys}}" as="k" hint-placeholder-count="1">
-                <div style="{{k.rowStyle}}">
-                  <span role="radio" aria-checked="{{k.on}}" aria-label="{{k.name}}" style="{{k.radio}}"><span style="{{k.radioDot}}"></span></span>
-                  <span role="img" aria-label="{{k.name}}" style="width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--fill-key); color: var(--fg)"><svg width="16" height="16" viewBox="{{k.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{k.d}}"></path></svg></span>
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                    <span style="font-size: 17px; line-height: 22px">{{k.name}}</span>
-                    <span style="display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span aria-hidden="true" style="{{k.dot}}"></span>{{k.status}}</span>
-                  </span>
-                  <sc-if value="{{k.hasAction}}" hint-placeholder-val="{{ false }}">
-                    <button type="button" style="{{smallBtn}}">{{k.action}}</button>
-                  </sc-if>
-                </div>
-                <sc-if value="{{k.showPicker}}" hint-placeholder-val="{{ false }}">
-                  <button type="button" aria-haspopup="listbox" aria-label="Model" style="width: calc(100% - 48px); margin: 0 14px 10px 34px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; text-align: left">
-                    <span style="color: var(--fg-muted)">Model</span>
-                    <span style="flex: 1; min-width: 0; text-align: right; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{k.model}}</span>
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
-                  </button>
-                </sc-if>
-              </sc-for>
-              <button type="button" style="width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-top: 0.5px solid var(--line-hair); background: transparent; color: var(--accent); font: inherit; font-size: 17px; text-align: left">
-                <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-                Add provider
-              </button>
-            </div>
-            <p style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.</p>
-          </section>
-        </sc-if>
-        <sc-if value="{{isHomeSheet}}" hint-placeholder-val="{{ true }}">
-        <div role="tablist" aria-label="Home" style="display: flex; padding: 2px; border-radius: 10px; background: var(--fill-segment)">
-          <button type="button" role="tab" aria-selected="true" style="flex: 1; height: 32px; border: 0; border-radius: 8px; background: var(--fill-segment-on); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Tasks</button>
-          <button type="button" role="tab" aria-selected="false" style="flex: 1; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 15px; font-weight: 500">Profile</button>
-        </div>
-        <sc-for list="{{taskGroups}}" as="g" hint-placeholder-count="2">
-          <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 6px">
-            <h3 style="margin: 0; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--fg-subtle)">{{g.label}} {{g.count}}</h3>
-            <div style="border-radius: 14px; background: var(--surface-card); overflow: hidden">
-              <sc-for list="{{g.items}}" as="i" hint-placeholder-count="2">
-                <a href="#" style="{{i.rowStyle}}">
-                  <span style="{{i.dotStyle}}"></span>
-                  <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg-subtle)">{{i.id}}</span>
-                  <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{i.title}}</span>
-                  <sc-if value="{{i.hasTag}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 13px; color: var(--fg-muted)">{{i.tag}}</span></sc-if>
-                </a>
-              </sc-for>
-            </div>
-          </section>
-        </sc-for>
-        <sc-if value="{{isFull}}" hint-placeholder-val="{{ false }}">
-          <a href="#" style="min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 14px; background: var(--surface-card); text-decoration: none; color: var(--fg-muted)">
-            <span style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-done)"></span>
-            <span style="flex: 1">Done 12</span>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg>
-          </a>
-        </sc-if>
-        </sc-if>
-      </section>
-    </sc-if>
   </sc-if>
+  </div>
 
-  <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
-    <header aria-label="Bot navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; height: 52px; display: flex; align-items: center; padding: 0 16px">
-      <a href="IOSBotsList.dc.html" aria-label="Back to Bots" style="{{backBtn}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
-        <span>Bots</span>
-      </a>
-    </header>
-    <main aria-label="{{failureTitle}}" style="position: absolute; inset: 106px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center">
-      <h1 style="margin: 0; font-size: 20px; line-height: 25px; font-weight: 600">{{failureTitle}}</h1>
-      <p style="margin: 0; color: var(--fg-muted)">{{failureDescription}}</p>
-      <sc-if value="{{canRetry}}" hint-placeholder-val="{{ true }}">
-        <button type="button" style="{{smallBtn}}">Try again</button>
-      </sc-if>
-    </main>
-  </sc-if>
-
-  <sc-if value="{{isCard}}" hint-placeholder-val="{{ false }}">
-    <!-- Native navigation bar (decision 0126): pinned standard title bar with no hairline or custom background; system back button returns to the source root -->
-    <header aria-label="Bot decision navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px">
-      <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="{{backBtn}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
-        <span>Inbox</span>
-      </a>
-      <span style="flex: 1; display: flex; flex-direction: column; align-items: center">
-        <span style="font-size: 15px; font-weight: 600">Iris · awaiting review</span>
-        <span style="font-size: 12px; color: var(--fg-subtle)">1 more needs you</span>
-      </span>
-      <a href="IOSTerminal.dc.html" aria-label="Open terminal" style="{{glassBtn}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
-      </a>
-    </header>
-    <!-- Full-screen card page: reuses BotDecisionCard. scroll=top shows the card top under the bar; scroll=scrolled shows the bottom with the top content under the pinned bar. Approval only through an explicit button tap -->
-    <div style="{{cardScroll}}">
-      <dc-import name="BotDecisionCard" theme="{{theme}}" platform="ios" kind="delivery" state="open" preview="ready" hint-size="100%,900px"></dc-import>
+  <!-- The bar of IOSChat: back, who and where, and one button with everything else (rule T7) -->
+  <div aria-hidden="true" style="{{s.edge}}"></div>
+  <header aria-label="Navigation bar" style="{{s.bar}}">
+    <a href="IOSInbox.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
+    <div style="{{s.who}}">
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="24" hint-size="24px,24px"></dc-import>
+      <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">Iris</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
     </div>
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-      <div aria-hidden="true" style="{{edgeEffect}}"></div>
-    </sc-if>
+    <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menu}}" style="{{s.round}} visibility: {{more}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
+  </header>
+
+  <sc-if value="{{message}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; right: 0; bottom: {{messageBottom}}; padding: 0 20px">
+      <h2 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: {{heavy}}; text-wrap: balance">{{message.title}}</h2>
+      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{message.text}}</p>
+      <sc-if value="{{message.action}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{filled}} margin-top: 24px;">{{message.action}}</button></sc-if>
+    </div>
   </sc-if>
-</div>
+
+  <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="More" style="{{s.menu}}">
+      <sc-for list="{{menuItems}}" as="i" hint-placeholder-count="4"><button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.icon}}"></path></svg><span style="flex: 1">{{i.name}}</span><span style="font-size: 15px; color: var(--fg-muted)">{{i.value}}</span></button></sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 6; background: var(--fill-scrim)"></div>
+    <section role="dialog" aria-modal="true" aria-label="{{sheet.title}}" style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: {{sheetTop}}; background: var(--surface-modal); color: var(--fg)">
+      <span aria-hidden="true" style="align-self: center; flex: none; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
+      <header style="display: flex; align-items: center; min-height: 44px; margin-top: 8px"><h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: {{heavy}}">{{sheet.title}}</h2><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; margin-right: -4px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
+      <sc-if value="{{sheet.text}}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty">{{sheet.text}}</p></sc-if>
+      <sc-for list="{{sheet.groups}}" as="g" hint-placeholder-count="2">
+        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><h3 style="margin: 0; padding: 18px 0 8px; font-size: 15px; line-height: 20px; font-weight: {{strong}}; color: var(--fg-muted)">{{g.label}}</h3></sc-if>
+        <div style="overflow: hidden; margin: {{g.top}} -4px 0; border-radius: {{radius}}px; background: var(--fill-faint)">
+          <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2"><button type="button" style="{{r.style}}">
+            <sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
+            <sc-if value="{{r.d}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true" style="flex: none"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></sc-if>
+            <span style="{{r.body}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: {{r.weight}}">{{r.name}}</span><sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; line-height: 20px; color: {{r.tone}}">{{r.line}}</span></sc-if></span>
+              <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
+              <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg></sc-if>
+              <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{r.time}}</time></sc-if>
+              <sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--accent)"><path d="M3 8.500l3.200 3L13 5"></path></svg></sc-if></span></button></sc-for>
+        </div>
+      </sc-for>
+      <sc-if value="{{sheet.action}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{second}} margin-top: 24px;">{{sheet.action}}</button></sc-if>
+    </section>
+  </sc-if>
+</main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["chat","card"],"default":"chat"},"sheet":{"editor":"enum","options":["none","half","full","settings"],"default":"none"},"voice":{"editor":"enum","options":["idle","recording","transcribed"],"default":"idle"},"model":{"editor":"enum","options":["ready","keyReady","noModel","notFound","signIn","limitReached","keyRejected"],"default":"ready"},"turn":{"editor":"enum","options":["normal","modelError","interrupted"],"default":"normal"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"failure":{"editor":"enum","options":["none","incompatible","invalid","missing","offline","connection"],"default":"none"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","delivery","deliveryEnd","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","offline","failed","update","gone","menu","tasks","model","modelProblem"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const page = this.props.page ?? 'chat';
-    const sheet = this.props.sheet ?? 'none';
-    const voice = this.props.voice ?? 'idle';
-    const model = this.props.model ?? 'ready';
-    const turn = this.props.turn ?? 'normal';
-    const failure = this.props.failure ?? 'none';
-    const failureCopy = {
-      incompatible: ['Bot conversation is incompatible', 'Update Sigo on this device and the Computer that hosts this Bot, then try again.'],
-      invalid: ['Could not read the Bot conversation', 'Sigo received conversation data in an unexpected format.'],
-      missing: ['Bot is no longer available', 'This Bot could not be found on its Computer.'],
-      offline: ['Offline conversation unavailable', 'Connect to the Computer that hosts this Bot to load its conversation.'],
-      connection: ['Could not connect to the Bot', 'Check the connection to the Computer that hosts this Bot and try again.']
-    }[failure] ?? ['', ''];
-    // Native pinned navigation bar (decision 0126): top = content starts below the bar; scrolled = content under the bar with the system scroll edge effect
-    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    // Model readiness (ADR-0057, decision 0122); same scenario and copy as DeskBotChat
-    const tone = { ready: 'var(--status-done)', keyReady: 'var(--status-done)', noModel: 'var(--status-attention)', notFound: 'var(--fg-subtle)', signIn: 'var(--status-attention)', limitReached: 'var(--status-attention)', keyRejected: 'var(--danger)' };
-    const dotStyle = (k) => 'width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: 999px; ' + (k === 'notFound' ? 'border: 1.5px solid var(--fg-subtle);' : 'background: ' + tone[k] + ';');
-    const readinessLabels = { ready: 'Ready', keyReady: 'Ready', noModel: 'No model', notFound: 'Not found', signIn: 'Sign in required', limitReached: 'Limit reached', keyRejected: 'Key rejected' };
-    const btn = (primary) => 'flex: 1; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; font: inherit; font-size: 15px; ' + (primary ? 'font-weight: 600; background: var(--accent); color: var(--fg-on-accent);' : 'font-weight: 500; background: var(--fill-key); color: var(--fg);');
-    const another = { label: 'Other model', style: btn(false) };
+    // Android has its own bar, menu, message field, 48dp targets and Material's sizes, as in IOSChat; words and cards are the same
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
+    // delivery: its card is longer than the screen and opens at its top, deliveryEnd is the same card scrolled to its buttons. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection
+    const state = this.props.state ?? 'guardrail';
+    // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
+    const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
+    const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
+    const second = big + ' background: var(--fill-strong); color: var(--fg);';
+    const plain = big + ' background: transparent; color: var(--fg); font-weight: 500;';
+    const deepseek = {"vb": "0 0 63.1196 46.4033", "d": "M62.4575 3.89441C61.7888 3.56726 61.501 4.1908 61.1101 4.50769C60.9763 4.60999 60.863 4.7428 60.75 4.86548C59.7727 5.9082 58.6311 6.59302 57.1394 6.51123C54.9587 6.38855 53.0969 7.07349 51.4512 8.73975C51.1013 6.68506 49.939 5.45837 48.1699 4.67126C47.2441 4.26233 46.3081 3.85352 45.6599 2.96411C45.2073 2.33032 45.084 1.625 44.8577 0.929932C44.7136 0.510864 44.5696 0.081543 44.0862 0.0098877C43.5615 -0.0718994 43.3557 0.367676 43.1501 0.735718C42.3271 2.2384 42.0083 3.89441 42.0391 5.5708C42.1111 9.34277 43.7056 12.3481 46.8738 14.4846C47.2336 14.73 47.3264 14.9753 47.2131 15.333C46.9971 16.0691 46.74 16.7847 46.5137 17.5206C46.3696 17.9908 46.1538 18.093 45.6497 17.8887C43.9114 17.1628 42.4094 16.0895 41.0825 14.7913C38.8298 12.6139 36.7932 10.2117 34.2524 8.33081C33.6558 7.89124 33.0593 7.48242 32.4421 7.09399C29.8499 4.57922 32.7815 2.5144 33.4604 2.26904C34.1702 2.01343 33.7073 1.1344 31.4133 1.14465C29.1196 1.15479 27.0212 1.92151 24.3467 2.94373C23.9558 3.09705 23.5444 3.20947 23.1226 3.30151C20.6951 2.84143 18.1748 2.73926 15.5415 3.03577C10.5835 3.58777 6.62329 5.92859 3.7124 9.92554C0.215088 14.73 -0.60791 20.1886 0.400146 25.8824C1.45972 31.8828 4.5249 36.8508 9.23608 40.7354C14.1221 44.7629 19.7488 46.7357 26.1675 46.3575C30.0659 46.1327 34.4067 45.6113 39.303 41.4713C40.5374 42.0847 41.8335 42.33 43.9834 42.514C45.6394 42.6674 47.2336 42.4323 48.468 42.1766C50.4019 41.7678 50.2683 39.9789 49.5688 39.6517C43.9009 37.0144 45.1455 38.0878 44.0142 37.2189C46.8943 33.8148 51.2351 30.278 52.9324 18.8188C53.0662 17.9091 52.9529 17.3367 52.9324 16.6006C52.9221 16.1509 53.0249 15.9771 53.5393 15.9259C54.9587 15.7625 56.3372 15.3739 57.6023 14.6788C61.2747 12.6753 62.7559 9.38367 63.1055 5.43799C63.157 4.83484 63.0952 4.2113 62.4575 3.89441ZM30.4568 39.4065C24.9639 35.0927 22.2998 33.6718 21.199 33.7332C20.1704 33.7944 20.3557 34.97 20.5818 35.7367C20.8186 36.493 21.1272 37.0144 21.5591 37.6788C21.8574 38.1184 22.0632 38.7727 21.2607 39.2633C19.4915 40.3571 16.416 38.8953 16.272 38.8237C12.6924 36.718 9.69897 33.9375 7.59033 30.1349C5.55347 26.4753 4.37061 22.5499 4.17529 18.3589C4.12378 17.3468 4.42212 16.989 5.43018 16.8051C6.75708 16.5597 8.12524 16.5087 9.45215 16.7029C15.0581 17.5206 19.8311 20.025 23.8323 23.9913C26.116 26.2504 27.844 28.9491 29.6235 31.5864C31.5164 34.3873 33.553 37.0553 36.145 39.2429C37.0605 40.0095 37.791 40.5922 38.4905 41.0215C36.3816 41.2567 32.8638 41.3077 30.4568 39.4065ZM33.0901 22.4886C33.0901 22.0388 33.4502 21.681 33.9026 21.681C34.0056 21.681 34.0981 21.7015 34.1804 21.7322C34.2935 21.7731 34.3965 21.8344 34.4788 21.9264C34.6228 22.0695 34.7051 22.2739 34.7051 22.4886C34.7051 22.9384 34.345 23.2961 33.8923 23.2961C33.4397 23.2961 33.0901 22.9384 33.0901 22.4886ZM41.2676 26.6798C40.7432 26.8944 40.2185 27.0784 39.7144 27.0989C38.9326 27.1398 38.0789 26.8229 37.616 26.4344C36.896 25.8313 36.3816 25.494 36.1658 24.441C36.073 23.9913 36.1245 23.2961 36.2068 22.8975C36.3921 22.0388 36.1863 21.4868 35.5793 20.986C35.0857 20.577 34.4583 20.4646 33.769 20.4646C33.5117 20.4646 33.2751 20.3522 33.1003 20.2601C32.8123 20.1171 32.5757 19.7593 32.802 19.3197C32.874 19.1766 33.2239 18.8291 33.3062 18.7677C34.2422 18.2362 35.3223 18.4099 36.3201 18.8086C37.2458 19.1869 37.9453 19.882 38.9534 20.8633C39.9819 22.0491 40.167 22.3762 40.7534 23.2655C41.2163 23.9607 41.6379 24.6761 41.926 25.494C42.1008 26.0051 41.8745 26.4242 41.2676 26.6798Z"};
+    const mine = (t) => ({ mine: t }), iris = (t) => ({ iris: t }), card = (kind, st = 'open', cause = 'task') => ({ card: kind, state: st, cause }), working = (t) => ({ working: t });
+    const slow = [mine('The orders page takes a second to open. Can you find out why?'), iris('It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.')];
+    const notes = [mine('Write the release notes for 0.2.0 from what was merged.')];
+    const guard = [...slow, card('guardrail')];
+    const threads = {
+      guardrail: guard, menu: guard, tasks: guard, model: guard, modelProblem: notes, note: [...slow, card('guardrail', 'note')], notSent: [...slow, card('guardrail', 'notSent')],
+      question: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), card('question')],
+      delivery: [card('delivery')], deliveryEnd: [card('delivery')],
+      answered: [...slow, card('guardrail', 'resolved'), working('Adding the index')], answeredElsewhere: [...slow, card('guardrail', 'resolvedElsewhere'), working('Adding the index')],
+      working: [...notes, working('Reading 14 merged pull requests')], typing: [...notes, working('Reading 14 merged pull requests')],
+      modelError: [...notes, card('failed', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('failed', 'open', 'interrupted')],
+      noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, offline: [...slow, card('guardrail', 'resolved')]
+    };
     const fixes = {
-      noModel: { title: 'Iris has no model yet', body: 'Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider.', actions: [{ label: 'Open model settings', style: btn(true) }] },
-      notFound: { title: 'Codex is not installed', body: 'Install it on the cloud computer. Sigo notices on its own.', command: 'npm install -g @openai/codex', actions: [another, { label: 'Install guide', style: btn(true) }] },
-      signIn: { title: 'Codex needs you to sign in', body: 'Sign in opens a terminal on the cloud computer running codex login.', actions: [another, { label: 'Sign in', style: btn(true) }] },
-      limitReached: { title: 'Codex limit reached until 14:30', body: 'Wait until your plan resets, or switch Iris to another model now.', actions: [{ label: 'Choose another model', style: btn(true) }] },
-      keyRejected: { title: 'Anthropic rejected Iris’s API key', body: 'The key may have been revoked or expired.', actions: [another, { label: 'Replace key', style: btn(true) }] }
-    };
-    const fixRaw = fixes[model];
-    const fix = fixRaw ? Object.assign({ hasCommand: !!fixRaw.command, command: fixRaw.command || '' }, fixRaw) : { title: '', body: '', hasCommand: false, command: '', actions: [] };
-    const planStates = model === 'noModel' ? { claude: 'signIn', codex: 'notFound', agy: 'notFound' }
-      : { claude: 'signIn', codex: model === 'keyRejected' || model === 'keyReady' ? 'ready' : model, agy: 'notFound' };
-    const planNote = { ready: 'Ready', notFound: 'Not found', signIn: 'Sign in required', limitReached: 'Limit reached · resets 14:30' };
-    const planAction = { notFound: 'Install guide', signIn: 'Sign in' };
-    const selectedPlan = model === 'noModel' || model === 'keyRejected' || model === 'keyReady' ? '' : 'codex';
-    const plans = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']].map(([id, name], i) => {
-      const st = planStates[id], on = selectedPlan === id;
-      return { name, on: on ? 'true' : 'false', status: planNote[st], dot: dotStyle(st), hasAction: !!planAction[st], action: planAction[st] || '',
-        radio: 'width: 22px; height: 22px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 999px; border: 1.5px solid ' + (on ? 'var(--accent)' : 'var(--line-control)') + ';',
-        radioDot: on ? 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' : 'display: none;',
-        rowStyle: 'min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 14px;' + (i === 0 ? '' : ' border-top: 0.5px solid var(--line-hair);') };
-    });
-    // Connected providers on the cloud computer (ADR-0070); same scenario as DeskBotChat
-    const anthropicMark = {"vb": "0 0 35 24", "d": "M-0.00143743 24L9.56656 -1.90735e-06H15.0546L24.6226 24H19.2626L17.3106 18.96H7.29456L5.34256 24H-0.00143743ZM9.02256 14.496H15.5826L12.3026 6.064L9.02256 14.496ZM29.0386 24L19.4706 -1.90735e-06H24.7186L34.2866 24H29.0386Z"};
-    const keyOn = model === 'keyRejected' || model === 'keyReady', rejectedKey = model === 'keyRejected';
-    const keys = model === 'noModel' ? [] : [{ name: 'Anthropic', vb: anthropicMark.vb, d: anthropicMark.d, on: keyOn ? 'true' : 'false',
-      status: rejectedKey ? 'Key rejected · ••••4f2a' : 'API key ••••4f2a · verified Dec 12',
-      dot: dotStyle(rejectedKey ? 'keyRejected' : 'ready'), hasAction: rejectedKey, action: 'Replace key',
-      showPicker: model === 'keyReady', model: 'Claude Sonnet 5.5',
-      radio: 'width: 22px; height: 22px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 999px; border: 1.5px solid ' + (keyOn ? 'var(--accent)' : 'var(--line-control)') + ';',
-      radioDot: keyOn ? 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' : 'display: none;',
-      rowStyle: 'min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 14px;' }];
-    const isReady = model === 'ready' || model === 'keyReady';
-    const hasFix = !isReady && page === 'chat';
-    const botDots = (seed, n) => {
-      const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
-      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
-      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
-        if (dc > 10.6) continue;
-        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
-        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
-      }
-      return out.join(' ');
-    };
-    const glass = 'border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)';
-    const open = page === 'chat' && sheet !== 'none';
-    const dot = (c) => 'width: 8px; height: 8px; flex: none; border-radius: 999px; background: ' + c + ';';
-    const item = (id, title, tag, c, first) => ({ id, title, tag: tag || '', hasTag: !!tag, dotStyle: dot(c),
-      rowStyle: 'min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; text-decoration: none; color: var(--fg); font-size: 16px;' + (first ? '' : ' border-top: 0.5px solid var(--line-hair);') });
-    const groups = [
-      { label: 'Needs you', count: 2, items: [item('#41', 'Safari payment button unresponsive', 'Awaiting review', 'var(--status-attention)', true), item('#43', 'Add index to orders table', 'Guardrail', 'var(--status-attention)', false)] },
-      { label: 'In progress', count: 2, items: [item('#45', 'Checkout first screen slow, 1.2s', '', 'var(--status-active)', true), item('#40', 'Coupon stacking rules', 'Waiting on CI', 'var(--status-active)', false)] }
-    ];
-    if (sheet === 'full') groups.push({ label: 'Planned', count: 1, items: [item('#46', 'Retire legacy payment SDK', '', 'var(--status-idle)', true)] });
-    const heights = [8, 14, 22, 12, 26, 18, 10, 20, 28, 16, 9, 24, 14, 20, 11, 17, 8, 12];
+      noModel: ['Iris has nothing to think with yet', 'Use a plan you already pay for, or paste a key.', ['Choose a model']],
+      signIn: ['Codex signed you out', 'Iris goes on as soon as you sign in again.', ['Sign in', 'Use another model']],
+      limitReached: ['Your ChatGPT plan is used up until 14:30', 'Iris goes on then, or now with another model.', ['Use another model']],
+      keyRejected: ['DeepSeek rejected the key', 'Iris goes on as soon as it has a new one.', ['Replace key', 'Use another model']]
+    }[state];
+    const row = (r, i, all) => ({ who: '', d: '', line: '', time: '', needs: false, runs: false, on: false, weight: r.needs || r.on ? 600 : 400, ...r, tone: r.bad ? 'var(--danger)' : 'var(--fg-muted)',
+      style: 'width: 100%; display: flex; align-items: center; gap: 14px; padding: 0 0 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+      body: 'flex: 1; min-width: 0; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 11px 18px 11px 0;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') });
+    const sheet = {
+      tasks: { title: 'Tasks', text: '', action: '', groups: [
+        { label: 'Needs you', rows: [{ name: 'Orders page is slow', line: 'Add an index to the orders table?', needs: true }] },
+        { label: 'In progress', rows: [{ name: 'Release notes for 0.2.0', line: 'Reading 14 merged pull requests', runs: true }] },
+        { label: 'Done', rows: [{ name: 'Fix the Safari pay click', line: 'You accepted it', time: '2d' }, { name: 'Retire the old payment SDK', line: 'You accepted it', time: 'Dec 18' }] }] },
+      model: { title: 'Model', text: 'What Iris thinks with, also in its routines.', action: 'Add provider', groups: [{ label: '', rows: [
+        state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },
+        { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] }
+    }[state === 'modelProblem' ? 'model' : state];
+    const message = {
+      first: { title: 'What should Iris do?', text: 'It works on its own, on the Cloud computer, and asks you here when it needs a decision.', action: '' },
+      failed: { title: 'The chat could not be loaded', text: 'The Cloud computer did not answer. Iris is not affected.', action: 'Try again' },
+      update: { title: 'Update Sigo to read this chat', text: 'Iris already uses a newer version than this phone.', action: ios ? 'Open App Store' : 'Open Google Play' },
+      gone: { title: 'Iris was deleted', text: 'That happened on another of your devices.', action: 'See your Bots' }
+    }[state] ?? null;
+    // Text runs under the bar only when a long card is scrolled to its end
+    const under = state === 'deliveryEnd';
+    const typing = state === 'typing', composer = !message || state === 'first';
+    const end = state !== 'delivery';
+    const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
-      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark',
-      failureTitle: failureCopy[0], failureDescription: failureCopy[1], canRetry: failure !== 'missing',
-      hasFailure: page === 'chat' && failure !== 'none',
-      isChat: page === 'chat' && failure === 'none', isCard: page === 'card',
-      avatarSmall: botDots(1), avatarLarge: botDots(1, 11),
-      scrolled, threadTop: scrolled ? '0' : '106px',
-      backBtn: 'height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 14px 0 10px; box-sizing: border-box; border-radius: 999px; color: var(--fg); text-decoration: none; font-size: 17px; line-height: 22px; ' + glass + ';',
-      edgeEffect: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 62%, transparent);',
-      cardScroll: 'position: absolute; top: ' + (scrolled ? '0' : '106px') + '; left: 0; right: 0; bottom: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: ' + (scrolled ? 'flex-end' : 'flex-start') + '; padding: 0 16px 34px;',
-      glassBtn: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--fg); text-decoration: none; ' + glass + ';',
-      pill: 'height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; border-radius: 999px; color: var(--fg); font: inherit; ' + glass + ';',
-      sheetOpen: open, isFull: sheet === 'full',
-      isSettingsSheet: sheet === 'settings', isHomeSheet: sheet !== 'settings',
-      notReady: !isReady, readinessLabel: readinessLabels[model], readyDot: dotStyle(model),
-      hasFix, fix, threadBottom: hasFix ? (fix.hasCommand ? '288px' : '236px') : '112px',
-      turnNormal: turn === 'normal', turnModelError: turn === 'modelError', turnInterrupted: turn === 'interrupted',
-      hasPlanLead: model === 'noModel', plans, keys,
-      smallBtn: 'height: 34px; flex: none; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500;',
-      sheetStyle: 'position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; top: ' + (sheet === 'full' || sheet === 'settings' ? 60 : 400) + 'px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 8px 16px 34px; border-radius: 28px 28px 0 0; background: var(--surface-grouped); box-shadow: var(--elevation-modal); overflow: hidden;',
-      taskGroups: groups,
-      isRecording: voice === 'recording', notRecording: voice !== 'recording', isTranscribed: voice === 'transcribed',
-      field: voice === 'transcribed' ? 'Also open a task for the occasional Chrome failure; no rush' : 'Message Iris',
-      fieldText: 'font-size: 17px; line-height: 22px; color: ' + (voice === 'transcribed' ? 'var(--fg)' : 'var(--fg-subtle)') + ';',
-      micStyle: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 999px; ' + (voice === 'recording' ? 'background: var(--accent); color: var(--fg-on-accent); transform: scale(1.15);' : 'background: var(--surface-card); color: var(--fg);'),
-      wave: heights.map((h) => 'width: 3px; height: ' + h + 'px; border-radius: 2px; background: var(--accent);')
+      theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' ? '120px' : '34px',
+      place: state === 'offline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
+      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', working: '', ...m })) : null,
+      stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
+      loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
+      fix: fixes ? { title: fixes[0], text: fixes[1], buttons: fixes[2].map((text, i) => ({ text, style: i ? second : filled })) } : null,
+      draft: typing ? 'Leave out the test changes' : state === 'offline' ? 'Kept until you are back' : 'Message Iris', draftStyle: 'padding: 0 4px; color: var(' + (typing ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
+      send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (typing ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(--fg-disabled);'),
+      s: {
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
+        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
+        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
+        name: 'margin: 0; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
+        field: 'position: relative; box-sizing: border-box; display: flex; align-items: center; ' + (ios ? 'min-height: 50px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);' : 'min-height: 56px; padding: 0 4px; border-radius: 28px; background: var(--surface-modal);'),
+        target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
+        menu: 'position: absolute; z-index: 6; width: 250px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;'),
+        menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;'
+      },
+      menu: state === 'menu',
+      menuItems: [
+        { name: 'Tasks', value: '2 open', icon: 'M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010' },
+        { name: 'Model', value: 'DeepSeek', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z' },
+        { name: 'Open terminal', value: '', icon: 'm5 7 5 5-5 5M12.500 18H19' },
+        { name: 'Pause Iris', value: '', icon: 'M8 5v14M16 5v14' }
+      ],
+      sheet: sheet ? { ...sheet, groups: sheet.groups.map((g) => ({ ...g, top: g.label ? '0' : '16px', rows: g.rows.map(row) })) } : null
     };
   }
 }

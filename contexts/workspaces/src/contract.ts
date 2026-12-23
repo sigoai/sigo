@@ -37,10 +37,14 @@ export {
 } from "./domain/workspace-author.ts";
 export { uuidv7 } from "./domain/uuidv7.ts";
 export {
+  readOfferedSyncProtocol,
   readWorkspaceSyncRoute,
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_ERROR_CODES,
+  WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
+  WORKSPACE_SYNC_MISMATCH_REASON,
   WORKSPACE_SYNC_PROTOCOL,
   workspaceChangeOpSchema,
   workspaceChangeRecordSchema,
@@ -56,6 +60,7 @@ export {
   workspaceSyncInputSchema,
   workspaceSyncPath,
   workspaceSyncRpcBasePath,
+  workspaceUpgradeRequiredSchema,
   type WorkspaceChangeOp,
   type WorkspaceChangeRecord,
   type WorkspaceMutateInput,
@@ -71,6 +76,7 @@ export {
   type WorkspaceSyncEvent,
   type WorkspaceSyncInput,
   type WorkspaceSyncRouteMatch,
+  type WorkspaceUpgradeRequired,
 } from "./sync-contract.ts";
 
 export {
@@ -135,8 +141,9 @@ export {
 
 export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
 
-export {
-  LEGACY_TASK_MOVE_MESSAGE,
-  WORKSPACE_REPLICA_SCHEMA_VERSION,
-  upgradeWorkspaceOutboxMutation,
-} from "./contract/replica-upgrade.ts";
+export { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
+export type {
+  WorkspaceSyncContractPart,
+  WorkspaceSyncMutationContract,
+} from "./contract/sync-contract-part.ts";
+export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";

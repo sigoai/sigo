@@ -1,5 +1,4 @@
-//! Provider HTTP verification probes, custom endpoint discovery, and live balance queries
-//! matching `contexts/model-access/src/{domain/provider-probe-errors,infrastructure/{probe-http,provider-probe,custom-discovery,balance-fetch}}.ts`.
+//! Provider HTTP verification probes, custom endpoint discovery, and live balance queries.
 //!
 //! Uses `reqwest` + `rustls` (`aws-lc-rs`, `webpki-roots`, plus optional `NODE_EXTRA_CA_CERTS`
 //! PEM certificates for local HTTPS test fixtures) with automatic redirects disabled.

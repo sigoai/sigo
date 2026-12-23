@@ -1,3 +1,6 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import { createWorkspacesApi } from "@sigo/workspaces/headless";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -68,12 +71,13 @@ vi.mock("./workspaces-api.ts", () => ({
   mobileWorkspacesApi: vi.fn(),
 }));
 
-import { WorkspaceJoinSheetView } from "./workspace-join-sheet.tsx";
+import { WorkspaceJoinSheet, WorkspaceJoinSheetView } from "./workspace-join-sheet.tsx";
 import {
   deriveMobileInvitationState,
   deriveMobileInviteLinkState,
   type MobileWorkspaceJoinState,
 } from "./workspace-join-state.ts";
+import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 function allText(root: ReturnType<typeof createRoot>): string {
   return root.container
@@ -206,6 +210,34 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     act(() => root.unmount());
   });
 
+  it("explains the join limit without an upgrade button when plans cannot be bought", () => {
+    const viewer = {
+      email: "mei@example.com",
+      name: "Mei",
+      alreadyMember: false,
+      emailMatches: true,
+      canJoin: false,
+      joinedWorkspaceName: "Design Crit",
+    };
+    const { root, handlers } = renderView(deriveMobileInvitationState({ ...basePending, viewer }), {
+      onUpgrade: undefined,
+    });
+    const text = allText(root);
+    expect(text).not.toContain("Upgrade");
+    expect(text).toContain("You're already a member of Design Crit.");
+    expect(text).toContain(
+      "You can't buy a plan yet. Ask Leen to invite you as a Guest instead, which is always free.",
+    );
+    expect(
+      root.container.queryAll((node) => node.props.testID === "workspace-join-upgrade"),
+    ).toHaveLength(0);
+    act(() => {
+      (byTestId(root, "workspace-join-inbox").props.onPress as () => void)();
+    });
+    expect(handlers.onGoToInbox).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
   it("renders expired state with Request access and transitions to Withdraw request after sending", () => {
     const state = deriveMobileInvitationState({
       status: "expired",
@@ -275,5 +307,55 @@ describe("IOSWorkspaceJoin state derivation and 5-state sheet view", () => {
     expect(allText(root)).toContain("You're invited to join Payments");
     expect(allText(root)).toContain("Not now");
     act(() => root.unmount());
+  });
+
+  it("keeps the sheet open with the reason when switching accounts fails", async () => {
+    vi.mocked(mobileWorkspacesApi).mockReturnValue(
+      createWorkspacesApi({
+        origin: "https://api.sigo.sh",
+        fetch: async () =>
+          Response.json({
+            ...basePending,
+            viewer: {
+              email: "mei.w@gmail.com",
+              name: "Mei",
+              alreadyMember: false,
+              emailMatches: false,
+              canJoin: true,
+            },
+          }),
+      }),
+    );
+    const onUseAnotherAccount = vi.fn(async () => {
+      throw new Error("Network request failed");
+    });
+    const client = createTestQueryClient();
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <WorkspaceJoinSheet
+            service={new URL("https://api.sigo.sh")}
+            target={{ kind: "token", token: "inv_secret-1", source: "invitation" }}
+            onClose={vi.fn()}
+            onUseAnotherAccount={onUseAnotherAccount}
+            onGoToInbox={vi.fn()}
+            onRequestSignIn={vi.fn()}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => undefined);
+      byTestId(root, "workspace-join-secondary");
+    });
+    await act(async () =>
+      (byTestId(root, "workspace-join-secondary").props.onPress as () => void)(),
+    );
+    expect(byTestId(root, "workspace-join-feedback").props.children).toBe(
+      "Could not sign out of this account. Check your connection and try again.",
+    );
+    act(() => root.unmount());
+    client.clear();
   });
 });

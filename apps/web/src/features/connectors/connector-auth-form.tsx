@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import { useState } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
@@ -49,9 +49,13 @@ export function ConnectorAuthForm({
         aria-expanded={tokenOpen}
         data-slot="settings-connector-token-toggle"
         onClick={() => setTokenOpen((open) => !open)}
-        className="cursor-pointer self-start rounded-inner border-0 bg-transparent p-0 text-label font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="inline-flex cursor-pointer items-center gap-1 self-start rounded-inner border-0 bg-transparent p-0 text-label font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         Use an API token instead
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("size-3 flex-none transition-transform", tokenOpen && "rotate-90")}
+        />
       </button>
       {tokenOpen && (
         <div className="flex flex-col gap-2">

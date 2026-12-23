@@ -1,4 +1,5 @@
 import { type ConditionOperator, type RepositoryConditionMetric } from "@sigo/routines/contract";
+import { ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
@@ -263,9 +264,13 @@ export function WebhookFields({
         aria-expanded={signaturesOpen}
         onClick={() => setSignaturesOpen((open) => !open)}
         data-slot="routine-signatures-toggle"
-        className="cursor-pointer self-start rounded-inner border-0 bg-transparent p-0 text-label font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="inline-flex cursor-pointer items-center gap-1 self-start rounded-inner border-0 bg-transparent p-0 text-label font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         Verify signatures (optional)
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("size-3 flex-none transition-transform", signaturesOpen && "rotate-90")}
+        />
       </button>
       {signaturesOpen && (
         <>

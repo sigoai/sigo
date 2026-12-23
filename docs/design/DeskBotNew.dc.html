@@ -13,162 +13,135 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+/* The one dialog (rules D1 to D8) */
+.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.input{height:36px;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;outline:0;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);text-align:left}
+.input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.input::placeholder{color:var(--fg-subtle);opacity:1}
+.hint,.error{margin:0;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.error{color:var(--danger)}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.menu{box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);line-height:18px}
+.item{width:100%;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:inherit;text-align:left;white-space:nowrap}
+.item.on{background:var(--fill-strong)}
+.item.off{color:var(--fg-disabled)}
+.item.head{font-size:12px;font-weight:500;color:var(--fg-subtle)}
+.item .note{flex:none;margin-left:auto;padding-left:16px;font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.item.on .note{color:var(--fg-muted)}
+.sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.places{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.place{width:100%;box-sizing:border-box;min-height:52px;display:flex;align-items:center;gap:12px;padding:6px 12px;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg);text-align:left}
+.place:hover{background:var(--fill-hover)}
+.place[aria-checked=true]{background:var(--fill-selected)}
+.place[aria-disabled=true]{background:transparent;color:var(--fg-disabled)}
+.place .sub{color:var(--fg-muted);font-size:12px;line-height:16px}
+.idea:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <div aria-hidden="{{shellHidden}}" style="{{shellStyle}}">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" offline-for="{{offlineFor}}" hint-size="100%,900px"></dc-import>
+<!-- Making a Bot asks three things and has an answer for each, so Command-Return is enough: a name, where it works, and what it thinks with. Everything else is told to the Bot itself, in its first conversation -->
+<div class="{{themeClass}} page">
+  <div aria-hidden="{{dialog}}" class="behind">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <sc-if value="{{isDialog}}" hint-placeholder-val="{{ true }}">
-    <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-    <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-      <section role="dialog" aria-modal="true" aria-labelledby="new-bot-title" style="width: 480px; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-        <header style="display: flex; align-items: center; gap: 12px; padding: 18px 16px 4px 22px">
-          <h2 id="new-bot-title" style="flex: 1; margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">New Bot</h2>
-          <button type="button" aria-label="Close" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <div style="display: flex; flex-direction: column; gap: 18px; padding: 12px 22px 16px">
-          <div style="display: flex; align-items: center; gap: 12px">
-            <div style="position: relative; flex: none">
-              <svg width="48" height="48" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatar}}" style="fill: var(--fg-bot-5)"></path></svg>
-              <button type="button" aria-label="Change avatar" title="Change avatar" style="position: absolute; right: -6px; bottom: -4px; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg-muted)">
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"></path></svg>
-              </button>
-            </div>
-            <label style="flex: 1; display: flex; flex-direction: column; gap: 4px">
-              <span style="font-size: 12px; color: var(--fg-muted)">Name</span>
-              <input value="Nova" style="height: 34px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 13px; outline: none">
-            </label>
-          </div>
-
-          <div style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; color: var(--fg-muted)">Runs on</span>
-            <div role="radiogroup" aria-label="Runs on" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
-              <sc-for list="{{envs}}" as="e" hint-placeholder-count="2">
-                <button type="button" role="radio" aria-checked="{{e.on}}" aria-disabled="{{e.locked}}" style="{{e.style}}">
-                  <span style="display: flex; align-items: center; gap: 8px">
-                    <sc-if value="{{e.isLocal}}" hint-placeholder-val="{{ true }}">
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-                    </sc-if>
-                    <sc-if value="{{e.isCloud}}" hint-placeholder-val="{{ false }}">
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5h7a3 3 0 0 0 .4-6 4 4 0 0 0-7.7-.9A3.5 3.5 0 0 0 4.5 12.5z"></path></svg>
-                    </sc-if>
-                    <span style="flex: 1; font-weight: 600">{{e.name}}</span>
-                    <sc-if value="{{e.hasUpgrade}}" hint-placeholder-val="{{ false }}">
-                      <a href="DeskPlans.dc.html" style="font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none">Upgrade to Pro</a>
-                    </sc-if>
-                  </span>
-                  <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{e.desc}}</span>
-                  <span style="{{e.noteStyle}}">{{e.note}}</span>
-                </button>
-              </sc-for>
-            </div>
-          </div>
-
-          <!-- Bot model (ADR-0057, decision 0122): picked automatically as the best Ready coding plan on the chosen computer (Claude Code, then Codex, then Antigravity); one line with Change. With none ready, Create still works and the Bot opens on the No model fix card -->
-          <div style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; color: var(--fg-muted)">Bot model</span>
-            <div style="min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: var(--radius-card); background: var(--fill-regular)">
-              <span aria-hidden="true" style="{{modelDot}}"></span>
-              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                <span style="font-weight: 600; line-height: 18px">{{modelName}}</span>
-                <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{modelNote}}</span>
-              </span>
-              <button type="button" style="height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500">{{modelAction}}</button>
-            </div>
-          </div>
-
-        </div>
-        <!-- Footer: Create only; Esc and the close button cancel. Importing SOUL.md / MEMORY.md / AGENTS.md moves to Bot settings (or drop the files onto this dialog); the agent row only appears when several agents are detected or none is -->
-        <footer style="display: flex; align-items: center; justify-content: flex-end; padding: 4px 22px 18px">
-          <button type="button" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 600">Create<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; opacity: .75">⌘⏎</kbd></button>
-        </footer>
-      </section>
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ true }}">
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="new-bot">
+    <h2 id="new-bot">New Bot</h2>
+    <p class="lead">It works on its own and asks you when it needs a decision.</p>
+    <div class="field">
+      <label class="label" for="bot-name">Name</label>
+      <div class="input focus"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin-left: -3px"><path d="{{dots}}" style="fill: var(--fg-bot-5)"></path></svg><input id="bot-name" value="Nova" style="flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg)"></div>
     </div>
+
+    <!-- The one real choice, in what it means for the person: does it stop when the Mac sleeps. What cannot be chosen stays in its place and says why -->
+    <div class="field" style="margin-top: 16px">
+      <span class="label" id="bot-where">Where it works</span>
+      <div class="places" role="radiogroup" aria-labelledby="bot-where">
+        <sc-for list="{{places}}" as="p" hint-placeholder-count="3">
+          <button type="button" class="place" role="{{p.role}}" aria-checked="{{p.on}}" aria-disabled="{{p.off}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{p.icon}}"></path></svg>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{p.name}}</span><span class="sub">{{p.what}}</span></span>
+            <sc-if value="{{p.checked}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
+            <sc-if value="{{p.more}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
+            <sc-if value="{{p.plans}}" hint-placeholder-val="{{ false }}"><span class="btn small">See plans</span></sc-if>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div class="field" style="position: relative; margin-top: 16px">
+      <span class="label" id="bot-model">Thinks with</span>
+      <button type="button" class="{{modelClass}}" aria-labelledby="bot-model" aria-haspopup="menu" aria-expanded="{{modelOpen}}"><span style="{{modelNameStyle}}">{{model.name}}</span><span style="flex: 1; color: var(--fg-subtle)">{{model.what}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <sc-if value="{{modelHint}}" hint-placeholder-val="{{ false }}"><p class="hint">{{modelHint}}</p></sc-if>
+      <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+        <!-- Native NSMenu on macOS (decision 0156): what is ready on the chosen computer, then what one step makes ready -->
+        <div role="menu" class="menu" aria-label="Thinks with" style="position: absolute; z-index: 2; top: 62px; left: 0; width: 100%">
+          <sc-for list="{{menu}}" as="m" hint-placeholder-count="4"><sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" class="sep"></div></sc-if><sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}"><button type="button" role="{{m.role}}" aria-checked="{{m.on}}" class="{{m.cls}}">{{m.name}}<span class="note">{{m.note}}</span></button></sc-if></sc-for>
+        </div>
+      </sc-if>
+    </div>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="error" role="alert" style="margin-top: 20px">{{problem}}</p></sc-if>
+    <footer class="actions">
+      <button type="button" class="btn plain">Cancel</button>
+      <button type="button" class="btn primary" style="min-width: 128px" aria-busy="{{busy}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="spin"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{go}}<sc-if value="{{key}}" hint-placeholder-val="{{ true }}"><span class="key" aria-hidden="true">{{key}}</span></sc-if></button>
+    </footer>
+  </section>
   </sc-if>
 
-  <sc-if value="{{isFirst}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-    <main aria-label="Nova session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); overflow: hidden;">
-      <header style="height: 44px; flex: none; display: flex; align-items: center; justify-content: center">
-        <button type="button" aria-expanded="false" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); font: inherit; font-size: 14px; color: var(--fg)">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-5)"></path></svg>
-          <span style="font-weight: 600">Nova</span>
-          <span style="font-size: 12px; color: var(--fg-subtle)">{{pillNote}}</span>
-          <sc-if value="{{noModel}}" hint-placeholder-val="{{ false }}">
-            <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>No model</span>
-          </sc-if>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M10 2.5v11"></path></svg>
-        </button>
-      </header>
-      <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
-        <div style="width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; padding: 0 32px 16px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 23px">
-          <div role="separator" aria-label="New" style="display: flex; align-items: center; gap: 10px; color: var(--fg-subtle); font-size: 11px; line-height: 16px">
-            <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-            <span>{{createdNote}}</span>
-            <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-          </div>
-          <p style="margin: 0">I am Nova. What should I take on? Pick a starter, or just tell me in your own words.</p>
-          <div role="group" aria-label="Starters" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
-            <sc-for list="{{starters}}" as="t" hint-placeholder-count="3">
-              <button type="button" style="height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 14px">{{t}}</button>
-            </sc-for>
-          </div>
-          <p style="margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted)">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5l5 2v4c0 3.2-2.1 5.6-5 7-2.9-1.4-5-3.8-5-7v-4z"></path></svg>
-            Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.
-            <a href="#" style="color: var(--accent); text-decoration: none">View</a>
-          </p>
-        </div>
-      </div>
-      <div style="width: 100%; max-width: 680px; margin: 0 auto; box-sizing: border-box; padding: 14px 32px 20px; display: flex; flex-direction: column; gap: 10px">
-        <!-- Same No model fix card as DeskBotChat (decision 0122) -->
-        <sc-if value="{{noModel}}" hint-placeholder-val="{{ false }}">
-          <section role="status" aria-label="Nova has no model yet" style="display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
-            <div style="display: flex; align-items: flex-start; gap: 12px">
-              <span aria-hidden="true" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.6 3.6 3.6 1.6-3.6 1.6L8 12.2 6.4 8.6 2.8 7l3.6-1.6z"></path></svg>
-              </span>
-              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                <span style="font-size: 14px; font-weight: 600">Nova has no model yet</span>
-                <span style="font-size: 13px; line-height: 19px; color: var(--fg-muted)">No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.</span>
-              </span>
-            </div>
-            <div style="display: flex; justify-content: flex-end">
-              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; font-weight: 600">Open model settings</button>
-            </div>
-          </section>
-        </sc-if>
-        <div style="min-height: 48px; box-sizing: border-box; padding: 6px 6px 6px 10px; border-radius: var(--radius-bubble); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); display: flex; align-items: center; gap: 8px">
-          <button type="button" aria-label="Message actions" aria-haspopup="menu" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-          </button>
-          <label style="flex: 1; display: flex">
-            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Nova</span>
-            <textarea rows="1" placeholder="Message Nova" style="flex: 1; height: 23px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 23px"></textarea>
-          </label>
-          <button type="button" aria-label="Hold to talk" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"></rect><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"></path></svg>
-          </button>
-          <button type="button" aria-label="Send" disabled="{{sendDisabled}}" style="{{sendBtn}}">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
-          </button>
-        </div>
-      </div>
-    </main>
+  <!-- What the dialog leads to: the new Bot's own page, which asks for its first piece of work -->
+  <sc-if value="{{first}}" hint-placeholder-val="{{ false }}">
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+  <main aria-label="Nova" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+    <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 14px">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin: -1px"><path d="{{dots}}" style="fill: var(--fg-bot-5)"></path></svg>
+      <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">Nova</h1><span style="color: var(--fg-subtle)">{{place}}</span><span style="flex: 1"></span>
+      <button type="button" class="idea" aria-label="Show Bot home" aria-pressed="false" title="Show Bot home ⌥⌘B" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16"></path></svg></button>
+    </header>
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 32px 40px; text-align: center">
+      <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="{{dotsLarge}}" style="fill: var(--fg-bot-5)"></path></svg>
+      <h2 style="margin: 16px 0 4px; font-size: 20px; line-height: 28px; font-weight: 600">What should Nova do?</h2>
+      <p style="margin: 0; max-width: 52ch; font-size: 14px; line-height: 21px; color: var(--fg-muted); text-wrap: pretty">{{promise}}</p>
+      <div role="group" aria-label="Ideas" style="display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 16px"><sc-for list="{{ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="idea" style="height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font-size: 14px">{{i}}</button></sc-for></div>
+    </div>
+    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px">
+      <sc-if value="{{needsModel}}" hint-placeholder-val="{{ false }}"><div style="margin-bottom: 10px"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="noModel" bot="Nova" hint-size="100%,112px"></dc-import></div></sc-if>
+      <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="Nova" state="idle" off="{{needsModel}}" hint-size="100%,48px"></dc-import>
+    </div>
+  </main>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"step":{"editor":"enum","options":["dialog","firstMessage"],"default":"dialog"},"env":{"editor":"enum","options":["local","cloudTrial","cloudExhausted"],"default":"local"},"model":{"editor":"enum","options":["autoPicked","noModel"],"default":"autoPicked"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","cloud","models","noModel","freePlan","offline","creating","failed","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const theme = this.props.theme ?? 'dark';
-    const step = this.props.step ?? 'dialog';
-    const env = this.props.env ?? 'local';
-    const noModel = (this.props.model ?? 'autoPicked') === 'noModel';
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
+    // ready: this computer and what is ready on it are chosen. cloud: the Cloud computer is chosen, which changes what it can think with. models: that menu is open. noModel: nothing is ready there; the Bot can still be made.
+    // freePlan: the Cloud computer is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. first, firstNoModel: the page the new Bot opens on
+    const state = this.props.state ?? 'ready';
+    const web = platform === 'web';
+    const first = state.startsWith('first');
+    const cloud = ['cloud', 'offline', 'creating', 'failed'].includes(state);
+    const none = state === 'noModel' || state === 'firstNoModel';
     const botDots = (seed, n) => {
       const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
       const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
@@ -183,42 +156,29 @@ class Component extends DCLogic {
       }
       return out.join(' ');
     };
-    const dialog = step === 'dialog';
-    // Run environment defaults (decision 0054): default to local when a computer is online; when all computers are offline, default to cloud and show today's remaining cloud computer time (paid plans, pricing decision 2026-12-09); on Free the cloud computer is not included, so show "Upgrade to Pro" next to it
-    const cloudDefault = env === 'cloudTrial';
-    const card = (on, locked) => 'display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 0; border-radius: var(--radius-card); font: inherit; text-align: left; color: ' + (locked ? 'var(--fg-muted)' : 'var(--fg)') + '; background: ' + (on ? 'var(--fill-selected)' : 'var(--fill-regular)') + '; box-shadow: ' + (on ? '0 0 0 2px var(--accent)' : 'none') + ';';
-    const envs = [
-      { isLocal: true, isCloud: false, name: 'Local', on: !cloudDefault ? 'true' : 'false', locked: 'false', hasUpgrade: false,
-        desc: 'Pauses when the computer sleeps', note: env === 'cloudTrial' ? 'MacBook Pro offline' : 'MacBook Pro online',
-        noteStyle: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);', style: card(!cloudDefault, false) },
-      { isLocal: false, isCloud: true, name: 'Cloud computer', on: cloudDefault ? 'true' : 'false', locked: env === 'cloudExhausted' ? 'true' : 'false', hasUpgrade: env === 'cloudExhausted',
-        desc: env === 'cloudExhausted' ? 'Keeps working while the computer sleeps' : 'Keeps working while the computer sleeps · 1 h a day', note: env === 'cloudExhausted' ? 'Not on Free' : 'Pro · 48 min left today',
-        noteStyle: 'font-size: 12px; line-height: 16px; color: ' + (env === 'cloudExhausted' ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', style: card(cloudDefault, env === 'cloudExhausted') }
-    ];
-    const cloud = env === 'cloudTrial';
-    const where = cloud ? 'the cloud computer' : 'MacBook Pro';
+    const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', cloud: 'M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9z', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
+    const place = (name, icon, what, o = {}) => ({ name, icon: icons[icon], what, role: o.more ? 'button' : 'radio', on: o.more ? null : String(!!o.on), checked: !!o.on, off: String(!!o.off), more: !!o.more, plans: !!o.plans });
+    const free = state === 'freePlan', gone = state === 'offline';
+    const menu = state !== 'models' ? null : [
+      { name: 'Codex', note: 'Your ChatGPT plan', role: 'menuitemradio', on: 'true', cls: 'item on' }, { name: 'Anthropic', note: 'API key', role: 'menuitemradio', on: 'false', cls: 'item' }, { sep: true },
+      { name: 'Claude Code', note: 'Sign in…', role: 'menuitem', on: null, cls: 'item' }, { name: 'Add provider…', note: '', role: 'menuitem', on: null, cls: 'item' }];
+    const busy = state === 'creating';
     return {
-      noModel,
-      modelName: noModel ? 'No model ready' : 'Claude Code',
-      modelNote: noModel ? 'Nothing is signed in on ' + where + '. You can connect one after Create.' : 'Coding plan · Ready · picked automatically',
-      modelAction: noModel ? 'Choose…' : 'Change',
-      modelDot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + (noModel ? 'var(--status-attention)' : 'var(--status-done)') + ';',
-      sendDisabled: noModel ? 'true' : 'false',
-      sendBtn: 'width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); ' + (noModel ? 'background: var(--fill-faint); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);'),
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform: this.props.platform ?? 'desktop',
-      plan: env === 'cloudExhausted' ? 'free' : 'trial',
-      isDialog: dialog, isFirst: !dialog,
-      shellHidden: dialog ? 'true' : 'false',
-      shellStyle: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate;' + (dialog ? ' pointer-events: none;' : ''),
-      botAdd: dialog ? null : [5, 5, 'Nova', 'Two things left before starting', 'just now'],
-      botSelected: dialog ? '' : 'Nova',
-      offlineMachine: cloud ? 'MacBook Pro' : '', offlineFor: cloud ? 'offline 2 h' : '',
-      starters: ['Take issues assigned to me and open PRs with evidence', 'Watch Sentry and fix new errors on a branch', 'Review PRs against their checklist'],
-      envs,
-      avatar: botDots(5, 9), avatarSmall: botDots(5),
-      pillNote: cloud ? 'Cloud computer' : 'Local',
-      createdNote: (cloud ? 'Just created · running on the cloud computer' : 'Just created · running on MacBook Pro') + (noModel ? '' : ' · Claude Code')
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, dialog: !first, first, needsModel: state === 'firstNoModel',
+      botAdd: first ? [5, 5, 'Nova'] : null, botSelected: first ? 'Nova' : '', offlineMachine: gone ? 'MacBook Pro' : undefined,
+      dots: botDots(5, 9), dotsLarge: botDots(5, 11),
+      places: [
+        place('MacBook Pro', 'laptop', gone ? 'Offline' : web ? 'Works while that Mac is awake' : 'Works while this Mac is awake', { on: !cloud, off: gone }),
+        place('Cloud computer', 'cloud', free ? 'Always on. Part of Pro.' : 'Always on, even when your Mac sleeps. 36 minutes left today.', { on: cloud, off: free, plans: free }),
+        place('Another computer', 'server', 'Mac mini or vps-tokyo', { more: true })
+      ],
+      model: none ? { name: 'Nothing yet', what: '' } : cloud ? { name: 'DeepSeek', what: 'API key' } : { name: 'Codex', what: 'Your ChatGPT plan' },
+      modelNameStyle: none ? 'color: var(--fg-subtle)' : 'font-weight: 500', modelClass: 'input' + (menu ? ' focus' : ''), modelOpen: String(!!menu), menu,
+      modelHint: none ? 'Nova cannot answer before it has one. You can choose it later.' : '',
+      problem: state === 'failed' ? 'Nova was not created. The Cloud computer did not reply. Try again.' : '',
+      busy, go: busy ? 'Creating…' : 'Create Bot', key: busy ? '' : '⌘⏎',
+      place: 'MacBook Pro', promise: 'It works on its own while this Mac is awake, and asks you here when it needs a decision.',
+      ideas: ['Take my Linear issues and open pull requests', 'Watch Sentry and fix new errors', 'Check pull requests against their issues']
     };
   }
 }

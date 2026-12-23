@@ -60,7 +60,7 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 - `status-attention`: amber icon and Guardrail header accent
 - `status-done`: settled confirmation check and passed check indicators
 - `danger`: failed header and destructive action accent
-- `accent`: primary action capsule fill and focus/link accent
+- `accent`: primary action capsule fill and focus/link accent; text actions (`Open terminal`, `N more files`, question `Back` / `Next` / `Send`) are underlined at rest (decision 0176)
 - `radius-card`: outer card radius
 - `radius-inner`: nested rule/command/stale banner radius
 - `radius-capsule`: action pill and chip radius

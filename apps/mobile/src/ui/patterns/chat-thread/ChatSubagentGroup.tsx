@@ -90,7 +90,7 @@ export function ChatSubagentGroup({
           onPress={() => onResult?.(finished.notice)}
           className="pl-[36px] pr-[12px]"
         >
-          <Text className="text-label text-accent">
+          <Text className="text-label text-accent underline">
             {finished.time ? `Finished at ${finished.time} · Result below` : "Result below"}
           </Text>
         </Pressable>
@@ -122,7 +122,7 @@ export function ChatSubagentGroup({
               onPress={() => setAllTools(true)}
               className="min-h-[24px] justify-center"
             >
-              <Text className="text-label text-accent">{`${hidden} more tools`}</Text>
+              <Text className="text-label text-accent underline">{`${hidden} more tools`}</Text>
             </Pressable>
           )}
           {agent.result && (

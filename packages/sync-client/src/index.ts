@@ -10,11 +10,18 @@ export {
   type SyncOutboxStorageAdapter,
   type SyncReplicaOptions,
 } from "./sync-idb.ts";
-export { eraseSyncReplicas, syncDbName, type SyncScope } from "./sync-scope.ts";
+export {
+  eraseReplicaDatabases,
+  eraseSyncReplicas,
+  syncDbName,
+  type SyncScope,
+} from "./sync-scope.ts";
 export {
   classifySyncMutationRejection,
   syncMutationRejectionSchema,
   syncOptimisticOpSchema,
   syncPatchConditionSchema,
 } from "./sync-outbox.ts";
+export { parseSyncStreamEvent, SyncRowError, type SyncProtocolError } from "./sync-row-error.ts";
+export { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 export { syncEventSchema, type SyncEvent } from "./protocol.ts";

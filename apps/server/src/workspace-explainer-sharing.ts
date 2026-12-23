@@ -18,6 +18,7 @@ import {
   workspaceExplainerCommentTables,
   workspaceExplainerCommentV4Migration,
 } from "./workspace-explainer-comments.ts";
+import { EXPLAINER_SHARES_SYNC_CONTRACT } from "./workspace-sync-contract.ts";
 
 const collection = EXPLAINER_SHARE_COLLECTION;
 export const WORKSPACE_EXPLAINER_MENTION_QUERY = "explainerShares.mention";
@@ -68,6 +69,7 @@ export function createWorkspaceExplainersModule(
 ): WorkspaceContentModule {
   return {
     name: "explainerShares",
+    syncContract: EXPLAINER_SHARES_SYNC_CONTRACT,
     ...copyLifecycle,
     migrations: {
       namespace: "explainer-shares",

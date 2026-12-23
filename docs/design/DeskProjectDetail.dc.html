@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Workspace · Project</title>
+<title>Desktop · Project detail</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,435 +13,124 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.ws-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <!-- width=narrow draws an 1100-wide window on the same canvas; the Activity column then moves under the brief (decision 0123) -->
+  <!-- One Project on one page, built like a Task (DeskTaskDetail): the brief, what is open, its Documents, and one next step. The full list and the Kanban are the Tasks page with this Project as its filter. width=narrow draws a window of 1100px, small one of 720px -->
   <div style="{{windowStyle}}">
-    <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-      <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
-    </div>
-    <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-
-    <!-- Shared Workspace top bar with Projects selected (decision 0123); the Project page carries its own primary button, so the bar hides it -->
-    <div style="position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-      <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="payments" primary="false" guest="{{guest}}" hint-size="100%,900px"></dc-import>
-    </div>
-
-    <main aria-label="Project Payments v2" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
-
-      <sc-if value="{{deleted}}" hint-placeholder-val="{{ false }}">
-        <div style="flex: 1; display: grid; place-items: center; text-align: center; padding: 24px">
-          <section aria-label="Deleted Project" style="display: flex; flex-direction: column; align-items: center; gap: 12px">
-            <h1 style="margin: 0; font-size: 20px">Payments v2 was deleted</h1>
-            <p style="margin: 0; color: var(--fg-muted)">Deleted by Mei on Dec 12. It can be restored for 30 days.</p>
-            <button type="button" style="{{primaryButton}}">Restore</button>
-            <a href="#" style="color: var(--fg-muted)">Back to Projects</a>
+  <div style="{{shellWrap}}">
+    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
+  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
+  <main aria-label="{{name}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+    <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 {{headPad}}">
+      <button type="button" class="ws-quiet" aria-label="All Projects of Payments" aria-keyshortcuts="Escape" style="height: 28px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 9px 0 6px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M10 4L6 8l4 4"></path></svg>Projects</button>
+      <span aria-hidden="true" style="color: var(--fg-disabled)">/</span><span style="padding: 0 7px; font-weight: 500">{{name}}</span><span style="flex: 1"></span>
+      <sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><button type="button" class="ws-quiet" aria-label="More" aria-haspopup="menu" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></sc-if>
+    </header>
+    <sc-if value="{{page}}" hint-placeholder-val="{{ true }}">
+    <div style="position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden">
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 0 16px">
+        <div style="width: 100%; max-width: 712px; flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 14px 16px 0">
+          <h1 style="margin: 0; display: flex; align-items: center; gap: 12px; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.005em"><span aria-hidden="true" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); {{look.tile}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="{{look.icon}}"></path></svg></span>{{name}}</h1>
+          <p style="margin: 4px 0 0; font-size: 14px; line-height: 22px; color: var(--fg-muted)">{{about}}</p>
+          <sc-if value="{{line}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--fg-muted)"><sc-for list="{{line}}" as="f" hint-placeholder-count="3"><span style="display: inline-flex; align-items: center; gap: 7px"><sc-if value="{{f.s}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{f.s.dash}}" style="{{f.s.ring}}"></circle><path d="{{f.s.pie}}" style="{{f.s.fill}}"></path><path d="{{f.s.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-pane)"></path></svg></sc-if><sc-if value="{{f.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{f.who.who}}" letter="{{f.who.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if>{{f.value}}</span></sc-for></div></sc-if>
+          <!-- The brief is written in place, like the text of a Task -->
+          <div style="margin-top: 14px; font-size: 14px; line-height: 22px">
+            <sc-for list="{{brief}}" as="b" hint-placeholder-count="3"><p style="margin: 0 0 10px"><span style="font-weight: 600">{{b.head}}</span>{{b.text}}</p></sc-for>
+            <sc-if value="{{noBrief}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: var(--fg-subtle)">Write a brief: the goal, what to know, and what is left out. Bots read it before every Task.</p></sc-if>
+          </div>
+          <sc-if value="{{tasks}}" hint-placeholder-val="{{ true }}">
+          <section aria-label="Tasks" style="margin-top: 18px">
+            <h2 style="margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; font-weight: 600">Tasks<span style="flex: 1; font-weight: 400; color: var(--fg-subtle)">{{tasks.done}}</span><button type="button" class="ws-quiet" style="height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-weight: 400">Open in Tasks</button><sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><button type="button" class="ws-quiet" aria-label="New Task in {{name}}" title="New Task" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M8 3v10M3 8h10"></path></svg></button></sc-if></h2>
+            <ul style="margin: 0 -10px; padding: 0; list-style: none"><sc-for list="{{tasks.rows}}" as="r" hint-placeholder-count="7"><li style="position: relative; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row)"><a href="DeskTaskDetail.dc.html" aria-label="{{r.key}} {{r.name}}" style="position: absolute; inset: 0; border-radius: inherit"></a><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}" style="{{r.s.ring}}"></circle><path d="{{r.s.pie}}" style="{{r.s.fill}}"></path><path d="{{r.s.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-pane)"></path></svg><span style="width: 48px; flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.key}}</span><span style="{{r.nameStyle}}">{{r.name}}</span><span style="flex: none; font-size: 12px; color: var(--fg-muted)">{{r.due}}</span><sc-if value="{{r.bot}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.bot.who}}" letter="{{r.bot.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if><sc-if value="{{r.owner}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.owner.who}}" letter="{{r.owner.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if><span style="width: 12px; height: 12px; flex: none; display: grid; place-items: center"><sc-if value="{{r.asks}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" title="Needs you" style="width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="In progress" viewBox="0 0 5 8" width="6" height="9.6" style="display: block; fill: var(--fg-subtle)"><circle cx="1" cy="1" r="1"></circle><circle cx="4" cy="1" r="1"></circle><circle cx="4" cy="4" r="1"></circle><circle cx="4" cy="7" r="1"></circle></svg></sc-if></span></li></sc-for></ul>
+            <button type="button" class="ws-quiet" aria-expanded="false" style="height: 30px; display: flex; align-items: center; gap: 6px; margin-left: -10px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit">{{tasks.rest}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M6 4l4 4-4 4"></path></svg></button>
           </section>
-        </div>
-      </sc-if>
-
-      <sc-if value="{{active}}" hint-placeholder-val="{{ true }}">
-      <!-- Header (decision 0123): breadcrumb, icon, editable name, one-line summary, New Task, overflow menu -->
-      <header style="flex: none; display: flex; flex-direction: column; gap: 14px; padding: 12px 20px 0">
-        <nav aria-label="Breadcrumb" style="min-height: 24px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-subtle)">
-          <a href="#" style="color: inherit; text-decoration: none">Projects</a>
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"></path></svg>
-          <span aria-current="page" style="color: var(--fg-muted)">Payments v2</span>
-          <span style="flex: 1"></span>
-          <button type="button" aria-label="Project actions" aria-haspopup="menu" style="width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"></circle><circle cx="8" cy="8" r="1.25"></circle><circle cx="12.5" cy="8" r="1.25"></circle></svg>
-          </button>
-          <sc-if value="{{canCreateTask}}" hint-placeholder-val="{{ false }}">
-          <button type="button" aria-keyshortcuts="C" style="height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; font-weight: 600">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-            New Task
-          </button>
           </sc-if>
-        </nav>
-
-        <div style="display: flex; align-items: flex-start; gap: 12px">
-          <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-          <button type="button" aria-label="Change icon" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: var(--tile-1); color: var(--fg-on-tile-1)">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
-          </button>
+          <sc-if value="{{docs}}" hint-placeholder-val="{{ true }}">
+          <section aria-label="Documents" style="margin-top: 14px">
+            <h2 style="margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; font-weight: 600"><span style="flex: 1">Documents</span><sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><span style="position: relative; display: flex"><button type="button" class="ws-quiet" aria-label="Add a Document" aria-haspopup="menu" aria-expanded="{{addOpen}}" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M8 3v10M3 8h10"></path></svg></button><sc-if value="{{adding}}" hint-placeholder-val="{{ false }}"><div role="menu" aria-label="Add a Document" style="position: absolute; z-index: 6; bottom: 32px; right: 0; width: 208px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); font-weight: 400"><button type="button" role="menuitem" style="width: 100%; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left; background: var(--fill-strong)">New Document</button><button type="button" role="menuitem" style="width: 100%; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left">Add an existing one…</button></div></sc-if></span></sc-if></h2>
+            <ul style="margin: 0 -10px; padding: 0; list-style: none"><sc-for list="{{docs}}" as="d" hint-placeholder-count="3"><li style="position: relative; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row)"><a href="DeskWorkspaceDocuments.dc.html" aria-label="{{d.name}}" style="position: absolute; inset: 0"></a><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.750h5l3 3v9.500H4zM9 1.750v3h3"></path></svg><span style="flex: 1; font-size: 14px">{{d.name}}</span><span style="font-size: 12px; color: var(--fg-subtle)">{{d.by}}</span></li></sc-for></ul>
+          </section>
           </sc-if>
-          <sc-if value="{{guest}}" hint-placeholder-val="{{ false }}">
-          <span aria-hidden="true" style="width: 36px; height: 36px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: var(--tile-1); color: var(--fg-on-tile-1)">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11v7h-11zM2.5 7h11"></path></svg>
-          </span>
-          </sc-if>
-          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-            <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-              <h1 style="margin: 0"><input type="text" aria-label="Project name" value="Payments v2" style="{{nameInput}}"></h1>
-              <input type="text" aria-label="Project summary" value="Move card checkout to the new ledger and 3DS2" style="{{summaryInput}}">
-            </sc-if>
-            <sc-if value="{{guest}}" hint-placeholder-val="{{ false }}">
-            <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Payments v2</h1>
-            <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Move card checkout to the new ledger and 3DS2</p>
-            </sc-if>
-          </div>
+          <section aria-label="Activity" style="margin-top: 14px"><h2 style="margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; font-weight: 600">Activity</h2><sc-for list="{{activity}}" as="a" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 10px; padding: 4px 0; color: var(--fg-subtle)"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{a.who.who}}" letter="{{a.who.letter}}" size="18" hint-size="18px,18px"></dc-import><span style="flex: 1"><span style="color: var(--fg-muted)">{{a.who.name}}</span> {{a.did}}</span><time style="font-size: 12px">{{a.time}}</time></div></sc-for></section>
         </div>
-
-        <!-- Property row: each value edits inline; Guests see values only -->
-        <div role="group" aria-label="Project properties" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-          <sc-for list="{{props}}" as="p" hint-placeholder-count="5">
-            <sc-if value="{{p.editable}}" hint-placeholder-val="{{ true }}">
-              <button type="button" aria-haspopup="{{p.popup}}" aria-label="{{p.aria}}" style="{{propertyButton}}">
-                <sc-if value="{{p.isStatus}}" hint-placeholder-val="{{ false }}">
-                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--status-active)"></circle><path d="{{statusPie}}" style="fill: var(--status-active)"></path></svg>
-                </sc-if>
-                <sc-if value="{{p.isLead}}" hint-placeholder-val="{{ false }}">
-                  <span aria-hidden="true" style="width: 18px; height: 18px; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--fill-strong)">Z</span>
-                </sc-if>
-                <sc-if value="{{p.isDate}}" hint-placeholder-val="{{ false }}">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><rect x="2.25" y="3.25" width="11.5" height="10.5" rx="2"></rect><path d="M2.25 6.75h11.5M5.5 1.75v3M10.5 1.75v3"></path></svg>
-                </sc-if>
-                <sc-if value="{{p.isRepo}}" hint-placeholder-val="{{ false }}">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><circle cx="4.5" cy="3.75" r="1.75"></circle><circle cx="4.5" cy="12.25" r="1.75"></circle><circle cx="11.5" cy="5.75" r="1.75"></circle><path d="M4.5 5.5v5M11.5 7.5c0 2.5-3 2.5-7 3.25"></path></svg>
-                </sc-if>
-                <span style="{{p.valueStyle}}">{{p.value}}</span>
-                <sc-if value="{{p.hasMore}}" hint-placeholder-val="{{ false }}">
-                  <span style="font-size: 11.5px; color: var(--fg-subtle)">{{p.more}}</span>
-                </sc-if>
-              </button>
-            </sc-if>
-            <sc-if value="{{p.readable}}" hint-placeholder-val="{{ false }}">
-            <span role="group" aria-label="{{p.aria}}" style="{{p.readStyle}}">
-              <sc-if value="{{p.isProgress}}" hint-placeholder-val="{{ false }}">
-                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="transform: rotate(-90deg)"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="{{ringDash}}" style="{{ringStyle}}"></circle></svg>
-              </sc-if>
-              <span style="{{p.valueStyle}}">{{p.value}}</span>
-              <sc-if value="{{p.hasMore}}" hint-placeholder-val="{{ false }}">
-                <span style="font-size: 11.5px; color: var(--fg-subtle)">{{p.more}}</span>
-              </sc-if>
-            </span>
-            </sc-if>
-          </sc-for>
-        </div>
-
-        <!-- Only the lead can complete a Project when all Tasks are done (ADR-0064) -->
-        <sc-if value="{{done}}" hint-placeholder-val="{{ false }}">
-          <div role="status" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; border-radius: var(--radius-inner); background: var(--status-done-dim)">
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" style="fill: var(--status-done)"></circle><path d="M5.2 8.3l1.9 1.9 3.7-4.1" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-card)"></path></svg>
-            <span style="flex: 1; font-size: 13px">All tasks are done.</span>
-            <sc-if value="{{canComplete}}" hint-placeholder-val="{{ true }}">
-            <button type="button" style="height: 28px; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600">Complete project</button>
-            </sc-if>
-          </div>
+        <!-- The next step, in the same place as on a Task (rules M5, M7) -->
+        <sc-if value="{{next}}" hint-placeholder-val="{{ true }}">
+        <section aria-label="Next step" style="width: 100%; max-width: 712px; flex: none; box-sizing: border-box; margin: 10px 0 16px; padding: 14px 16px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
+          <h2 style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{next.title}}</h2><p style="margin: 2px 0 14px; color: var(--fg-muted)">{{next.text}}</p>
+          <button type="button" aria-keyshortcuts="{{next.keys}}" style="{{next.style}}">{{next.button}}<sc-if value="{{next.keys}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">⌘⏎</span></sc-if></button>
+        </section>
         </sc-if>
-
-        <!-- Project tabs: Overview, Tasks, Documents (decision 0123) -->
-        <div role="tablist" aria-label="Payments v2 tabs" style="display: flex; align-items: flex-end; gap: 18px; height: 36px; border-bottom: 1px solid var(--line-hair)">
-          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
-            <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.name}}<span style="font-size: 11.5px; font-weight: 400; color: var(--fg-subtle)">{{t.count}}</span></button>
-          </sc-for>
-        </div>
-      </header>
-
-      <!-- Overview: the brief, edited in place with the Document editor, and the Activity column -->
-      <sc-if value="{{isOverview}}" hint-placeholder-val="{{ true }}">
-        <div style="{{overviewStyle}}">
-          <article aria-label="Project brief" style="flex: 1; min-width: 0; max-width: 680px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 22px">
-            <div style="font-size: 12px; font-weight: 600; color: var(--fg-subtle)">Brief</div>
-            <div contenteditable="{{briefEditable}}" aria-label="{{briefLabel}}" style="display: flex; flex-direction: column; gap: 12px">
-              <h2 style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">Goal</h2>
-              <p style="margin: 0">Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect. The old checkout is switched off by Dec 19.</p>
-              <h2 style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">Context</h2>
-              <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
-                <li>Ledger writes go through <code style="font-family: var(--font-mono); font-size: 12.5px; padding: 1px 4px; border-radius: var(--radius-tile); background: var(--fill-regular)">LedgerClient.post</code>; never write balances directly.</li>
-                <li>3DS2 challenges must open in the checkout sheet, not a new tab.</li>
-                <li>Keep Apple Pay on the old path until <a href="#" style="color: var(--accent); text-decoration: none">PAY-46</a> lands.</li>
-              </ul>
-              <h2 style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">Out of scope</h2>
-              <p style="margin: 0; color: var(--fg-muted)">Refunds and disputes stay on the old ledger for now.</p>
-            </div>
-            <div style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--fg-subtle)">
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.75 8s2.25-4.25 6.25-4.25S14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8z"></path><circle cx="8" cy="8" r="1.75"></circle></svg>
-              Bots working this Project's Tasks read this brief.
-            </div>
-          </article>
-
-          <aside aria-label="Activity" style="{{activityStyle}}">
-            <div style="font-size: 12px; font-weight: 600; color: var(--fg-subtle)">Activity</div>
-            <sc-for list="{{activity}}" as="a" hint-placeholder-count="5">
-              <div style="display: flex; gap: 10px; font-size: 12.5px; line-height: 18px">
-                <span aria-hidden="true" style="{{a.dotStyle}}"></span>
-                <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                  <span>{{a.text}}</span>
-                  <span style="font-size: 11.5px; color: var(--fg-subtle)">{{a.when}}</span>
-                </div>
-              </div>
-            </sc-for>
-          </aside>
-        </div>
+      </div>
+      <sc-if value="{{facts}}" hint-placeholder-val="{{ true }}">
+      <aside aria-label="Facts" style="width: 256px; flex: none; box-sizing: border-box; padding: 14px 16px 0 0"><dl style="margin: 0"><sc-for list="{{facts}}" as="f" hint-placeholder-count="4"><div style="display: flex; align-items: flex-start"><dt style="width: 72px; flex: none; line-height: 30px; font-size: 12px; color: var(--fg-subtle)">{{f.name}}</dt><dd style="flex: 1; min-width: 0; margin: 0"><button type="button" class="ws-quiet" aria-label="{{f.name}}: {{f.value}}" style="width: 100%; min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: {{f.color}}; font: inherit; text-align: left"><sc-if value="{{f.s}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{f.s.dash}}" style="{{f.s.ring}}"></circle><path d="{{f.s.pie}}" style="{{f.s.fill}}"></path><path d="{{f.s.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-pane)"></path></svg></sc-if><sc-if value="{{f.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{f.who.who}}" letter="{{f.who.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if>{{f.value}}</button></dd></div></sc-for></dl></aside>
       </sc-if>
-
-      <!-- Tasks: the Task list filtered to this Project, grouped by status (decision 0073) -->
-      <sc-if value="{{isTasks}}" hint-placeholder-val="{{ false }}">
-        <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">
-          <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 20px">
-            <div role="radiogroup" aria-label="Layout" style="height: 28px; box-sizing: border-box; padding: 2px; display: flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
-              <button type="button" role="radio" aria-checked="{{listChecked}}" style="{{listSeg}}">List</button>
-              <button type="button" role="radio" aria-checked="{{kanbanChecked}}" style="{{kanbanSeg}}">Kanban</button>
-            </div>
-            <button type="button" style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12.5px">
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"></path></svg>
-              Filter
-            </button>
-          </div>
-          <sc-if value="{{isKanban}}" hint-placeholder-val="{{ false }}">
-          <!-- Kanban, Ordering Manual (decision 0155): the same Payments v2 Tasks and the same drag as DeskTaskList drag-manual. PAY-46 leaves Next up for In review and lands above PAY-41; Planned and Changes requested stay as empty columns -->
-          <section aria-label="Kanban" style="position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 8px; padding: 0 20px 12px">
-            <sc-for list="{{kanban}}" as="c" hint-placeholder-count="5">
-              <section aria-label="{{c.label}}" style="{{c.style}}">
-                <h2 style="margin: 0; height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600">
-                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{c.s.ring}}" stroke-width="1.5" stroke-dasharray="{{c.s.dash}}"></circle><path d="{{c.s.pie}}" style="{{c.s.pieStyle}}"></path><path d="{{c.s.mark}}" fill="none" style="{{c.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                  <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.label}}</span>
-                  <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{c.count}}</span>
-                </h2>
-                <sc-if value="{{c.hasSlot}}" hint-placeholder-val="{{ false }}">
-                  <div style="min-height: 32px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 6px 10px; border-radius: var(--radius-inner); background: var(--accent-dim); font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg)">{{c.slot}}</div>
-                </sc-if>
-                <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
-                  <sc-for list="{{c.cards}}" as="r" hint-placeholder-count="2">
-                    <li style="position: relative">
-                      <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{r.gapStyle}}"></div></sc-if>
-                      <div style="{{r.cardStyle}}">
-                        <a href="#" aria-label="{{r.aria}}" style="position: absolute; inset: 0; border-radius: inherit"></a>
-                        <span style="display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px">
-                          <span role="img" aria-label="{{r.p.label}}" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{r.p.urgent}}"></rect><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{r.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{r.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{r.p.b3}}"></rect></svg></span>
-                          <span style="flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.id}}</span>
-                          <span style="flex: 1"></span>
-                          <sc-if value="{{r.hasBot}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Bot: {{r.bot}}" width="18" height="18" viewBox="0 0 24 24" style="flex: none"><path d="{{r.botDots}}" style="{{r.botFill}}"></path></svg></sc-if>
-                          <span role="img" aria-label="{{r.ownerLabel}}" style="{{r.ownerStyle}}">{{r.owner}}</span>
-                        </span>
-                        <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}"><span style="margin-bottom: -6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{r.parentTitle}}</span></sc-if>
-                        <span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 500">{{r.title}}</span>
-                        <sc-if value="{{r.hasLabels}}" hint-placeholder-val="{{ false }}">
-                          <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px">
-                            <sc-for list="{{r.labels}}" as="l" hint-placeholder-count="2"><span style="{{l.chip}}"><span aria-hidden="true" style="{{l.dot}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span></span></sc-for>
-                            <sc-if value="{{r.hasMore}}" hint-placeholder-val="{{ false }}"><span style="{{r.moreStyle}}">{{r.more}}</span></sc-if>
-                          </span>
-                        </sc-if>
-                        <sc-if value="{{r.hasMeta}}" hint-placeholder-val="{{ false }}">
-                          <span style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums">
-                            <sc-if value="{{r.hasSubs}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 4px"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="stroke: var(--accent); stroke-opacity: .4; stroke-dasharray: 28.28 37.7"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="stroke: var(--accent); stroke-dasharray: 18.85 37.7"></circle></svg>{{r.subs}}</span></sc-if>
-                            <sc-if value="{{r.hasDue}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 4px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2"></rect><path d="M2.5 7h11M5.5 2v3M10.5 2v3"></path></svg>{{r.due}}</span></sc-if>
-                          </span>
-                        </sc-if>
-                      </div>
-                    </li>
-                  </sc-for>
-                </ul>
-              </section>
-            </sc-for>
-          </section>
-          </sc-if>
-          <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
-          <div role="list" aria-label="Tasks in Payments v2" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px; overflow: hidden">
-            <sc-for list="{{taskGroups}}" as="g" hint-placeholder-count="3">
-              <div style="height: 32px; display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint)">
-                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{g.dash}}" style="{{g.ring}}"></circle><path d="{{g.pie}}" style="{{g.pieStyle}}"></path><path d="{{g.mark}}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-card)"></path></svg>
-                <span style="font-size: 12.5px; font-weight: 600">{{g.name}}</span>
-                <span style="font-size: 12px; color: var(--fg-subtle)">{{g.count}}</span>
-              </div>
-              <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
-                <a href="#" role="listitem" aria-label="{{r.aria}}" style="height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg)">
-                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{g.dash}}" style="{{g.ring}}"></circle><path d="{{g.pie}}" style="{{g.pieStyle}}"></path><path d="{{g.mark}}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-card)"></path></svg>
-                  <span style="width: 56px; flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle)">{{r.id}}</span>
-                  <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
-                  <sc-if value="{{r.hasBot}}" hint-placeholder-val="{{ false }}">
-                    <span style="font-size: 12px; color: var(--fg-subtle)">{{r.bot}}</span>
-                  </sc-if>
-                  <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--fill-strong)">{{r.owner}}</span>
-                  <span style="width: 40px; flex: none; text-align: right; font-size: 12px; color: var(--fg-subtle)">{{r.when}}</span>
-                </a>
-              </sc-for>
-            </sc-for>
-          </div>
-          </sc-if>
-        </div>
-      </sc-if>
-
-      <!-- Documents belonging to this Project, newest edit first -->
-      <sc-if value="{{isDocuments}}" hint-placeholder-val="{{ false }}">
-        <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden">
-          <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 20px">
-            <span style="flex: 1; font-size: 12px; color: var(--fg-subtle)">Documents in this Project</span>
-            <button type="button" style="height: 28px; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500">Add existing…</button>
-            <button type="button" style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-              New Document
-            </button>
-          </div>
-          <div role="list" aria-label="Documents in Payments v2" style="display: flex; flex-direction: column; padding: 0 8px">
-            <sc-for list="{{docs}}" as="d" hint-placeholder-count="4">
-              <a href="#" role="listitem" aria-label="{{d.aria}}" style="height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg)">
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.75h5l3 3v9.5H4z"></path><path d="M9 1.75v3h3M6 8h4M6 10.5h4"></path></svg>
-                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{d.title}}</span>
-                <span style="font-size: 12px; color: var(--fg-subtle)">{{d.meta}}</span>
-              </a>
-            </sc-for>
-          </div>
-        </div>
-      </sc-if>
-      </sc-if>
-    </main>
+    </div>
+    </sc-if>
+    <sc-if value="{{gone}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Payments v2 was deleted" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 40px 96px; text-align: center"><h1 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">Payments v2 was deleted</h1><p style="margin: 6px 0 18px; max-width: 400px; color: var(--fg-muted)">Mei deleted it on Dec 22. Its Tasks and Documents are still there. It can be restored until Jan 21.</p><button type="button" style="height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Restore</button></section>
+    </sc-if>
+  </main>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["overview","tasks","documents","all-done","all-done-member","deleted","guest","drag-manual"],"default":"overview"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["overview","empty","document-menu","all-done","all-done-member","deleted","guest"],"default":"overview"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const theme = this.props.theme ?? 'light';
-    const state = this.props.state ?? 'overview';
-    const kanban = state === 'drag-manual';
-    const tab = state === 'tasks' || state === 'documents' ? state : kanban ? 'tasks' : 'overview';
-    const done = state === 'all-done' || state === 'all-done-member';
-    const guest = state === 'guest';
-    const deleted = state === 'deleted';
-    const narrow = (this.props.width ?? 'wide') === 'narrow';
-
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'overview', narrow = this.props.width === 'narrow', small = this.props.width === 'small', tight = narrow || small;
+    // small: a 720px window (rule M15), the facts in one line above the brief as on a Task
+    // empty = just created, no Tasks; document-menu = adding a Document; all-done = you lead it, all-done-member = Leen does; guest reads only
+    const empty = state === 'empty', done = state.startsWith('all-done'), member = state === 'all-done-member', guest = state === 'guest', gone = state === 'deleted';
+    // Status circle (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the Workspace sets the color
     const pie = (frac, r) => {
       if (frac <= 0) return '';
       if (frac >= 1) return 'M' + (8 - r) + ' 8a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z';
       const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
       return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
     };
-    // Progress = Completed Tasks / (all Tasks - Canceled), sub-tasks included (decision 0123)
-    // Payments v2 holds 14 Tasks, as in DeskTaskList and DeskProjectList: 7 open and 7 Accepted; all-done is the moment the last open one was accepted
-    const total = 14, completed = done ? 14 : 7;
-    const frac = completed / total;
-    const C = 2 * Math.PI * 6;
-
-    const propertyButton = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px;';
-    const propertyText = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--fg); font-size: 12.5px;';
-    const textInput = 'width: 100%; padding: 0; border: 0; background: transparent; font: inherit;';
-    const props = [
-      { kind: 'status', value: 'In progress', aria: 'Status: In progress' },
-      { kind: 'lead', value: 'zio-314', aria: 'Lead: zio-314' },
-      { kind: 'date', value: 'Dec 19', aria: 'Target date: Dec 19' },
-      { kind: 'progress', value: completed + ' of ' + total, aria: 'Progress: ' + completed + ' of ' + total + ' Tasks done' },
-      { kind: 'repo', value: 'acme/pay', more: '+1', aria: 'Repositories: github.com/acme/pay (default), github.com/acme/ledger' }
-    ].map((p) => ({ ...p, isStatus: p.kind === 'status', isLead: p.kind === 'lead', isDate: p.kind === 'date', isProgress: p.kind === 'progress', isRepo: p.kind === 'repo',
-      popup: p.kind === 'date' ? 'dialog' : 'menu', editable: !guest && p.kind !== 'progress', readable: guest || p.kind === 'progress',
-      readStyle: propertyText, hasMore: !!p.more, valueStyle: p.kind === 'repo' ? 'font-family: var(--font-mono); font-size: 12px;' : 'font-variant-numeric: tabular-nums;' }));
-
-    const glyph = (cat, color, f) => ({
-      ring: 'stroke: ' + color + ';', dash: 'none',
-      pie: cat === 'started' ? pie(f, 3.5) : cat === 'completed' ? pie(1, 7) : '',
-      pieStyle: 'fill: ' + color + ';',
-      mark: cat === 'completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : ''
-    });
-    // The Payments v2 Tasks of DeskTaskList (decision 0155 requires the same names, numbers, and counts on both boards): status colors, priorities, labels, owners, and Bots as there
-    const sGlyph = (cat, tone, f) => ({ ring: 'stroke: var(--' + tone + ');', dash: cat === 'backlog' ? '1.6 1.7' : 'none',
-      pie: cat === 'started' ? pie(f, 3.5) : '', pieStyle: 'fill: var(--' + tone + ');', mark: '', markStyle: 'stroke: var(--surface-card);' });
-    const ST = { backlog: ['Backlog', sGlyph('backlog', 'label-gray')], planned: ['Planned', sGlyph('unstarted', 'label-gray')], next: ['Next up', sGlyph('unstarted', 'label-teal')],
-      progress: ['In progress', sGlyph('started', 'label-yellow', 0.25)], review: ['In review', sGlyph('started', 'label-blue', 0.4167)], changes: ['Changes requested', sGlyph('started', 'label-red', 0.5833)], staging: ['Staging', sGlyph('started', 'label-violet', 0.75)] };
-    const prio = (p) => { const lvl = { high: 3, medium: 2, none: 0 }[p], bar = (n) => p === 'none' ? 'fill: var(--fg-subtle);' : 'fill: ' + (n <= lvl ? 'var(--fg-muted)' : 'var(--fill-strong)') + ';';
-      return { label: 'Priority: ' + { high: 'High', medium: 'Medium', none: 'No priority' }[p], urgent: 'fill: transparent;',
-        b1: bar(1) + (p === 'none' ? ' transform: translateY(-3.25px) scaleY(.33); transform-origin: 3.5px 11.25px;' : ''),
-        b2: bar(2) + (p === 'none' ? ' transform: translateY(-1.75px) scaleY(.2); transform-origin: 8px 9.75px;' : ''),
-        b3: bar(3) + (p === 'none' ? ' transform: translateY(-.25px) scaleY(.143); transform-origin: 12.5px 8.25px;' : '') }; };
-    // Halftone Bot avatar (decision 0052), the generator of DeskShell; Ada is seed 5
-    const botDots = (seed) => {
-      const R = 10, N = 9, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
-      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
-      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
-        if (dc > 10.6) continue;
-        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
-        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
-      }
-      return out.join(' ');
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+      ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
+      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+    const STARTED = STATUSES.filter((s) => s[2] === 'started').map((s) => s[0]);
+    const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => { const color = 'var(--' + tone + ')', over = cat === 'completed' || cat === 'canceled';
+      return [key, { name, cat, ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none', fill: 'fill: ' + color + ';',
+        pie: cat === 'started' ? pie(0.25 + 0.5 * STARTED.indexOf(key) / (STARTED.length - 1), 3.5) : over ? pie(1, 7) : '', mark: cat === 'completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '' }]; }));
+    // Who: a person's letter or a Bot's dots, both drawn by MarkIcon
+    const person = (name) => ({ who: 'person', letter: name === 'You' ? 'Z' : name.charAt(0), name });
+    const BOTS = { Iris: 'iris', 'Sentry on-call': 'sentry', 'PR acceptance': 'acceptance' };
+    const bot = (name) => ({ who: BOTS[name], letter: '', name });
+    // The Projects of Payments. Counts are those of DeskTaskList: 14 Tasks in Payments v2, 4 in Instant payouts, 2 in Webhook queue
+    const ICONS = { card: 'M2.500 4.500h11v7h-11zM2.500 7h11', bolt: 'M9 1.750L4 9h4l-1 5.250L12 7H8z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', page: 'M4 1.750h5l3 3v9.500H4zM9 1.750v3h3', flag: 'M4 14V2.500M4 3h8l-2 2.750L12 8.500H4', list: 'M3 4h10M3 8h10M3 12h10' };
+    const P = (icon, tone) => ({ icon: ICONS[icon], tile: 'background: var(--tile-' + tone + '); color: var(--fg-on-tile-' + tone + ');' });
+    const task = (n, st, name, owner, o) => ({ key: 'PAY-' + n, s: S[done ? 'accepted' : st], name, owner: owner ? person(owner) : null, bot: null, asks: false, runs: false, due: '', ...(done ? {} : o ?? {}), nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: ' + (done ? 'var(--fg-subtle);' : 'var(--fg);') });
+    const rows = [task(75, 'staging', 'Show 3-D Secure errors next to the card field', 'Mei'), task(41, 'review', 'Fix Safari pay click', 'You', { bot: bot('Iris'), asks: !guest, due: 'Dec 29' }), task(40, 'progress', 'Safari checkout fixes', 'Mei'), task(39, 'progress', 'Refund flow for partial captures', 'Leen', { bot: bot('Sentry on-call'), runs: true }),
+      task(46, 'next', 'Apple Pay on web checkout', 'You', { due: 'Jan 8' }), task(45, 'next', 'Safari 16 Apple Pay sheet fallback', 'Mei'), task(48, 'backlog', 'Saved cards for returning customers', '')];
+    const lead = empty || !member ? 'You' : 'Leen', status = empty ? S.planned : S.progress;
+    const fact = (name, value, o) => ({ name, value, s: null, who: null, color: value === 'Add' ? 'var(--fg-subtle)' : 'var(--fg)', ...(o ?? {}) });
+    const facts = [fact('Status', status.name, { s: status }), fact('Lead', lead === 'You' ? 'zio-314' : lead, { who: person(lead) }), fact('Target', empty ? 'Add' : 'Jan 16'), fact('Works in', 'acme/pay'), ...(empty ? [] : [fact('', 'acme/ledger')])];
+    const NEXT = {
+      overview: ['Fix Safari pay click waits for your review', 'Iris finished it 18 minutes ago.', 'Review PAY-41', true],
+      empty: ['Add the first Task', 'Say what has to be done first. You can hand it off at once.', 'New Task', true],
+      'all-done': ['All 14 Tasks are done', 'Finishing takes the Project off the open list. You can open it again.', 'Finish Project', true],
+      'all-done-member': ['All 14 Tasks are done', 'Leen leads this Project and can finish it.', 'Remind Leen', false]
     };
-    const LABEL = { Bug: 'label-red', Safari: 'label-teal', Checkout: 'label-blue', Feature: 'label-violet', Payouts: 'label-green', Refund: 'label-green', 'Needs reproduction on a physical iPhone or iPad': 'label-red' };
-    const chip = 'height: 20px; max-width: 124px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--fg-muted);';
-    const people = { You: 'Z', Mei: 'M', Leen: 'L' };
-    const card = (num, status, title, owner, bot, when, o) => ({ num, status, id: 'PAY-' + num, title, when, owner: people[owner] ?? '', ownerLabel: owner ? 'Owner: ' + owner : 'Unassigned', bot, hasBot: !!bot,
-      botDots: bot ? botDots(5) : '', botFill: 'fill: var(--fg-bot-5);', p: prio(o.prio ?? 'none'), hasParent: !!o.parent, parentTitle: o.parent ?? '',
-      labels: (o.labels ?? []).slice(0, 3).map((name) => ({ name, chip, dot: 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: var(--' + LABEL[name] + ');' })),
-      hasLabels: !!o.labels, hasMore: (o.labels ?? []).length > 3, more: '+' + ((o.labels ?? []).length - 3), moreStyle: chip + ' padding: 0 7px;',
-      hasMeta: !!(o.subs || o.due), hasSubs: !!o.subs, subs: o.subs ?? '', hasDue: !!o.due, due: o.due ?? '', isGap: false, gapStyle: '',
-      aria: 'PAY-' + num + ' ' + title + ', ' + ST[status][0],
-      ownerStyle: 'width: 18px; height: 18px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 10px; font-weight: 600; ' + (owner ? 'background: var(--fill-strong); color: var(--fg);' : 'border: 1px dashed var(--fg-subtle);'),
-      cardStyle: 'position: relative; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); color: var(--fg);' });
-    const shared = [
-      card(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { prio: 'high', parent: 'Safari checkout fixes', labels: ['Bug', 'Safari'], due: 'Dec 12' }),
-      card(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { prio: 'high', labels: ['Bug', 'Checkout', 'Safari'], subs: '2/4' }),
-      card(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { prio: 'high', labels: ['Feature', 'Checkout', 'Payouts', 'Refund'] }),
-      card(75, 'staging', 'Show 3-D Secure errors next to the card field', 'Mei', '', '3h', { prio: 'medium' }),
-      card(46, 'next', 'Apple Pay on web checkout', 'You', '', '5h', { prio: 'high', labels: ['Feature', 'Checkout'], due: 'Dec 8' }),
-      card(45, 'next', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 'Safari checkout fixes', labels: ['Bug', 'Needs reproduction on a physical iPhone or iPad', 'Safari'] }),
-      card(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', {})
-    ];
-    const moving = shared.find((t) => t.num === 46);
-    const kanbanCols = ['backlog', 'planned', 'next', 'progress', 'review', 'changes', 'staging'].map((st) => {
-      const own = shared.filter((t) => t.status === st), target = kanban && st === 'review';
-      const cards = !kanban ? own : st === 'next' ? own.map((t) => t.num === 46 ? { ...t, cardStyle: t.cardStyle + ' opacity: .25;' } : t)
-        : target ? [{ ...moving, isGap: true, gapStyle: 'height: 139px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-inner);',
-            cardStyle: 'position: absolute; z-index: 5; top: 12px; left: 14px; right: -14px; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-float); color: var(--fg); transform: scale(1.03); box-shadow: var(--elevation-lift); cursor: grabbing;' }, ...own] : own;
-      return { label: ST[st][0], s: ST[st][1], count: String(own.length), cards, hasSlot: target, slot: target ? 'Status → In review' : '',
-        style: 'width: 200px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint);' + (target ? ' outline: 1px solid var(--accent); outline-offset: -1px;' : '') }; });
-    const seg = (on) => 'height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
-    const T = done
-      // All 14 Accepted: the 7 that were open, PAY-41 last, then the 7 accepted earlier (DeskTaskList's closed sample)
-      ? [['Accepted', glyph('completed', 'var(--label-green)'), [
-          ...shared.map((t) => [t.id, t.title, t.owner, t.bot, t.num === 41 ? '4m' : t.when]).toSorted((a, b) => (b[0] === 'PAY-41') - (a[0] === 'PAY-41')),
-          ['PAY-37', 'Checkout button redesign', 'Z', '', '2d'],
-          ['PAY-34', 'Check the pay window with pop-ups blocked', 'M', '', '3d'],
-          ['PAY-50', 'Reproduce in Safari 17 with a WebKit trace', 'M', 'Ada', '3d'],
-          ['PAY-33', 'Reproduce the reports on Safari 16 and 17', 'M', '', '5d'],
-          ['PAY-59', 'Refund a whole order', 'L', 'Ada', '5d'],
-          ['PAY-35', 'Read the saved card aloud in the card menu', 'Z', '', '6d'],
-          ['PAY-29', 'Pay button text wraps in German', 'Z', '', '11d']]]]
-      : ['staging', 'changes', 'review', 'progress', 'next', 'planned', 'backlog'].map((st) => [ST[st][0], ST[st][1], shared.filter((t) => t.status === st).map((t) => [t.id, t.title, t.owner, t.bot, t.when])]).filter((g) => g[2].length);
-    const taskGroups = T.map(([name, g, rows]) => ({ name, count: String(rows.length), ...g,
-      rows: rows.map(([id, title, owner, bot, when]) => ({ id, title, owner: owner || '–', bot, hasBot: !!bot, when,
-        aria: id + ' ' + title + ', ' + name + (bot ? ', delegated to ' + bot : '') })) }));
-
-    const dot = (color) => 'width: 8px; height: 8px; flex: none; margin-top: 5px; border-radius: var(--radius-capsule); background: ' + color + ';';
-    const activity = (done ? [['PAY-41 was accepted by zio-314', '4m ago', 'var(--status-done)']] : []).concat([
-      ['Ada sent a delivery for PAY-41', '8m ago', 'var(--accent)'],
-      ['Mei set the lead to zio-314', '10h ago', 'var(--fg-subtle)'],
-      ['Mei added github.com/acme/ledger', 'Yesterday', 'var(--fg-subtle)'],
-      ['PAY-37 was accepted by zio-314', 'Dec 17', 'var(--status-done)'],
-      // Rui led the Project until Leen removed them from Payments on Dec 5 (DeskWorkspaceMembers history); Mei later set zio-314 as lead
-      ['Lead cleared: Rui was removed from the Workspace', 'Dec 5', 'var(--fg-subtle)'],
-      ['Sigo moved to In progress', 'Dec 2', 'var(--status-active)'],
-      ['zio-314 created the Project', 'Nov 28', 'var(--fg-subtle)']
-    ]).map(([text, when, c]) => ({ text, when, dotStyle: dot(c) }));
-
-    const docs = [
-      ['3DS2 challenge flow', 'Mei · 2h ago'],
-      ['Ledger posting rules', 'Leen · Dec 4'],
-      ['Rollout plan', 'zio-314 · Nov 30']
-    ].map(([title, meta]) => ({ title, meta, aria: 'Document ' + title + ', edited by ' + meta }));
-
-    const tabs = [['overview', 'Overview', ''], ['tasks', 'Tasks', String(total)], ['documents', 'Documents', String(docs.length)]]
-      .map(([k, name, count]) => ({ name, count, selected: String(k === tab),
-        style: 'height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 0 2px; margin-bottom: -1px; border: 0; border-bottom: 2px solid ' + (k === tab ? 'var(--fg)' : 'transparent') + '; background: transparent; font: inherit; font-size: 13px; color: ' + (k === tab ? 'var(--fg); font-weight: 600;' : 'var(--fg-muted); font-weight: 400;') }));
-
+    const step = guest || gone ? null : NEXT[state] ?? NEXT.overview;
     return {
-      theme, platform: this.props.platform ?? 'desktop', themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      guest, deleted, active: !deleted, canEdit: !guest, canComplete: state === 'all-done', canCreateTask: !guest && tab === 'tasks',
-      propertyButton, briefEditable: String(!guest), briefLabel: guest ? 'Project brief' : 'Project brief editor',
-      nameInput: textInput + 'color: var(--fg); font-size: 20px; line-height: 28px; font-weight: 600;',
-      summaryInput: textInput + 'color: var(--fg-muted); font-size: 13px; line-height: 20px;',
-      primaryButton: 'height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;',
-      props, done, tabs, taskGroups, activity, docs,
-      statusPie: pie(0.5, 3.5),
-      ringDash: (C * frac).toFixed(2) + ' ' + C.toFixed(2),
-      ringStyle: 'stroke: ' + (frac >= 1 ? 'var(--status-done)' : 'var(--status-active)') + ';',
-      isOverview: tab === 'overview', isTasks: tab === 'tasks', isDocuments: tab === 'documents', isKanban: kanban, isList: !kanban, kanban: kanbanCols,
-      listChecked: String(!kanban), kanbanChecked: String(kanban), listSeg: seg(!kanban), kanbanSeg: seg(kanban),
-      overviewStyle: 'flex: 1; min-height: 0; display: flex; ' + (narrow ? 'flex-direction: column; gap: 28px;' : 'gap: 48px;') + ' padding: 20px 20px 24px; overflow: auto;',
-      activityStyle: (narrow ? 'max-width: 680px;' : 'width: 280px; flex: none; margin-left: auto; padding-left: 24px; border-left: 1px solid var(--line-hair);') + ' display: flex; flex-direction: column; gap: 14px;'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', page: !gone, gone, canEdit: !guest,
+      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '118px') : '10px',
+      // The sidebar agrees: with every Task done, Iris asks for nothing
+      inbox: { answered: done || empty ? ['Add an index to the orders table'] : [] },
+      name: empty ? 'Tap to Pay' : 'Payments v2', look: P(...(empty ? ['flag', 2] : ['card', 1])), about: empty ? 'Shops take cards on an iPhone, without a reader' : 'All card payments run on the new ledger',
+      brief: empty ? [] : [{ head: 'Goal. ', text: 'Every card payment settles through the new ledger, and European cards pass 3-D Secure without a second redirect. The old checkout is switched off on January 16.' }, { head: 'Good to know. ', text: 'Write to the ledger only through its client, never to a balance. Apple Pay stays on the old path until PAY-46 is done.' }, { head: 'Left out. ', text: 'Refunds and disputes stay on the old ledger for now.' }], noBrief: empty,
+      tasks: empty ? null : { done: done ? '14 of 14 done' : '7 of 14 done', rest: done ? 'Show 7 more' : 'Show 7 finished', rows }, docs: empty ? null : [{ name: 'Checkout runbook', by: 'Mei, 5m' }, { name: 'Refund policy', by: 'Leen, Dec 18' }, { name: 'Incident log', by: 'zio-314, Dec 9' }],
+      activity: (empty ? [['You', 'created the Project', 'now']] : [...(done ? [['You', 'accepted PAY-48', '4m']] : [['Iris', 'finished PAY-41', '18m']]), ['Mei', 'added acme/ledger', '1d'], ['Leen', member ? 'took the lead from zio-314' : 'gave the lead to zio-314', 'Dec 14'], ['You', 'created the Project', 'Nov 28']]).map(([name, did, time]) => ({ who: name === 'Iris' ? bot(name) : { ...person(name), name: name === 'You' ? 'You' : name }, did, time })),
+      adding: state === 'document-menu', addOpen: String(state === 'document-menu'),
+      next: step ? { title: step[0], text: step[1], button: step[2], keys: step[3] ? 'Meta+Enter' : null, style: 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; ' + (step[3] ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') } : null,
+      facts: tight ? null : facts, line: tight ? facts.slice(0, 2).concat(empty ? [] : [fact('Target', 'Jan 16')]) : null
     };
   }
 }

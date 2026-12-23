@@ -130,7 +130,7 @@ export function PaletteRow(props: PaletteRowProps) {
                   </Text>
                 ) : null}
                 {row.title.hit ? (
-                  <Text class="text-(--text-body-lg) font-medium text-accent truncate">
+                  <Text class="text-(--text-body-lg) font-semibold text-accent underline truncate">
                     {row.title.hit}
                   </Text>
                 ) : null}

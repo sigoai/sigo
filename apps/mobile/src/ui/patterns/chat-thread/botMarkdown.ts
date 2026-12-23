@@ -3,23 +3,13 @@ import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 
 import type { ChatBlock, ChatInline, ChatListItem } from "./chatMarkdown.ts";
+import { linkTarget } from "./linkTarget.ts";
 
 type BlockNode = ReturnType<typeof fromMarkdown>["children"][number];
 type Paragraph = Extract<BlockNode, { type: "paragraph" }>;
 type InlineNode = Paragraph["children"][number];
 type List = Extract<BlockNode, { type: "list" }>;
 type Definitions = ReadonlyMap<string, string>;
-
-function botLinkTarget(href: string): string | undefined {
-  if (!/^(?:https?:\/\/|mailto:)/i.test(href) || /[\s\\]/.test(href)) return undefined;
-  try {
-    const url = new URL(href);
-    if (url.protocol === "mailto:" ? !url.pathname : !url.hostname) return undefined;
-    return url.href;
-  } catch {
-    return undefined;
-  }
-}
 
 interface InlineStyle {
   readonly bold?: true;
@@ -52,7 +42,7 @@ function readInlines(
       case "link":
       case "linkReference": {
         const target = node.type === "link" ? node.url : definitions.get(node.identifier);
-        const href = target && botLinkTarget(target);
+        const href = target && linkTarget(target);
         return readInlines(node.children, definitions, { ...style, ...(href && { href }) });
       }
       case "image":

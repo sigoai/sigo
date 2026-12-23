@@ -13,12 +13,13 @@ import { useComputerModelsOverviews, type ModelsPageQuickPick } from "@sigo/mode
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
-import { Alert, Linking } from "react-native";
+import { Alert } from "react-native";
 
 import type { Computer } from "../account/use-computers.ts";
 import { AddProviderSheet, type AddProviderInitialStep } from "../bots/add-provider/index.ts";
 import { useAccountBots } from "../bots/use-account-bots.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import { openLink } from "../platform/open-link.ts";
 import { useSheetWith } from "../ui/index.ts";
 import { buildRowsForComputer, formatComputerHeaderName } from "./models-screen-summary.ts";
 import {
@@ -180,7 +181,7 @@ export function ModelsScreen({
       return;
     }
     if (plan?.readiness.state === "not_found") {
-      void Linking.openURL(CODING_PLAN_SETUP[pick.id].installGuideUrl);
+      void openLink(CODING_PLAN_SETUP[pick.id].installGuideUrl);
       return;
     }
     openSheet(primaryOnline.id, { initialStep: "list" });

@@ -584,6 +584,7 @@ async fn create_with_parent_id(
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo document list".to_owned(),
             request_id: Some(mutation_id),
+            required_version: None,
         });
     };
 
@@ -597,6 +598,7 @@ async fn create_with_parent_id(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             output.result(
@@ -621,6 +623,7 @@ async fn create_with_parent_id(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             let document: WorkspaceDocumentListItem = result

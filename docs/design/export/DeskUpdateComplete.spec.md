@@ -3,10 +3,10 @@
 # Desktop · Update complete (DeskUpdateComplete)
 
 - Source: [DeskUpdateComplete.dc.html](../DeskUpdateComplete.dc.html)
-- Source hash: `sha256:19a789571f46a6f3`
-- Page title: Desktop · Update complete
+- Source hash: `sha256:762f2b1142c804a8`
+- Page title: Desktop · After an update
 - Group: Desktop / Web
-- Preview size: 308 × 87
+- Preview size: 1440 × 900
 - Theme: dark / light
 
 ## State table
@@ -32,31 +32,26 @@ State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design
 
 ## Shared components
 
-Does not reference shared components.
+- **DeskShell** (theme={{theme}}, toast={{toast}})
 
 ## Token
 
-`--fg`, `--fg-muted`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--surface-canvas`, `--surface-card`
+`--fg`, `--font-sans`, `--surface-ground`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- section
-  - svg
-  - div role=“status” “Updated to 0.2.0”
-  - button type=“button” “Release notes”
-  - button aria-label=“Close notification” type=“button”
-    - svg
+- component **DeskShell**
 
 ## Copy
 
 ### Template
 
-- “Updated to 0.2.0”
-- “Release notes”
-- “Close notification”
+The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “Sigo is updated to 0.2.0”
+- “Your agents kept running”
+- “Release notes”

@@ -34,6 +34,9 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 - `platform`: desktop / web
 - `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
+- `width`: wide / medium / narrow (the window of the board: 1440px, 1000px, 720px)
+- `sidebarOver`: true / false (the folded sidebar, shown over the page)
+- `keys`: none / sidebar / list (the row the next key acts on: a 2px `line-focus` ring)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
@@ -48,6 +51,9 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 | `platform`         | Native macOS NSH target                                                                             | Always `desktop` in `apps/desktop`                                                                |
 | `fullScreen`       | `DeskTitleBar` leading inset (`DesktopShell`)                                                       | Handled by `DeskShell`                                                                            |
 | `sidebarCollapsed` | `CollapsedSpaceChip` (`slots.titleBar.leading`)                                                     | Reveals 20x20 Space letter tile + name + native rename menu                                       |
+| `width`            | Hosted by `DeskShell`                                                                               | Window width                                                                                      |
+| `sidebarOver`      | Hosted by `DeskShell`                                                                               | Owned by sidebar                                                                                  |
+| `keys`             | Hosted by `DeskShell`                                                                               | Owned by sidebar                                                                                  |
 | `tabCreateOpen`    | `TabBar` `popupMenu(..., { menuId: "tab-create" })`                                                 | Native macOS `NSMenu` (Decision 0156), probed via `SigoMenuProbe`                                 |
 | `scratchRunning`   | `TabBarProps.scratch` (`SigoScratch.snapshot()` `open`/`canOpen`/`disabledReason`/`foregroundBusy`) | Create menu label, status dot, disabled state, and hint (`Hide Scratch` / `New Scratch Terminal`) |
 | `viewer`           | `TitleBarHints` (`SigoProjection.tabBar().viewerPresence`)                                          | Conditional `<Device> is observing` hint                                                          |
@@ -58,6 +64,7 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 | `bots`             | `sidebar.bots` (`SIGO-1106`)                                                                        | Owned by sidebar                                                                                  |
 | `workspaces`       | `sidebar.footer` (`SIGO-1106`)                                                                      | Owned by sidebar                                                                                  |
 | `workspacesActive` | `sidebar.footer` (`SIGO-1106`)                                                                      | Owned by sidebar                                                                                  |
+| `current`          | Hosted by the computer tree                                                                         | Owned by sidebar                                                                                  |
 | `botSelected`      | `sidebar.bots` (`SIGO-1106`)                                                                        | Owned by sidebar                                                                                  |
 | `botAdd`           | Board-only helper                                                                                   | Demo helper on board only                                                                         |
 | `panes`            | `SplitTree` (`SIGO-1117`)                                                                           | Owned by main stage                                                                               |

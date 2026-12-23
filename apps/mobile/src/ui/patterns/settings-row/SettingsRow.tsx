@@ -1,8 +1,8 @@
 // Settings row: value / chevron / pull-down menu / control; destructive renders in danger color.
 // Follows iOS Inset Grouped geometry (IOSSettings board): 48pt minimum height, 17pt regular label,
 // and an inset hairline divider starting to the right of any leading icon.
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
+import type { ReactElement, ReactNode } from "react";
+import { Platform, Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { toneClass } from "../../foundation/toneClass.ts";
@@ -26,7 +26,10 @@ export interface SettingsRowProps<T extends string = string> {
   control?: ReactNode;
   value?: ReactNode;
   chevron?: boolean;
-  /** Trailing pull-down menu; row tap opens the menu, so do not also pass onPress. */
+  /**
+   * Trailing pull-down menu, so do not also pass onPress. On Android the whole row opens it; on iOS the native
+   * SwiftUI menu hangs from the trailing value.
+   */
   menu?: SettingsRowMenu<T>;
   dot?: boolean;
   leading?: ReactNode;
@@ -49,10 +52,30 @@ function RowLabel({ children, destructive }: { children: ReactNode; destructive:
   );
 }
 
-function MenuControl<T extends string>({ menu }: { menu: SettingsRowMenu<T> }) {
+function menuValue<T extends string>(menu: SettingsRowMenu<T>): string | undefined {
+  return menu.displayValue ?? menu.options.find((option) => option.value === menu.value)?.label;
+}
+
+function MenuTrigger<T extends string>({ menu }: { menu: SettingsRowMenu<T> }) {
   const colors = useThemeColors();
-  const selected = menu.options.find((option) => option.value === menu.value);
-  const triggerLabel = menu.displayValue ?? selected?.label;
+  const value = menuValue(menu);
+  return (
+    <View className="flex-row items-center gap-1.5">
+      {value !== undefined && <Text className="text-title text-fg-subtle">{value}</Text>}
+      <Icon name="chevron-expand" size={14} color={colors.fgSubtle} />
+    </View>
+  );
+}
+
+function MenuControl<T extends string>({
+  menu,
+  accessibilityLabel,
+  children,
+}: {
+  menu: SettingsRowMenu<T>;
+  accessibilityLabel?: string | undefined;
+  children: ReactElement;
+}) {
   return (
     <Menu
       title={menu.title}
@@ -60,13 +83,9 @@ function MenuControl<T extends string>({ menu }: { menu: SettingsRowMenu<T> }) {
       value={menu.value}
       onSelect={menu.onSelect}
       testID={menu.testID}
+      {...(accessibilityLabel !== undefined && { accessibilityLabel })}
     >
-      <View className="flex-row items-center gap-1.5">
-        {triggerLabel !== undefined && (
-          <Text className="text-title text-fg-subtle">{triggerLabel}</Text>
-        )}
-        <Icon name="chevron-expand" size={14} color={colors.fgSubtle} />
-      </View>
+      {children}
     </Menu>
   );
 }
@@ -103,9 +122,16 @@ export function SettingsRow<T extends string = string>({
   const bodyStyle = last
     ? undefined
     : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.lineHair };
+  const rowOpensMenu = Platform.OS === "android";
   const resolvedControl =
     control ??
-    (menu !== undefined ? <MenuControl menu={menu} /> : undefined) ??
+    (menu === undefined ? undefined : rowOpensMenu ? (
+      <MenuTrigger menu={menu} />
+    ) : (
+      <MenuControl menu={menu}>
+        <MenuTrigger menu={menu} />
+      </MenuControl>
+    )) ??
     (value !== undefined || chevron || trailingDot ? (
       <View className="flex-row items-center gap-1.5">
         {trailingDot && <WarningDot />}
@@ -131,6 +157,17 @@ export function SettingsRow<T extends string = string>({
       </View>
     </View>
   );
+
+  if (menu !== undefined && rowOpensMenu) {
+    const spoken = [typeof label === "string" ? label : menu.title, menuValue(menu)];
+    return (
+      <View testID={testID}>
+        <MenuControl menu={menu} accessibilityLabel={spoken.filter(Boolean).join(", ")}>
+          {content}
+        </MenuControl>
+      </View>
+    );
+  }
 
   if (onPress === undefined) {
     return <View testID={testID}>{content}</View>;

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
   Command,
@@ -27,7 +27,50 @@ import {
 } from "./dropdown-menu.tsx";
 import { Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarTrigger } from "./menubar.tsx";
 
+/** Gives closing menus an exit animation, which keeps them mounted as they are in a browser. */
+function animateMenuExit() {
+  const computedStyle = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = computedStyle(element, pseudo);
+    if (element.getAttribute("role") !== "menu") return style;
+    return new Proxy(style, {
+      get: (target, key) =>
+        key === "animationName"
+          ? `menu-${element.getAttribute("data-state")}`
+          : Reflect.get(target, key, target),
+    });
+  });
+  onTestFinished(() => spy.mockRestore());
+}
+
 describe("DropdownMenu", () => {
+  test.each([true, false])(
+    "reopens when the trigger is pressed while the menu animates out (modal: %s)",
+    async (modal) => {
+      animateMenuExit();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      render(
+        <DropdownMenu modal={modal}>
+          <DropdownMenuTrigger>Display</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Due date</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+      );
+      const trigger = screen.getByText("Display");
+      await user.click(trigger);
+      await user.click(screen.getByRole("menuitem", { name: "Due date" }));
+      expect(trigger).toHaveAttribute("data-state", "closed");
+      expect(screen.getByRole("menu", { hidden: true })).toHaveAttribute("data-state", "closed");
+
+      await user.click(trigger);
+      expect(trigger).toHaveAttribute("data-state", "open");
+
+      await user.click(trigger);
+      expect(trigger).toHaveAttribute("data-state", "closed");
+    },
+  );
+
   test("触发器打开菜单，点条目执行后关闭", async () => {
     const user = userEvent.setup();
     const select = vi.fn();

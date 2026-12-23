@@ -26,6 +26,7 @@ node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
 ## 2. Build & Local Development vs. Preview
 
 - Use `pnpm dev` for everyday Web UI work. Use `pnpm --filter @sigo/desktop dev` (or `node apps/desktop/scripts/nsh-cli.mjs run`) when iterating on native NSH Desktop shell features (`apps/desktop/src`, `apps/desktop/src/ui`, `apps/desktop/ext/sigo-native`).
+- When an NSH build recompiles far more than you edited (third-party crates such as `aws-lc-sys` or `libsqlite3-sys` with no dependency change), rerun it with `SIGO_NSH_WHY_REBUILD=1`, for example `SIGO_NSH_WHY_REBUILD=1 node apps/desktop/scripts/nsh-cli.mjs run`. NSH then runs verbose and cargo logs each rebuilt unit: `fingerprint dirty for` names the changed file, environment variable or dependency, and `fingerprint error for` marks a unit with no previous build (a new feature set, profile or version). For plain `cargo` loops in the root workspace, set `CARGO_LOG` to the value of `WHY_REBUILD_CARGO_LOG` in `nsh-cli.mjs` directly.
 - Run headless TSX component and trace checks with:
 
   ```sh
