@@ -21,16 +21,14 @@ use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 
 use crate::appkit::webkit::ensure_webkit_loaded;
+use crate::appkit::webview::delegate::followed_by_user;
+use crate::appkit::webview::policy::PERMISSION_DENY;
 use crate::live_preview::{
     self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation, PreviewPage,
 };
 
 const POLICY_CANCEL: isize = 0;
 const POLICY_ALLOW: isize = 1;
-/// `WKNavigationType.linkActivated`.
-const LINK_ACTIVATED: isize = 0;
-/// `WKPermissionDecision.deny`.
-const PERMISSION_DENY: isize = 2;
 
 /// What the owner of a view learns about its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +83,7 @@ define_class!(
                 let mut guard = self.ivars().guard.borrow_mut();
                 let had_session = guard.session().is_some();
                 let decision =
-                    guard.decide(&url, navigation_target(action), is_person_click(action));
+                    guard.decide(&url, navigation_target(action), followed_by_user(action));
                 let started = guard.session().filter(|_| !had_session).map(str::to_owned);
                 (decision, started)
             };
@@ -221,16 +219,6 @@ fn navigation_target(action: &AnyObject) -> NavigationTarget {
     } else {
         NavigationTarget::SubFrame
     }
-}
-
-/// Whether a person activated the link. A script's `link.click()` has the same navigation type,
-/// but no button; WebKit names one for the mouse and for Return.
-fn is_person_click(action: &AnyObject) -> bool {
-    // SAFETY: `WKNavigationAction.navigationType` returns an NSInteger.
-    let kind: isize = unsafe { msg_send![action, navigationType] };
-    // SAFETY: `WKNavigationAction.buttonNumber` returns an NSInteger.
-    let button: isize = unsafe { msg_send![action, buttonNumber] };
-    kind == LINK_ACTIVATED && button != 0
 }
 
 /// The status of an answer that is not a page of the preview, or `None` for a page.

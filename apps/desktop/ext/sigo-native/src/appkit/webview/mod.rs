@@ -17,7 +17,7 @@
 pub(crate) mod bridge_script;
 pub(crate) mod content_rules;
 pub(crate) mod data_store;
-mod delegate;
+pub(super) mod delegate;
 pub(crate) mod policy;
 mod scheme_handler;
 
