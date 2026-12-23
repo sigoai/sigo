@@ -2037,7 +2037,21 @@
       "board": "DeskStateCoreLost",
       "state": {
         "platform": "desktop",
-        "phase": "connected|grace|reconnecting|warning"
+        "phase": "connected|grace|reconnecting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "platform": "desktop",
+        "phase": "warning",
+        "log": "closed|entries|loading|empty|failed"
       },
       "platform": "desktop",
       "target": {
@@ -2061,6 +2075,14 @@
           "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
           "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
           "ticket": "SIGO-757"
+        },
+        {
+          "state": {
+            "phase": "warning"
+          },
+          "what": "The card does not show how often it retried or when it tries next.",
+          "reason": "ComputerSnapshot does not carry the retry count or the next retry time yet, so the card omits the line instead of guessing.",
+          "ticket": "SIGO-1208"
         }
       ]
     },

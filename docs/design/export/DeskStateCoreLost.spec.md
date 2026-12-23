@@ -3,7 +3,7 @@
 # Desktop · Can't reach core (DeskStateCoreLost)
 
 - Source: [DeskStateCoreLost.dc.html](../DeskStateCoreLost.dc.html)
-- Source hash: `sha256:c36eb2560bf911a4`
+- Source hash: `sha256:0be5a9a3c7b59a47`
 - Page title: Sigo workbench connection
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,12 +18,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
 | `phase` | enum | connected / grace / reconnecting / warning | "reconnecting" |
+| `log` | enum | closed / entries / loading / empty / failed | "closed" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, phase=connected / grace / reconnecting / warning | desktop | partial | 2 |
+| platform=desktop, phase=connected / grace / reconnecting | desktop | partial | 0 |
+| platform=desktop, phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 3 |
 | platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/export/DeskStateCoreLost/`, 2×, not committed):
@@ -36,8 +38,16 @@ State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/
 | platform=desktop, phase=grace | light | `DeskStateCoreLost/platform-desktop__phase-grace.light.png` |
 | platform=desktop, phase=reconnecting | dark | `DeskStateCoreLost/platform-desktop__phase-reconnecting.dark.png` |
 | platform=desktop, phase=reconnecting | light | `DeskStateCoreLost/platform-desktop__phase-reconnecting.light.png` |
-| platform=desktop, phase=warning | dark | `DeskStateCoreLost/platform-desktop__phase-warning.dark.png` |
-| platform=desktop, phase=warning | light | `DeskStateCoreLost/platform-desktop__phase-warning.light.png` |
+| platform=desktop, phase=warning, log=closed | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-closed.dark.png` |
+| platform=desktop, phase=warning, log=closed | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-closed.light.png` |
+| platform=desktop, phase=warning, log=entries | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-entries.dark.png` |
+| platform=desktop, phase=warning, log=entries | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-entries.light.png` |
+| platform=desktop, phase=warning, log=loading | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-loading.dark.png` |
+| platform=desktop, phase=warning, log=loading | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-loading.light.png` |
+| platform=desktop, phase=warning, log=empty | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-empty.dark.png` |
+| platform=desktop, phase=warning, log=empty | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-empty.light.png` |
+| platform=desktop, phase=warning, log=failed | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-failed.dark.png` |
+| platform=desktop, phase=warning, log=failed | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-failed.light.png` |
 | platform=web | dark | `DeskStateCoreLost/platform-web.dark.png` |
 | platform=web | light | `DeskStateCoreLost/platform-web.light.png` |
 
@@ -47,19 +57,46 @@ State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/
 
 ## Token
 
-Does not reference tokens.
+`--elevation-modal`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
+- if `{{logOpen}}`
+  - section role=“dialog” aria-modal=“true”
+    - h2 “Connection log”
+    - p “Connection diagnostics for the local core, computer connection, and Terminal Host (newest first).”
+    - if `{{logLoading}}`
+      - div role=“status” aria-label=“Reading connection log”
+        - each `{{logBars}}` as `b`
+    - if `{{logFailed}}`
+      - div role=“alert”
+        - “Could not read connection log.”
+        - button type=“button” “Try again”
+    - if `{{logEmpty}}`
+      - p “No entries yet.”
+    - if `{{hasLogEntries}}`
+      - ol aria-label=“Connection entries”
+        - each `{{logEntries}}` as `e`
+          - li
+            - “{{e.time}}”
+            - “{{e.text}}”
+    - button type=“button” “Close”
 
 ## Copy
 
 ### Template
 
-The template has no copy.
+- “Connection log”
+- “Connection diagnostics for the local core, computer connection, and Terminal Host (newest first).”
+- “Reading connection log”
+- “Could not read connection log.”
+- “Try again”
+- “No entries yet.”
+- “Connection entries”
+- “Close”
 
 ### Script (default data and state-switched copy)
 
@@ -76,3 +113,9 @@ The template has no copy.
 - “View connection log”
 - “Could not reconnect”
 - “Sigo will keep trying to reach this computer.”
+- “Local core · Connect · Connection failed · Failed · 2 ms”
+- “Local core · Connect · Connection failed · Failed · 3 ms”
+- “Terminal Host · Close · Terminal Host disconnected · Reconnecting · Retry #1”
+- “Local core · Heartbeat · Timed out · Failed · 5000 ms”
+- “Computer connection · Connect · Recovered”
+- “Local core · RPC · OK”

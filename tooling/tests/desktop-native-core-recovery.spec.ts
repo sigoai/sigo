@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
@@ -140,6 +141,65 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
       .poll(async () => (await core.probe()).keys, { timeout: 15_000 })
       .toContain(hex("W"));
     expect((await core.probe()).keys).not.toContain(hex("GATED"));
+  });
+
+  test("SIGO-1208: a core that stays stopped shows the warning card, whose footer opens the connection log", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc || !sigoBin, "Requires SIGO_TEST_HC and compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    root = mkdtempSync("/tmp/sigo-n1208-log-");
+    chmodSync(root, 0o700);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    const coreSocket = join(root, "herdr-core", "default.sock");
+    cores.push(await startCore(join(root, "core"), "log-probe", coreSocket));
+    await seedSinglePaneSpace(coreSocket);
+
+    session = await launchNativeDesktop(root, {
+      coreSocket,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = session;
+    const comp = computerClient(client);
+    await expect
+      .poll(async () => (await client.paneGridText("pane-0")).text, { timeout: 25_000 })
+      .toContain("KEYS[]");
+
+    // Nothing but the stopped core drives the phase: no seam event, sync, or state query.
+    await cores.pop()!.stop();
+    await expect
+      .poll(async () => (await comp.computerSnapshot()).corePhase, { timeout: 45_000 })
+      .toBe("warning");
+
+    const press = (testId: string) =>
+      expect
+        .poll(() => client.call("test.window.clickElement", { testId }), { timeout: 15_000 })
+        .toEqual({ clicked: true });
+    const rows = async () => {
+      const { text } = z
+        .object({ text: z.string().nullable() })
+        .parse(
+          await client.call("test.window.elementText", { testId: "desktop-core-log-entries" }),
+        );
+      return text?.split("\n") ?? [];
+    };
+    expect(await rows()).toEqual([]);
+    await press("desktop-core-lost-view-log");
+    await expect.poll(async () => (await rows()).length, { timeout: 15_000 }).toBeGreaterThan(0);
+
+    // Each entry reads as its time, then the rest. The log may have grown since the dialog read it.
+    const shown = await rows();
+    const times = shown.filter((_, index) => index % 2 === 0);
+    const summaries = shown.filter((_, index) => index % 2 === 1);
+    const read = (await comp.coreLog()).slice(0, times.length).toReversed();
+    expect(times).toEqual(
+      read.map((entry) => new Date(entry.atMs).toLocaleTimeString("en-GB", { hour12: false })),
+    );
+    const failed = read.findIndex(
+      (entry) => entry.scope === "local_core" && entry.outcome === "failed",
+    );
+    expect(failed).toBeGreaterThanOrEqual(0);
+    expect(summaries[failed]).toMatch(/^Local core · .* · Failed/);
   });
 
   test("DP-002 & DP-015: slow directory timeout keeps active terminals running without core-lost banner and directory updates are event-driven", async () => {

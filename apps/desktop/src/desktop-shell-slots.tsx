@@ -199,6 +199,7 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
             void SigoComputer.retry();
           }}
           onUseAnotherSocket={input.onOpenSettings}
+          onLoadCoreLog={() => SigoComputer.coreLog()}
         />
       )),
     webSurface:

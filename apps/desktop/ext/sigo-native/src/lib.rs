@@ -22,6 +22,7 @@ pub mod carrier_bridge;
 pub mod chat;
 pub mod computers;
 pub mod confirm_dialog;
+pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
 pub mod files;
@@ -67,6 +68,7 @@ pub use crate::computers::{
     ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::core_log::CoreLogEntryVm;
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
@@ -1678,6 +1680,17 @@ impl SigoComputer {
             }
         }
         Ok(active.computer.snapshot())
+    }
+
+    /// Reads the Host daemon's connection log, oldest entry first.
+    pub async fn core_log() -> Result<Vec<CoreLogEntryVm>, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let entries = active
+            .runtime
+            .run_tracked(async move { computer.get_core_log().await })
+            .await??;
+        Ok(core_log::core_log_entries(entries))
     }
 
     /// Returns a read-only latest-value signal of the displayed tray menu projection (`DF-06`, SIGO-1143).

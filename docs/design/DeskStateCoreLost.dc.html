@@ -15,11 +15,34 @@
 body{margin:0}
 </style>
 </helmet>
-<div style="width: 100%; height: 900px">
+<div style="position: relative; width: 100%; height: 900px">
   <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" dim-main="{{dimPanes}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <sc-if value="{{logOpen}}" hint-placeholder-val="{{ false }}">
+  <div class="{{themeClass}}" style="position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--fill-scrim); color: var(--fg); font-family: var(--font-sans); font-size: 13px">
+    <section role="dialog" aria-modal="true" aria-labelledby="core-log-title" aria-describedby="core-log-body" style="width: 560px; box-sizing: border-box; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface-modal); box-shadow: var(--elevation-modal); display: flex; flex-direction: column; gap: 14px">
+      <h2 id="core-log-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Connection log</h2>
+      <p id="core-log-body" style="margin: 0; line-height: 18px; color: var(--fg-muted)">Connection diagnostics for the local core, computer connection, and Terminal Host (newest first).</p>
+      <sc-if value="{{logLoading}}" hint-placeholder-val="{{ false }}">
+      <div role="status" aria-label="Reading connection log">
+        <sc-for list="{{logBars}}" as="b" hint-placeholder-count="3"><div style="height: 38px; display: flex; align-items: center"><span style="{{b.style}}"></span></div></sc-for>
+      </div>
+      </sc-if>
+      <sc-if value="{{logFailed}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="display: flex; align-items: center; gap: 12px; color: var(--fg-muted)">Could not read connection log.<button type="button" style="height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-inner); background: var(--surface-card); color: var(--fg); font: inherit; font-size: 12px">Try again</button></div>
+      </sc-if>
+      <sc-if value="{{logEmpty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: var(--fg-muted)">No entries yet.</p></sc-if>
+      <sc-if value="{{hasLogEntries}}" hint-placeholder-val="{{ false }}">
+      <ol aria-label="Connection entries" style="margin: 0; padding: 0; max-height: 320px; overflow: auto; list-style: none; display: flex; flex-direction: column; gap: 6px; font-family: var(--font-mono); font-size: 12px; line-height: 18px">
+        <sc-for list="{{logEntries}}" as="e" hint-placeholder-count="5"><li style="display: flex; gap: 10px"><span style="flex: none; color: var(--fg-muted)">{{e.time}}</span><span style="flex: 1; min-width: 0">{{e.text}}</span></li></sc-for>
+      </ol>
+      </sc-if>
+      <div style="display: flex; justify-content: flex-end"><button type="button" style="height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px">Close</button></div>
+    </section>
+  </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"phase":{"editor":"enum","options":["connected","grace","reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"phase":{"editor":"enum","options":["connected","grace","reconnecting","warning"],"default":"reconnecting"},"log":{"editor":"enum","options":["closed","entries","loading","empty","failed"],"default":"closed"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const platform = this.props.platform ?? 'desktop';
@@ -43,7 +66,23 @@ class Component extends DCLogic {
         primary: 'Retry'
       };
     }
-    return { theme: this.props.theme ?? 'dark', platform, dimPanes, notice };
+    // The dialog behind "View connection log". It is read when it opens, newest entry first.
+    const log = platform === 'desktop' && phase === 'warning' ? this.props.log ?? 'closed' : 'closed';
+    const theme = this.props.theme ?? 'dark';
+    return {
+      theme, platform, dimPanes, notice,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      logOpen: log !== 'closed', logLoading: log === 'loading', logFailed: log === 'failed', logEmpty: log === 'empty', hasLogEntries: log === 'entries',
+      logBars: ['34%', '26%', '40%'].map((width) => ({ style: 'width: ' + width + '; height: 8px; border-radius: var(--radius-capsule); background: var(--fill-regular)' })),
+      logEntries: [
+        { time: '14:03:24', text: 'Local core · Connect · Connection failed · Failed · 2 ms' },
+        { time: '14:03:16', text: 'Local core · Connect · Connection failed · Failed · 3 ms' },
+        { time: '14:03:09', text: 'Terminal Host · Close · Terminal Host disconnected · Reconnecting · Retry #1' },
+        { time: '14:03:08', text: 'Local core · Heartbeat · Timed out · Failed · 5000 ms' },
+        { time: '09:12:40', text: 'Computer connection · Connect · Recovered' },
+        { time: '09:12:31', text: 'Local core · RPC · OK' }
+      ]
+    };
   }
 }
 </script>

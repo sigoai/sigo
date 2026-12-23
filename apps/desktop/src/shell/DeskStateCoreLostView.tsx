@@ -1,6 +1,7 @@
-import { type Accessor, computed, Text, View } from "nsh";
+import { type Accessor, computed, signal, Text, View } from "nsh";
 
 import { Button, Icon } from "../ui/index.ts";
+import { CoreLogDialog, type LoadCoreLog } from "./CoreLogDialog.tsx";
 
 export type CoreLostPhase = "connected" | "grace" | "reconnecting" | "warning";
 
@@ -10,6 +11,10 @@ export interface DeskStateCoreLostViewProps {
   readonly retrySummary?: string | Accessor<string>;
   readonly onRetry?: () => void;
   readonly onUseAnotherSocket?: () => void;
+  /** Reads the connection log when the footer link opens it. Without it the card has no footer. */
+  readonly onLoadCoreLog?: LoadCoreLog;
+  /** Starts with the connection log open, for fixtures. */
+  readonly defaultLogOpen?: boolean;
 }
 
 /**
@@ -32,8 +37,15 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
     return raw ?? "";
   });
 
+  // Kept outside the phase branch, so a reconnect does not close a log someone is reading.
+  const logOpen = signal(props.defaultLogOpen ?? false);
+
   return (
-    <View testID="desk-state-core-lost-root" class="w-full px-2 pt-2">
+    <View
+      testID="desk-state-core-lost-root"
+      class="w-full items-center px-4 pt-4"
+      style={{ pointerEvents: "box-none" }}
+    >
       {() => {
         const current = phase();
         if (current === "connected" || current === "grace") {
@@ -45,10 +57,9 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
               testID="desktop-core-reconnecting"
               role="status"
               accessibilityLabel="Reconnecting to local core"
-              class="flex-row items-center gap-2 px-3 py-2 bg-surface-card border border-line-hair rounded-(--radius-row) corner-squircle"
+              class="px-3.5 py-1.5 bg-surface-popover border border-line-hair shadow-md rounded-(--radius-capsule)"
             >
-              <Icon name="refresh-cw" size="xs" tone="muted" />
-              <Text class="text-(--text-body-sm) text-fg-muted">Reconnecting...</Text>
+              <Text class="text-(--text-body) text-fg-muted">Reconnecting…</Text>
             </View>
           );
         }
@@ -57,27 +68,34 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
             testID="desktop-core-lost-warning"
             role="region"
             accessibilityLabel="Can't reach local core"
-            class="flex-col gap-2 p-4 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
+            class="w-full max-w-[560px] flex-col gap-3 p-4 bg-surface-float border border-line-hair shadow-lg rounded-(--radius-card) corner-squircle"
           >
-            <View class="flex-row items-center gap-2">
-              <Icon name="alert-triangle" size="sm" tone="attention" />
-              <Text
-                testID="desktop-core-lost-title"
-                class="text-(--text-body) font-semibold text-status-attention"
-              >
-                Can't reach local core
-              </Text>
+            <View class="flex-row items-start gap-3">
+              <Icon name="alert-triangle" size="lg" tone="danger" />
+              <View class="flex-1 flex-col gap-0.5">
+                <Text
+                  testID="desktop-core-lost-title"
+                  class="text-(--text-body) font-semibold text-fg"
+                >
+                  Can't reach local core
+                </Text>
+                <Text
+                  testID="desktop-core-lost-socket"
+                  class="text-(--text-body-sm) leading-[18px] text-fg-muted"
+                >
+                  {`${socketPath()} is not responding`}
+                </Text>
+                {retrySummary().length > 0 ? (
+                  <Text class="text-(--text-body-sm) leading-[18px] text-fg-muted">
+                    {retrySummary()}
+                  </Text>
+                ) : null}
+                <Text class="text-(--text-body-sm) leading-[18px] text-fg-subtle">
+                  Below is the view from before the disconnect; input is disabled.
+                </Text>
+              </View>
             </View>
-            <Text testID="desktop-core-lost-socket" class="text-(--text-body-sm) text-fg-muted">
-              {`${socketPath()} is not responding`}
-            </Text>
-            {retrySummary().length > 0 ? (
-              <Text class="text-(--text-label) text-fg-subtle">{retrySummary()}</Text>
-            ) : null}
-            <Text class="text-(--text-body-sm) text-fg-muted">
-              Below is the view from before the disconnect; input is disabled.
-            </Text>
-            <View class="flex-row items-center gap-2 pt-1">
+            <View class="flex-row items-center gap-2 pl-8">
               <Button
                 testID="desktop-core-lost-retry"
                 variant="primary"
@@ -97,9 +115,35 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
                 />
               ) : null}
             </View>
+            {props.onLoadCoreLog ? (
+              <View
+                testID="desktop-core-lost-footer"
+                class="flex-row items-start gap-3 pt-3 border-t border-line-hair"
+              >
+                <Text class="flex-1 text-(--text-body-sm) leading-[18px] text-fg-muted">
+                  {
+                    "Terminals run inside the core. If the core process itself has stopped, first check in a terminal with "
+                  }
+                  <Text class="font-mono text-fg">hc ls</Text>
+                  {" whether the terminal is still running."}
+                </Text>
+                <Button
+                  testID="desktop-core-lost-view-log"
+                  variant="link"
+                  size="sm"
+                  label="View connection log"
+                  onPress={() => logOpen.set(true)}
+                />
+              </View>
+            ) : null}
           </View>
         );
       }}
+      {() =>
+        logOpen() && props.onLoadCoreLog ? (
+          <CoreLogDialog onLoad={props.onLoadCoreLog} onClose={() => logOpen.set(false)} />
+        ) : null
+      }
     </View>
   );
 }

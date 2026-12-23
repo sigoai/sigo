@@ -2,6 +2,7 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
   ComputerSnapshot,
+  CoreLogEntryVm,
   LayoutShellSnapshot,
   ShellSnapshot,
   SidebarInboxSliceVm,
@@ -11,7 +12,8 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
-import type { CoreLostPhase } from "./DeskStateCoreLostView.tsx";
+import type { LoadCoreLog } from "./CoreLogDialog.tsx";
+import { type CoreLostPhase, DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
 import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
 /**
@@ -28,26 +30,69 @@ export const FIXTURE_STATES = [
   { platform: "desktop", phase: "connected" },
   { platform: "desktop", phase: "grace" },
   { platform: "desktop", phase: "reconnecting" },
-  { platform: "desktop", phase: "warning" },
+  { platform: "desktop", phase: "warning", log: "closed" },
+  { platform: "desktop", phase: "warning", log: "entries" },
+  { platform: "desktop", phase: "warning", log: "loading" },
+  { platform: "desktop", phase: "warning", log: "empty" },
+  { platform: "desktop", phase: "warning", log: "failed" },
 ] as const;
 
-async function readFixturePhase(): Promise<CoreLostPhase> {
+const PHASES: readonly CoreLostPhase[] = ["connected", "grace", "reconnecting", "warning"];
+
+const entry = (
+  time: readonly [number, number, number],
+  fields: Partial<CoreLogEntryVm>,
+): CoreLogEntryVm => ({
+  atMs: new Date(2026, 11, 22, ...time).getTime(),
+  kind: "unreachable",
+  detail: "~/.local/state/herdr/core.sock",
+  scope: "local_core",
+  stage: "connect",
+  code: null,
+  durationMs: null,
+  attempt: null,
+  generation: null,
+  outcome: null,
+  ...fields,
+});
+
+/** The board's log, oldest first as the Host daemon returns it. */
+const LOG: readonly CoreLogEntryVm[] = [
+  entry([9, 12, 31], { stage: "rpc", code: "ok", outcome: "ok" }),
+  entry([9, 12, 40], { scope: "companion", code: "ok", outcome: "recovered" }),
+  entry([14, 3, 8], { stage: "heartbeat", code: "timeout", outcome: "failed", durationMs: 5000 }),
+  entry([14, 3, 9], {
+    scope: "terminal_host",
+    stage: "close",
+    code: "host_disconnected",
+    outcome: "reconnecting",
+    attempt: 1,
+  }),
+  entry([14, 3, 16], { code: "connect_failed", outcome: "failed", durationMs: 3 }),
+  entry([14, 3, 24], { code: "connect_failed", outcome: "failed", durationMs: 2 }),
+];
+
+const LOG_REPLIES: Readonly<Record<string, LoadCoreLog>> = {
+  entries: () => Promise.resolve(LOG),
+  loading: () => new Promise(() => {}),
+  empty: () => Promise.resolve([]),
+  failed: () => Promise.reject(new Error("local environment not connected")),
+};
+
+async function readFixtureState(): Promise<{
+  readonly phase: CoreLostPhase;
+  readonly log: LoadCoreLog | undefined;
+}> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
-    if (!raw) return "reconnecting";
-    const parsed = JSON.parse(raw) as { phase?: unknown };
-    if (
-      parsed.phase === "connected" ||
-      parsed.phase === "grace" ||
-      parsed.phase === "reconnecting" ||
-      parsed.phase === "warning"
-    ) {
-      return parsed.phase;
-    }
-    return "reconnecting";
+    const parsed = JSON.parse(raw ?? "{}") as { phase?: unknown; log?: unknown };
+    return {
+      phase: PHASES.find((known) => known === parsed.phase) ?? "reconnecting",
+      log: typeof parsed.log === "string" ? LOG_REPLIES[parsed.log] : undefined,
+    };
   } catch {
-    // Fall back to reconnecting phase when fixture storage is absent or malformed.
-    return "reconnecting";
+    // Fall back to the board's default state when fixture storage is malformed.
+    return { phase: "reconnecting", log: undefined };
   }
 }
 
@@ -55,7 +100,7 @@ async function readFixtureTheme(): Promise<"dark" | "light"> {
   return (await Storage.getItem("sigo_fixture_theme")) === "light" ? "light" : "dark";
 }
 
-const phase = await readFixturePhase();
+const { phase, log } = await readFixtureState();
 const theme = await readFixtureTheme();
 
 const shellSnap = signal<ShellSnapshot>({
@@ -345,6 +390,20 @@ mount(() => (
                 <Text class="text-(--text-body) text-fg">claude</Text>
               </View>
             ),
+            // With a log state the dialog starts open over the board's entries; without one the
+            // shell's own card reads the log through `SigoComputer`.
+            ...(log && {
+              coreLost: () => (
+                <DeskStateCoreLostView
+                  phase={phase}
+                  socketPath={computerSnap().coreSocket}
+                  onRetry={() => {}}
+                  onUseAnotherSocket={() => {}}
+                  onLoadCoreLog={log}
+                  defaultLogOpen
+                />
+              ),
+            }),
           },
         }}
       />

@@ -147,6 +147,20 @@ export interface TrayProjection {
   readonly items: readonly TrayItemProjection[];
 }
 
+/** One Host daemon connection log entry. Its tokens are the wire values; the view labels them. */
+export interface CoreLogEntryVm {
+  readonly atMs: number;
+  readonly kind: string;
+  readonly detail: string;
+  readonly scope: string | null;
+  readonly stage: string | null;
+  readonly code: string | null;
+  readonly durationMs: number | null;
+  readonly attempt: number | null;
+  readonly generation: number | null;
+  readonly outcome: string | null;
+}
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -157,6 +171,8 @@ export interface SigoComputerModule {
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
+  /** Oldest entry first. */
+  coreLog(): Promise<readonly CoreLogEntryVm[]>;
   trayProjection(): Promise<Accessor<TrayProjection>>;
   clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
