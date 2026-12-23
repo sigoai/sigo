@@ -10,6 +10,26 @@ use crate::numeric::{lossy_f64, narrow_f32, saturating_u64};
 /// Positions this close to a row boundary count as on it (absorbs floating-point noise).
 const ROW_EPSILON: f64 = 1e-4;
 
+/// What the user reached by scrolling to the oldest retained row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryBoundary {
+    /// Nothing older was dropped on this device.
+    Earliest,
+    /// Older rows were dropped at the local retention limit.
+    Trimmed,
+}
+
+impl HistoryBoundary {
+    /// Stable label for view models.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Earliest => "earliest",
+            Self::Trimmed => "trimmed",
+        }
+    }
+}
+
 /// Snapshot of scrollback state for view models and rendering.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbackSnapshot {
@@ -21,6 +41,9 @@ pub struct ScrollbackSnapshot {
     pub sub_row: f32,
     pub at_bottom: bool,
     pub follow_bottom: bool,
+    /// Set while the oldest retained row is at the top. `None` without scrollable history, which
+    /// includes the alternate screen.
+    pub history_boundary: Option<HistoryBoundary>,
 }
 
 /// Per-pane scrollback viewport controller.
@@ -32,6 +55,8 @@ pub struct ScrollbackState {
     follow_bottom: bool,
     /// Last observed scrollbar metrics from `sigo-vt::Terminal`.
     metrics: ScrollbarMetrics,
+    /// Whether the VT dropped rows at its retention limit, as of the latest capture.
+    trimmed: bool,
 }
 
 impl Default for ScrollbackState {
@@ -40,6 +65,7 @@ impl Default for ScrollbackState {
             sub_row: 0.0,
             follow_bottom: true,
             metrics: ScrollbarMetrics::default(),
+            trimmed: false,
         }
     }
 }
@@ -53,6 +79,11 @@ impl ScrollbackState {
         }
         self.metrics = vt.scrollbar();
         self.snapshot()
+    }
+
+    /// Records whether the captured VT has dropped rows at its retention limit.
+    pub fn note_trimmed(&mut self, trimmed: bool) {
+        self.trimmed = trimmed;
     }
 
     /// Snaps back to the live active area (called on user keyboard input or "Back to latest").
@@ -152,6 +183,12 @@ impl ScrollbackState {
         let max_offset = self.metrics.total.saturating_sub(self.metrics.len);
         let rows_from_bottom = max_offset.saturating_sub(self.metrics.offset);
         let at_bottom = rows_from_bottom == 0 && self.sub_row == 0.0;
+        let at_top = max_offset > 0 && self.metrics.offset == 0;
+        let history_boundary = at_top.then_some(if self.trimmed {
+            HistoryBoundary::Trimmed
+        } else {
+            HistoryBoundary::Earliest
+        });
         ScrollbackSnapshot {
             total_rows: self.metrics.total,
             viewport_offset: self.metrics.offset,
@@ -160,6 +197,7 @@ impl ScrollbackState {
             sub_row: self.sub_row,
             at_bottom,
             follow_bottom: self.follow_bottom,
+            history_boundary,
         }
     }
 }

@@ -33,6 +33,7 @@ function initialWebSurface(): WebSurfaceSnapshot {
     theme: "dark",
     resolvedTheme: "dark",
     density: "comfortable",
+    pageZoomPercent: 100,
     reducedMotion: true,
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",

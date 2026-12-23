@@ -278,6 +278,46 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   );
 });
 
+test("Terminal Peek shows the pane search bar, and Escape closes the search before the Peek", async () => {
+  const dispatched: string[] = [];
+  const app = await open("./WorkbenchOverlays.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+    modules: {
+      "sigo-native": {
+        "SigoShell.dispatch": (intent: string) => {
+          dispatched.push(intent);
+          return null;
+        },
+      },
+    },
+  });
+  await app.press("id:harness-open-peek-observing");
+  await app.waitFor("id:terminal-peek-dialog");
+  expect(app.shows("id:terminal-search-p1")).toBe(false);
+
+  await app.press("id:harness-open-search");
+  await app.waitFor("id:terminal-search-p1");
+  // The search field has the keyboard: arrows stay in it, and Escape reaches only the search.
+  await app.keyboard.press("ArrowDown");
+  expect(app.shows("text:intent:browseInbox")).toBe(false);
+  await app.keyboard.press("Escape");
+  const closeSearch = '{"type":"setPaneSearchOpen","open":false,"paneId":"p1"}';
+  expect(dispatched).toEqual([closeSearch]);
+  expect(app.shows("id:terminal-peek-dialog")).toBe(true);
+
+  await app.press("id:harness-close-search");
+  expect(app.shows("id:terminal-search-p1")).toBe(false);
+  expect(app.shows("id:terminal-peek-dialog")).toBe(true);
+  await app.keyboard.press("ArrowDown");
+  await app.waitFor("text:intent:browseInbox");
+  await app.keyboard.press("Escape");
+  await app.waitFor('text:intent:{"type":"closePeek"}');
+  expect(app.shows("id:terminal-peek-dialog")).toBe(false);
+  expect(dispatched).toEqual([closeSearch]);
+});
+
 test("floating workbench overlays open and close without changing pane stage or PTY dimensions", async () => {
   const app = await open("./WorkbenchOverlays.fixture.tsx", {
     platform: "macos",

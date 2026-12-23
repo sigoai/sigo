@@ -5,48 +5,52 @@ component: apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostVie
 
 # DeskStateCoreLostView (Native macOS NSH)
 
-Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`).
+The notice shown while this computer's terminals do not answer ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`, `SIGO-1208`).
 
 ## Structure
 
-- Floats at the top of `DeskMainStage` above the dimmed Workbench stage (`opacity: 0.45`, `pointerEvents: "none"`) while keeping the 264px sidebar mounted and interactive.
-- Uses semantic theme classes from `apps/desktop/theme.json` and `Button` / `Icon` from `apps/desktop/src/ui/`.
+- One notice at the bottom center of `DeskMainStage`, over the dimmed panes. The sidebar stays mounted and interactive.
+- `View connection log` opens `CoreLogDialog`. It reads the Host daemon's connection log through `SigoComputer.coreLog` each time it opens and lists it newest first. It stays open when the terminals answer again.
+- Choosing another core stays in Settings, under General.
 
 ## Variants
 
-- `platform=desktop`: native macOS disconnect status pill (`reconnecting`) and recovery card (`warning`) with socket path and `Use another socket` action.
-- `platform=web`: browser workbench recovery banner (`apps/web`), not rendered by this native macOS component.
+- None.
 
 ## States
 
 - `phase`: reconnecting / warning
+- `log`: closed / entries / loading / empty / failed
 
-The board shows one notice at the bottom center in both phases: `reconnecting` has a spinner and no button, `warning` one sentence, one line and `Reconnect`. In code `connected` and `grace` render nothing, `reconnecting` renders the compact status pill, and `warning` still renders the older recovery card with `Retry` and `Use another socket`.
+`reconnecting` has a spinner and no button. `warning` has one sentence, one line that says how old the view is, `View connection log` and `Reconnect`. In code `connected` and `grace` render nothing. `failed` offers `Try again`.
 
 ## Props mapping
 
-| Board   | Code                               | Notes                                                                    |
-| ------- | ---------------------------------- | ------------------------------------------------------------------------ |
-| `phase` | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible` |
+| Board   | Code                               | Notes                                                                                                     |
+| ------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `phase` | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible`                                  |
+| `log`   | `CoreLogDialog` state              | Follows `onLoadCoreLog`: pending, rejected, no entries or entries. `defaultLogOpen` opens it for fixtures |
 
 ## Tokens
 
-- `surface-card`: reconnecting pill and warning recovery card surface
-- `line-hair`: card hairline border
-- `fg`: primary text
-- `fg-muted`: status and disconnect guidance text
-- `fg-subtle`: retry cadence metadata
-- `status-attention`: warning heading and alert icon tint
-- `radius-card`: warning card corner radius
-- `radius-row`: reconnecting pill corner radius
+- `surface-popover`: notice and connection log dialog surface
+- `line-overlay`: notice border
+- `fg-on-popover`: notice sentence
+- `fg-muted`: notice line, dialog description and entry times
+- `fg`: `View connection log` and log entries
+- `fill-regular`: `Reconnect`
+- `radius-card`: notice corner radius
+- `radius-capsule`: `Reconnect`
+- `radius-panel`: dialog corner radius
 
 ## Accessibility
 
-- `reconnecting` pill uses `role="status"` with `accessibilityLabel="Reconnecting to local core"`.
-- `warning` card uses `role="region"` with `accessibilityLabel="Can't reach local core"`, and `Retry` / `Use another socket` buttons carry explicit `accessibilityLabel` values.
+- `reconnecting` is a `status`, `warning` an `alert`.
+- The connection log is a modal `dialog` labeled `Connection log`; Escape, a press outside it and `Close` close it. Loading is a `status`, a failure an `alert`.
 
 ## Do not
 
-- Do not block or dim the 264px sidebar when the local core disconnects.
-- Do not show disconnect banners during planned Host daemon restarts (`plannedRestartInFlight`).
+- Do not block or dim the 264px sidebar while the terminals do not answer.
+- Do not show the notice during planned Host daemon restarts (`plannedRestartInFlight`).
+- Do not name internal parts (`core`, `socket`, `daemon`) in the notice.
 - Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.

@@ -1,5 +1,5 @@
-//! macOS sleep/wake notification observer forwarding `NSWorkspace` transitions into the
-//! Desktop power monitor (ADR-0093, SIGO-1142).
+//! macOS sleep/wake notification observer feeding `NSWorkspace` transitions into
+//! [`PowerEvents`] (ADR-0093, SIGO-1142).
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,25 +11,28 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSOperationQueue};
 use sigo_environment_client::CorePowerEvent;
 
+use crate::power::PowerEvents;
+
 static OBSERVER_INSTALLED: AtomicBool = AtomicBool::new(false);
 
-/// Installs one process-lifetime `NSWorkspace` sleep/wake observer that sends events to `tx`.
+/// Installs one process-lifetime `NSWorkspace` sleep/wake observer that publishes to
+/// `events`.
 ///
 /// The notification center retains the observers and their blocks until they are removed, which
 /// never happens.
-pub(crate) fn observe_system_power(tx: tokio::sync::mpsc::UnboundedSender<CorePowerEvent>) {
+pub(crate) fn observe_system_power(events: PowerEvents) {
     if OBSERVER_INSTALLED.swap(true, Ordering::AcqRel) {
         return;
     }
     let workspace = NSWorkspace::sharedWorkspace();
     let center = workspace.notificationCenter();
     let queue = NSOperationQueue::mainQueue();
-    let sleep_tx = tx.clone();
+    let sleep_events = events.clone();
     let sleep_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
-        let _ = sleep_tx.send(CorePowerEvent::Suspend);
+        sleep_events.publish(CorePowerEvent::Suspend);
     });
     let wake_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
-        let _ = tx.send(CorePowerEvent::Resume);
+        events.publish(CorePowerEvent::Resume);
     });
     // The center retains each observer until it is removed, so the returned tokens can be dropped.
     // SAFETY: the name is an immutable framework constant; the center copies the block, which only

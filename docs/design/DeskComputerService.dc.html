@@ -108,17 +108,26 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </sc-if>
   <div class="set-group">
     <div class="set-row two"><span class="set-text"><label for="reach">Available to your other devices</label><span class="set-sub">{{reachSub}}</span></span><button type="button" id="reach" class="set-sw" role="switch" aria-checked="{{reachOn}}"></button></div>
-    <div class="set-row"><span class="set-text"><label for="login">Start at login</label></span><button type="button" id="login" class="set-sw" role="switch" aria-checked="true"></button></div>
+    <!-- Start at login shows what macOS says, not what was asked. When you can clear the difference, the row says why and opens Login Items in System Settings -->
+    <div class="{{loginRow}}"><span class="set-text"><label for="login">Start at login</label><sc-if value="{{loginNote}}" hint-placeholder-val="{{ false }}"><span class="set-sub">{{loginNote}}</span></sc-if></span><sc-if value="{{loginNote}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-btn soft">Open Login Items</button></sc-if><button type="button" id="login" class="set-sw" role="switch" aria-checked="{{loginOn}}"></button></div>
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","starting","offline","attention","degraded","startFailed","updateDesktop"],"default":"running"},"$preview":{"width":540,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","starting","offline","attention","degraded","startFailed","updateDesktop"],"default":"running"},"login":{"editor":"enum","options":["chosen","needsApproval","turnOnFailed","turnOffFailed","legacyItemKept"],"default":"chosen"},"$preview":{"width":540,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // running; starting = after the switch was turned on, or after an update; offline = switched off; attention = your other devices cannot reach it; degraded = parts of it need you, the rest works;
     // startFailed and updateDesktop have the words of DeskComputerOffline
     const state = this.props.state ?? 'running';
+    // chosen = macOS has it as you set it; the others are why it differs
+    const login = this.props.login ?? 'chosen';
+    const loginNote = {
+      needsApproval: 'Allow Sigo in System Settings to use this.',
+      turnOnFailed: 'macOS did not turn this on. Try again, or add Sigo in Login Items.',
+      turnOffFailed: 'macOS did not turn this off. Remove Sigo in Login Items.',
+      legacyItemKept: 'An older version of Sigo still starts at login. Remove it in Login Items.'
+    }[login] ?? '';
     const [problem, why, action, second] = {
       attention: ['Your other devices cannot reach this computer', 'The connection was lost 12 minutes ago. Your terminals here are not affected.', 'Reconnect', ''],
       startFailed: ['Sigo could not start on this computer', 'It tried four times. Your files are not affected.', 'Try again', 'Copy details'],
@@ -130,6 +139,7 @@ class Component extends DCLogic {
         { name: 'Bots cannot open their saved work', text: 'Sigo can repair it. Your agents are not affected.', action: 'Repair', cls: 'set-btn main' },
         { name: 'Linear asks you to sign in again', text: 'Until then Bots cannot read your issues.', action: 'Sign in', cls: 'set-btn soft' }
       ],
+      loginNote, loginRow: loginNote ? 'set-row two' : 'set-row', loginOn: String(login === 'chosen' || login === 'turnOffFailed'),
       reachOn: String(state !== 'offline'), reachSub: state === 'starting' ? 'Starting\u2026' : 'Even after you quit Sigo'
     };
   }

@@ -154,7 +154,7 @@ mod dev {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(debug_assertions, feature = "automation")))]
 mod tests {
     use super::*;
 

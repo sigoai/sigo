@@ -147,7 +147,7 @@ export function spaceMenu(
           id: "space-open-in-finder",
           label: "Open in Finder",
           icon: "folder-open",
-          onSelect: () => actions.revealInFinder(path),
+          onSelect: () => actions.openInFinder(path),
         }
       : null,
     path

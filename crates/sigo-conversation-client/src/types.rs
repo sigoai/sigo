@@ -561,12 +561,14 @@ const VIEW_ONLY_INPUT: &str = "This device can view this terminal but not type i
 const NO_INPUT: &str = "This terminal can no longer take input.";
 const NOT_CONNECTED: &str = "Chat is not connected yet. Try again in a moment.";
 
-/// Why a Chat action did not happen: the typed reason and the copy Chat shows for it.
+/// Why a Chat action did not happen: the typed reason and the copy Chat shows for it, a sentence
+/// that says what did not happen and a line that says why or what to do (`ChatThread.dc.html`).
 ///
-/// Built only from a reason, so the two never disagree.
+/// Built only from a reason, so they never disagree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ActionFailure<R> {
     reason: R,
+    title: &'static str,
     message: &'static str,
 }
 
@@ -582,7 +584,7 @@ macro_rules! action_failure_from {
     ($($reason:ty),+ $(,)?) => {
         $(impl From<$reason> for ActionFailure<$reason> {
             fn from(reason: $reason) -> Self {
-                Self { reason, message: reason.user_message() }
+                Self { reason, title: reason.title(), message: reason.user_message() }
             }
         })+
     };
@@ -593,6 +595,7 @@ action_failure_from!(
     AnswerFailureKind,
     StopFailureKind,
     ConfigFailureKind,
+    ImageFailureKind,
 );
 
 /// Typed reason why `SendMessage` failed.
@@ -608,7 +611,16 @@ pub enum SendFailureKind {
 }
 
 impl SendFailureKind {
-    /// User-facing explanation and next step, worded as `CHAT_SEND_FAILURE_COPY`.
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "Your message may not have arrived",
+            _ => "Your message was not sent",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_SEND_FAILURE_COPY` without what [`Self::title`] says already.
     #[must_use]
     pub const fn user_message(self) -> &'static str {
         match self {
@@ -619,9 +631,7 @@ impl SendFailureKind {
             Self::HasDraft => {
                 "The terminal has unsent text. Replace it or open the terminal to keep it."
             }
-            Self::Unknown => {
-                "Could not confirm the message reached the terminal. Check it before sending again."
-            }
+            Self::Unknown => "Check the terminal before you send it again.",
         }
     }
 }
@@ -647,7 +657,16 @@ pub enum AnswerFailureKind {
 }
 
 impl AnswerFailureKind {
-    /// User-facing explanation and next step, worded as `CHAT_ANSWER_FAILURE_COPY`.
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "Your answer may not have arrived",
+            _ => "Your answer was not sent",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_ANSWER_FAILURE_COPY` without what [`Self::title`] says already.
     #[must_use]
     pub const fn user_message(self) -> &'static str {
         match self {
@@ -655,9 +674,7 @@ impl AnswerFailureKind {
             Self::Forbidden => VIEW_ONLY_INPUT,
             Self::Unavailable => NO_INPUT,
             Self::NotOpen => NOT_CONNECTED,
-            Self::Unknown => {
-                "Could not confirm the answer reached the terminal. Check the terminal first."
-            }
+            Self::Unknown => "Check the terminal before you answer again.",
         }
     }
 }
@@ -682,15 +699,24 @@ pub enum StopFailureKind {
 }
 
 impl StopFailureKind {
-    /// User-facing explanation and next step, worded as `CHAT_STOP_FAILURE_COPY`.
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "The agent may still be working",
+            _ => "Stop did not take effect",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_STOP_FAILURE_COPY` without what [`Self::title`] says already.
     #[must_use]
     pub const fn user_message(self) -> &'static str {
         match self {
-            Self::NotStopped => "Stop didn't take effect: the agent is still working.",
+            Self::NotStopped => "The agent is still working.",
             Self::Forbidden => "This device can view this terminal but not stop it.",
             Self::Unavailable => "This agent can't be stopped from Chat yet.",
             Self::NotOpen => NOT_CONNECTED,
-            Self::Unknown => "Could not confirm the agent stopped. Check the terminal.",
+            Self::Unknown => "Check the terminal.",
         }
     }
 }
@@ -720,7 +746,17 @@ pub enum ConfigFailureKind {
 }
 
 impl ConfigFailureKind {
-    /// User-facing explanation and next step, worded as `CHAT_CONFIG_FAILURE_COPY`.
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Failed => "The agent did not take that setting",
+            Self::Unknown => "The setting may not have changed",
+            _ => "The setting did not change",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_CONFIG_FAILURE_COPY` without what [`Self::title`] says already.
     #[must_use]
     pub const fn user_message(self) -> &'static str {
         match self {
@@ -729,8 +765,8 @@ impl ConfigFailureKind {
             }
             Self::Unavailable => "This agent's settings can't be changed from Chat.",
             Self::NotOpen => NOT_CONNECTED,
-            Self::Failed => "The agent didn't take that setting.",
-            Self::Unknown => "Could not confirm the setting changed. Check the terminal.",
+            Self::Failed => "You can change it in the terminal.",
+            Self::Unknown => "Check the terminal.",
         }
     }
 }
@@ -741,6 +777,50 @@ impl ConfigFailureKind {
 pub enum SetConfigOutcome {
     Set,
     Failed(ActionFailure<ConfigFailureKind>),
+}
+
+/// Typed reason why an image did not upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFailureKind {
+    Forbidden,
+    Invalid,
+    Unavailable,
+    NotOpen,
+    Failed,
+}
+
+impl ImageFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        "The image was not attached"
+    }
+
+    /// User-facing explanation and next step, worded as `CHAT_IMAGE_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Invalid => "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+            Self::Unavailable => "This terminal cannot take images right now.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Failed => "The image did not upload. Try again.",
+        }
+    }
+}
+
+/// Outcome of `ConversationSession::upload_image`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum UploadImageOutcome {
+    /// The image is on the terminal's computer. `path` is already quoted for the terminal's
+    /// shell, so a message takes it as it is.
+    Uploaded {
+        path: String,
+    },
+    Cancelled,
+    Failed(ActionFailure<ImageFailureKind>),
 }
 
 /// Outcome of `ConversationSession::load_older`.
@@ -906,6 +986,25 @@ pub enum ConversationChannelCommand {
         config_id: String,
         value: String,
     },
+    Image {
+        sub_id: u64,
+        slice: ImageSlice,
+    },
+    CancelImage {
+        sub_id: u64,
+        seq: u64,
+    },
+}
+
+/// One part of an image, written in order until `last`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageSlice {
+    pub seq: u64,
+    pub media_type: String,
+    pub total: u32,
+    pub offset: u32,
+    pub data: Vec<u8>,
+    pub last: bool,
 }
 
 /// Inbound event read from `ConversationsService/Channel`.
@@ -969,6 +1068,14 @@ pub enum ConversationChannelEvent {
     ConfigFailed {
         seq: u64,
         reason: ConfigFailureKind,
+    },
+    ImageSaved {
+        seq: u64,
+        path: String,
+    },
+    ImageFailed {
+        seq: u64,
+        reason: ImageFailureKind,
     },
     Error {
         code: String,

@@ -303,6 +303,7 @@ export const webSurfaceSnapshotSchema = z.object({
   theme: z.string(),
   resolvedTheme: z.string(),
   density: z.string(),
+  pageZoomPercent: z.number(),
   reducedMotion: z.boolean(),
   serviceOrigin: z.string(),
   accountId: z.string(),

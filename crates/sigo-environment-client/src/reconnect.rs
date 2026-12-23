@@ -51,6 +51,8 @@ pub struct CoreHealthSnapshot {
     /// Most recent error stage/code from the daemon's `LocalCoreStatus`, if any.
     pub last_error_stage: Option<String>,
     pub last_error_code: Option<String>,
+    /// When the phase is next due to advance without a new event, if it is.
+    pub next_tick_at: Option<UnixMs>,
 }
 
 impl Default for CoreHealthSnapshot {
@@ -66,6 +68,7 @@ impl Default for CoreHealthSnapshot {
             selected_socket: None,
             last_error_stage: None,
             last_error_code: None,
+            next_tick_at: None,
         }
     }
 }
@@ -283,6 +286,7 @@ impl ReconnectTracker {
             selected_socket: self.machine.selected_socket().map(str::to_owned),
             last_error_stage: self.last_error_stage.clone(),
             last_error_code: self.last_error_code.clone(),
+            next_tick_at: self.machine.next_tick_at(),
         };
         let _ = self.snapshot_tx.send_replace(snap);
     }

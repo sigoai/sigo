@@ -99,6 +99,7 @@ export function makeFixtureLivePane(overrides: Partial<PaneSummarySnapshot>): Pa
     viewerPresenceLabel: "",
     scrollbackRowsFromBottom: 0,
     atBottom: true,
+    historyBoundary: "",
     searchOpen: false,
     searchQuery: "",
     searchCaseSensitive: false,

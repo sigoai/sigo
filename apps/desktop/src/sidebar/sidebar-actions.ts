@@ -6,11 +6,11 @@ import {
   SigoLayout,
   SigoProjection,
   SigoScratch,
-  SigoShell,
   SigoWebSurface,
   type SidebarBotsSliceVm,
 } from "sigo-native";
 
+import { openInFinder } from "../files/local-file-actions.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { toast } from "../ui/index.ts";
 import {
@@ -40,7 +40,7 @@ export interface SidebarActions {
   readonly hideBot: (botId: string) => void;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
   readonly signOut: () => void;
-  readonly revealInFinder: (path: string) => void;
+  readonly openInFinder: (path: string) => void;
   readonly copyPath: (path: string) => void;
   readonly openInBrowser: (url: string) => void;
 }
@@ -110,10 +110,7 @@ export const nativeSidebarActions: SidebarActions = {
   hideBot: (botId) => SigoProjection.hideBotFromSidebar(botId),
   openSettings,
   signOut: () => void SigoAccount.signOut().catch(failed("Could not sign out. Try again.")),
-  revealInFinder: (path) =>
-    void SigoShell.dispatch(JSON.stringify({ type: "revealInFinder", path })).catch(
-      failed("Could not open this folder in Finder."),
-    ),
+  openInFinder,
   copyPath: (path) => void Clipboard.writeText(path).then(() => toast({ title: "Path copied" })),
   openInBrowser: (url) => void openUrl(url),
 };

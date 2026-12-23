@@ -161,13 +161,14 @@ body{margin:0}
       </section>
     </sc-if>
     <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
-      <!-- One notice for the whole window: a sentence and at most one button (rule M8) -->
+      <!-- One notice for the whole window: a sentence, at most one button, and a text link when there are details to read (rule M8) -->
       <div role="status" aria-live="polite" style="{{notice.style}}">
         <sc-if value="{{notice.busy}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 5 8" width="6" height="9.6" aria-hidden="true" style="flex: none; display: block; fill: var(--fg-subtle)"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></sc-if>
         <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
           <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{notice.text}}</span>
           <sc-if value="{{notice.detail}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span></sc-if>
         </span>
+        <sc-if value="{{notice.link}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; white-space: nowrap">{{notice.link}}</button></sc-if>
         <sc-if value="{{notice.action}}" hint-placeholder-val="{{ false }}">
           <button type="button" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.action}}<sc-if value="{{notice.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{notice.kbd}}</kbd></sc-if></button>
         </sc-if>
@@ -454,8 +455,8 @@ class Component extends DCLogic {
     const navStyle = 'flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; display: flex; flex-direction: column;' + (inbox.menu || createOpen ? ' position: relative; z-index: 3;' : ' overflow: hidden;');
 
     // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field
-    const said = this.props.toast ?? (this.props.workNotice ? { text: this.props.workNotice.title, detail: this.props.workNotice.detail, action: this.props.workNotice.primary, busy: this.props.workNotice.neutral } : null);
-    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', kbd: said.kbd ?? '', busy: !!said.busy,
+    const said = this.props.toast ?? (this.props.workNotice ? { text: this.props.workNotice.title, detail: this.props.workNotice.detail, action: this.props.workNotice.primary, link: this.props.workNotice.link, busy: this.props.workNotice.neutral } : null);
+    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', kbd: said.kbd ?? '', link: said.link ?? '', busy: !!said.busy,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px ' + (said.action ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
       icons, groups, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),

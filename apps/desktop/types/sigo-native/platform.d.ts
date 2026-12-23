@@ -90,6 +90,13 @@ export interface DegradedModuleSnapshot {
   readonly recoveryAction: string;
 }
 
+export type LoginItemIssue =
+  | "none"
+  | "needsApproval"
+  | "turnOnFailed"
+  | "turnOffFailed"
+  | "legacyItemKept";
+
 export interface ComputerSnapshot {
   readonly servicePhase: string;
   readonly startupRecovery: boolean;
@@ -118,6 +125,8 @@ export interface ComputerSnapshot {
   readonly degradedModules: readonly DegradedModuleSnapshot[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
+  /** What keeps "Start at login" from being what the user chose. */
+  readonly loginItemIssue: LoginItemIssue;
   readonly startedHidden: boolean;
   readonly windowOpen: boolean;
   readonly trayStatus: string;
@@ -147,6 +156,20 @@ export interface TrayProjection {
   readonly items: readonly TrayItemProjection[];
 }
 
+/** One Host daemon connection log entry. Its tokens are the wire values; the view labels them. */
+export interface CoreLogEntryVm {
+  readonly atMs: number;
+  readonly kind: string;
+  readonly detail: string;
+  readonly scope: string | null;
+  readonly stage: string | null;
+  readonly code: string | null;
+  readonly durationMs: number | null;
+  readonly attempt: number | null;
+  readonly generation: number | null;
+  readonly outcome: string | null;
+}
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -156,7 +179,11 @@ export interface SigoComputerModule {
   updateComputer(): Promise<ComputerSnapshot>;
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  /** Opens Login Items in System Settings. */
+  openLoginItemsSettings(): Promise<void>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
+  /** Oldest entry first. */
+  coreLog(): Promise<readonly CoreLogEntryVm[]>;
   trayProjection(): Promise<Accessor<TrayProjection>>;
   clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
@@ -271,7 +298,6 @@ export interface ShortcutsSnapshot {
   readonly scratchOpen: boolean;
   readonly newTerminalDialogOpen: boolean;
   readonly newTerminalTargetSpaceId: string;
-  readonly pageZoomSteps: number;
   readonly diagnosticOpen: boolean;
   readonly diagnosticFocused: boolean;
   readonly diagnosticContext: string;

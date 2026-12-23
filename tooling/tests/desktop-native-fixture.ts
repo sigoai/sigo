@@ -703,6 +703,22 @@ export class NativeDesktopClient {
     return result.pid;
   }
 
+  /** `WKWebView.pageZoom` of the live view; null while there is none. */
+  async webviewPageZoom(): Promise<number | null> {
+    const result = z
+      .object({ pageZoom: z.number().nullable() })
+      .parse(await this.call("webview.pageZoom"));
+    return result.pageZoom;
+  }
+
+  /** Whether an application menu item is enabled; `choose` also runs it. Null when it is absent. */
+  async applicationMenuItem(path: readonly string[], choose = false): Promise<boolean | null> {
+    const result = z
+      .object({ enabled: z.boolean().nullable() })
+      .parse(await this.call("test.applicationMenu.item", { path, choose }));
+    return result.enabled;
+  }
+
   async webviewState(): Promise<WebSurfaceSnapshot> {
     return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
   }
@@ -774,6 +790,11 @@ export interface NativeDesktopSession {
   readonly pid: number;
   readonly socketPath: string;
   readonly keychainFile: string;
+  /**
+   * System idle time in seconds, as the app sees it. Absent at launch, which reads as active, so
+   * the state of the Mac running the test never counts.
+   */
+  readonly idleSecondsFile: string;
   readonly client: NativeDesktopClient;
   readonly logs: () => string;
   close(): Promise<void>;
@@ -817,6 +838,7 @@ export async function launchNativeDesktop(
   const executablePath = options.executablePath ?? ensureAutomationAppBinary();
   const socketPath = join(root, "automation.sock");
   const keychainFile = join(root, "test-keychain.json");
+  const idleSecondsFile = join(root, "idle-seconds");
   const token = randomBytes(16).toString("hex");
 
   const isolatedEnv = Object.fromEntries(
@@ -834,6 +856,7 @@ export async function launchNativeDesktop(
       SIGO_AUTOMATION_TOKEN: token,
       SIGO_TEST_KEYCHAIN_FILE: keychainFile,
       SIGO_TEST_REDUCED_MOTION: "1",
+      SIGO_TEST_IDLE_SECONDS_FILE: idleSecondsFile,
       ...(options.coreSocket && { HC_SOCKET: options.coreSocket }),
       ...(options.serviceOrigin
         ? { SIGO_SERVICE_ORIGIN: options.serviceOrigin }
@@ -894,6 +917,7 @@ export async function launchNativeDesktop(
     pid,
     socketPath,
     keychainFile,
+    idleSecondsFile,
     client,
     logs: () => output,
     async close() {

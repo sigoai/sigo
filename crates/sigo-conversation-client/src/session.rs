@@ -15,14 +15,15 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::image_upload::{ImageUpload, ImageUploads};
 use crate::port::{ConversationChannelSender, ConversationTransportPort};
 use crate::projection::{ConversationProjection, SendMark, UnansweredMessage};
 use crate::types::{
     AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind, ConversationChannelCommand,
     ConversationChannelEvent, ConversationClientError, ConversationEntryDomain,
-    ConversationSnapshot, ConversationStatus, ConversationTarget, InboxStreamEvent,
-    LoadOlderOutcome, PermissionSource, SendFailureKind, SendMessageOutcome, SetConfigOutcome,
-    StopFailureKind, StopTurnOutcome,
+    ConversationSnapshot, ConversationStatus, ConversationTarget, ImageFailureKind,
+    InboxStreamEvent, LoadOlderOutcome, PermissionSource, SendFailureKind, SendMessageOutcome,
+    SetConfigOutcome, StopFailureKind, StopTurnOutcome, UploadImageOutcome,
 };
 
 const SUB_ID: u64 = 1;
@@ -76,6 +77,15 @@ enum SessionCommand {
         config_id: String,
         value: String,
         reply: oneshot::Sender<SetConfigOutcome>,
+    },
+    UploadImage {
+        id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<UploadImageOutcome>,
+    },
+    CancelImage {
+        id: String,
     },
     ListCommands,
     ClearDraftConflict,
@@ -227,6 +237,36 @@ impl ConversationSession {
             .unwrap_or_else(|_| SetConfigOutcome::Failed(ConfigFailureKind::Unknown.into()))
     }
 
+    /// Uploads an image to the terminal's computer, so a message can name its path. `id` is the
+    /// caller's name for this upload in [`Self::cancel_image`].
+    pub async fn upload_image(
+        &self,
+        id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> UploadImageOutcome {
+        let (tx, rx) = oneshot::channel();
+        let queued = self
+            .cmd_tx
+            .send(SessionCommand::UploadImage {
+                id,
+                media_type,
+                bytes,
+                reply: tx,
+            })
+            .is_ok();
+        if !queued {
+            return UploadImageOutcome::Failed(ImageFailureKind::NotOpen.into());
+        }
+        rx.await
+            .unwrap_or_else(|_| UploadImageOutcome::Failed(ImageFailureKind::Failed.into()))
+    }
+
+    /// Cancels an upload that has not finished; its [`Self::upload_image`] answers `Cancelled`.
+    pub fn cancel_image(&self, id: String) {
+        let _ = self.cmd_tx.send(SessionCommand::CancelImage { id });
+    }
+
     /// Requests the agent's `/` command catalog (`ListCommands`).
     pub fn list_commands(&self) {
         let _ = self.cmd_tx.send(SessionCommand::ListCommands);
@@ -363,6 +403,7 @@ struct PendingRequests {
     stops: HashMap<u64, PendingStop>,
     older: HashMap<u64, oneshot::Sender<Result<LoadOlderOutcome, ConversationClientError>>>,
     configs: HashMap<u64, PendingConfig>,
+    images: ImageUploads,
 }
 
 struct PendingSend {
@@ -415,6 +456,7 @@ impl PendingRequests {
                 .reply
                 .send(SetConfigOutcome::Failed(ConfigFailureKind::Unknown.into()));
         }
+        self.images.fail_all();
     }
 }
 
@@ -472,6 +514,7 @@ async fn run_session_actor(
             }
         }
 
+        let image_due = active.is_some() && pending.images.has_slice();
         let conn_changed = async {
             if let Some(ref mut rx) = conn_watch {
                 rx.changed().await.is_ok()
@@ -677,6 +720,26 @@ async fn run_session_actor(
                             ));
                         }
                     }
+                    SessionCommand::UploadImage { id, media_type, bytes, reply } => {
+                        if active.is_none() {
+                            let _ = reply.send(UploadImageOutcome::Failed(
+                                ImageFailureKind::NotOpen.into(),
+                            ));
+                        } else if let Some(upload) = ImageUpload::accept(id, media_type, bytes, reply) {
+                            pending.images.add(upload);
+                        }
+                    }
+                    SessionCommand::CancelImage { id } => {
+                        if let Some(seq) = pending.images.cancel(&id)
+                            && let Some(ref stream) = active
+                        {
+                            // A failed write means the channel is gone, and the upload with it.
+                            let _ = stream.sender.send(ConversationChannelCommand::CancelImage {
+                                sub_id: SUB_ID,
+                                seq,
+                            }).await;
+                        }
+                    }
                     SessionCommand::ListCommands => {
                         if let Some(ref stream) = active {
                             let seq = next_seq;
@@ -696,6 +759,7 @@ async fn run_session_actor(
                         if let Some(stream) = active.take() {
                             stream.abort();
                         }
+                        pending.fail_all("conversation reopened");
                         startup_unavailable_retries = 0;
                         proj.set_status(ConversationStatus::Connecting, None);
                         publish(&mut proj, &snap_tx);
@@ -773,6 +837,8 @@ async fn run_session_actor(
                             }
                             ConversationChannelEvent::Unavailable { reason } => {
                                 proj.apply_unavailable(reason);
+                                // The Host daemon drops its uploads with the conversation.
+                                pending.images.fail_all();
                                 if reason.is_retryable_on_startup()
                                     && startup_unavailable_retries < MAX_STARTUP_UNAVAILABLE_RETRIES
                                 {
@@ -853,6 +919,14 @@ async fn run_session_actor(
                                 }
                                 false
                             }
+                            ConversationChannelEvent::ImageSaved { seq, path } => {
+                                pending.images.finish(seq, UploadImageOutcome::Uploaded { path });
+                                false
+                            }
+                            ConversationChannelEvent::ImageFailed { seq, reason } => {
+                                pending.images.finish(seq, UploadImageOutcome::Failed(reason.into()));
+                                false
+                            }
                             ConversationChannelEvent::Error { code } => {
                                 proj.set_status(ConversationStatus::Error, Some(code));
                                 true
@@ -929,6 +1003,29 @@ async fn run_session_actor(
                     dirty = false;
                 }
             }
+            // Last in this biased select: one slice goes out only when nothing else is due.
+            () = std::future::ready(()), if image_due => {
+                if let Some(ref stream) = active
+                    && let Some(slice) = pending.images.next_slice(&mut next_seq)
+                {
+                    let seq = slice.seq;
+                    let written = tokio::select! {
+                        biased;
+                        // A stalled channel must not hold up closing the session.
+                        () = shutdown.cancelled() => continue,
+                        written = stream.sender.send(ConversationChannelCommand::Image {
+                            sub_id: SUB_ID,
+                            slice,
+                        }) => written,
+                    };
+                    if written.is_err() {
+                        pending.images.finish(
+                            seq,
+                            UploadImageOutcome::Failed(ImageFailureKind::Failed.into()),
+                        );
+                    }
+                }
+            }
         }
     }
 }
@@ -948,7 +1045,7 @@ mod tests {
     use crate::types::{
         AgentConfigChoice, AgentConfigOption, ChatEntryKind, ComposerState, ConversationAskDomain,
         ConversationAskOptionDomain, ConversationChannelCommand, ConversationChannelEvent,
-        ConversationEntryDomain, InboxAgentState, InboxPermissionDetail,
+        ConversationEntryDomain, ImageSlice, InboxAgentState, InboxPermissionDetail,
         InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
         InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone, PermissionOption,
         PermissionSource, SendFailureKind, ToolHunkDomain, ToolKind, ToolStatus, UnavailableReason,
@@ -985,6 +1082,7 @@ mod tests {
 
     struct FakeSender {
         sent: Arc<Mutex<Vec<ConversationChannelCommand>>>,
+        slice_permits: Arc<tokio::sync::Semaphore>,
     }
 
     impl ConversationChannelSender for FakeSender {
@@ -992,8 +1090,13 @@ mod tests {
             &self,
             command: ConversationChannelCommand,
         ) -> BoxFuture<'_, Result<(), ConversationClientError>> {
-            self.sent.lock().unwrap().push(command);
-            Box::pin(async { Ok(()) })
+            Box::pin(async move {
+                if matches!(command, ConversationChannelCommand::Image { .. }) {
+                    self.slice_permits.acquire().await.unwrap().forget();
+                }
+                self.sent.lock().unwrap().push(command);
+                Ok(())
+            })
         }
 
         fn close(&self) {}
@@ -1037,6 +1140,8 @@ mod tests {
     struct FakeTransport {
         channels: Mutex<VecDeque<Arc<FakeChannelScript>>>,
         sent_commands: Arc<Mutex<Vec<ConversationChannelCommand>>>,
+        /// One permit per image slice the channel takes; a test that empties it stalls the channel.
+        slice_permits: Arc<tokio::sync::Semaphore>,
         inbox_txs: Mutex<Vec<mpsc::UnboundedSender<InboxStreamEvent>>>,
         inbox_replies: Mutex<Vec<(InboxRequestToken, Vec<String>)>>,
         reply_outcome: Mutex<Result<InboxReplyOutcome, String>>,
@@ -1054,6 +1159,7 @@ mod tests {
             Self {
                 channels: Mutex::new(VecDeque::new()),
                 sent_commands: Arc::new(Mutex::new(Vec::new())),
+                slice_permits: Arc::new(tokio::sync::Semaphore::new(1_000)),
                 inbox_txs: Mutex::new(Vec::new()),
                 inbox_replies: Mutex::new(Vec::new()),
                 reply_outcome: Mutex::new(Ok(InboxReplyOutcome {
@@ -1092,6 +1198,7 @@ mod tests {
         {
             let next = self.channels.lock().unwrap().pop_front();
             let sent = Arc::clone(&self.sent_commands);
+            let slice_permits = Arc::clone(&self.slice_permits);
             Box::pin(async move {
                 let script = next.ok_or_else(|| {
                     ConversationClientError::Transport(String::from("no queued fake channel"))
@@ -1103,7 +1210,10 @@ mod tests {
                     .take()
                     .ok_or_else(|| ConversationClientError::Transport(String::from("taken")))?;
                 Ok::<crate::port::ConversationChannelPair, _>((
-                    Box::new(FakeSender { sent }),
+                    Box::new(FakeSender {
+                        sent,
+                        slice_permits,
+                    }),
                     Box::new(FakeReceiver { rx }),
                 ))
             })
@@ -1870,27 +1980,28 @@ mod tests {
     #[tokio::test]
     async fn stop_reports_each_typed_failure_with_the_shared_copy() {
         let (transport, channel, session) = open_working("claude-code", vec![]).await;
-        // Copy from `CHAT_STOP_FAILURE_COPY` in contexts/conversations/src/headless/chat-status.ts.
+        // Copy from docs/design/ChatThread.dc.html (`stopFailed`) and `CHAT_STOP_FAILURE_COPY` in
+        // contexts/conversations/src/headless/chat-status.ts.
         let cases = [
             (
                 StopFailureKind::NotStopped,
-                r#"{"status":"failed","reason":"not_stopped","message":"Stop didn't take effect: the agent is still working."}"#,
+                r#"{"status":"failed","reason":"not_stopped","title":"Stop did not take effect","message":"The agent is still working."}"#,
             ),
             (
                 StopFailureKind::Forbidden,
-                r#"{"status":"failed","reason":"forbidden","message":"This device can view this terminal but not stop it."}"#,
+                r#"{"status":"failed","reason":"forbidden","title":"Stop did not take effect","message":"This device can view this terminal but not stop it."}"#,
             ),
             (
                 StopFailureKind::Unavailable,
-                r#"{"status":"failed","reason":"unavailable","message":"This agent can't be stopped from Chat yet."}"#,
+                r#"{"status":"failed","reason":"unavailable","title":"Stop did not take effect","message":"This agent can't be stopped from Chat yet."}"#,
             ),
             (
                 StopFailureKind::NotOpen,
-                r#"{"status":"failed","reason":"not_open","message":"Chat is not connected yet. Try again in a moment."}"#,
+                r#"{"status":"failed","reason":"not_open","title":"Stop did not take effect","message":"Chat is not connected yet. Try again in a moment."}"#,
             ),
             (
                 StopFailureKind::Unknown,
-                r#"{"status":"failed","reason":"unknown","message":"Could not confirm the agent stopped. Check the terminal."}"#,
+                r#"{"status":"failed","reason":"unknown","title":"The agent may still be working","message":"Check the terminal."}"#,
             ),
         ];
         for (nth, (reason, json)) in cases.into_iter().enumerate() {
@@ -2066,5 +2177,295 @@ mod tests {
             assert!(session.snapshot().rows.iter().any(|row| row.id == "u1"));
             session.close().await;
         }
+    }
+
+    fn image_slices(transport: &FakeTransport) -> Vec<ImageSlice> {
+        transport
+            .sent_commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|command| match command {
+                ConversationChannelCommand::Image { slice, .. } => Some(slice.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn last_slice_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::Image { slice, .. } if slice.last => Some(slice.seq),
+            _ => None,
+        }
+    }
+
+    fn first_slice_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::Image { slice, .. } if slice.offset == 0 => Some(slice.seq),
+            _ => None,
+        }
+    }
+
+    fn cancel_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::CancelImage { seq, .. } => Some(*seq),
+            _ => None,
+        }
+    }
+
+    fn upload(
+        session: &ConversationSession,
+        id: &str,
+        bytes: Vec<u8>,
+    ) -> tokio::task::JoinHandle<UploadImageOutcome> {
+        let session = session.clone();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            session
+                .upload_image(id, String::from("image/png"), bytes)
+                .await
+        })
+    }
+
+    #[tokio::test]
+    async fn an_image_goes_out_in_slices_and_comes_back_as_its_saved_path() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        // 70,000 bytes over 32 KiB slices: 32,768 + 32,768 + 4,464.
+        let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(70_000).collect();
+        let task = upload(&session, "img-1", bytes.clone());
+        let seq = sent_seq(&transport, 0, last_slice_seq).await;
+
+        let slices = image_slices(&transport);
+        let shape: Vec<_> = slices
+            .iter()
+            .map(|s| (s.offset, s.data.len(), s.total, s.last))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (0, 32_768, 70_000, false),
+                (32_768, 32_768, 70_000, false),
+                (65_536, 4_464, 70_000, true),
+            ]
+        );
+        assert!(
+            slices
+                .iter()
+                .all(|s| s.seq == seq && s.media_type == "image/png")
+        );
+        assert_eq!(
+            slices.into_iter().flat_map(|s| s.data).collect::<Vec<u8>>(),
+            bytes
+        );
+
+        channel.push(ConversationChannelEvent::ImageSaved {
+            seq,
+            path: String::from("'/tmp/sigo-chat.png'"),
+        });
+        assert_eq!(
+            serde_json::to_string(&task.await.unwrap()).unwrap(),
+            r#"{"status":"uploaded","path":"'/tmp/sigo-chat.png'"}"#
+        );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_image_the_host_refuses_reports_each_typed_failure_with_the_shared_copy() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        // Copy from `CHAT_IMAGE_FAILURE_COPY` in contexts/conversations/src/headless/chat-status.ts.
+        let cases = [
+            (
+                ImageFailureKind::Forbidden,
+                r#"{"status":"failed","reason":"forbidden","title":"The image was not attached","message":"This device can view this terminal but not type into it."}"#,
+            ),
+            (
+                ImageFailureKind::Invalid,
+                r#"{"status":"failed","reason":"invalid","title":"The image was not attached","message":"Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached."}"#,
+            ),
+            (
+                ImageFailureKind::Unavailable,
+                r#"{"status":"failed","reason":"unavailable","title":"The image was not attached","message":"This terminal cannot take images right now."}"#,
+            ),
+            (
+                ImageFailureKind::NotOpen,
+                r#"{"status":"failed","reason":"not_open","title":"The image was not attached","message":"Chat is not connected yet. Try again in a moment."}"#,
+            ),
+            (
+                ImageFailureKind::Failed,
+                r#"{"status":"failed","reason":"failed","title":"The image was not attached","message":"The image did not upload. Try again."}"#,
+            ),
+        ];
+        for (nth, (reason, json)) in cases.into_iter().enumerate() {
+            let task = upload(&session, "img", vec![1; 10]);
+            let seq = sent_seq(&transport, nth, last_slice_seq).await;
+            channel.push(ConversationChannelEvent::ImageFailed { seq, reason });
+            assert_eq!(serde_json::to_string(&task.await.unwrap()).unwrap(), json);
+        }
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_image_the_host_would_refuse_never_reaches_the_channel() {
+        let (transport, _channel, session) = open_working("claude-code", vec![]).await;
+        let invalid = UploadImageOutcome::Failed(ImageFailureKind::Invalid.into());
+        for (media_type, size) in [
+            ("image/png", 0),
+            ("image/png", 8 * 1024 * 1024 + 1),
+            ("image/tiff", 10),
+        ] {
+            let outcome = session
+                .upload_image(String::from("img"), media_type.to_owned(), vec![0; size])
+                .await;
+            assert_eq!(outcome, invalid, "{media_type} of {size} bytes");
+        }
+        assert_eq!(image_slices(&transport), vec![]);
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn stop_goes_out_ahead_of_the_rest_of_a_large_image() {
+        let (transport, _channel, session) = open_working("claude-code", vec![]).await;
+        transport.slice_permits.forget_permits(usize::MAX);
+        let image = upload(&session, "img-1", vec![1; 8 * 1024 * 1024]);
+        // The first slice is on its way when the user presses Stop.
+        transport.slice_permits.add_permits(1);
+        sent_seq(&transport, 0, first_slice_seq).await;
+        let caller = session.clone();
+        let stop = tokio::spawn(async move { caller.stop_turn().await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        transport.slice_permits.add_permits(1_000);
+        sent_seq(&transport, 0, last_slice_seq).await;
+
+        let sent = transport.sent_commands.lock().unwrap().clone();
+        let before_stop = sent
+            .iter()
+            .take_while(|command| stop_seq(command).is_none())
+            .filter(|command| matches!(command, ConversationChannelCommand::Image { .. }))
+            .count();
+        // At most the slice being written when Stop was pressed follows the first; 256 in all.
+        assert!(before_stop <= 2, "{before_stop} slices before Stop");
+        assert_eq!(image_slices(&transport).len(), 256);
+        session.close().await;
+        assert_eq!(
+            image.await.unwrap(),
+            UploadImageOutcome::Failed(ImageFailureKind::Failed.into())
+        );
+        assert_eq!(
+            stop.await.unwrap(),
+            StopTurnOutcome::Failed(StopFailureKind::Unknown.into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_image_sends_no_more_slices_and_later_ones_still_upload() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        transport.slice_permits.forget_permits(usize::MAX);
+        let removed = upload(&session, "img-1", vec![1; 200_000]);
+        transport.slice_permits.add_permits(1);
+        let seq = sent_seq(&transport, 0, first_slice_seq).await;
+        session.cancel_image(String::from("img-1"));
+        transport.slice_permits.add_permits(1_000);
+        assert_eq!(removed.await.unwrap(), UploadImageOutcome::Cancelled);
+        assert_eq!(sent_seq(&transport, 0, cancel_seq).await, seq);
+
+        let kept = upload(&session, "img-2", vec![2; 10]);
+        let next = sent_seq(&transport, 0, last_slice_seq).await;
+        assert_ne!(next, seq);
+        assert!(
+            image_slices(&transport)
+                .iter()
+                .filter(|s| s.seq == seq)
+                .count()
+                <= 2
+        );
+        channel.push(ConversationChannelEvent::ImageSaved {
+            seq: next,
+            path: String::from("'/tmp/b.png'"),
+        });
+        assert_eq!(
+            kept.await.unwrap(),
+            UploadImageOutcome::Uploaded {
+                path: String::from("'/tmp/b.png'")
+            }
+        );
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn the_fifth_image_waits_until_the_host_answers_one() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        let mut tasks = Vec::new();
+        for n in 1..=5 {
+            tasks.push(upload(&session, &format!("img-{n}"), vec![n; 10]));
+        }
+        let first = sent_seq(&transport, 0, last_slice_seq).await;
+        sent_seq(&transport, 3, last_slice_seq).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(image_slices(&transport).len(), 4);
+        channel.push(ConversationChannelEvent::ImageSaved {
+            seq: first,
+            path: String::from("'/tmp/a.png'"),
+        });
+        sent_seq(&transport, 4, last_slice_seq).await;
+        session.close().await;
+        for task in tasks {
+            task.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_end_when_the_channel_or_the_conversation_goes_away() {
+        type End = fn(&FakeTransport, &FakeChannelScript, &ConversationSession);
+        let ends: [(&str, End); 5] = [
+            ("channel lost", |_, channel, _| {
+                channel.push_err("host daemon exited");
+            }),
+            ("channel ended", |_, channel, _| {
+                channel.push(ConversationChannelEvent::End {
+                    reason: String::from("shutdown"),
+                });
+            }),
+            ("environment reconnected", |transport, _, _| {
+                transport.bump_connection_generation(2);
+            }),
+            ("conversation unavailable", |_, channel, _| {
+                channel.push(ConversationChannelEvent::Unavailable {
+                    reason: UnavailableReason::UnreadableTranscript,
+                });
+            }),
+            ("user pressed Try again", |_, _, session| session.retry()),
+        ];
+        for (name, end) in ends {
+            let (transport, channel, session) = open_working("claude-code", vec![]).await;
+            let saving = upload(&session, "img-1", vec![1; 10]);
+            sent_seq(&transport, 0, last_slice_seq).await;
+            end(&transport, &channel, &session);
+            let outcome = tokio::time::timeout(Duration::from_secs(5), saving).await;
+            assert_eq!(
+                outcome.expect(name).unwrap(),
+                UploadImageOutcome::Failed(ImageFailureKind::Failed.into()),
+                "{name}"
+            );
+            session.close().await;
+            assert_eq!(
+                upload(&session, "img-2", vec![1; 10]).await.unwrap(),
+                UploadImageOutcome::Failed(ImageFailureKind::NotOpen.into())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_does_not_wait_for_a_stalled_slice() {
+        let (transport, _channel, session) = open_working("claude-code", vec![]).await;
+        transport.slice_permits.forget_permits(usize::MAX);
+        let image = upload(&session, "img-1", vec![1; 10]);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::timeout(Duration::from_secs(5), session.close())
+            .await
+            .expect("close finishes");
+        assert_eq!(
+            image.await.unwrap(),
+            UploadImageOutcome::Failed(ImageFailureKind::Failed.into())
+        );
     }
 }
