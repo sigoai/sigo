@@ -106,7 +106,7 @@ function chatViewEntries(
 }
 
 /**
- * `More` (decision 0180): Chat view, Resize pane and Font size, all one level deep. The headings
+ * `More` (decision 0183): Chat view, Resize pane and Font size, all one level deep. The headings
  * are disabled rows and a reason follows its label, because an `NSMenu` item has neither a heading
  * style nor a note on the right.
  */

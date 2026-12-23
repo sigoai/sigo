@@ -388,7 +388,7 @@ pub struct LayoutShellSnapshot {
     /// Inter-pane gap in points (`PANE_GAP`).
     #[serde(default)]
     pub stage_gap: f64,
-    /// Keyboard Resize mode (decision 0180).
+    /// Keyboard Resize mode (decision 0183).
     #[serde(default)]
     pub pane_resize: PaneResizeVm,
     pub peek: PeekSnapshotVm,
@@ -655,7 +655,7 @@ pub enum LayoutShellIntent {
         total_rows: Option<u16>,
     },
     FinishDividerDrag,
-    /// Starts keyboard Resize mode on `paneId`, or on the focused pane (decision 0180).
+    /// Starts keyboard Resize mode on `paneId`, or on the focused pane (decision 0183).
     BeginPaneResize {
         #[serde(rename = "paneId")]
         pane_id: Option<String>,

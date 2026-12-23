@@ -28,7 +28,7 @@ function dispatch(intent: Record<string, unknown>) {
   });
 }
 
-/** Keyboard Resize mode as one pane sees it (Decision 0180). `sigo-native` owns the mode and its keys. */
+/** Keyboard Resize mode as one pane sees it (Decision 0183). `sigo-native` owns the mode and its keys. */
 export function usePaneResize(
   paneId: string,
   layout: Accessor<LayoutShellSnapshot>,

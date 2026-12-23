@@ -40,7 +40,7 @@ export type DesktopMenuItem =
 
 /**
  * Label of a menu row, with the reason when it cannot be used: `NSMenu` has no room for a note
- * (decisions 0156 and 0180).
+ * (decisions 0156 and 0183).
  */
 export function menuLabel(label: string, unavailableReason: string | null): string {
   if (unavailableReason === null) return label;

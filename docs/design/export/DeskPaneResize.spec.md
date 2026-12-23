@@ -3,7 +3,7 @@
 # Desktop · Resize a pane with the keyboard (DeskPaneResize)
 
 - Source: [DeskPaneResize.dc.html](../DeskPaneResize.dc.html)
-- Source hash: `sha256:01361d8a4ea5d15c`
+- Source hash: `sha256:c6b55a89ad973d2e`
 - Page title: Sigo · Resize a pane with the keyboard
 - Group: Desktop / Web
 - Preview size: 1440 × 900

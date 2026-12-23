@@ -500,7 +500,7 @@ At the audit, NSH Desktop marked `open-ready-explainer`, `move-tab` and `resize-
 
 - `open-ready-explainer` (`Cmd+Shift+X`): supported since `SIGO-1217`, desktop spec pending. Reason: it was unsupported because there was no ready card for it to open; until then `SIGO-1204` hid it.
 - `move-tab` (keyboard Move tab mode): dropped (`SIGO-1204`). Reason: [Decision 0168](./design/decisions/0168-main-window-one-tree-one-sheet.md) removed the tab strip, so there is nothing to move a tab along. A saved key for it is dropped when preferences are read; every other custom key stays.
-- `resize-split` (`Resize pane`): supported since `SIGO-1204`. Reason: it was unsupported because no keyboard path reached the resize intent. The pane menu and the Command palette now start Resize mode ([Decision 0180](./design/decisions/0180-resize-a-pane-with-the-keyboard.md)). It has no default key.
+- `resize-split` (`Resize pane`): supported since `SIGO-1204`. Reason: it was unsupported because no keyboard path reached the resize intent. The pane menu and the Command palette now start Resize mode ([Decision 0183](./design/decisions/0183-resize-a-pane-with-the-keyboard.md)). It has no default key.
 - `rename-tab`: not offered (`SIGO-1204`). Reason: the window shows no split names since Decision 0168; `rename-pane` names what it shows. A saved key for it is kept.
 
 ### Intentionally Dropped

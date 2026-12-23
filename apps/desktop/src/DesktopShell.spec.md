@@ -75,7 +75,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `workEmpty`        | `DeskStateEmptyWorkView` / `HomePage`                                     | No core or loading, or Home without terminals                          |
 | `workNotice`       | `DeskStateCoreLostView`                                                   | Over the panes                                                         |
 | `grid`             | Board-only helper                                                         | Overview grid helper on board only                                     |
-| `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0180)                                    |
+| `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0183)                                    |
 | `diffStats`        | `PaneFiles.changes`                                                       | In the title menu                                                      |
 | `inbox`            | `HomePage` and marks in `DeskSidebar`                                     | There is no Inbox list (decision 0169)                                 |
 | `explainerEntry`   | `accountMenu`                                                             | Explainers in the account menu                                         |

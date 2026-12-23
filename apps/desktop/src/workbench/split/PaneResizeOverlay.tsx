@@ -130,7 +130,7 @@ function DividerHandle(props: { readonly handle: ResizeHandle }) {
 
 /**
  * The dividers the arrow keys move in Resize mode, each with its two arrows and both shares
- * (`DeskPaneResize.dc.html`, Decision 0180). It never takes the pointer: `sigo-native` reads the
+ * (`DeskPaneResize.dc.html`, Decision 0183). It never takes the pointer: `sigo-native` reads the
  * keys and clicks of the mode.
  */
 export function PaneResizeOverlay(props: PaneResizeOverlayProps) {

@@ -1,11 +1,11 @@
 ---
-id: 0179
+id: 0182
 title: "Gray text on Desktop and Web keeps 4.5:1 where it is used, also on raised and highlighted surfaces"
 group: Visual (decided 2026-12-23)
 date: 2026-12-23
 ---
 
-# 0179 Gray text on Desktop and Web keeps 4.5:1 where it is used, also on raised and highlighted surfaces
+# 0182 Gray text on Desktop and Web keeps 4.5:1 where it is used, also on raised and highlighted surfaces
 
 > 2026-12-23. Agreed by the owner after a contrast scan of every board state.
 

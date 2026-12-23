@@ -132,7 +132,7 @@ class Component extends DCLogic {
       'pane-name': () => [{ rows: [row(who('codex'), 'Review MR 769', 'Auth refactor in edgex-web', { found: true, runs: true, end: 'Agent' }), row(task, 'CRIT-12 Auth expires during checkout', 'Design Crit', { end: 'Task' })] }],
       'pane-commands': () => [
         { label: 'SIGO-13 wrap-up', rows: [act('pencil', 'Rename'), act('splitRight', 'Split right', '\u2318D'), act('splitDown', 'Split down', '\u21e7\u2318D'), act('changes', 'Changes', '+46 \u221212'), act('clip', 'Insert file\u2026', '\u21e7\u2318O'),
-          // An action that cannot be done now stays in the list and says what it needs (decision 0180)
+          // An action that cannot be done now stays in the list and says what it needs (decision 0183)
           row(icon('splitRight'), 'Focus pane left', 'Requires a pane to the left', { off: true, plain: true })] },
         { label: 'sigo', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('branchNew', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
       ],

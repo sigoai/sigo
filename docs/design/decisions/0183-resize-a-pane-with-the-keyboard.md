@@ -1,11 +1,11 @@
 ---
-id: 0180
+id: 0183
 title: "Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less"
 group: Main window (decided 2026-12-23)
 date: 2026-12-23
 ---
 
-# 0180 Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less
+# 0183 Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less
 
 > 2026-12-23, drawn for SIGO-1204. The owner confirmed the boards the same day, including that a click elsewhere saves; code follows them.
 

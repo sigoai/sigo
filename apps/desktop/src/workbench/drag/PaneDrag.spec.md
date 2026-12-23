@@ -27,7 +27,7 @@ Moving a pane by its name: what follows the pointer, the wash over the source an
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight / below (Decision 0180; the pane cannot be dragged in this mode)
+- `resize`: none / on / tight / below (Decision 0183; the pane cannot be dragged in this mode)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 

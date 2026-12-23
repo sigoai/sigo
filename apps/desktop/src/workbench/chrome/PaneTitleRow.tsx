@@ -59,7 +59,7 @@ export interface PaneTitleRowProps {
   readonly viewMode: Accessor<PaneViewMode>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
-  /** Keyboard Resize mode is on this pane (decision 0180). */
+  /** Keyboard Resize mode is on this pane (decision 0183). */
   readonly resizing: Accessor<boolean>;
   /** What of Cancel and Save fits in this row. */
   readonly resizeFit: Accessor<ResizeActionsFit>;

@@ -10,7 +10,7 @@ export interface PaneResizeDividerVm {
   readonly secondSmallest: boolean;
 }
 
-/** Keyboard Resize mode (decision 0180). */
+/** Keyboard Resize mode (decision 0183). */
 export interface PaneResizeVm {
   /** The pane being resized; empty outside the mode. */
   readonly paneId: string;

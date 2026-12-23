@@ -9,7 +9,7 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { chooseMenuItem, openMenuFrom } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Keyboard Resize mode (SIGO-1204, design decision 0180). Clicks and keys are real NSEvents sent
+// Keyboard Resize mode (SIGO-1204, design decision 0183). Clicks and keys are real NSEvents sent
 // through NSApplication, so they pass the event monitor that keeps the mode's keys from the PTY.
 
 const LEFT = "p-left";

@@ -146,7 +146,7 @@ body{margin:0}
           <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" drag="{{p.drag}}" status="{{p.status}}" focused="{{p.focused}}" solo="{{p.solo}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" row-focus="{{p.rowFocus}}" menu="{{p.menu}}" terminal-id="{{p.terminalId}}" renaming="{{p.renaming}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" chat="{{p.chat}}" place="{{p.place}}" viewer="{{p.viewer}}" tucked="{{p.tucked}}" can-zoom="{{p.canZoom}}" files="{{p.files}}" lead="{{p.lead}}" tail="{{p.tail}}" siblings="{{p.siblings}}" branch="{{p.branch}}" more="{{p.more}}" resize="{{p.resize}}" hint-size="100%,100%"></dc-import>
         </div>
       </sc-for>
-      <!-- Resize mode (decision 0180): each divider the arrow keys can move carries its two arrows and both shares; the one that moved last is in the accent -->
+      <!-- Resize mode (decision 0183): each divider the arrow keys can move carries its two arrows and both shares; the one that moved last is in the accent -->
       <sc-for list="{{dividers}}" as="dv" hint-placeholder-count="0">
         <div role="separator" aria-orientation="{{dv.orientation}}" aria-valuenow="{{dv.a}}" aria-valuetext="{{dv.text}}" style="{{dv.style}}"><span style="{{dv.lineStyle}}"></span></div>
         <div role="status" aria-label="{{dv.text}}" style="{{dv.capStyle}}">

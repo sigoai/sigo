@@ -1347,7 +1347,7 @@ impl LayoutClient {
         }
     }
 
-    /// Starts keyboard Resize mode on `pane_id`, or on the focused pane (decision 0180).
+    /// Starts keyboard Resize mode on `pane_id`, or on the focused pane (decision 0183).
     pub fn begin_pane_resize(&self, pane_id: Option<&str>, writer_mode: bool) -> bool {
         let mut started = false;
         self.mutate_scene(|m| started = m.begin_pane_resize(pane_id, writer_mode));

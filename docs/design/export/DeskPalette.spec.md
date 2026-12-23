@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:a281f11da11ee241`
+- Source hash: `sha256:40f5eb1576668137`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
