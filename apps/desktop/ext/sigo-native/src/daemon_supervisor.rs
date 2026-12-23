@@ -2296,11 +2296,8 @@ mod tests {
     fn host_port(fake: &FakeRuntime, trusted: bool) -> LocalDaemonHostPort {
         let store = ShellStore::new();
         let runtime = BundledRuntime::enforcing(fake.executable(), move |_| trusted);
-        let login_item = LoginItemStore::with_path(
-            fake.state_dir().join("login-item.json"),
-            false,
-            store.clone(),
-        );
+        let login_item =
+            LoginItemStore::stubbed(fake.state_dir().join("login-item.json"), store.clone());
         LocalDaemonHostPort::new(login_item, WorkbenchManager::with_runtime(store, runtime))
     }
 

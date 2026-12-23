@@ -173,6 +173,13 @@ impl LoginItemStore {
         )
     }
 
+    /// A store whose login item exists only in memory, for tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn stubbed(persist_path: PathBuf, shell_store: ShellStore) -> Self {
+        let port = Arc::new(StubLoginItem::new(false));
+        Self::with_port(persist_path, port, true, false, shell_store)
+    }
+
     fn with_port(
         persist_path: PathBuf,
         port: Arc<dyn LoginItemPort>,

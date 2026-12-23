@@ -165,7 +165,7 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await expect.poll(pageZoom).toBeCloseTo(1.1);
 
     // The sidebar has the keyboard while the page covers the terminal.
-    await client().call("test.window.clickElement", { testId: "workbench-spaces-section" });
+    await client().call("test.window.clickElement", { testId: "sidebar-group-computers" });
     await press(KEY.zoomIn, "shell");
     await expect.poll(pageZoom).toBeCloseTo(1.2);
     expect(await fontSize()).toBe(initialFont);

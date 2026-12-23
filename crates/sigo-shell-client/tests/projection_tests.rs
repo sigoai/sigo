@@ -5,12 +5,12 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sigo_environment_client::{
-    DirectoryFreshnessKind, EnvironmentClientError, EnvironmentDirectoryInfo,
-    EnvironmentStreamEvent, ExplainerOperationApprovalInfo, InboxAgentRequestInfo,
-    InboxEntryDetail, InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo,
-    InboxSnapshotInfo, InboxStreamEvent, OperationApprovalInfo, OperationApprovalStateKind,
-    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
-    ProjectedTerminalProgramInfo,
+    BotAvatarInfo, BotInboxEntryInfo, DirectoryFreshnessKind, EnvironmentClientError,
+    EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
+    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkInfo,
+    InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent,
+    OperationApprovalInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     LayoutModel, LayoutSceneView, PaneContent, PaneNode, RepositoryCheckoutInfo, SpaceModel,
@@ -18,9 +18,11 @@ use sigo_layout_client::{
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_shell_client::{
-    BoxFuture, ComputerMetadataInput, ComputerOfflineState, FRAME_COALESCE_INTERVAL_MS,
-    INBOX_GROUP_ORDER, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
-    TITLE_COALESCE_INTERVAL_MS, WorkbenchProjection, parse_last_seen_at_ms,
+    BotAvatarSlice, BotTaskTarget, BoxFuture, ComputerMetadataInput, ComputerOfflineState,
+    FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget,
+    PaletteQueryRequest, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
+    TITLE_COALESCE_INTERVAL_MS, TerminalTarget, WorkbenchProjection, parse_last_seen_at_ms,
+    query_palette,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -73,6 +75,14 @@ fn terminal_pane(pane_id: &str, terminal_id: &str) -> PaneNode {
             terminal_id: terminal_id.to_owned(),
         },
     }
+}
+
+fn terminal_id(entry: &InboxEntrySlice) -> &str {
+    &entry
+        .target
+        .as_terminal()
+        .expect("terminal row")
+        .terminal_id
 }
 
 fn make_inbox_entry(
@@ -619,7 +629,7 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     let ordered_ids: Vec<(&str, u32, bool)> = inbox
         .entries
         .iter()
-        .map(|e| (e.terminal_id.as_str(), e.depth, e.computer_offline))
+        .map(|e| (terminal_id(e), e.depth, e.computer_offline))
         .collect();
     assert_eq!(
         ordered_ids,
@@ -1043,7 +1053,7 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
     // After stream disconnect, the Computer is offline and its last Inbox entry is preserved!
     let inbox = projection.sidebar_inbox();
     assert_eq!(inbox.entries.len(), 1);
-    assert_eq!(inbox.entries[0].terminal_id, "term-r1");
+    assert_eq!(terminal_id(&inbox.entries[0]), "term-r1");
     assert!(inbox.entries[0].computer_offline);
 
     // Palette index also reflects the terminal and preserved Inbox entry.
@@ -1094,6 +1104,215 @@ fn appearance_projection_updates_window_chrome_without_webview_and_deduplicates(
     assert_eq!(fallback.theme_preference.as_str(), "light");
     assert_eq!(fallback.theme.as_str(), "dark");
     assert_eq!(fallback.density.as_str(), "compact");
+}
+
+fn online_computer(environment_id: &str, name: &str, is_self: bool) -> ComputerMetadataInput {
+    ComputerMetadataInput {
+        environment_id: environment_id.to_owned(),
+        name: name.to_owned(),
+        is_self,
+        status: String::from("online"),
+        online: true,
+        service_online: true,
+        ..ComputerMetadataInput::default()
+    }
+}
+
+/// Bot task as the daemon reports it: `status` and `inboxGroup` use its own vocabulary.
+fn bot_task(
+    bot_id: &str,
+    task_id: &str,
+    status: &str,
+    group: &str,
+    since: i64,
+) -> BotInboxEntryInfo {
+    BotInboxEntryInfo {
+        kind: String::from("bot_task"),
+        environment_id: String::from("env-local"),
+        bot_id: bot_id.to_owned(),
+        bot_name: format!("Bot {bot_id}"),
+        bot_avatar: BotAvatarInfo { seed: 7, tone: 3 },
+        task_id: task_id.to_owned(),
+        title: format!("Task {task_id}"),
+        status: status.to_owned(),
+        inbox_group: group.to_owned(),
+        unread: true,
+        since,
+        ..BotInboxEntryInfo::default()
+    }
+}
+
+fn agent_snapshot(entries: Vec<InboxEntryDetail>) -> InboxSnapshotInfo {
+    InboxSnapshotInfo {
+        entries,
+        has_fallback: false,
+        fallback: Vec::new(),
+        handoff: None,
+        approvals: Vec::new(),
+    }
+}
+
+fn fallback_snapshot(environment_id: &str, terminal_id: &str) -> InboxSnapshotInfo {
+    InboxSnapshotInfo {
+        entries: Vec::new(),
+        has_fallback: true,
+        fallback: vec![InboxFallbackTerminalInfo {
+            environment_id: environment_id.to_owned(),
+            core_id: String::from("core"),
+            terminal_id: terminal_id.to_owned(),
+            title: String::from("zsh"),
+        }],
+        handoff: None,
+        approvals: Vec::new(),
+    }
+}
+
+fn terminal_target(environment_id: &str, core_id: &str, terminal_id: &str) -> InboxTarget {
+    InboxTarget::Terminal(TerminalTarget {
+        environment_id: environment_id.to_owned(),
+        core_id: core_id.to_owned(),
+        terminal_id: terminal_id.to_owned(),
+    })
+}
+
+fn bot_target(bot_id: &str, task_id: &str) -> InboxTarget {
+    InboxTarget::BotTask(BotTaskTarget {
+        environment_id: String::from("env-local"),
+        bot_id: bot_id.to_owned(),
+        task_id: task_id.to_owned(),
+    })
+}
+
+/// Signed-in projection with one local Computer.
+fn local_projection() -> WorkbenchProjection {
+    let projection = WorkbenchProjection::new();
+    projection.set_shell_flags("connected", true, false);
+    projection.upsert_computer(online_computer("env-local", "MacBook Pro", true));
+    projection
+}
+
+#[test]
+fn bot_tasks_share_groups_order_and_count_with_agents() {
+    let projection = local_projection();
+    projection.set_inbox_snapshot(
+        "env-local",
+        agent_snapshot(vec![
+            make_inbox_entry(
+                "env-local",
+                "core",
+                "new",
+                "Needs you",
+                "Needs you",
+                "new",
+                300,
+            ),
+            make_inbox_entry(
+                "env-local",
+                "core",
+                "old",
+                "Needs you",
+                "Needs you",
+                "old",
+                100,
+            ),
+        ]),
+    );
+    projection.set_computer_bot_inbox(
+        "env-local",
+        vec![
+            bot_task("iris", "ask", "needs_you", "attention", 200),
+            bot_task("iris", "wait", "waiting", "active", 150),
+            bot_task("nova", "ship", "done", "done", 120),
+        ],
+    );
+
+    let inbox = projection.sidebar_inbox();
+    let rows: Vec<(&str, &InboxTarget)> = inbox
+        .entries
+        .iter()
+        .map(|entry| (entry.group.as_str(), &entry.target))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("Needs you", &terminal_target("env-local", "core", "new")),
+            ("Needs you", &bot_target("iris", "ask")),
+            ("Needs you", &terminal_target("env-local", "core", "old")),
+            ("Done", &bot_target("nova", "ship")),
+            ("In progress", &bot_target("iris", "wait")),
+        ]
+    );
+    assert_eq!(inbox.needs_you_count, 3);
+    assert_eq!(
+        inbox.entries[1].bot_avatar,
+        Some(BotAvatarSlice { seed: 7, tone: 3 })
+    );
+    assert_eq!(inbox.entries[0].bot_avatar, None);
+}
+
+#[test]
+fn a_computer_without_agent_status_hides_no_other_rows() {
+    let projection = local_projection();
+    projection.upsert_computer(online_computer("env-remote", "vps-tokyo", false));
+    projection.set_inbox_snapshot("env-local", fallback_snapshot("env-local", "t-shell"));
+    projection.set_computer_bot_inbox(
+        "env-local",
+        vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+    );
+    projection.set_inbox_snapshot(
+        "env-remote",
+        agent_snapshot(vec![make_inbox_entry(
+            "env-remote",
+            "core",
+            "t-remote",
+            "Done",
+            "Done",
+            "",
+            100,
+        )]),
+    );
+
+    let inbox = projection.sidebar_inbox();
+    assert_eq!(inbox.entries.len(), 2);
+    assert_eq!(inbox.groups.len(), 2);
+    assert!(inbox.has_fallback);
+    assert_eq!(inbox.fallback[0].terminal_id, "t-shell");
+}
+
+#[test]
+fn palette_bot_task_row_carries_its_bot_target() {
+    let projection = local_projection();
+    projection.set_computer_bot_inbox(
+        "env-local",
+        vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+    );
+    let result = query_palette(
+        &projection.palette_index(),
+        &PaletteQueryRequest {
+            query: String::from("Task ask"),
+            ..PaletteQueryRequest::default()
+        },
+    );
+    let row = result
+        .groups
+        .iter()
+        .flat_map(|group| &group.rows)
+        .find(|row| row.item_kind == "inbox")
+        .expect("Bot task row");
+    assert_eq!(row.inbox_target, Some(bot_target("iris", "ask")));
+    assert_eq!(row.kind_label, "Bot");
+    assert!(!row.disabled);
+
+    let json = serde_json::to_value(row).expect("row JSON");
+    assert_eq!(
+        json["inboxTarget"],
+        serde_json::json!({
+            "kind": "botTask",
+            "environmentId": "env-local",
+            "botId": "iris",
+            "taskId": "ask"
+        })
+    );
 }
 
 #[test]

@@ -1,8 +1,8 @@
 import { mount, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
-  ComputerGroupSliceVm,
   InboxEntrySliceVm,
+  ComputerGroupSliceVm,
   OperationApprovalSliceVm,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
@@ -76,13 +76,12 @@ const SLOWDOWN = makeFixtureInboxEntry({
   since: minutesAgo(4),
 });
 const IRIS = makeFixtureInboxEntry({
-  environmentId: "cloud",
   computerName: "Cloud computer",
   spaceName: "",
-  coreId: "bot:bot-iris",
-  terminalId: "bot:bot-iris:1",
+  target: { kind: "botTask", environmentId: "cloud", botId: "bot-iris", taskId: "task-iris" },
+  botAvatar: { seed: 1, tone: 1 },
   title: "Iris",
-  agent: "bot",
+  agent: "",
   message: "Fix only Safari this time, or both?",
   since: minutesAgo(9),
 });
@@ -94,7 +93,7 @@ const RESULT = makeFixtureInboxEntry({
   message: "Two wrong shortcuts are fixed",
   since: minutesAgo(60),
 });
-const working = (over: Partial<InboxEntrySliceVm>) =>
+const working = (over: Parameters<typeof makeFixtureInboxEntry>[0]) =>
   makeFixtureInboxEntry({ group: "In progress", state: "In progress", unread: false, ...over });
 const RUNS = [
   working({
@@ -104,11 +103,10 @@ const RUNS = [
     message: "Reading src/routes/orders.ts",
   }),
   working({
-    environmentId: "mini",
-    coreId: "bot:bot-sentry",
-    terminalId: "bot:bot-sentry:1",
+    target: { kind: "botTask", environmentId: "mini", botId: "bot-sentry", taskId: "task-sentry" },
+    botAvatar: { seed: 3, tone: 3 },
     title: "Sentry on-call",
-    agent: "bot",
+    agent: "",
     message: "Tracing checkout error 8F21",
   }),
   working({
@@ -266,7 +264,7 @@ mount(() => (
             return Promise.resolve();
           },
           open: (source) => record(`open ${source.kind}`),
-          openEntry: (entry) => record(`open ${entry.title}`),
+          openTarget: (target) => record(`open ${target.kind}`),
           availability: () =>
             Promise.resolve({
               claude: "available",

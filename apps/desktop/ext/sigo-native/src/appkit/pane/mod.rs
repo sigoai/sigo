@@ -1,7 +1,7 @@
 //! Sigo-owned `sigo.pane` NSH native component for macOS (ADR-0087 section 4).
 //!
 //! Submodule layout partitioned for Stage 6 parallel tickets:
-//! - `mod.rs`: NSH `NativeComponent` registration, props (`paneId`, `visible`, `focused`), focus command, and `Drop` join.
+//! - `mod.rs`: NSH `NativeComponent` registration, props (`paneId`, `terminalId`, `visible`, `focused`), focus command, and `Drop` join.
 //! - `layer.rs`: `SigoPaneSurfaceView` (`CAMetalLayer` host + window visibility/occlusion tracking; `SIGO-1053` adds `resize_tx.rs`).
 //! - `render_thread.rs`: per-visible-pane render thread (`USER_INTERACTIVE` / `DEFAULT` QoS, Gate 8 hybrid present, 0 hidden renders).
 //! - `submitter.rs`: process-wide Metal device, shared `DeviceGlyphPool`, and single `wgpu::Queue` submitter thread.
@@ -35,7 +35,7 @@ use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
-use sigo_terminal_client::DefaultColors;
+use sigo_terminal_client::{DefaultColors, TerminalPane};
 use tokio::sync::oneshot;
 
 use crate::appkit::pane::ime::SigoPaneImeView;
@@ -186,6 +186,9 @@ struct PaneComponent {
     ime_view: Retained<SigoPaneImeView>,
     shared: Arc<PaneRenderShared>,
     pane_id: Option<String>,
+    /// The mount this view draws and types into. One `pane_id` gets a new mount when its terminal
+    /// is replaced (rerun, core restart).
+    attached: Option<Arc<TerminalPane>>,
     default_colors: Option<DefaultColors>,
     render_handle: Option<PaneRenderHandle>,
 }
@@ -211,6 +214,7 @@ impl PaneComponent {
             ime_view,
             shared,
             pane_id: None,
+            attached: None,
             default_colors: None,
             render_handle: None,
         }
@@ -231,7 +235,19 @@ impl PaneComponent {
     }
 
     fn attach_pane(&mut self, pane_id: &str) {
-        if self.pane_id.as_deref() == Some(pane_id) && self.render_handle.is_some() {
+        let handles = crate::workbench_handles();
+        let mounted = handles
+            .as_ref()
+            .ok()
+            .and_then(|(_, workbench)| workbench.terminal_pane(pane_id));
+        if self.pane_id.as_deref() == Some(pane_id)
+            && self.render_handle.is_some()
+            && match (&self.attached, &mounted) {
+                (Some(attached), Some(mounted)) => Arc::ptr_eq(attached, mounted),
+                // Between two mounts the last frame stays.
+                _ => true,
+            }
+        {
             return;
         }
         // Drop and join any previous render thread before attaching the new pane.
@@ -245,11 +261,12 @@ impl PaneComponent {
         self.render_handle = None;
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);
+        self.attached = None;
         self.pane_id = Some(pane_id.to_owned());
-        let Ok((rt_handle, workbench)) = crate::workbench_handles() else {
+        let Ok((rt_handle, workbench)) = handles else {
             return;
         };
-        let Some(pane) = workbench.terminal_pane(pane_id) else {
+        let Some(pane) = mounted else {
             tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
@@ -270,6 +287,7 @@ impl PaneComponent {
 
         self.surface_view.sync_geometry();
 
+        self.attached = Some(Arc::clone(&pane));
         let layer_ptr = Retained::as_ptr(self.surface_view.metal_layer()) as *mut c_void;
         match PaneRenderHandle::spawn(
             pane,
@@ -338,7 +356,16 @@ impl NativeComponent for PaneComponent {
                     self.input_view.set_pane(None);
                     self.ime_view.set_pane(None);
                     self.render_handle = None;
+                    self.attached = None;
                     self.pane_id = None;
+                }
+            }
+            "terminalId" => {
+                let mounted = value
+                    .and_then(JsonValue::as_str)
+                    .is_some_and(|id| !id.is_empty());
+                if mounted && let Some(pane_id) = self.pane_id.clone() {
+                    self.attach_pane(&pane_id);
                 }
             }
             "palette" => {

@@ -23,7 +23,7 @@ export async function clickView(
   button: "left" | "right" = "left",
 ) {
   await expect
-    .poll(() => acted(client, "test.ui.click", { testId, button }), {
+    .poll(() => acted(client, "test.window.clickElement", { testId, button }), {
       message: `click ${testId}`,
       timeout: 15_000,
     })
@@ -43,7 +43,10 @@ export async function expectViewVisible(client: NativeDesktopClient, testId: str
 export async function typeInto(client: NativeDesktopClient, testId: string, text: string) {
   await expect(async () => {
     await clickView(client, testId);
-    expect(await acted(client, "test.ui.insertText", { testId, text })).toBe(true);
+    // Focus follows the click through the app, not within the event.
+    await expect
+      .poll(() => acted(client, "test.ui.insertText", { testId, text }), { timeout: 3_000 })
+      .toBe(true);
   }, `type into ${testId}`).toPass({ timeout: 20_000 });
 }
 

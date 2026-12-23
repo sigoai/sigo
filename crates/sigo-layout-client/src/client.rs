@@ -1021,14 +1021,6 @@ impl LayoutClient {
         .await
     }
 
-    /// Reorders Spaces in the sidebar.
-    pub async fn reorder_spaces(
-        &self,
-        order: Vec<String>,
-    ) -> Result<LayoutEditResult, LayoutClientError> {
-        self.edit_cas(LayoutIntent::ReorderSpaces { order }).await
-    }
-
     /// Moves or swaps a pane inside a Tab.
     pub async fn move_pane(
         &self,

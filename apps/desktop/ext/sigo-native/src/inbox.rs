@@ -21,12 +21,16 @@ use sigo_environment_client::{
     InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
 };
 use sigo_layout_client::AgentState as LayoutAgentState;
+use sigo_shell_client::{BotTaskTarget, InboxTarget, TerminalTarget, bot_route};
 use tokio::sync::watch;
 
 use crate::add_phone::PairingHost;
+use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
+use crate::projection::{InboxTargetVm, ShellProjectionController};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
+use crate::web_surface::WebSurfaceController;
 use crate::window::WindowWorkGate;
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 
@@ -86,12 +90,12 @@ pub struct InboxFallbackVm {
 }
 
 /// Outcome returned when jumping to an Inbox entry or clicking `Next`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxJumpResultVm {
-    pub jumped: bool,
-    pub core_id: String,
-    pub terminal_id: String,
+    /// What opened, or `None` when nothing was waiting.
+    pub target: Option<InboxTargetVm>,
+    /// Pane that took focus. Empty for a Bot task.
     pub pane_id: String,
     pub is_peek: bool,
 }
@@ -138,6 +142,9 @@ struct InboxState {
 struct InboxControllerInner {
     workbench: WorkbenchManager,
     layout: LayoutController,
+    computers: ComputersManager,
+    web_surface: WebSurfaceController,
+    projection: ShellProjectionController,
     state: Mutex<InboxState>,
     snapshot_tx: watch::Sender<InboxSnapshotVm>,
     revision: AtomicU64,
@@ -160,14 +167,24 @@ pub struct InboxController {
 }
 
 impl InboxController {
-    /// Creates a new Inbox controller bound to `workbench` and `layout`.
+    /// Creates a new Inbox controller. `projection` holds the Bot tasks, and
+    /// `web_surface` opens Bots.
     #[must_use]
-    pub fn new(workbench: WorkbenchManager, layout: LayoutController) -> Self {
+    pub fn new(
+        workbench: WorkbenchManager,
+        layout: LayoutController,
+        computers: ComputersManager,
+        web_surface: WebSurfaceController,
+        projection: ShellProjectionController,
+    ) -> Self {
         let (snapshot_tx, _) = watch::channel(InboxSnapshotVm::default());
         Self {
             inner: Arc::new(InboxControllerInner {
                 workbench,
                 layout,
+                computers,
+                web_surface,
+                projection,
                 state: Mutex::new(InboxState::default()),
                 snapshot_tx,
                 revision: AtomicU64::new(0),
@@ -313,6 +330,13 @@ impl InboxController {
         self.inner.snapshot_tx.borrow().clone()
     }
 
+    /// Returns the rows the sidebar shows: agents and Bot tasks of every Computer in view.
+    #[cfg(feature = "automation")]
+    #[must_use]
+    pub fn sidebar(&self) -> sigo_shell_client::SidebarInboxSlice {
+        self.inner.projection.workbench().sidebar_inbox()
+    }
+
     /// Subscribes to Inbox snapshot updates.
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<InboxSnapshotVm> {
@@ -361,54 +385,95 @@ impl InboxController {
         self.publish_snapshot()
     }
 
-    /// Cycles to the next `Needs you` entry starting from the currently focused terminal, jumps
-    /// to its Space/Pane (or opens Terminal Peek if unplaced), focuses it, and marks it read
-    /// (`DP-058`, SIGO-1056).
+    /// Opens the terminal whose agent has waited longest after the focused one. Automation only: the
+    /// window's own Next follows the cards of Home, Bots included (Decision 0169).
+    #[cfg(feature = "automation")]
     pub async fn next_needs_you_async(&self) -> Result<InboxJumpResultVm, ShellError> {
-        let current_terminal = self.currently_focused_terminal_id();
-        let next_target = {
+        let current = self.currently_focused_terminal_id();
+        let next = {
             let st = self
                 .inner
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            pick_next_needs_you(&st.entries_by_key, current_terminal.as_deref())
+            pick_next_needs_you(&st.entries_by_key, current.as_deref())
         };
-        let Some((core_id, terminal_id)) = next_target else {
-            return Ok(InboxJumpResultVm {
-                jumped: false,
-                core_id: String::new(),
-                terminal_id: String::new(),
-                pane_id: String::new(),
-                is_peek: false,
-            });
-        };
-        self.open_entry_async(&core_id, &terminal_id).await
+        match next {
+            Some(target) => self.open_target_async(&InboxTarget::Terminal(target)).await,
+            None => Ok(InboxJumpResultVm::default()),
+        }
     }
 
-    /// Opens an Inbox entry by jumping to its placed pane in Spaces (or opening Terminal Peek if
-    /// unplaced), focusing the terminal without leaking input bytes, and marking the entry read.
-    pub async fn open_entry_async(
+    /// Opens what an Inbox item is about: a terminal's pane (or Terminal Peek), or the Bot's page.
+    pub async fn open_target_async(
         &self,
-        core_id: &str,
-        terminal_id: &str,
+        target: &InboxTarget,
     ) -> Result<InboxJumpResultVm, ShellError> {
-        let entry_opt = {
-            let st = self
+        match target {
+            InboxTarget::Terminal(terminal) => {
+                let web = &self.inner.web_surface;
+                let epoch = web.begin_workbench_navigation();
+                let result = self.open_terminal_async(terminal).await?;
+                web.complete_workbench_navigation(epoch);
+                Ok(result)
+            }
+            InboxTarget::BotTask(task) => Ok(self.open_bot_task_async(task).await),
+        }
+    }
+
+    /// Shows the Bot in the main area, then marks a finished, unread task read. The Bot stays open
+    /// when the mark fails; the row then stays in `Done` and opening it again retries.
+    async fn open_bot_task_async(&self, target: &BotTaskTarget) -> InboxJumpResultVm {
+        if self.inner.layout.snapshot().peek.open {
+            let _ = self
                 .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            st.entries_by_key
-                .get(&(core_id.to_owned(), terminal_id.to_owned()))
-                .cloned()
-                .or_else(|| {
-                    st.entries_by_key
-                        .values()
-                        .find(|e| e.terminal_id == terminal_id)
-                        .cloned()
-                })
-        };
+                .layout
+                .dispatch_intent_async(LayoutShellIntent::ClosePeek)
+                .await;
+        }
+        let projection = self.inner.projection.workbench();
+        let _ = self.inner.web_surface.open_tab(
+            Some(format!("bot:{}", target.bot_id)),
+            &bot_route(&target.bot_id, &target.environment_id),
+            projection.bot_name(&target.environment_id, &target.bot_id),
+        );
+        let item = InboxTarget::BotTask(target.clone());
+        let finished_unread = projection
+            .sidebar_inbox()
+            .entries
+            .iter()
+            .any(|entry| entry.target == item && entry.state == "Done" && entry.unread);
+        if finished_unread && let Err(error) = self.mark_bot_task_read_async(target).await {
+            tracing::warn!(%error, "Bot task stayed unread after opening it");
+        }
+        InboxJumpResultVm {
+            target: Some(item.into()),
+            ..InboxJumpResultVm::default()
+        }
+    }
+
+    /// Marks a Bot task read on the Computer that owns the Bot: the only Bot write the native shell
+    /// makes. The Bots stream then updates the Inbox.
+    async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
+        let (environment, _) = self
+            .inner
+            .computers
+            .resolve_environment_client(&target.environment_id)
+            .await?;
+        environment
+            .mark_bot_task_read(&target.bot_id, &target.task_id)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))
+    }
+
+    /// Jumps to a terminal's placed pane in Spaces (or opens Terminal Peek if unplaced), focuses it
+    /// without leaking input bytes, and marks its entry read.
+    async fn open_terminal_async(
+        &self,
+        target: &TerminalTarget,
+    ) -> Result<InboxJumpResultVm, ShellError> {
+        let terminal_id = target.terminal_id.as_str();
+        let entry_opt = self.terminal_entry(target);
 
         // Try focusing a placed pane in Spaces first.
         let layout_after_focus = self
@@ -486,12 +551,20 @@ impl InboxController {
         }
 
         Ok(InboxJumpResultVm {
-            jumped: true,
-            core_id: core_id.to_owned(),
-            terminal_id: terminal_id.to_owned(),
+            target: Some(InboxTarget::Terminal(target.clone()).into()),
             pane_id,
             is_peek,
         })
+    }
+
+    fn terminal_entry(&self, target: &TerminalTarget) -> Option<InboxEntryDetail> {
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries_by_key
+            .get(&(target.core_id.clone(), target.terminal_id.clone()))
+            .cloned()
     }
 
     /// Presses `keys` in the terminal of the question a card showed (ADR-0007). The Host checks
@@ -528,35 +601,21 @@ impl InboxController {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// Marks an Inbox entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
+    /// Marks a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
     /// `unpin`).
-    pub async fn mark_entry_async(
+    pub async fn mark_terminal_async(
         &self,
-        core_id: &str,
-        terminal_id: &str,
+        target: &TerminalTarget,
         action_name: &str,
     ) -> Result<InboxSnapshotVm, ShellError> {
         let action = parse_mark_action(action_name).ok_or_else(|| {
             ShellError::InvalidIntent(format!("unknown inbox mark: {action_name}"))
         })?;
-        let entry = {
-            let st = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            st.entries_by_key
-                .get(&(core_id.to_owned(), terminal_id.to_owned()))
-                .cloned()
-                .or_else(|| {
-                    st.entries_by_key
-                        .values()
-                        .find(|e| e.terminal_id == terminal_id)
-                        .cloned()
-                })
-        }
-        .ok_or_else(|| {
-            ShellError::Workbench(format!("inbox entry not found: {core_id}/{terminal_id}"))
+        let entry = self.terminal_entry(target).ok_or_else(|| {
+            ShellError::Workbench(format!(
+                "inbox entry not found: {}/{}",
+                target.core_id, target.terminal_id
+            ))
         })?;
         self.mark_entry_detail_async(action, &entry).await?;
         Ok(self.snapshot())
@@ -611,6 +670,7 @@ impl InboxController {
         Ok(())
     }
 
+    #[cfg(feature = "automation")]
     fn currently_focused_terminal_id(&self) -> Option<String> {
         let layout_snap = self.inner.layout.snapshot();
         if layout_snap.peek.open && !layout_snap.peek.terminal_id.is_empty() {
@@ -797,10 +857,11 @@ fn is_entry_unread(entry: &InboxEntryDetail) -> bool {
     !entry.mark.read
 }
 
+#[cfg(any(feature = "automation", test))]
 fn pick_next_needs_you(
     entries_by_key: &BTreeMap<(String, String), InboxEntryDetail>,
     current_terminal: Option<&str>,
-) -> Option<(String, String)> {
+) -> Option<TerminalTarget> {
     let mut needs_you: Vec<&InboxEntryDetail> = entries_by_key
         .values()
         .filter(|e| e.group == "Needs you" && !e.mark.muted && !is_entry_snoozed(e))
@@ -823,7 +884,11 @@ fn pick_next_needs_you(
         None => 0,
     };
     let chosen = needs_you.get(chosen_idx)?;
-    Some((chosen.core_id.clone(), chosen.terminal_id.clone()))
+    Some(TerminalTarget {
+        environment_id: chosen.environment_id.clone(),
+        core_id: chosen.core_id.clone(),
+        terminal_id: chosen.terminal_id.clone(),
+    })
 }
 
 fn project_inbox_vm(state: &InboxState, revision: u64) -> InboxSnapshotVm {
@@ -1028,6 +1093,7 @@ mod tests {
     use sigo_environment_client::InboxMarkInfo;
 
     use super::*;
+    use crate::web_surface::WebSurfacePresentation;
 
     fn sample_entry(
         id: &str,
@@ -1131,14 +1197,11 @@ mod tests {
         );
 
         // Cyclic Next starting from ask-b goes to ask-a, then wraps back to ask-b.
-        assert_eq!(
-            pick_next_needs_you(&st.entries_by_key, Some("ask-b")),
-            Some((String::from("core-1"), String::from("ask-a")))
-        );
-        assert_eq!(
-            pick_next_needs_you(&st.entries_by_key, Some("ask-a")),
-            Some((String::from("core-1"), String::from("ask-b")))
-        );
+        let after = |current| {
+            pick_next_needs_you(&st.entries_by_key, Some(current)).map(|next| next.terminal_id)
+        };
+        assert_eq!(after("ask-b").as_deref(), Some("ask-a"));
+        assert_eq!(after("ask-a").as_deref(), Some("ask-b"));
     }
 
     #[test]
@@ -1161,13 +1224,81 @@ mod tests {
         let vm = project_inbox_vm(&st, 1);
         assert_eq!(vm.needs_you_count, 1);
         assert_eq!(
-            pick_next_needs_you(&st.entries_by_key, None),
-            Some((String::from("core-1"), String::from("ask")))
+            pick_next_needs_you(&st.entries_by_key, None).map(|next| next.terminal_id),
+            Some(String::from("ask"))
         );
         assert!(
             vm.groups
                 .iter()
                 .any(|g| g.label == "Snoozed" && g.count == 1)
         );
+    }
+
+    /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.
+    fn offline_inbox(runtime: &ShellRuntime) -> (InboxController, BotTaskTarget) {
+        let store = crate::state::ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.allow_local_connection(false);
+        let layout = LayoutController::new(workbench.clone());
+        let account =
+            crate::account::AccountController::from_env_with_override(runtime, store.clone(), None)
+                .expect("account");
+        let computers = ComputersManager::new(runtime, account.clone(), workbench.clone());
+        let web_surface = WebSurfaceController::from_env(
+            store.clone(),
+            layout.clone(),
+            account.clone(),
+            computers.clone(),
+            crate::shortcuts::ShortcutsController::from_env(),
+        );
+        let projection = ShellProjectionController::new(
+            store,
+            account,
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+        );
+        let state = projection.workbench();
+        state.set_shell_flags("connected", true, false);
+        state.upsert_computer(sigo_shell_client::ComputerMetadataInput {
+            environment_id: String::from("env"),
+            is_self: true,
+            online: true,
+            ..Default::default()
+        });
+        state.set_computer_bot_inbox(
+            "env",
+            vec![sigo_environment_client::BotInboxEntryInfo {
+                bot_id: String::from("iris"),
+                task_id: String::from("task"),
+                status: String::from("done"),
+                inbox_group: String::from("done"),
+                unread: true,
+                ..Default::default()
+            }],
+        );
+        let target = BotTaskTarget {
+            environment_id: String::from("env"),
+            bot_id: String::from("iris"),
+            task_id: String::from("task"),
+        };
+        let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
+        (inbox, target)
+    }
+
+    #[test]
+    fn a_bot_opens_even_when_its_task_cannot_be_marked_read() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let (inbox, target) = offline_inbox(&runtime);
+        runtime.handle().block_on(async {
+            assert!(inbox.mark_bot_task_read_async(&target).await.is_err());
+            let item = InboxTarget::BotTask(target);
+            let opened = inbox.open_target_async(&item).await.expect("opened");
+            assert_eq!(opened.target, Some(item.into()));
+            assert!(!opened.is_peek);
+        });
+        let web = inbox.inner.web_surface.snapshot();
+        assert_eq!(web.presentation, WebSurfacePresentation::Page);
+        assert_eq!(web.active_route, "/?bot=iris&env=env");
     }
 }

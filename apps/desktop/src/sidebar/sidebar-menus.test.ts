@@ -1,0 +1,156 @@
+import { expect, test } from "nsh/test";
+import type { ComputerGroupSliceVm, SidebarSpaceSliceVm } from "sigo-native";
+
+import { makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import type { DesktopMenuEntry } from "../ui/index.ts";
+import type { SidebarActions } from "./sidebar-actions.ts";
+import { computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
+import { resolveSpacePath } from "./space-path.ts";
+
+const NOW_MS = 1_750_000_000_000;
+const [local] = makeFixtureSidebarSpaces().computers as [ComputerGroupSliceVm];
+const [git] = local.spaces as [SidebarSpaceSliceVm];
+const notGit = { ...git, spaceId: "space-notes", branch: null, checkoutPath: null };
+const other = { ...local, environmentId: "tokyo", name: "vps-tokyo", isSelf: false };
+const off = { status: "offline", online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
+
+function recordingActions() {
+  const calls: unknown[][] = [];
+  const actions = new Proxy({} as SidebarActions, {
+    get:
+      (_, name) =>
+      (...args: unknown[]) =>
+        calls.push([name, ...args]),
+  });
+  return { calls, actions };
+}
+
+/** Each visible row as its label, with `(off)` after a row that cannot be used. */
+function rows(entries: readonly DesktopMenuEntry[]): string[] {
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry) continue;
+    if ("type" in entry) out.push("---");
+    else out.push(entry.disabled ? `${entry.label} (off)` : (entry.label ?? ""));
+  }
+  return out;
+}
+
+const computerRows = (computer: ComputerGroupSliceVm) =>
+  rows(
+    computerMenu({ kind: "computer", computer }, recordingActions().actions, {
+      serviceOrigin: "https://sigo.test",
+      nowMs: NOW_MS,
+    }),
+  );
+const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) => ({
+  kind: "space" as const,
+  computer,
+  space,
+  openSpaceId: "the-active-worktree",
+});
+const spaceRows = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) =>
+  rows(spaceMenu(spaceTarget(space, computer), recordingActions().actions, { onRename: () => {} }));
+
+test("a computer menu: this computer, another online, offline, and not reachable", () => {
+  expect(computerRows(local)).toEqual([
+    "New Space",
+    "---",
+    "Show in My computers",
+    "Computer settings…",
+  ]);
+  expect(computerRows(other)).toEqual([
+    "New Space - Only available on this computer (off)",
+    "---",
+    "Show in My computers",
+  ]);
+  expect(computerRows({ ...other, ...off })).toEqual([
+    "New Space - Offline (off)",
+    "---",
+    "Show in My computers",
+    "---",
+    "Offline 12 min (off)",
+  ]);
+  expect(computerRows({ ...other, status: "refused", online: false })).toEqual([
+    "New Space - Unable to access (off)",
+    "---",
+    "Show in My computers",
+  ]);
+});
+
+test("a Space menu: Git, behind remote, not Git, and this computer offline", () => {
+  const usable = [
+    "Rename",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "New worktree…",
+    "Open worktree…",
+    "---",
+  ];
+  expect(spaceRows(git, local)).toEqual([...usable, "main (off)"]);
+  expect(spaceRows({ ...git, behind: 3 }, local)).toEqual([
+    ...usable,
+    "main · 3 commits behind remote (off)",
+  ]);
+  expect(spaceRows(notGit, local)).toEqual([
+    "Rename",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "New worktree… - Not a Git repository (off)",
+    "Open worktree… - Not a Git repository (off)",
+  ]);
+  expect(spaceRows(git, { ...local, ...off })).toEqual([
+    "Rename - Offline (off)",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "New worktree… - Offline (off)",
+    "Open worktree… - Offline (off)",
+    "---",
+    "main (off)",
+  ]);
+});
+
+test("a Space on another computer has no Finder and no footer", () => {
+  expect(spaceRows(git, other)).toEqual([
+    "Rename",
+    "Copy path",
+    "---",
+    "New worktree…",
+    "Open worktree…",
+  ]);
+  expect(spaceRows(git, { ...other, ...off })).toEqual([
+    "Rename - Offline (off)",
+    "Copy path",
+    "---",
+    "New worktree… - Offline (off)",
+    "Open worktree… - Offline (off)",
+  ]);
+});
+
+test("a worktree action opens the picker on the clicked Space without going there", () => {
+  const { calls, actions } = recordingActions();
+  const target = spaceTarget(git, local);
+  const menus = [
+    spaceMenu(target, actions, { onRename: () => {} }),
+    createInSpaceMenu(target, actions, { scratch: undefined, onOpenNewTerminal: () => {} }),
+  ];
+  for (const entry of menus.flat()) {
+    if (entry && "id" in entry && entry.id?.endsWith("-worktree")) entry.onSelect?.();
+  }
+  expect(calls).toEqual([
+    ["pickWorktree", "new", git.spaceId],
+    ["pickWorktree", "open", git.spaceId],
+    ["pickWorktree", "new", git.spaceId],
+    ["pickWorktree", "open", git.spaceId],
+  ]);
+});
+
+test("a Space path is its checkout root, then its folder", () => {
+  expect(resolveSpacePath({ checkoutPath: "/repo", folder: "/repo/apps" })).toBe("/repo");
+  expect(resolveSpacePath({ checkoutPath: null, folder: "/notes" })).toBe("/notes");
+  expect(resolveSpacePath({ checkoutPath: "", folder: "/notes" })).toBe("/notes");
+  expect(resolveSpacePath({ checkoutPath: null, folder: " " })).toBe(null);
+});

@@ -1,8 +1,15 @@
 import type { DesktopCommandId } from "@sigo/keymap";
 import type { KeyEvent } from "nsh";
-import { type LayoutShellSnapshot, SigoLayout, SigoShortcuts, SigoWebSurface } from "sigo-native";
+import {
+  type LayoutShellSnapshot,
+  SigoInbox,
+  SigoLayout,
+  SigoShortcuts,
+  SigoWebSurface,
+} from "sigo-native";
 
 import { runDesktopCommand } from "../shortcuts/index.ts";
+import { toast } from "../ui/index.ts";
 import {
   advanceQuickSwitch,
   currentTimestampMs,
@@ -46,6 +53,17 @@ export function executePaletteRowActivation(params: {
     void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId: row.targetId }));
     void SigoShortcuts.recordSpaceVisit(row.targetId);
     void SigoShortcuts.closePalette();
+    return;
+  }
+  if (row.inboxTarget && (row.inboxTarget.kind === "botTask" || !alternate)) {
+    const { kind } = row.inboxTarget;
+    void SigoShortcuts.closePalette();
+    void SigoInbox.openEntry(row.inboxTarget).catch(() => {
+      toast({
+        title: `Could not open the ${kind === "botTask" ? "Bot" : "terminal"}. Check its Computer and try again.`,
+        tone: "danger",
+      });
+    });
     return;
   }
   if (row.itemKind === "terminal" || row.itemKind === "inbox") {

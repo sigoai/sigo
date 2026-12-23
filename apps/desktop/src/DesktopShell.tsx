@@ -36,6 +36,7 @@ import {
   type HomeActions,
   HomePage,
   nativeHomeActions,
+  inFront,
   nextAsk,
   watchDeviceApprovals,
 } from "./home/index.ts";
@@ -275,7 +276,6 @@ export function DesktopShell(props: DesktopShellProps) {
   const homeActions: HomeActions = { ...nativeHomeActions, ...props.homeActions };
   const homeStore = createHomeStore({
     inbox: props.sidebarInbox,
-    bots: props.sidebarBots,
     spaces: props.sidebarSpaces,
     devices: watchDeviceApprovals(props.loadDeviceApprovals),
     send: homeActions.send,
@@ -306,8 +306,9 @@ export function DesktopShell(props: DesktopShellProps) {
         : paneArea()
           ? layout?.panes.find((pane) => pane.focused)?.terminalId
           : "";
-      const next = nextAsk(homeStore.cards(), here ?? "");
-      if (next) homeActions.open(next.source, props.sidebarBots?.());
+      const page = webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "";
+      const next = nextAsk(homeStore.cards(), inFront(here ?? "", page, props.sidebarBots?.()));
+      if (next) homeActions.open(next.source);
       else if (needsYou()) nativeSidebarActions.openHome();
       return true;
     }),
@@ -345,7 +346,6 @@ export function DesktopShell(props: DesktopShellProps) {
         store={homeStore}
         draft={homeDraft}
         spaces={() => props.sidebarSpaces?.()}
-        bots={() => props.sidebarBots?.()}
         actions={homeActions}
         covered={homeCovered}
       />

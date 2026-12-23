@@ -10,7 +10,7 @@ import {
   untracked,
   View,
 } from "nsh";
-import type { AgentAvailabilityVm, SidebarBotsSliceVm, SidebarSpacesSliceVm } from "sigo-native";
+import type { AgentAvailabilityVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { currentTimeMs, formatRelativeTime } from "../sidebar/spaces-model.ts";
@@ -41,7 +41,6 @@ export interface HomePageProps {
   readonly store: HomeStore;
   readonly draft: HomeDraft;
   readonly spaces: Accessor<SidebarSpacesSliceVm | undefined>;
-  readonly bots: Accessor<SidebarBotsSliceVm | undefined>;
   readonly actions: HomeActions;
   /** Something lies over Home and has the keyboard. */
   readonly covered?: Accessor<boolean>;
@@ -180,7 +179,7 @@ export function HomePage(props: HomePageProps) {
                 cardTakesFocus.set(true);
                 store.later(card());
               }}
-              onOpen={() => actions.open(card().source, props.bots())}
+              onOpen={() => actions.open(card().source)}
             />
           )}
         </Each>
@@ -203,10 +202,9 @@ export function HomePage(props: HomePageProps) {
         <HomeTrays
           spaces={props.spaces}
           inbox={store.inbox}
-          bots={props.bots}
           targetSpaceId={() => target()?.space.spaceId ?? ""}
           onTarget={(spaceId) => draft.spaceId.set(spaceId)}
-          onOpen={(entry) => actions.openEntry(entry, props.bots())}
+          onOpen={(entry) => actions.openTarget(entry.target)}
           nowMs={now}
         />
       </Scroll>

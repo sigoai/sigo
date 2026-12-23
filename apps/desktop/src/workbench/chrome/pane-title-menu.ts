@@ -1,5 +1,5 @@
 import type { ChatDetailMode } from "../../chat/index.ts";
-import { type DesktopMenuEntry, resolveAgentMark } from "../../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel, resolveAgentMark } from "../../ui/index.ts";
 import { MAX_PANE_FONT_SIZE_PX, MIN_PANE_FONT_SIZE_PX } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
 
@@ -44,6 +44,7 @@ function branchEntry(
   if (worktrees.length === 0) return null;
   const pick = (mode: "new" | "open") =>
     computerOnline ? { onSelect: () => actions.pickWorktree(mode) } : { disabled: true };
+  const reason = computerOnline ? null : "Offline";
   return {
     id: "branch",
     label: branch || "Worktrees",
@@ -56,8 +57,18 @@ function branchEntry(
         onSelect: () => actions.openWorktree(spaceId),
       })),
       { type: "separator" },
-      { id: "new-worktree", label: "New worktree…", icon: "plus", ...pick("new") },
-      { id: "open-worktree", label: "Open worktree…", icon: "folder-open", ...pick("open") },
+      {
+        id: "new-worktree",
+        label: menuLabel("New worktree…", reason),
+        icon: "plus",
+        ...pick("new"),
+      },
+      {
+        id: "open-worktree",
+        label: menuLabel("Open worktree…", reason),
+        icon: "folder-open",
+        ...pick("open"),
+      },
       ...(folder
         ? ([{ type: "separator" }, { id: "footer", label: folder, disabled: true }] as const)
         : []),

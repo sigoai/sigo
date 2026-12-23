@@ -141,9 +141,8 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
       await expect
         .poll(
           async () =>
-            clickedSchema.parse(
-              await client().call("test.window.clickElement", { testId, throughApplication: true }),
-            ).clicked,
+            clickedSchema.parse(await client().call("test.window.clickElement", { testId }))
+              .clicked,
         )
         .toBe(true);
     };

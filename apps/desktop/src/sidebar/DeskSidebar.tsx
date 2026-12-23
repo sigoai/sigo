@@ -19,7 +19,7 @@ import {
   toast,
   Tooltip,
 } from "../ui/index.ts";
-import { nativeSidebarActions, openInboxEntry, type SidebarActions } from "./sidebar-actions.ts";
+import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
 import { agentMenu, computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
 import { computerKey, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { buildSidebarTree } from "./sidebar-tree.ts";
@@ -119,7 +119,12 @@ export function DeskSidebar(props: DeskSidebarProps) {
         actions.openPage(`bot:${target.bot.botId}`, target.bot.route, target.bot.name);
         return;
       case "agent":
-        openInboxEntry(actions, target.agent, props.bots?.());
+        actions.openTarget({
+          kind: "terminal",
+          environmentId: target.agent.environmentId,
+          coreId: target.agent.coreId,
+          terminalId: target.agent.terminalId,
+        });
         return;
       case "machine":
         actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
@@ -219,7 +224,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       case "space":
         showMenu(
           "sidebar-space",
-          spaceMenu(target, actions, { nowMs: now(), onRename: () => renamingKey.set(row.key) }),
+          spaceMenu(target, actions, { onRename: () => renamingKey.set(row.key) }),
           at,
         );
         return;

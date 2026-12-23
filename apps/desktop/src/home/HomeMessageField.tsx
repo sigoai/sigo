@@ -13,6 +13,7 @@ import type { SidebarSpacesSliceVm } from "sigo-native";
 
 import { computerIcon } from "../sidebar/sidebar-row.ts";
 import {
+  menuLabel,
   AgentMark,
   Icon,
   IconButton,
@@ -88,22 +89,20 @@ export function HomeMessageField(props: HomeMessageFieldProps) {
     const current = props.target()?.space.spaceId;
     const items: DesktopMenuEntry[] = [];
     for (const computer of props.spaces()?.computers ?? []) {
-      const hint = computer.online ? "" : "Offline";
+      const reason = computer.online ? null : "Offline";
       if (items.length > 0) items.push({ type: "separator" });
       items.push({
         id: `computer:${computer.environmentId}`,
-        label: computer.name,
+        label: menuLabel(computer.name, reason),
         icon: computerIcon(computer),
         disabled: true,
-        hint,
       });
       for (const space of computer.spaces) {
         items.push({
           id: `space:${space.spaceId}`,
-          label: space.displayName,
+          label: menuLabel(space.displayName, reason),
           checked: space.spaceId === current,
           disabled: !computer.online,
-          hint,
           onSelect: () => props.onTarget(space.spaceId),
         });
       }

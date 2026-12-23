@@ -15,6 +15,24 @@
           "state": {},
           "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
+        },
+        {
+          "state": {},
+          "what": "The reason a row is off follows its label (New worktree… - Not a Git repository), and a footer is a disabled row.",
+          "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "The offline footer reads Offline 12 min.",
+          "reason": "It uses the words the computer row uses for its status.",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "New Space is off on every other computer, also when it is online.",
+          "reason": "Desktop cannot create a Space on another computer until SIGO-1214, so the row stays and says why.",
+          "ticket": "SIGO-1214"
         }
       ]
     },

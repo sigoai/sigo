@@ -1,5 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
+import { BOT_TASK_PROJECTION } from "./palette-fixture-data.ts";
+import { actionsForPaletteRow, loadPaletteFavorites } from "./palette-model.ts";
+
 test("renders DeskPalette empty view with Recent, Needs you, Favorites, and footer hints", async () => {
   const app = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
@@ -125,4 +128,31 @@ test("moves the selected Space in both directions from the search input", async 
   await app.keyboard.press("ArrowUp");
   expect(app.accessibility(first)?.selected).toBe(true);
   expect(app.accessibility(second)?.selected).toBe(false);
+});
+
+test("choosing a Bot task opens its Bot and offers no terminal actions", async () => {
+  const opened: unknown[] = [];
+  const app = await open("./PaletteBotTask.fixture.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: {
+      "sigo-native": {
+        "SigoInbox.openEntry": (target: unknown) => {
+          opened.push(target);
+        },
+      },
+    },
+  });
+  await app.waitFor("Guardrail approval");
+
+  const row = BOT_TASK_PROJECTION.groups[0]?.rows[0];
+  const actions = actionsForPaletteRow(row, loadPaletteFavorites(""));
+  expect(actions.map((action) => action.title)).toEqual(["Open"]);
+
+  await app.press("id:palette-row-inbox:bot:iris:task-ask");
+  await app.waitUntil(() => opened.length === 1);
+  expect(opened).toEqual([
+    { kind: "botTask", environmentId: "env-local", botId: "iris", taskId: "task-ask" },
+  ]);
 });

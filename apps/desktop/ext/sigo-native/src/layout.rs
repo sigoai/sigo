@@ -17,11 +17,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_environment_client::{
-    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
-    WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo,
-    WorktreeSourceInfo,
-};
+use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo};
 #[cfg(target_os = "macos")]
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
@@ -38,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
 use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager};
+use worktree_picker::WorktreeEntry;
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
 pub const PEEK_PANE_ID: &str = "__sigo_peek__";
@@ -60,6 +57,7 @@ fn current_input_binding<'a>(
 
 mod pane_resize;
 mod shell_completion;
+mod worktree_picker;
 
 pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
 
@@ -560,9 +558,6 @@ pub enum LayoutShellIntent {
         tab_id: String,
         index: usize,
     },
-    ReorderSpaces {
-        order: Vec<String>,
-    },
     MovePane {
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
@@ -731,8 +726,12 @@ pub enum LayoutShellIntent {
         seq: Option<u64>,
     },
     /// Opens the header Create -> Open/New worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`, `DU-012`).
+    ///
+    /// The picker acts on `space_id`, or on the active Space when it is omitted, until it closes.
     OpenWorktreePicker {
         mode: Option<String>,
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
     },
     /// Switches the open Worktree picker between `"open"` and `"new"` modes (`DU-012`).
     SetWorktreePickerMode {
@@ -835,79 +834,11 @@ struct LayoutControllerInner {
     /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
     preferred_theme: RwLock<ThemeMode>,
     /// Active Worktree picker dialog state (`DP-078`).
-    worktree_picker: Mutex<WorktreePickerState>,
+    worktree_picker: Mutex<worktree_picker::WorktreePickerState>,
     /// Latest measured flat pane stage dimensions in points (`SIGO-1117`).
     stage_size: RwLock<StageSize>,
     /// Cancellation token for the active window-open layout subscription/coalesce task.
     active_task_cancel: Mutex<Option<CancellationToken>>,
-}
-
-#[derive(Debug, Default, Clone)]
-struct WorktreePickerState {
-    open: bool,
-    mode: String,
-    loading: bool,
-    query: String,
-    error: String,
-    source: Option<WorktreeSourceInfo>,
-    all_entries: Vec<WorktreeEntryVm>,
-}
-
-fn normalize_worktree_mode(mode: Option<&str>) -> String {
-    match mode {
-        Some("new") => String::from("new"),
-        _ => String::from("open"),
-    }
-}
-
-pub(crate) fn compute_worktree_branch_path(source_checkout: &str, branch: &str) -> String {
-    let trimmed_checkout = source_checkout.trim_end_matches('/');
-    let sanitized = branch.trim().replace('/', "+");
-    if trimmed_checkout.is_empty() || sanitized.is_empty() {
-        return String::new();
-    }
-    format!("{trimmed_checkout}.worktrees/{sanitized}")
-}
-
-impl WorktreePickerState {
-    fn to_vm(&self) -> WorktreePickerVm {
-        let needle = self.query.trim().to_ascii_lowercase();
-        let entries = if needle.is_empty() {
-            self.all_entries.clone()
-        } else {
-            self.all_entries
-                .iter()
-                .filter(|entry| {
-                    entry.path.to_ascii_lowercase().contains(&needle)
-                        || entry.branch.to_ascii_lowercase().contains(&needle)
-                        || entry.space_name.to_ascii_lowercase().contains(&needle)
-                })
-                .cloned()
-                .collect()
-        };
-        WorktreePickerVm {
-            open: self.open,
-            mode: if self.mode == "new" {
-                String::from("new")
-            } else {
-                String::from("open")
-            },
-            loading: self.loading,
-            query: self.query.clone(),
-            error: self.error.clone(),
-            source_common_dir: self
-                .source
-                .as_ref()
-                .map(|s| s.common_dir.clone())
-                .unwrap_or_default(),
-            source_checkout: self
-                .source
-                .as_ref()
-                .map(|s| s.checkout.clone())
-                .unwrap_or_default(),
-            entries,
-        }
-    }
 }
 
 /// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
@@ -942,7 +873,7 @@ impl LayoutController {
                 pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 preferred_theme: RwLock::new(ThemeMode::Dark),
-                worktree_picker: Mutex::new(WorktreePickerState::default()),
+                worktree_picker: Mutex::default(),
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
                 active_task_cancel: Mutex::new(None),
             }),
@@ -1965,13 +1896,6 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
-            LayoutShellIntent::ReorderSpaces { order } => {
-                let _ = client
-                    .reorder_spaces(order)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.publish_from_view(&client.snapshot()))
-            }
             LayoutShellIntent::MovePane {
                 space_id,
                 tab_id,
@@ -2332,223 +2256,29 @@ impl LayoutController {
                 let view = client.dismiss_undo_toast(seq);
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::OpenWorktreePicker { mode } => {
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let catalog = connected
-                    .env
-                    .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+            LayoutShellIntent::OpenWorktreePicker { mode, space_id } => {
+                self.open_worktree_picker(&client, mode.as_deref(), space_id)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-
-                let mut picker = self
-                    .inner
-                    .worktree_picker
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                picker.open = true;
-                picker.mode = normalize_worktree_mode(mode.as_deref());
-                picker.loading = false;
-                picker.query.clear();
-                if catalog.kind == WorktreeCatalogKindInfo::Repository {
-                    picker.error.clear();
-                    picker.source = catalog.source;
-                    picker.all_entries = catalog
-                        .checkouts
-                        .into_iter()
-                        .map(|c| WorktreeEntryVm {
-                            is_main: c.path == catalog.main,
-                            path: c.path,
-                            branch: c.branch.unwrap_or_default(),
-                            head: c.head.unwrap_or_default(),
-                            space_id: c.space.as_ref().map(|s| s.id.clone()).unwrap_or_default(),
-                            space_name: c.space.map(|s| s.name).unwrap_or_default(),
-                        })
-                        .collect();
-                } else {
-                    picker.error = String::from("Current Space is not a Git repository.");
-                    picker.source = None;
-                    picker.all_entries.clear();
-                }
-                drop(picker);
-                Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::SetWorktreePickerMode { mode } => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.mode = normalize_worktree_mode(Some(mode.as_str()));
-                    picker.error.clear();
-                }
+                self.worktree_picker().set_mode(&mode);
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::FilterWorktrees { query } => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.query = query;
-                }
+                self.worktree_picker().set_query(query);
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::CloseWorktreePicker => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
+                self.worktree_picker().close();
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::EnterWorktree { path } => {
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let source = {
-                    let picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.source.clone()
-                };
-                let source = if let Some(src) = source {
-                    src
-                } else {
-                    let catalog = connected
-                        .env
-                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    catalog.source.ok_or_else(|| {
-                        ShellError::Workbench("Current Space is not a Git repository.".into())
-                    })?
-                };
-                let entered = connected
-                    .env
-                    .enter_worktree_open(&connected.core_id, &space_id, &source, &path)
+                self.enter_worktree(&client, WorktreeEntry::Checkout(path))
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
-                let _ = client
-                    .refresh()
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                client.select_space(&entered.space_id);
-                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::EnterWorktreeBranch { branch } => {
-                let trimmed = branch.trim().to_owned();
-                if trimmed.is_empty() {
-                    {
-                        let mut picker = self
-                            .inner
-                            .worktree_picker
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        picker.error = String::from("Branch name cannot be empty.");
-                    }
-                    return Ok(self.publish_from_view(&client.snapshot()));
-                }
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let source = {
-                    let picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.source.clone()
-                };
-                let source = if let Some(src) = source {
-                    src
-                } else {
-                    let catalog = connected
-                        .env
-                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    catalog.source.ok_or_else(|| {
-                        ShellError::Workbench("Current Space is not a Git repository.".into())
-                    })?
-                };
-                let target_path = compute_worktree_branch_path(&source.checkout, &trimmed);
-                let choice = EnterWorktreeChoice::Branch {
-                    branch: trimmed,
-                    expected: WorktreeBranchPlanInfo {
-                        kind: WorktreeBranchPlanKindInfo::NewBranch,
-                        path: target_path,
-                    },
-                };
-                let entered = match connected
-                    .env
-                    .enter_worktree(&connected.core_id, &space_id, &source, &choice)
+                self.enter_worktree(&client, WorktreeEntry::NewBranch(branch))
                     .await
-                {
-                    Ok(info) => info,
-                    Err(err) => {
-                        {
-                            let mut picker = self
-                                .inner
-                                .worktree_picker
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            picker.error = err.to_string();
-                        }
-                        return Ok(self.publish_from_view(&client.snapshot()));
-                    }
-                };
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
-                let _ = client
-                    .refresh()
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                client.select_space(&entered.space_id);
-                Ok(self.reconcile_and_publish().await)
             }
         }
     }
@@ -3392,12 +3122,7 @@ impl LayoutController {
             None => UndoToastVm::default(),
         };
 
-        let worktree_picker = self
-            .inner
-            .worktree_picker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .to_vm();
+        let worktree_picker = self.worktree_picker().to_vm();
 
         let (pane_edit_notice_id, pane_edit_notice) = self
             .inner
@@ -3631,45 +3356,5 @@ mod tests {
         assert_eq!(vm.codex, "missing");
         assert_eq!(vm.opencode, "unspecified");
         assert_eq!(vm.antigravity, "missing");
-    }
-
-    #[test]
-    fn parses_worktree_picker_modes_and_computes_branch_target_path() {
-        let default_open: LayoutShellIntent =
-            serde_json::from_str(r#"{"type":"openWorktreePicker"}"#).expect("open default");
-        assert_eq!(
-            default_open,
-            LayoutShellIntent::OpenWorktreePicker { mode: None }
-        );
-
-        let explicit_new: LayoutShellIntent =
-            serde_json::from_str(r#"{"type":"openWorktreePicker","mode":"new"}"#)
-                .expect("open new mode");
-        assert_eq!(
-            explicit_new,
-            LayoutShellIntent::OpenWorktreePicker {
-                mode: Some(String::from("new"))
-            }
-        );
-
-        let enter_branch: LayoutShellIntent = serde_json::from_str(
-            r#"{"type":"enterWorktreeBranch","branch":"feature/worktree-menu"}"#,
-        )
-        .expect("enter branch");
-        assert_eq!(
-            enter_branch,
-            LayoutShellIntent::EnterWorktreeBranch {
-                branch: String::from("feature/worktree-menu")
-            }
-        );
-
-        assert_eq!(
-            compute_worktree_branch_path("/Users/dev/Code/sigo", "feature/worktree-menu"),
-            "/Users/dev/Code/sigo.worktrees/feature+worktree-menu"
-        );
-        assert_eq!(
-            compute_worktree_branch_path("/Users/dev/Code/sigo/", "  fix/auth/login  "),
-            "/Users/dev/Code/sigo.worktrees/fix+auth+login"
-        );
     }
 }

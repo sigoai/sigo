@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -23,15 +24,18 @@ use nsh_platform_macos::objc2_foundation::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+const SETTLE_INTERVAL: Duration = Duration::from_millis(100);
+const SETTLE_SAMPLES: usize = 20;
+
 thread_local! {
     static OPEN_MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
-    static LAST_TARGET: Cell<Option<(String, NSPoint)>> = const { Cell::new(None) };
     static OBSERVING: Cell<bool> = const { Cell::new(false) };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum MouseButton {
+    #[default]
     Left,
     Right,
 }
@@ -73,7 +77,7 @@ fn observe(name: &NSNotificationName, on_menu: impl Fn(Retained<NSMenu>) + 'stat
     };
 }
 
-pub(crate) fn observe_menus() {
+fn observe_menus() {
     if OBSERVING.replace(true) {
         return;
     }
@@ -112,7 +116,7 @@ fn find_view(view: &NSView, test_id: &str) -> Option<Retained<NSView>> {
     })
 }
 
-fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
+pub(super) fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
     NSApplication::sharedApplication(super::require_main_thread())
         .windows()
         .iter()
@@ -143,25 +147,57 @@ pub(crate) async fn visible_ids() -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// Clicks the center of the view with `test_id`. Returns `false` when no window shows
-/// it, or when it moved since the last request, as a view that is still opening does. NSH picks the
-/// pressed view itself, so a view under a dialog does not get the click.
+/// The accessibility label of the view with `test_id`, or `None` when no window shows it.
+pub(crate) async fn label(test_id: String) -> Option<String> {
+    on_main(move || {
+        Some(
+            view_with_test_id(&test_id)?
+                .accessibilityLabel()?
+                .to_string(),
+        )
+    })
+    .await
+    .flatten()
+}
+
+/// The center of the view with `test_id`, in window coordinates.
+fn center(view: &NSView) -> NSPoint {
+    let bounds = view.bounds();
+    let center = NSPoint::new(
+        bounds.origin.x + bounds.size.width / 2.0,
+        bounds.origin.y + bounds.size.height / 2.0,
+    );
+    view.convertPoint_toView(center, None)
+}
+
+/// Waits until the view with `test_id` stops moving: a click on a dialog that is still opening
+/// lands on its backdrop and dismisses it. Returns `false` when no window shows the view.
+async fn settled(test_id: &str) -> bool {
+    let mut last = None;
+    for _ in 0..SETTLE_SAMPLES {
+        let id = test_id.to_owned();
+        let at = on_main(move || Some(center(&*view_with_test_id(&id)?)))
+            .await
+            .flatten();
+        if at.is_none() || at == last {
+            return at.is_some();
+        }
+        last = at;
+        tokio::time::sleep(SETTLE_INTERVAL).await;
+    }
+    true
+}
+
+/// Clicks the center of the view with `test_id`. Returns `false` when no window shows it. NSH picks
+/// the pressed view itself, so a view under a dialog does not get the click.
 pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
+    if !settled(&test_id).await {
+        return false;
+    }
     on_main(move || {
         observe_menus();
         let view = view_with_test_id(&test_id)?;
         let window = view.window()?;
-        let bounds = view.bounds();
-        let center = NSPoint::new(
-            bounds.origin.x + bounds.size.width / 2.0,
-            bounds.origin.y + bounds.size.height / 2.0,
-        );
-        let point = view.convertPoint_toView(center, None);
-        let target = Some((test_id, point));
-        if LAST_TARGET.replace(target.clone()) != target {
-            return None;
-        }
-        LAST_TARGET.set(None);
         let kinds = match button {
             MouseButton::Left => [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp],
             MouseButton::Right => [NSEventType::RightMouseDown, NSEventType::RightMouseUp],
@@ -169,7 +205,7 @@ pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
         for kind in kinds {
             let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                 kind,
-                point,
+                center(&view),
                 NSEventModifierFlags::empty(),
                 NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),
@@ -178,7 +214,11 @@ pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
                 1,
                 1.0,
             )?;
-            window.sendEvent(&event);
+            // Posted, not sent: a text field tracks the mouse until it reads the release from the
+            // application's queue. `NSApplication` then dispatches the event, so event monitors see
+            // it as they see a user's.
+            NSApplication::sharedApplication(super::require_main_thread())
+                .postEvent_atStart(&event, false);
         }
         Some(())
     })
@@ -187,10 +227,15 @@ pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
     .is_some()
 }
 
-/// Commits `text` to the focused text input of the window that shows `test_id`.
+/// Commits `text` to the input with `test_id`. Returns `false` when it does not have the focus:
+/// terminal panes accept text too.
 pub(crate) async fn insert_text(test_id: String, text: String) -> bool {
     on_main(move || {
-        let responder = view_with_test_id(&test_id)?.window()?.firstResponder()?;
+        let input = view_with_test_id(&test_id)?;
+        let responder = input.window()?.firstResponder()?;
+        if !responder.downcast_ref::<NSView>()?.isDescendantOf(&input) {
+            return None;
+        }
         let responder: &AnyObject = &responder;
         let selector = sel!(insertText:replacementRange:);
         // SAFETY: `respondsToSelector:` takes a selector and returns `BOOL` on every `NSObject`.

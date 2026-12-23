@@ -5,8 +5,8 @@ use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::sel;
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSPasteboardItem, NSPasteboardWriting, NSResponder, NSTextView, NSView,
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardItem,
+    NSPasteboardWriting, NSResponder, NSTextView, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSData, NSPoint, NSProcessInfo, NSString, NSURL,
@@ -15,6 +15,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
+use crate::appkit::ui_automation::view_with_test_id;
 
 /// Reads the held modifiers of a `test.window.keyDown` request.
 pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
@@ -158,17 +159,6 @@ pub(crate) fn send_click(
     at: NSPoint,
     modifiers: NSEventModifierFlags,
 ) -> Option<()> {
-    deliver_click(view, at, modifiers, false)
-}
-
-/// Like [`send_click`]. `through_application` sends the events through `NSApplication`, where event
-/// monitors see them as they see a user's.
-fn deliver_click(
-    view: &NSView,
-    at: NSPoint,
-    modifiers: NSEventModifierFlags,
-    through_application: bool,
-) -> Option<()> {
     let window = view.window()?;
     let point = view.convertPoint_toView(at, None);
     for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
@@ -183,12 +173,7 @@ fn deliver_click(
             1,
             1.0,
         )?;
-        if through_application {
-            NSApplication::sharedApplication(crate::appkit::require_main_thread())
-                .sendEvent(&event);
-        } else {
-            window.sendEvent(&event);
-        }
+        window.sendEvent(&event);
     }
     Some(())
 }
@@ -227,66 +212,6 @@ pub(crate) async fn click_terminal(
     rx.await.unwrap_or(false)
 }
 
-/// Finds the visible view whose `testID` is `test_id`, searching `view` and its descendants.
-pub(in crate::appkit) fn find_element(
-    view: Retained<NSView>,
-    test_id: &str,
-) -> Option<Retained<NSView>> {
-    if view.isHidden() {
-        return None;
-    }
-    if view
-        .accessibilityIdentifier()
-        .is_some_and(|id| id.to_string() == test_id)
-    {
-        return Some(view);
-    }
-    view.subviews()
-        .iter()
-        .find_map(|child| find_element(child, test_id))
-}
-
-/// The accessibility label of the shell element with this `testID`, or `None` when it is absent.
-pub(crate) async fn element_label(test_id: String) -> Option<String> {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-        let label = app
-            .windows()
-            .iter()
-            .find_map(|window| find_element(window.contentView()?, &test_id))
-            .and_then(|view| view.accessibilityLabel())
-            .map(|label| label.to_string());
-        let _ = tx.send(label);
-    });
-    rx.await.ok().flatten()
-}
-
-/// Clicks the center of the shell element with this `testID`. The events go through the window, so
-/// AppKit hit-tests them as it does a user's click.
-pub(crate) async fn click_element(test_id: String, through_application: bool) -> bool {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        crate::appkit::ui_automation::observe_menus();
-        let clicked = (|| {
-            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let view = app
-                .windows()
-                .iter()
-                .find_map(|window| find_element(window.contentView()?, &test_id))?;
-            deliver_click(
-                &view,
-                center(&view),
-                NSEventModifierFlags::empty(),
-                through_application,
-            )
-        })()
-        .is_some();
-        let _ = tx.send(clicked);
-    });
-    rx.await.unwrap_or(false)
-}
-
 /// What a test puts on the pasteboard for one paste.
 pub(crate) enum PasteContent {
     Text(String),
@@ -305,11 +230,7 @@ pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
     DispatchQueue::main().exec_async(move || {
         let pasted = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let input = app
-                .windows()
-                .iter()
-                .find_map(|window| find_element(window.contentView()?, &test_id))
-                .and_then(find_text_view)?;
+            let input = view_with_test_id(&test_id).and_then(find_text_view)?;
             if !input.window()?.makeFirstResponder(Some(&input)) {
                 return None;
             }

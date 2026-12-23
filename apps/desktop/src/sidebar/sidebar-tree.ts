@@ -1,6 +1,5 @@
 import type {
   ComputerGroupSliceVm,
-  InboxEntrySliceVm,
   RemoteMachineGroupSliceVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
@@ -10,8 +9,10 @@ import type {
 
 import { resolveAgentMark } from "../ui/index.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
-  BOT_CORE_PREFIX,
+  agentEntries,
+  type AgentEntry,
   computerIcon,
   computerKey,
   countNeedsYou,
@@ -58,7 +59,7 @@ interface AgentItem {
   readonly place: string;
   readonly branch: string;
   readonly mark: SidebarMark;
-  readonly helpers: readonly InboxEntrySliceVm[];
+  readonly helpers: readonly AgentEntry[];
 }
 
 function isUnpinned(item: AgentItem): boolean {
@@ -87,12 +88,12 @@ function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGrou
 
 class TreeBuilder {
   readonly #input: SidebarTreeInput;
-  readonly #entries: ReadonlyMap<string, InboxEntrySliceVm>;
-  readonly #helpers = new Map<string, InboxEntrySliceVm[]>();
+  readonly #entries: ReadonlyMap<string, AgentEntry>;
+  readonly #helpers = new Map<string, AgentEntry[]>();
 
   constructor(input: SidebarTreeInput) {
     this.#input = input;
-    const entries = input.inbox?.entries ?? [];
+    const entries = agentEntries(input.inbox?.entries ?? []);
     this.#entries = new Map(entries.map((entry) => [entryKey(entry), entry]));
     for (const entry of entries) {
       const root = this.#rootOf(entry);
@@ -104,11 +105,14 @@ class TreeBuilder {
   }
 
   /** The agent a helper works for, or the entry itself. Only entries that are listed count. */
-  #rootOf(entry: InboxEntrySliceVm): InboxEntrySliceVm {
-    let current = entry;
+  #rootOf(agent: AgentEntry): AgentEntry {
+    let current = agent;
     for (let step = 0; step < 8; step += 1) {
-      if (!current.parentCoreId || !current.parentTerminalId) return current;
-      const parent = this.#entries.get(`${current.parentCoreId}:${current.parentTerminalId}`);
+      const { parentCoreId, parentTerminalId } = current.entry;
+      if (!parentCoreId || !parentTerminalId) return current;
+      const parent = this.#entries.get(
+        entryKey({ coreId: parentCoreId, terminalId: parentTerminalId }),
+      );
       if (!parent) return current;
       current = parent;
     }
@@ -133,6 +137,12 @@ class TreeBuilder {
     };
   }
 
+  /** Row of an agent that only Inbox knows. */
+  #agentItem(agent: AgentEntry, place: string, branch: string): AgentItem {
+    const { title, agent: program } = agent.entry;
+    return this.#item(agent, { title, program, isAgent: true }, place, branch);
+  }
+
   #isCurrent(terminalId: string): boolean {
     const { current } = this.#input;
     return !current.home && current.route === "" && current.terminalId === terminalId;
@@ -141,10 +151,15 @@ class TreeBuilder {
   #spaceItems(group: SpaceGroup): readonly AgentItem[] {
     return group.members.flatMap((space) =>
       space.terminals.flatMap((terminal) => {
-        const entry = this.#entries.get(entryKey(terminal)) ?? null;
-        if (terminal.resting && !entry) return [];
-        if (entry && this.#rootOf(entry) !== entry) return [];
-        const target = { ...terminal, environmentId: space.environmentId, entry };
+        const agent = this.#entries.get(entryKey(terminal));
+        if (terminal.resting && !agent) return [];
+        if (agent && this.#rootOf(agent) !== agent) return [];
+        const target = {
+          environmentId: space.environmentId,
+          coreId: terminal.coreId,
+          terminalId: terminal.terminalId,
+          entry: agent?.entry ?? null,
+        };
         return [
           this.#item(
             target,
@@ -164,20 +179,12 @@ class TreeBuilder {
     );
     return [...this.#entries.values()]
       .filter(
-        (entry) =>
-          entry.environmentId === computer.environmentId &&
-          !entry.coreId.startsWith(BOT_CORE_PREFIX) &&
-          !placed.has(entryKey(entry)) &&
-          this.#rootOf(entry) === entry,
+        (agent) =>
+          agent.environmentId === computer.environmentId &&
+          !placed.has(entryKey(agent)) &&
+          this.#rootOf(agent) === agent,
       )
-      .map((entry) =>
-        this.#item(
-          { ...entry, entry },
-          { title: entry.title, program: entry.agent, isAgent: true },
-          entry.spaceName || computer.name,
-          "",
-        ),
-      );
+      .map((agent) => this.#agentItem(agent, agent.entry.spaceName || computer.name, ""));
   }
 
   #agentRow(
@@ -229,20 +236,12 @@ class TreeBuilder {
     const helpers = open ? item.helpers : [];
     return [
       this.#agentRow(item, { ...options, last: Boolean(options.last) && helpers.length === 0 }),
-      ...helpers.map((entry, index) =>
-        this.#agentRow(
-          this.#item(
-            { ...entry, entry },
-            { title: entry.title, program: entry.agent, isAgent: true },
-            item.place,
-            item.branch,
-          ),
-          {
-            level: 3,
-            off: options.off,
-            last: Boolean(options.last) && index === helpers.length - 1,
-          },
-        ),
+      ...helpers.map((helper, index) =>
+        this.#agentRow(this.#agentItem(helper, item.place, item.branch), {
+          level: 3,
+          off: options.off,
+          last: Boolean(options.last) && index === helpers.length - 1,
+        }),
       ),
     ];
   }
@@ -287,7 +286,7 @@ class TreeBuilder {
           : rollUp([...groups.flatMap((group) => group.items), ...loose].map((item) => item.mark)),
         extra: isOffline ? "Offline" : (status.label ?? ""),
         expanded: holds ? open : null,
-        addLabel: off || !computer.canCreate ? "" : `New Space on ${computer.name}`,
+        addLabel: off || newSpaceUnavailableReason(computer) ? "" : `New Space on ${computer.name}`,
         last: !open,
         tip: [computer.name, status.label ?? ""].filter(Boolean).join(", "),
       },
@@ -358,24 +357,21 @@ class TreeBuilder {
 
   #pinnedInFront(): boolean {
     return [...this.#entries.values()].some(
-      (entry) => entry.pinned && this.#isCurrent(entry.terminalId),
+      ({ entry, terminalId }) => entry.pinned && this.#isCurrent(terminalId),
     );
   }
 
   #pinnedRows(): readonly SidebarRow[] {
     return [...this.#entries.values()]
-      .filter((entry) => entry.pinned && this.#rootOf(entry) === entry)
-      .flatMap((entry) =>
-        this.#branch(
-          this.#item(
-            { ...entry, entry },
-            { title: entry.title, program: entry.agent, isAgent: true },
-            entry.spaceName,
-            "",
-          ),
-          { level: 0, off: entry.computerOffline, extra: entry.spaceName },
-        ),
-      );
+      .filter((agent) => agent.entry.pinned && this.#rootOf(agent) === agent)
+      .flatMap((agent) => {
+        const { computerOffline, spaceName } = agent.entry;
+        return this.#branch(this.#agentItem(agent, spaceName, ""), {
+          level: 0,
+          off: computerOffline,
+          extra: spaceName,
+        });
+      });
   }
 
   build(): SidebarGroups {
@@ -400,9 +396,7 @@ class TreeBuilder {
         tip: "Home ⌘N",
       },
       pinned: this.#pinnedRows(),
-      bots: this.#input.bots
-        ? buildBotRows(this.#input.bots, current, [...this.#entries.values()])
-        : [],
+      bots: this.#input.bots ? buildBotRows(this.#input.bots, current, inbox?.entries ?? []) : [],
       computers: spaces.computers.flatMap((computer) => this.#computerRows(computer)),
     };
   }

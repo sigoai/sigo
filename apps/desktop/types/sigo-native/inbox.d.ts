@@ -1,3 +1,5 @@
+import type { InboxTargetVm, TerminalTargetVm } from "./sidebar-inbox.d.ts";
+
 export interface InboxFallbackVm {
   readonly environmentId: string;
   readonly coreId: string;
@@ -32,9 +34,8 @@ export interface InboxGroupVm {
 }
 
 export interface InboxJumpResultVm {
-  readonly jumped: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
+  /** What opened, or `null` when nothing was waiting. */
+  readonly target: InboxTargetVm | null;
   readonly paneId: string;
   readonly isPeek: boolean;
 }
@@ -88,8 +89,8 @@ export interface SigoInboxModule {
     expiresAtMs: number,
   ): Promise<boolean>;
   refresh(): Promise<InboxSnapshotVm>;
-  openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
-  markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
+  openEntry(target: InboxTargetVm): Promise<InboxJumpResultVm>;
+  markTerminal(target: TerminalTargetVm, action: string): Promise<InboxSnapshotVm>;
   toggleCollapsed(): Promise<InboxSnapshotVm>;
   toggleGroup(group: string): Promise<InboxSnapshotVm>;
   /** Answers a question with the keys of an option. Any status but `"Sent"` means it is gone. */
