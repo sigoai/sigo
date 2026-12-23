@@ -268,6 +268,8 @@ export interface SigoChatModule {
   ): Promise<string>;
   /** JSON of the limits the agent last reported; `null` when it reported none. */
   readAgentLimits(sessionId: string): Promise<string>;
+  /** JSON of the next message the agent suggests now; `null` when it suggests none. */
+  readSuggestion(sessionId: string): Promise<string>;
   cancelImage(sessionId: string, uploadId: string): boolean;
   clearDraftConflict(sessionId: string): boolean;
   retry(sessionId: string): boolean;

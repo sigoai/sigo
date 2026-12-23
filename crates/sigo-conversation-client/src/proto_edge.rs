@@ -11,7 +11,7 @@ use sigo_protocol::conversations::v1::{
     ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ImageCancel,
     ImageFailureReason, ImageSlice as ProtoImageSlice, ListCommands, LoadOlder, MessageKind,
     NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
-    OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus,
+    OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus, ReadSuggestion,
     SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopFailureReason,
     StopTurn, ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
     UnavailableReason as ProtoUnavailableReason, channel_request, channel_response,
@@ -535,6 +535,10 @@ fn encode_channel_command(command: ConversationChannelCommand) -> ChannelRequest
             id: sub_id,
             payload: Some(channel_request::Payload::Older(LoadOlder { seq })),
         },
+        ConversationChannelCommand::ReadSuggestion { sub_id, seq } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::Suggestion(ReadSuggestion { seq })),
+        },
         ConversationChannelCommand::ListCommands { sub_id, seq } => ChannelRequest {
             id: sub_id,
             payload: Some(channel_request::Payload::Commands(ListCommands { seq })),
@@ -645,15 +649,19 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
             seq: ev.seq,
             reason: map_image_failure(ev.reason),
         },
+        channel_response::Payload::Suggestion(ev) => ConversationChannelEvent::Suggestion {
+            seq: ev.seq,
+            text: ev.text,
+        },
         channel_response::Payload::Error(ev) => ConversationChannelEvent::Error {
             code: format!("ChannelError({})", ev.code),
         },
         channel_response::Payload::End(ev) => ConversationChannelEvent::End {
             reason: format!("ChannelEnded({})", ev.reason),
         },
-        channel_response::Payload::Display(_)
-        | channel_response::Payload::Suggestion(_)
-        | channel_response::Payload::Unsupported(_) => return None,
+        channel_response::Payload::Display(_) | channel_response::Payload::Unsupported(_) => {
+            return None;
+        }
     })
 }
 
@@ -972,7 +980,9 @@ fn map_image_failure(raw: i32) -> ImageFailureKind {
 
 #[cfg(test)]
 mod tests {
-    use sigo_protocol::conversations::v1::{ImageFailedEvent, ImageSavedEvent, StopFailedEvent};
+    use sigo_protocol::conversations::v1::{
+        ImageFailedEvent, ImageSavedEvent, StopFailedEvent, SuggestionEvent,
+    };
     use sigo_protocol::terminals::v1::AgentLimitEntry;
 
     use super::*;
@@ -1147,6 +1157,35 @@ mod tests {
                 failed,
                 Some(ConversationChannelEvent::ImageFailed { seq: 3, reason }),
                 "wire reason {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn suggestion_messages_cross_the_protocol_edge() {
+        assert_eq!(
+            encode_channel_command(ConversationChannelCommand::ReadSuggestion {
+                sub_id: 1,
+                seq: 4
+            }),
+            ChannelRequest {
+                id: 1,
+                payload: Some(channel_request::Payload::Suggestion(ReadSuggestion {
+                    seq: 4
+                })),
+            }
+        );
+        for text in [Some(String::from("run the tests")), None] {
+            let event = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::Suggestion(SuggestionEvent {
+                    seq: 4,
+                    text: text.clone(),
+                })),
+            });
+            assert_eq!(
+                event,
+                Some(ConversationChannelEvent::Suggestion { seq: 4, text })
             );
         }
     }
