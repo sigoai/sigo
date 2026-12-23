@@ -58,6 +58,10 @@ service LivePreviewService {
 
   rpc OpenLivePreview(OpenLivePreviewRequest) returns (OpenLivePreviewResponse);
   rpc WakeLivePreview(WakeLivePreviewRequest) returns (WakeLivePreviewResponse);
+  // Extends a redeemed session of the calling device, or of this computer for a local caller.
+  rpc RenewLivePreview(RenewLivePreviewRequest) returns (RenewLivePreviewResponse);
+  // Ends a redeemed session of the caller. Ending a session that is already gone succeeds.
+  rpc EndLivePreview(EndLivePreviewRequest) returns (EndLivePreviewResponse);
 }
 
 message BotAvatar {
@@ -455,3 +459,20 @@ message OpenLivePreviewResponse {
   string preview_origin = 9;
   int64 expires_at = 10 [jstype = JS_NUMBER];
 }
+
+message RenewLivePreviewRequest {
+  // The id in the session's `/preview/app/<session_id>/` path.
+  string session_id = 1;
+}
+
+message RenewLivePreviewResponse {
+  // False when the caller has no such session: it ended, expired, or belongs to another device.
+  bool renewed = 1;
+  int64 expires_at = 2 [jstype = JS_NUMBER];
+}
+
+message EndLivePreviewRequest {
+  string session_id = 1;
+}
+
+message EndLivePreviewResponse {}

@@ -422,7 +422,7 @@ See the [Client Persisted Store Registry](#client-persisted-store-registry) for 
 
 ### Cookies
 
-- `sigo_preview_<sessionId>` → ephemeral authenticated Live Preview session (`HttpOnly; SameSite=Lax; Path=/preview/app/<sessionId>/; Max-Age=900` on Host daemon's dedicated isolated loopback preview origin, or `Path=/v1/environments/<environmentId>/preview/app/<sessionId>/; Secure` when proxied through Relay HTTPS). Exchanged from a single-use 256-bit grant token by `live-preview.ts` and validated with constant-time SHA-256 digest comparison.
+- `sigo_preview_<sessionId>` → ephemeral authenticated Live Preview session (`HttpOnly; SameSite=Lax; Path=/preview/app/<sessionId>/` on Host daemon's dedicated isolated loopback preview origin, or `Path=/v1/environments/<environmentId>/preview/app/<sessionId>/; Secure` when proxied through Relay HTTPS). Exchanged from a single-use 256-bit grant token by `live_preview.rs` in `sigo-daemon` and validated with constant-time SHA-256 digest comparison. A browser session cookie without `Max-Age`: Host daemon ends the session after 15 minutes unless the caller that opened it renews it (SIGO-1215).
 - `sidebar_state` → `true` / `false` (`path=/; max-age=604800`), non-secret UI preference written by `SidebarProvider`.
 
 ## Client Persisted Store Registry

@@ -29,8 +29,9 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_P
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_protocol::bots::v1::{
-    LivePreviewService, OpenLivePreviewRequest, OpenLivePreviewResponse, WakeLivePreviewRequest,
-    WakeLivePreviewResponse,
+    EndLivePreviewRequest, EndLivePreviewResponse, LivePreviewService, OpenLivePreviewRequest,
+    OpenLivePreviewResponse, RenewLivePreviewRequest, RenewLivePreviewResponse,
+    WakeLivePreviewRequest, WakeLivePreviewResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::sync::MutexExt;
@@ -157,7 +158,6 @@ struct RedeemedPreviewSession {
     session_id: String,
     cookie_secret: SecretString,
     redirect_target: String,
-    max_age_sec: u64,
 }
 
 // No `Debug`: the headers can carry a preview session cookie.
@@ -190,6 +190,7 @@ pub(crate) struct LivePreviewBroker {
     state: Arc<Mutex<BrokerState>>,
     listener: Arc<AsyncMutex<Option<IsolatedListenerHandle>>>,
     access: Option<AccessManager>,
+    clock: Arc<dyn Clock>,
 }
 
 impl Default for LivePreviewBroker {
@@ -200,16 +201,16 @@ impl Default for LivePreviewBroker {
 
 impl LivePreviewBroker {
     pub(crate) fn new() -> Self {
-        Self::with_dependencies(None)
+        Self::with_dependencies(None, Arc::new(SystemClock))
     }
 
     /// Builds a broker whose isolated preview origin and Relay tunnel validate device trust
     /// against the constructor-injected access manager.
     pub(crate) fn with_access(access: AccessManager) -> Self {
-        Self::with_dependencies(Some(access))
+        Self::with_dependencies(Some(access), Arc::new(SystemClock))
     }
 
-    fn with_dependencies(access: Option<AccessManager>) -> Self {
+    fn with_dependencies(access: Option<AccessManager>, clock: Arc<dyn Clock>) -> Self {
         Self {
             state: Arc::new(Mutex::new(BrokerState {
                 grants: HashMap::new(),
@@ -220,6 +221,7 @@ impl LivePreviewBroker {
             })),
             listener: Arc::new(AsyncMutex::new(None)),
             access,
+            clock,
         }
     }
 
@@ -274,7 +276,7 @@ impl LivePreviewBroker {
     /// Issues a single-use grant bound to a strictly validated loopback upstream URL.
     pub(crate) fn issue_grant(&self, input: IssuePreviewGrantInput) -> Option<IssuedPreviewGrant> {
         let target = parse_loopback_preview_target(&input.target_url)?;
-        let now = SystemClock.now().0;
+        let now = self.clock.now().0;
 
         let grant_token = random_base64url(32)?;
         let digest_key = sha256_hex(grant_token.expose_secret().as_bytes());
@@ -309,7 +311,7 @@ impl LivePreviewBroker {
     #[cfg(test)]
     pub(crate) fn has_active_sessions(&self) -> bool {
         let mut st = self.state.lock_unpoisoned();
-        prune_expired(&mut st, SystemClock.now().0);
+        prune_expired(&mut st, self.clock.now().0);
         !st.grants.is_empty() || !st.sessions.is_empty()
     }
 
@@ -320,6 +322,45 @@ impl LivePreviewBroker {
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
         st.sessions
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
+    }
+
+    /// Whether the owner of a grant or session may still use it. `None` is this computer. An
+    /// untrusted device loses all its grants and sessions.
+    fn owner_is_trusted(&self, device_id: Option<&str>) -> bool {
+        let (Some(device_id), Some(access)) = (device_id, &self.access) else {
+            return true;
+        };
+        let trusted = sigo_types::id::DeviceId::try_from(device_id.to_owned())
+            .is_ok_and(|id| access.check_device_trust(&id) == DeviceTrust::Trusted);
+        if !trusted {
+            self.revoke_device(device_id);
+        }
+        trusted
+    }
+
+    /// Extends the caller's session by a full session lifetime and returns its new expiry.
+    /// `None` when `caller_device_id` has no such live session.
+    pub(crate) fn renew(&self, session_id: &str, caller_device_id: Option<&str>) -> Option<i64> {
+        if !self.owner_is_trusted(caller_device_id) {
+            return None;
+        }
+        let now = self.clock.now().0;
+        let mut st = self.state.lock_unpoisoned();
+        prune_expired(&mut st, now);
+        let expires_at = now.saturating_add(st.session_ttl_ms);
+        let session = st
+            .sessions
+            .get_mut(session_id)
+            .filter(|session| session.device_id.as_deref() == caller_device_id)?;
+        session.expires_at = expires_at;
+        Some(expires_at)
+    }
+
+    /// Ends the caller's session at once. Sessions of other callers stay.
+    pub(crate) fn end(&self, session_id: &str, caller_device_id: Option<&str>) {
+        self.state.lock_unpoisoned().sessions.retain(|id, session| {
+            id != session_id || session.device_id.as_deref() != caller_device_id
+        });
     }
 
     /// Handles a remote Live Preview request tunneled over the authenticated Relay control socket.
@@ -378,7 +419,7 @@ impl LivePreviewBroker {
             if method != "GET" {
                 return json_error_outcome(405, "method_not_allowed", &[("Allow", "GET")]);
             }
-            return self.process_redeem(query_with_q, self.access.as_ref());
+            return self.process_redeem(query_with_q);
         }
 
         if let Some(rest) = path_only.strip_prefix(PROXY_PATH_PREFIX) {
@@ -386,7 +427,7 @@ impl LivePreviewBroker {
                 Some(idx) => (&rest[..idx], &rest[idx..]),
                 None => (rest, "/"),
             };
-            let Some(target) = self.authorize(session_id, cookie, self.access.as_ref()) else {
+            let Some(target) = self.authorize(session_id, cookie) else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
             if method != "GET" && method != "HEAD" {
@@ -400,27 +441,27 @@ impl LivePreviewBroker {
         json_error_outcome(404, "not_found", &[])
     }
 
-    fn process_redeem(&self, query_with_q: &str, access: Option<&AccessManager>) -> PreviewOutcome {
+    fn process_redeem(&self, query_with_q: &str) -> PreviewOutcome {
         let Some(grant_token) = extract_query_param(query_with_q, "grant") else {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         };
         if grant_token.len() < 16 || grant_token.len() > 512 {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         }
-        let Some(redeemed) = self.redeem(&grant_token, access) else {
+        let Some(redeemed) = self.redeem(&grant_token) else {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         };
 
         let mut headers = BTreeMap::new();
         headers.insert("Location".to_owned(), redeemed.redirect_target);
+        // No `Max-Age`: the broker owns the lifetime, and a renewed session must keep its cookie.
         headers.insert(
             "Set-Cookie".to_owned(),
             format!(
-                "sigo_preview_{}={}; HttpOnly; SameSite=Lax; Path=/preview/app/{}/; Max-Age={}",
+                "sigo_preview_{}={}; HttpOnly; SameSite=Lax; Path=/preview/app/{}/",
                 redeemed.session_id,
                 redeemed.cookie_secret.expose_secret(),
                 redeemed.session_id,
-                redeemed.max_age_sec
             ),
         );
         headers.insert("Cache-Control".to_owned(), "no-store".to_owned());
@@ -434,12 +475,8 @@ impl LivePreviewBroker {
         }
     }
 
-    fn redeem(
-        &self,
-        grant_token: &str,
-        access: Option<&AccessManager>,
-    ) -> Option<RedeemedPreviewSession> {
-        let now = SystemClock.now().0;
+    fn redeem(&self, grant_token: &str) -> Option<RedeemedPreviewSession> {
+        let now = self.clock.now().0;
         let digest_key = sha256_hex(grant_token.as_bytes());
         let record = {
             let mut st = self.state.lock_unpoisoned();
@@ -450,11 +487,7 @@ impl LivePreviewBroker {
         if record.expires_at <= now {
             return None;
         }
-        if let (Some(dev_id), Some(acc)) = (record.device_id.as_deref(), access)
-            && !sigo_types::id::DeviceId::try_from(dev_id.to_owned())
-                .is_ok_and(|id| acc.check_device_trust(&id) == DeviceTrust::Trusted)
-        {
-            self.revoke_device(dev_id);
+        if !self.owner_is_trusted(record.device_id.as_deref()) {
             return None;
         }
 
@@ -484,7 +517,6 @@ impl LivePreviewBroker {
             session_id,
             cookie_secret,
             redirect_target,
-            max_age_sec: u64::try_from(session_ttl_ms / 1_000).unwrap_or(0).max(1),
         })
     }
 
@@ -492,12 +524,11 @@ impl LivePreviewBroker {
         &self,
         session_id: &str,
         cookie_header: Option<&str>,
-        access: Option<&AccessManager>,
     ) -> Option<ValidatedLoopbackTarget> {
         if !is_valid_session_id(session_id) {
             return None;
         }
-        let now = SystemClock.now().0;
+        let now = self.clock.now().0;
         let session = {
             let mut st = self.state.lock_unpoisoned();
             prune_expired(&mut st, now);
@@ -507,11 +538,7 @@ impl LivePreviewBroker {
             self.state.lock_unpoisoned().sessions.remove(session_id);
             return None;
         }
-        if let (Some(dev_id), Some(acc)) = (session.device_id.as_deref(), access)
-            && !sigo_types::id::DeviceId::try_from(dev_id.to_owned())
-                .is_ok_and(|id| acc.check_device_trust(&id) == DeviceTrust::Trusted)
-        {
-            self.revoke_device(dev_id);
+        if !self.owner_is_trusted(session.device_id.as_deref()) {
             return None;
         }
 
@@ -600,6 +627,42 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
             expires_at: open.expires_at,
         })
     }
+
+    async fn renew_live_preview(
+        &self,
+        caller: WorkbenchCtx,
+        request: RenewLivePreviewRequest,
+    ) -> Result<RenewLivePreviewResponse, Trailer> {
+        let expires_at = self
+            .state
+            .runtime
+            .live_preview()
+            .renew(&request.session_id, caller_device_id(&caller).as_deref());
+        Ok(RenewLivePreviewResponse {
+            renewed: expires_at.is_some(),
+            expires_at: expires_at.unwrap_or_default(),
+        })
+    }
+
+    async fn end_live_preview(
+        &self,
+        caller: WorkbenchCtx,
+        request: EndLivePreviewRequest,
+    ) -> Result<EndLivePreviewResponse, Trailer> {
+        self.state
+            .runtime
+            .live_preview()
+            .end(&request.session_id, caller_device_id(&caller).as_deref());
+        Ok(EndLivePreviewResponse {})
+    }
+}
+
+/// The Trusted device behind `caller`, or `None` for a caller on this computer.
+fn caller_device_id(caller: &WorkbenchCtx) -> Option<String> {
+    match caller.caller() {
+        SessionCaller::Local(_) => None,
+        SessionCaller::Relay(ctx) => Some(ctx.device_id.to_string()),
+    }
 }
 
 async fn execute_open_or_wake_preview(
@@ -636,13 +699,10 @@ async fn execute_open_or_wake_preview(
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
-    let device_id = match caller.caller() {
-        SessionCaller::Local(_) => {
-            let _ = state.runtime.live_preview().start_isolated_server().await;
-            None
-        }
-        SessionCaller::Relay(ctx) => Some(ctx.device_id.to_string()),
-    };
+    let device_id = caller_device_id(caller);
+    if device_id.is_none() {
+        let _ = state.runtime.live_preview().start_isolated_server().await;
+    }
 
     let Some(grant) = state
         .runtime
@@ -1307,6 +1367,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::time::{FakeClock, UnixMs};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -1519,5 +1580,122 @@ mod tests {
         assert!(broker.isolated_origin().is_none());
         assert!(!broker.has_active_sessions());
         upstream_task.abort();
+    }
+
+    const MINUTE_MS: i64 = 60_000;
+    const PHONE: &str = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
+    const OTHER: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    struct OpenSession {
+        id: String,
+        location: String,
+        cookie: String,
+    }
+
+    async fn open_session(
+        broker: &LivePreviewBroker,
+        target_url: &str,
+        device_id: Option<&str>,
+    ) -> OpenSession {
+        let grant = broker
+            .issue_grant(IssuePreviewGrantInput {
+                target_url: target_url.to_owned(),
+                device_id: device_id.map(str::to_owned),
+            })
+            .expect("valid loopback grant");
+        let redeemed = broker
+            .process_request("GET", grant.redeem_path.expose_secret(), None, None, 1024)
+            .await;
+        assert_eq!(redeemed.status, 302);
+        let location = redeemed.headers["Location"].clone();
+        let id = location.split('/').nth(3).unwrap().to_owned();
+        let cookie = redeemed.headers["Set-Cookie"].clone();
+        // The browser must keep the cookie for as long as the broker keeps the session.
+        assert!(!cookie.contains("Max-Age") && !cookie.contains("Expires"));
+        OpenSession {
+            id,
+            location,
+            cookie: cookie.split(';').next().unwrap().to_owned(),
+        }
+    }
+
+    async fn page_status(broker: &LivePreviewBroker, session: &OpenSession) -> u16 {
+        broker
+            .process_request("GET", &session.location, Some(&session.cookie), None, 1024)
+            .await
+            .status
+    }
+
+    fn ok_page() -> Vec<u8> {
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".to_vec()
+    }
+
+    #[tokio::test]
+    async fn renewed_session_outlives_fifteen_minutes_and_an_unrenewed_one_does_not() {
+        let (target_url, upstream) = spawn_mock_upstream(ok_page()).await;
+        let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+        let broker = LivePreviewBroker::with_dependencies(None, clock.clone());
+        let renewed = open_session(&broker, &target_url, None).await;
+        let left = open_session(&broker, &target_url, None).await;
+
+        clock.set(UnixMs(1_000_000 + 14 * MINUTE_MS));
+        assert_eq!(
+            broker.renew(&renewed.id, None),
+            Some(1_000_000 + 29 * MINUTE_MS)
+        );
+
+        clock.set(UnixMs(1_000_000 + 28 * MINUTE_MS));
+        assert_eq!(page_status(&broker, &renewed).await, 200);
+        assert_eq!(page_status(&broker, &left).await, 401);
+        assert_eq!(broker.renew(&left.id, None), None);
+
+        clock.set(UnixMs(1_000_000 + 29 * MINUTE_MS));
+        assert_eq!(page_status(&broker, &renewed).await, 401);
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn only_the_caller_that_opened_a_session_can_renew_or_end_it() {
+        let (target_url, upstream) = spawn_mock_upstream(ok_page()).await;
+        let broker = LivePreviewBroker::new();
+        let phone = open_session(&broker, &target_url, Some(PHONE)).await;
+        let local = open_session(&broker, &target_url, None).await;
+
+        for (session, stranger) in [(&phone, Some(OTHER)), (&phone, None), (&local, Some(PHONE))] {
+            assert_eq!(broker.renew(&session.id, stranger), None);
+            broker.end(&session.id, stranger);
+            assert_eq!(page_status(&broker, session).await, 200);
+        }
+        assert!(broker.renew(&phone.id, Some(PHONE)).is_some());
+
+        broker.end(&phone.id, Some(PHONE));
+        assert_eq!(page_status(&broker, &phone).await, 401);
+        assert_eq!(broker.renew(&phone.id, Some(PHONE)), None);
+        assert_eq!(page_status(&broker, &local).await, 200);
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn a_device_that_lost_trust_cannot_renew_its_session() {
+        let (target_url, upstream) = spawn_mock_upstream(ok_page()).await;
+        let state_dir = std::env::temp_dir().join(format!(
+            "sigo-live-preview-trust-{}-{}",
+            std::process::id(),
+            random_hex(4).unwrap()
+        ));
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let access = crate::access_ports::daemon_access(&state_dir);
+        let phone_id = sigo_types::id::DeviceId::try_from(PHONE.to_owned()).unwrap();
+        let code = access.issue_add_device_code().unwrap().code;
+        access.redeem_channel_ticket(&phone_id, &code, None);
+        let broker = LivePreviewBroker::with_access(access.clone());
+        let phone = open_session(&broker, &target_url, Some(PHONE)).await;
+        assert!(broker.renew(&phone.id, Some(PHONE)).is_some());
+
+        access.revoke_device(&phone_id).unwrap();
+        assert_eq!(broker.renew(&phone.id, Some(PHONE)), None);
+        assert!(!broker.has_active_sessions());
+        upstream.abort();
+        let _ = std::fs::remove_dir_all(&state_dir);
     }
 }
