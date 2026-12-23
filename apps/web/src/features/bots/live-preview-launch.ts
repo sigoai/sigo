@@ -1,7 +1,6 @@
 import type { OpenLivePreviewResponse } from "@sigo/bots/contract";
 import { environmentPreviewPath } from "@sigo/cloud-environments/contract";
 
-import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { EnvironmentSession } from "../environment/environment-context.ts";
 
 /**
@@ -32,23 +31,14 @@ export async function resolveAuthenticatedPreviewRedeemUrl(options: {
 }
 
 /**
- * Open an authenticated Live Preview using the platform's credential handoff (Decision 0050):
- * - Desktop: opens a separate isolated BrowserWindow via the Electron host bridge. It needs the absolute
- *   redeem URL from Host daemon or Relay; there is no other local origin to fall back to (ADR-0083).
- * - Web: opens a new browser tab to either Host daemon's isolated loopback origin (local) or
- *   Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
+ * Open an authenticated Live Preview in a new browser tab (Decision 0050): either Host daemon's isolated loopback
+ * origin (local) or Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
+ * Desktop never gets here: its native side asks for the grant and opens its own window (Decision 0172).
  */
 export async function launchAuthenticatedPreview(options: {
-  readonly desktopHost?: DesktopHost | undefined;
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
   readonly workbench?: EnvironmentSession | undefined;
 }): Promise<void> {
-  const redeemUrl = await resolveAuthenticatedPreviewRedeemUrl(options);
-  if (options.desktopHost) {
-    if (!URL.canParse(redeemUrl)) throw new Error("This computer returned no Live Preview origin.");
-    options.desktopHost.openExternalUrl(redeemUrl);
-    return;
-  }
-  window.open(redeemUrl, "_blank", "noopener,noreferrer");
+  window.open(await resolveAuthenticatedPreviewRedeemUrl(options), "_blank", "noopener,noreferrer");
 }

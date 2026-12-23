@@ -115,7 +115,7 @@ body{margin:0}
         <h2>{{title}}</h2>
         <p>{{detail}}</p>
         <div class="lp-actions">
-          <sc-if value="{{hasSecond}}"><button type="button" class="lp-btn">Open terminal</button></sc-if>
+          <sc-if value="{{hasSecond}}"><button type="button" class="lp-btn">Try again</button></sc-if>
           <button type="button" class="lp-btn main">{{action}}</button>
         </div>
       </div>
@@ -123,7 +123,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","opening","slow","waking","reconnecting","offline","offlineAtOpen","serverStopped","unavailable"],"default":"ready"},"$preview":{"width":1120,"height":760}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","opening","slow","waking","reconnecting","offline","offlineAtOpen","serverStopped","expired","unavailable"],"default":"ready"},"$preview":{"width":1120,"height":760}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -134,17 +134,18 @@ class Component extends DCLogic {
       slow: ['Still opening the preview', 'The Cloud computer has not answered yet.'],
       waking: ['Starting the Cloud computer…', 'It sleeps while nobody uses it. This takes about 5 seconds.'],
     }[state];
-    // Each one ends by itself when its cause goes away, except unavailable
+    // The first two end by themselves when their cause goes away
     const stopped = {
       offlineAtOpen: [computer + ' is offline', 'It may be asleep. The preview opens by itself when it is back.', 'Try again'],
-      serverStopped: ['The site is not running any more', 'It ran in a terminal on ' + computer + '. Sigo can start it again there.', 'Start it again'],
+      serverStopped: ['The site is not running any more', 'It ran in a terminal on ' + computer + '. Start it again there and the preview comes back by itself.', 'Open terminal'],
+      expired: ['This preview has ended', 'Sigo could not renew it. Reopen it to go back to the page you were on.', 'Reopen preview'],
       unavailable: ['This preview has ended', 'What it showed was replaced or removed. The Bot has the latest result.', 'Open Sentry on-call'],
     }[state];
     const text = waiting ?? stopped ?? ['', ''];
     const hasPage = !waiting && !stopped;
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', computer, hasPage,
-      noBack: !hasPage, noReload: Boolean(waiting) || state === 'unavailable',
+      noBack: !hasPage, noReload: Boolean(waiting) || ['expired', 'unavailable'].includes(state),
       reconnecting: state === 'reconnecting', offline: state === 'offline',
       isWaiting: Boolean(waiting), isSlow: state === 'slow', isStopped: Boolean(stopped), hasSecond: state === 'serverStopped',
       title: text[0], detail: text[1], hasDetail: text[1] !== '', action: stopped ? stopped[2] : '',

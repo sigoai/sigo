@@ -14,6 +14,7 @@ pub mod core_mgmt;
 pub mod daemon_host;
 pub mod files;
 pub mod inbox_handoff;
+mod live_preview;
 pub mod metrics;
 pub mod model_access;
 mod proto_edge;
@@ -67,6 +68,7 @@ pub use inbox_handoff::{
     InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
+pub use live_preview::{LivePreviewOffer, LivePreviewRenewal, LivePreviewTerminal};
 pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};
 pub use model_access::{
     CoalescedQuotaEventInfo, CodingPlanChoiceInfo, CodingPlanChoicesInfo,

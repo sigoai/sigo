@@ -179,11 +179,64 @@
     {
       "board": "DeskLivePreview",
       "state": {
-        "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|unavailable"
+        "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|expired|unavailable"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/live-preview/LivePreviewFrame.tsx#LivePreviewFrame"
+      },
+      "fixture": "desktop-native:apps/desktop/src/live-preview/LivePreviewFrame.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ready|reconnecting|offline"
+          },
+          "what": "Sample page",
+          "reason": "The page is the user's own site. The fixture has a plain stand-in for the sample shop on the board.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "waking"
+          },
+          "what": "Time to wake",
+          "reason": "The computer sends no estimate for this wait, so the app leaves out the sentence with the 5 seconds.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "slow|waking"
+          },
+          "what": "Name of the computer",
+          "reason": "People name their computers, so the name stands without an article: Starting Cloud computer.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "opening|slow|waking|reconnecting"
+          },
+          "what": "Spinner",
+          "reason": "Desktop has one spinner, the Braille glyph of decision 0008. The board draws an arc.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "serverStopped|expired|unavailable"
+          },
+          "what": "Line breaks",
+          "reason": "NSH has no balanced wrapping, so the first line of a long sentence is fuller than on the board.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|expired|unavailable"
+          },
+          "what": "Reload icon",
+          "reason": "Desktop has one icon for this, refresh-cw with two arrows. The board draws one arrow.",
+          "ticket": "SIGO-1215"
+        }
+      ]
     },
     {
       "board": "Foundations",

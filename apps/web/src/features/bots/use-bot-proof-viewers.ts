@@ -29,6 +29,7 @@ export interface BotChatMediaViewer {
 
 interface UseBotProofViewersOptions {
   readonly environmentId: string;
+  readonly botId: string;
   readonly workbench: EnvironmentSession;
   readonly desktopHost: DesktopHost | undefined;
   readonly conversation: ProofViewerController;
@@ -41,6 +42,7 @@ interface UseBotProofViewersOptions {
  */
 export function useBotProofViewers({
   environmentId,
+  botId,
   workbench,
   desktopHost,
   conversation,
@@ -93,6 +95,12 @@ export function useBotProofViewers({
   }
 
   function handleOpenLivePreview(proofId: string, wake: boolean) {
+    if (desktopHost) {
+      const proof = proofsById.get(proofId);
+      const title = proof?.preview.title ?? proof?.title ?? "Live preview";
+      desktopHost.openLivePreview({ environmentId, botId, proofId, title, wake });
+      return;
+    }
     setPreviewBusyProofId(proofId);
     conversation.openPreview.mutate(
       { proofId, wake },
@@ -101,7 +109,6 @@ export function useBotProofViewers({
           setPreviewBusyProofId(null);
           if (res.ok) {
             void launchAuthenticatedPreview({
-              desktopHost,
               grant: res,
               environmentId,
               workbench,

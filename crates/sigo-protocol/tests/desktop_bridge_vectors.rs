@@ -3,9 +3,10 @@ use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use prost::Message as _;
 use serde_json::Value;
 use sigo_protocol::desktop_bridge::v1::{
-    AccountTokenStatus, NativeToWeb, PaletteSearchItemKind, SensitiveActionErrorCode, WebToNative,
-    native_to_web, owner_access_action_request, owner_access_action_response,
-    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
+    AccountTokenStatus, NativeToWeb, OpenLivePreviewIntent, PaletteSearchItemKind,
+    SensitiveActionErrorCode, WebToNative, native_to_web, owner_access_action_request,
+    owner_access_action_response, sensitive_account_action_request,
+    sensitive_account_action_response, web_to_native,
 };
 
 fn decode_hex(hex: &str) -> Vec<u8> {
@@ -126,9 +127,21 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     other => panic!("unexpected payload for {name}: {other:?}"),
                 }
             }
-            "openExternalUrl" => match &decoded.payload {
-                Some(web_to_native::Payload::OpenExternalUrl(req)) => {
-                    assert_eq!(req.url, expected["url"].as_str().unwrap());
+            "openLivePreview" => match &decoded.payload {
+                Some(web_to_native::Payload::OpenLivePreview(req)) => {
+                    // Without `..`, a new field such as a URL or a grant does not compile here.
+                    let OpenLivePreviewIntent {
+                        environment_id,
+                        bot_id,
+                        proof_id,
+                        title,
+                        wake,
+                    } = req;
+                    assert_eq!(environment_id, expected["environmentId"].as_str().unwrap());
+                    assert_eq!(bot_id, expected["botId"].as_str().unwrap());
+                    assert_eq!(proof_id, expected["proofId"].as_str().unwrap());
+                    assert_eq!(title, expected["title"].as_str().unwrap());
+                    assert_eq!(*wake, expected["wake"].as_bool().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

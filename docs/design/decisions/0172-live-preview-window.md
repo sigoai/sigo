@@ -8,6 +8,8 @@ date: 2026-12-22
 # 0172 Live preview opens at once in its own window
 
 > 2026-12-22, for SIGO-1215. The owner asked for the best experience without regard to history, and for this board to be handed to implementation.
+>
+> 2026-12-23, decided by the maintainer: the board of [0178](./0178-one-dialog-and-plain-words.md) is approved with two corrections. `expired` stays, and `serverStopped` offers `Open terminal`, not `Start it again`. The button of `unavailable` names the Bot (`Open Sentry on-call`).
 
 ## Background
 

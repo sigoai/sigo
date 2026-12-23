@@ -520,6 +520,10 @@ impl ProofCoordinator {
             .clone()
             .unwrap_or_else(|| format!("Live preview · #{}", proof.task_number));
 
+        let (terminal_core_id, terminal_address) = proof
+            .terminal_ref
+            .map(|terminal| (terminal.core_id, terminal.address))
+            .unzip();
         Ok(PrepareLivePreviewResponse {
             ok: true,
             reason: None,
@@ -528,6 +532,8 @@ impl ProofCoordinator {
             bot_id: Some(proof.bot_id),
             title: Some(title),
             target_url: Some(target_url.to_owned()),
+            terminal_core_id,
+            terminal_address,
         })
     }
 }
@@ -558,6 +564,8 @@ fn refused_preview(reason: &str, note: Option<String>) -> PrepareLivePreviewResp
         bot_id: None,
         title: None,
         target_url: None,
+        terminal_core_id: None,
+        terminal_address: None,
     }
 }
 

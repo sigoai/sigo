@@ -21,6 +21,7 @@ import {
 } from "sigo-native";
 
 import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
+import { isLivePreviewWindow } from "../live-preview/index.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
@@ -79,7 +80,8 @@ export function runDesktopCommand(
     return;
   }
   const focused = focusedWindow();
-  if (focused?.id === SETTINGS_WINDOW_ID) {
+  // These windows have no panes. A workbench command must not act behind them.
+  if (focused && (focused.id === SETTINGS_WINDOW_ID || isLivePreviewWindow(focused.id))) {
     if (action === "close-pane" || action === "close-window") focused.close();
     else if (action === "settings") openSettings();
     else if (action === "keyboard-settings") openSettings("keyboard");
@@ -268,9 +270,10 @@ function runWorkbenchCommand(
   }
 }
 
-/** Zooms the visible Web content. Settings has none, so it ignores the request. */
+/** Zooms the Web content of the main window. The other windows ignore the request. */
 function zoomPage(action: DesktopPageZoom): void {
-  if (focusedWindow()?.id !== SETTINGS_WINDOW_ID) SigoWebSurface.zoomPage(action);
+  const id = focusedWindow()?.id ?? "";
+  if (id !== SETTINGS_WINDOW_ID && !isLivePreviewWindow(id)) SigoWebSurface.zoomPage(action);
 }
 
 const updateMenuActions: UpdateMenuActions = {

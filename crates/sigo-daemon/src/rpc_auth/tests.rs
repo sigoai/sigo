@@ -1338,6 +1338,8 @@ async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_b
         bots_service::methods::LIST_BOTS,
         live_preview_service::methods::OPEN_LIVE_PREVIEW,
         live_preview_service::methods::WAKE_LIVE_PREVIEW,
+        live_preview_service::methods::RENEW_LIVE_PREVIEW,
+        live_preview_service::methods::END_LIVE_PREVIEW,
         bot_snapshots_service::methods::GET_SNAPSHOT_KEY,
         model_access_service::methods::GET_OVERVIEW,
         connectors_service::methods::LIST_CONNECTORS,

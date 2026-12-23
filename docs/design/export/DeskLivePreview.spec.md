@@ -3,7 +3,7 @@
 # Desktop · Live preview window (DeskLivePreview)
 
 - Source: [DeskLivePreview.dc.html](../DeskLivePreview.dc.html)
-- Source hash: `sha256:8a4035b58129181d`
+- Source hash: `sha256:a8f1dec05d97ac61`
 - Page title: Desktop · Live preview window
 - Group: Desktop / Web
 - Preview size: 1120 × 760
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / unavailable | "ready" |
+| `state` | enum | ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / expired / unavailable | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / unavailable | desktop | not-started | 0 |
+| state=ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / expired / unavailable | desktop | partial | 6 |
 
 State screenshots (run `pnpm design:render DeskLivePreview` into `docs/design/export/DeskLivePreview/`, 2×, not committed):
 
@@ -44,6 +44,8 @@ State screenshots (run `pnpm design:render DeskLivePreview` into `docs/design/ex
 | state=offlineAtOpen | light | `DeskLivePreview/state-offlineAtOpen.light.png` |
 | state=serverStopped | dark | `DeskLivePreview/state-serverStopped.dark.png` |
 | state=serverStopped | light | `DeskLivePreview/state-serverStopped.light.png` |
+| state=expired | dark | `DeskLivePreview/state-expired.dark.png` |
+| state=expired | light | `DeskLivePreview/state-expired.light.png` |
 | state=unavailable | dark | `DeskLivePreview/state-unavailable.dark.png` |
 | state=unavailable | light | `DeskLivePreview/state-unavailable.light.png` |
 
@@ -123,7 +125,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h2 “{{title}}”
         - p “{{detail}}”
         - if `{{hasSecond}}`
-          - button type=“button” “Open terminal”
+          - button type=“button” “Try again”
         - button type=“button” “{{action}}”
 
 ## Copy
@@ -171,7 +173,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{computer}} is offline.”
 - “The page goes on when it is back.”
 - “Try again”
-- “Open terminal”
 
 ### Script (default data and state-switched copy)
 
@@ -187,8 +188,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “The site is not running any more”
 - “It ran in a terminal on”
-- “. Sigo can start it again there.”
-- “Start it again”
+- “. Start it again there and the preview comes back by itself.”
+- “Open terminal”
 - “This preview has ended”
+- “Sigo could not renew it. Reopen it to go back to the page you were on.”
+- “Reopen preview”
 - “What it showed was replaced or removed. The Bot has the latest result.”
 - “Open Sentry on-call”

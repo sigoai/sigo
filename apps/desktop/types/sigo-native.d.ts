@@ -2,6 +2,7 @@ import type { SigoAddPhoneModule } from "./sigo-native/add-phone.d.ts";
 import type { SigoExplainerReadyModule } from "./sigo-native/explainer-ready.d.ts";
 import type { SigoFilesModule } from "./sigo-native/files.d.ts";
 import type { SigoInboxModule } from "./sigo-native/inbox.d.ts";
+import type { SigoLivePreviewModule } from "./sigo-native/live-preview.d.ts";
 import type { SigoModelsModule } from "./sigo-native/models.d.ts";
 import type { SigoDevicesModule } from "./sigo-native/owner-devices.d.ts";
 import type {
@@ -27,6 +28,7 @@ import type {
 export type * from "./sigo-native/add-phone.d.ts";
 export type * from "./sigo-native/explainer-ready.d.ts";
 export type * from "./sigo-native/inbox.d.ts";
+export type * from "./sigo-native/live-preview.d.ts";
 export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/owner-devices.d.ts";
 export type * from "./sigo-native/pane-resize.d.ts";
@@ -53,6 +55,7 @@ export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoProjection: SigoProjectionModule;
 export const SigoExplainerReady: SigoExplainerReadyModule;
+export const SigoLivePreview: SigoLivePreviewModule;
 export const SigoSidebarChrome: SigoSidebarChromeModule;
 export const SigoFiles: SigoFilesModule;
 export const SigoWebSurface: SigoWebSurfaceModule;

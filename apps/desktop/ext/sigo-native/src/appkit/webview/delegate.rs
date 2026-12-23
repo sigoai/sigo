@@ -408,7 +408,8 @@ impl SigoWebDelegate {
     }
 }
 
-fn followed_by_user(action: &AnyObject) -> bool {
+/// See [`policy::is_link_followed_by_user`].
+pub(in crate::appkit) fn followed_by_user(action: &AnyObject) -> bool {
     // SAFETY: `WKNavigationAction.navigationType` returns a WKNavigationType (NSInteger).
     let kind: isize = unsafe { msg_send![action, navigationType] };
     // SAFETY: `WKNavigationAction.buttonNumber` returns an NSInteger.

@@ -542,12 +542,62 @@ struct ComputersInner {
     watcher_shutdown: CancellationToken,
     window_pause: Mutex<CancellationToken>,
     window_suspended: AtomicBool,
+    /// Computers that a window beside the workbench uses, with how many use each.
+    held: Mutex<BTreeMap<String, usize>>,
 }
 
 /// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
 #[derive(Clone)]
 pub struct ComputersManager {
     inner: Arc<ComputersInner>,
+}
+
+/// See [`ComputersManager::hold_while_windowless`].
+pub(crate) struct ComputerHold {
+    computers: ComputersManager,
+    environment_id: String,
+}
+
+impl Drop for ComputerHold {
+    fn drop(&mut self) {
+        let inner = &self.computers.inner;
+        let mut held = inner.held();
+        if let Some(count) = held.get_mut(&self.environment_id) {
+            *count -= 1;
+            if *count > 0 {
+                return;
+            }
+        }
+        held.remove(&self.environment_id);
+        if !inner.window_suspended.load(Ordering::Acquire) {
+            return;
+        }
+        // The workbench window closed in the meantime, and this was the last use.
+        let client = inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .computers
+            .get_mut(&self.environment_id)
+            .filter(|entry| !entry.is_self)
+            .and_then(|entry| entry.client.take());
+        drop(held);
+        if let Some(client) = client {
+            drop(
+                inner
+                    .runtime_handle
+                    .spawn(async move { client.shutdown().await }),
+            );
+        }
+    }
+}
+
+impl ComputersInner {
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl ComputersManager {
@@ -593,6 +643,7 @@ impl ComputersManager {
                 watcher_shutdown: CancellationToken::new(),
                 window_pause: Mutex::new(CancellationToken::new()),
                 window_suspended: AtomicBool::new(false),
+                held: Mutex::default(),
             }),
         }
     }
@@ -614,6 +665,7 @@ impl ComputersManager {
         }
         self.replace_window_pause_token().cancel();
         let (sessions, clients) = {
+            let held = self.inner.held();
             let mut state = self
                 .inner
                 .state
@@ -626,7 +678,9 @@ impl ComputersManager {
                     if let Some(session) = entry.terminal_session.take() {
                         sessions.push(session);
                     }
-                    if let Some(client) = entry.client.take() {
+                    if !held.contains_key(&entry.environment_id)
+                        && let Some(client) = entry.client.take()
+                    {
                         clients.push(client);
                     }
                 }
@@ -651,8 +705,34 @@ impl ComputersManager {
             return;
         }
         let _ = self.replace_window_pause_token();
+        // The clients that were held lost their watchers with the window.
+        let kept: Vec<(String, EnvironmentClient)> = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let remote = state.computers.values().filter(|entry| !entry.is_self);
+            remote
+                .filter_map(|entry| Some((entry.environment_id.clone(), entry.client.clone()?)))
+                .collect()
+        };
+        for (environment_id, client) in kept {
+            self.spawn_remote_watcher(environment_id, client);
+        }
         if self.inner.account.snapshot().phase == "signedIn" {
             let _ = self.refresh_computers().await;
+        }
+    }
+
+    /// Keeps the connection to a Computer when the workbench window closes, until the hold is
+    /// dropped.
+    pub(crate) fn hold_while_windowless(&self, environment_id: &str) -> ComputerHold {
+        let mut held = self.inner.held();
+        *held.entry(environment_id.to_owned()).or_default() += 1;
+        ComputerHold {
+            computers: self.clone(),
+            environment_id: environment_id.to_owned(),
         }
     }
 
@@ -2093,6 +2173,20 @@ impl ComputersManager {
         )))
     }
 
+    pub(crate) fn is_this_computer(&self, environment_id: &str) -> bool {
+        let local = self.inner.workbench.local_environment();
+        local.is_some_and(|local| local.snapshot().environment_id == environment_id)
+    }
+
+    /// The name that people gave a Computer.
+    pub(crate) fn name(&self, environment_id: &str) -> Option<String> {
+        let snapshot = self.inner.snapshot_tx.borrow();
+        let mut computers = snapshot.computers.iter();
+        computers
+            .find(|computer| computer.environment_id == environment_id)
+            .map(|computer| computer.name.clone())
+    }
+
     /// The live connection to exactly this Computer, for calls that no other Computer may receive.
     /// Never connects, and never falls back to this computer.
     pub fn connected_client(&self, environment_id: &str) -> Result<EnvironmentClient, ShellError> {
@@ -2370,6 +2464,44 @@ mod tests {
     use sigo_environment_client::VersionMismatchInfo;
 
     use super::*;
+    use crate::handoff::tests::fake_environment;
+    use crate::state::ShellStore;
+
+    #[test]
+    fn a_computer_in_use_beside_the_workbench_stays_connected_without_its_window() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.allow_local_connection(false);
+        let account =
+            AccountController::from_env_with_override(&runtime, store, None).expect("account");
+        let computers = ComputersManager::new(&runtime, account, workbench);
+        let connected = |id: &str| {
+            let state = computers.inner.state.lock().expect("state");
+            state.computers[id].client.is_some()
+        };
+        runtime.handle().block_on(async {
+            for id in ["used", "unused"] {
+                computers.add_remote_for_test(
+                    id,
+                    ComputerStatus::Online,
+                    Some(fake_environment().await),
+                );
+            }
+            let first = computers.hold_while_windowless("used");
+            let second = computers.hold_while_windowless("used");
+
+            computers.pause_window_work().await;
+            assert!(connected("used"));
+            assert!(!connected("unused"));
+
+            // The last use ends the connection, because the workbench is still closed.
+            drop(first);
+            assert!(connected("used"));
+            drop(second);
+            assert!(!connected("used"));
+        });
+    }
 
     #[test]
     fn offline_non_self_computer_is_removable_while_online_and_self_are_not() {

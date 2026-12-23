@@ -14,6 +14,7 @@ import {
   type DesktopBridgeFocusEvent,
   type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
+  type DesktopBridgeOpenLivePreviewInput,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchItemKind,
   type DesktopBridgePaletteSearchRequestEvent,
@@ -197,7 +198,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
 }
 
 export interface DesktopBridgeWebSurfaceSenders {
-  openExternalUrl(url: string): void;
+  openLivePreview(input: DesktopBridgeOpenLivePreviewInput): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
   updatePreferences(input: {
@@ -225,9 +226,15 @@ export function createWebSurfaceSenders(
   isDisposed: () => boolean,
 ): DesktopBridgeWebSurfaceSenders {
   return {
-    openExternalUrl(url: string) {
+    openLivePreview({ environmentId, botId, proofId, title, wake }) {
       if (isDisposed()) return;
-      sendRaw({ requestId: "", payload: { case: "openExternalUrl", value: { url } } });
+      sendRaw({
+        requestId: "",
+        payload: {
+          case: "openLivePreview",
+          value: { environmentId, botId, proofId, title, wake },
+        },
+      });
     },
     openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput) {
       if (isDisposed()) return;

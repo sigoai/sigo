@@ -146,7 +146,8 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
-            | web_to_native::Payload::PaletteSearchResponse(_),
+            | web_to_native::Payload::PaletteSearchResponse(_)
+            | web_to_native::Payload::OpenLivePreview(_),
         ) => native_to_web::Payload::Error(BridgeError {
             code: "non_account_payload".into(),
             message: "Navigation, sync, and carrier payloads must be routed through decode_bridge_incoming."
@@ -519,9 +520,16 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             request_id,
             passive_sign_in: false,
         },
-        Some(web_to_native::Payload::OpenExternalUrl(intent)) => BridgeIncoming::OpenExternalUrl {
+        Some(web_to_native::Payload::OpenExternalUrl(_)) => {
+            return Err(BridgeDecodeError::Retired("open_external_url"));
+        }
+        Some(web_to_native::Payload::OpenLivePreview(intent)) => BridgeIncoming::OpenLivePreview {
             request_id,
-            url: intent.url,
+            environment_id: intent.environment_id,
+            bot_id: intent.bot_id,
+            proof_id: intent.proof_id,
+            title: intent.title,
+            wake: intent.wake,
         },
         Some(web_to_native::Payload::OpenTerminalPane(intent)) => {
             BridgeIncoming::OpenTerminalPane {
@@ -893,10 +901,32 @@ mod tests {
         }
         .encode_to_vec();
         assert_eq!(
-            decode_bridge_incoming(&open_ext).unwrap(),
-            BridgeIncoming::OpenExternalUrl {
-                request_id: "r1".into(),
-                url: "https://sigo.sh".into(),
+            decode_bridge_incoming(&open_ext).unwrap_err(),
+            BridgeDecodeError::Retired("open_external_url")
+        );
+
+        let preview = WebToNative {
+            request_id: "r2".into(),
+            payload: Some(web_to_native::Payload::OpenLivePreview(
+                sigo_protocol::desktop_bridge::v1::OpenLivePreviewIntent {
+                    environment_id: "env-1".into(),
+                    bot_id: "bot-1".into(),
+                    proof_id: "proof-1".into(),
+                    title: "Pay page".into(),
+                    wake: true,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&preview).unwrap(),
+            BridgeIncoming::OpenLivePreview {
+                request_id: "r2".into(),
+                environment_id: "env-1".into(),
+                bot_id: "bot-1".into(),
+                proof_id: "proof-1".into(),
+                title: "Pay page".into(),
+                wake: true,
             }
         );
 
