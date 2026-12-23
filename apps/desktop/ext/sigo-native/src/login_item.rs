@@ -4,8 +4,8 @@
 //! macOS holds whether Sigo really opens at login. Settings shows what macOS says; a difference
 //! between the two only changes the display and never registers the item again.
 //!
-//! - [`port`]: the operating-system boundary (`SMAppService` in the packaged app, a stub in tests).
-//! - [`legacy`]: the one-time removal of the login item that older versions added through System Events.
+//! - `port`: the operating-system boundary (`SMAppService` in the packaged app, a stub in tests).
+//! - `legacy`: the one-time removal of the login item that older versions added through System Events.
 
 mod legacy;
 mod port;
