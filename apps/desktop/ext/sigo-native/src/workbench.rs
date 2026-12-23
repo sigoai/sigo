@@ -17,8 +17,8 @@ use tokio_util::sync::CancellationToken;
 use serde_json::{Value, json};
 use sigo_environment_client::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, SocketEndpoint,
-    TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
+    EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo, LayoutEditOutcome,
+    SocketEndpoint, TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_host_core::{
     ServiceState, daemon_registration, has_service_definition, query_service_status,
@@ -577,6 +577,45 @@ impl WorkbenchManager {
     #[must_use]
     pub fn connected_core(&self) -> Option<ConnectedCoreHandle> {
         self.inner.connected_core_tx.borrow().clone()
+    }
+
+    /// Environment and core of the current layout scene, for Files requests started by the window.
+    pub fn files_target(&self) -> Result<FilesTarget, EnvironmentClientError> {
+        let handle = self
+            .connected_core()
+            .ok_or(EnvironmentClientError::NotConnected)?;
+        FilesTarget::parse(&handle.env.snapshot().environment_id, &handle.core_id)
+    }
+
+    /// Whether `core_id` is known to run on this Mac and not on a Remote machine reached from it.
+    #[must_use]
+    pub fn is_local_core(&self, core_id: &str) -> bool {
+        self.connected_core()
+            .is_some_and(|handle| handle.core_id == core_id && !handle.machine_target)
+    }
+
+    /// Installs a connected Environment and selected core without a Host daemon.
+    #[cfg(test)]
+    pub(crate) fn connect_core_for_test(
+        &self,
+        env: EnvironmentClient,
+        core_id: &str,
+        machine_target: bool,
+    ) {
+        *self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(env.clone());
+        self.inner
+            .connected_core_tx
+            .send_replace(Some(ConnectedCoreHandle {
+                env,
+                core_id: core_id.to_owned(),
+                state_dir: self.state_dir(),
+                machine_target,
+                epoch: 1,
+            }));
     }
 
     pub(crate) async fn layout_target(
@@ -1946,6 +1985,9 @@ impl WorkbenchManager {
             }
         };
 
+        let is_remote_machine = self
+            .connected_core()
+            .is_some_and(|handle| handle.machine_target && handle.core_id == core_id);
         let persisted = self.inner.interactions.settings();
         let mut config = TerminalPaneConfig::new(
             pane_id.clone(),
@@ -1956,6 +1998,7 @@ impl WorkbenchManager {
             },
             grid,
         );
+        config.is_remote_machine = is_remote_machine;
         config.visible = visible;
         config.focused = focused;
         config.take = TakePolicy::from_auto_take(auto_take);

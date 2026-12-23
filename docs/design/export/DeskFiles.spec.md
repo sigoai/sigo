@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:ee67fd8b1e9c828b`
+- Source hash: `sha256:6597f8577cb7927b`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `files` | enum | ready / changed / filter / loading / drag / menu / offline | "ready" |
+| `files` | enum | ready / changed / filter / loading / drag / menu / offline / error | "ready" |
 | `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
 | `selected` | data | — | — |
@@ -33,6 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | files=changed, titlebar=mac | desktop | partial | 0 |
 | files=filter, titlebar=mac | desktop | partial | 0 |
 | files=offline, titlebar=mac | desktop | partial | 0 |
+| files=error, titlebar=mac | desktop | partial | 0 |
 | files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
 
@@ -50,6 +51,8 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=filter, titlebar=mac | light | `DeskFiles/files-filter__titlebar-mac.light.png` |
 | files=offline, titlebar=mac | dark | `DeskFiles/files-offline__titlebar-mac.dark.png` |
 | files=offline, titlebar=mac | light | `DeskFiles/files-offline__titlebar-mac.light.png` |
+| files=error, titlebar=mac | dark | `DeskFiles/files-error__titlebar-mac.dark.png` |
+| files=error, titlebar=mac | light | `DeskFiles/files-error__titlebar-mac.light.png` |
 | files=drag, titlebar=mac | dark | `DeskFiles/files-drag__titlebar-mac.dark.png` |
 | files=drag, titlebar=mac | light | `DeskFiles/files-drag__titlebar-mac.light.png` |
 | files=menu, titlebar=mac | dark | `DeskFiles/files-menu__titlebar-mac.dark.png` |
@@ -79,10 +82,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“tab” aria-label=“Files” aria-selected=“{{filesTabOn}}” type=“button” title=“Files”
           - svg
           - “Files”
-        - button role=“tab” aria-label=“Changes, 5 files” aria-selected=“{{changedOn}}” type=“button” title=“Changes: uncommitted, relative to HEAD”
+        - button role=“tab” aria-label=“{{changesLabel}}” aria-selected=“{{changedOn}}” type=“button” title=“Changes: uncommitted, relative to HEAD”
           - svg
           - “Changes”
-          - “5”
+          - if `{{hasChangeCount}}` “5”
     - “{{root.name}}”
     - “{{root.detail}}”
     - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
@@ -98,6 +101,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“status”
         - “{{notice.title}}”
         - “{{notice.detail}}”
+    - if `{{hasError}}`
+      - div role=“alert”
+        - “{{error.title}}”
+        - “{{error.detail}}”
+        - button type=“button” “Try again”
     - if `{{filesTabOn}}`
       - div role=“tree” aria-label=“{{root.name}} files”
         - each `{{rows}}` as `r`
@@ -155,7 +163,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Files”
 - “Right rail view”
-- “Changes, 5 files”
 - “Changes: uncommitted, relative to HEAD”
 - “Changes”
 - “5”
@@ -163,6 +170,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter files /”
 - “Keep this folder”
 - “Follows the focused pane. Click to keep this folder.”
+- “Try again”
 - “{{root.name}} files”
 - “An agent is writing this file”
 - “5 files · relative to HEAD”
@@ -190,8 +198,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Contains changes”
 - “Insert path into zsh”
 - “apps/web/src/ui/pane-frame.tsx · will not press Enter automatically”
+- “Files”
+- “Changes”
+- “Changes, 5 files”
 - “Computer offline”
 - “Showing files from 4 min ago. Files open again when the computer is back.”
+- “Could not load files”
+- “The folder is not available. Open a terminal in it and try again.”
 - “Peek”
 - “Space”
 - “Open as pane”

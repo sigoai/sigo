@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:8c0161056bf6938b`
+- Source hash: `sha256:45e08ed30ccf7269`
 - Page title: Sigo Workbench · File peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane | "file" |
+| `peek` | enum | file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane / error / paneError | "file" |
 | `wide` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -27,7 +27,9 @@ Manifest records (`docs/design/manifest.json`):
 | peek=diff | desktop | partial | 0 |
 | peek=selection | desktop | partial | 0 |
 | peek=pane | desktop | partial | 0 |
+| peek=paneError | desktop | partial | 0 |
 | peek=fromTerminal | desktop | partial | 0 |
+| peek=error | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/FilePeek/`, 2×, not committed):
 
@@ -53,8 +55,12 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 | peek=selection | light | `FilePeek/peek-selection.light.png` |
 | peek=pane | dark | `FilePeek/peek-pane.dark.png` |
 | peek=pane | light | `FilePeek/peek-pane.light.png` |
+| peek=paneError | dark | `FilePeek/peek-paneError.dark.png` |
+| peek=paneError | light | `FilePeek/peek-paneError.light.png` |
 | peek=fromTerminal | dark | `FilePeek/peek-fromTerminal.dark.png` |
 | peek=fromTerminal | light | `FilePeek/peek-fromTerminal.light.png` |
+| peek=error | dark | `FilePeek/peek-error.dark.png` |
+| peek=error | light | `FilePeek/peek-error.light.png` |
 
 ## Shared components
 
@@ -134,6 +140,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “core-history.sqlite · 2.4 MB”
         - button type=“button” “Reveal in Finder”
         - button type=“button” “Copy path”
+    - if `{{hasError}}`
+      - div role=“alert”
+        - “{{error.title}}”
+        - “{{error.detail}}”
+        - button type=“button” “Try again”
     - if `{{isLoading}}`
       - div role=“status” aria-label=“Reading file from the computer”
         - each `{{bars}}` as `b`
@@ -154,19 +165,26 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - h2 “workbench-layout.tsx”
       - “sigo-13 · feat/sigo-13”
-      - span aria-label=“18 lines added, 4 removed”
-        - “+18”
-        - “−4”
-      - div role=“tablist” aria-label=“File view”
-        - each `{{seg}}` as `s`
-          - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
+      - if `{{hasSeg}}`
+        - span aria-label=“18 lines added, 4 removed”
+          - “+18”
+          - “−4”
+        - div role=“tablist” aria-label=“File view”
+          - each `{{seg}}` as `s`
+            - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
       - button aria-label=“Pane actions” type=“button”
         - svg
-    - div role=“region” aria-label=“File content”
-      - each `{{lines}}` as `l`
-        - “{{l.num}}”
-        - “{{l.sign}}”
-        - “{{l.text}}”
+    - if `{{hasError}}`
+      - div role=“alert”
+        - “{{error.title}}”
+        - “{{error.detail}}”
+        - button type=“button” “Try again”
+    - if `{{hasCode}}`
+      - div role=“region” aria-label=“File content”
+        - each `{{lines}}` as `l`
+          - “{{l.num}}”
+          - “{{l.sign}}”
+          - “{{l.text}}”
 
 ## Copy
 
@@ -205,6 +223,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “core-history.sqlite · 2.4 MB”
 - “Reveal in Finder”
 - “Copy path”
+- “Try again”
 - “Reading file from the computer”
 - “Selection actions”
 - “Inserts workbench-layout.tsx:18-23. Does not press Enter.”
@@ -254,6 +273,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PNG · 2880 × 1800 · 412 KB”
 - “Binary · 2.4 MB”
 - “Plain text · 6.1 MB”
+- “TypeScript JSX”
 - “claude is writing this file”
 - “Updated just now”
 - “This file was deleted. Showing the last version read.”
@@ -278,6 +298,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-13 wrap-up”
 - “claude · sigo-13 · feat/sigo-13”
 - “minmax(0, 1.2fr) minmax(0, 1fr)”
+- “Could not open this file”
+- “The file is outside the folders of your terminals. Open a terminal in its folder and try again.”
 - “Esc”
 - “Close”
 - “Open as pane”

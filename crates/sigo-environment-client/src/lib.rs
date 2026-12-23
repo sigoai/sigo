@@ -53,11 +53,11 @@ pub use files::{
     FilesDiffMetaInfo, FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo,
     FilesFileKindInfo, FilesHelloInfo, FilesReadDiffResult, FilesReadFileMetaInfo,
     FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo,
-    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort,
-    FilesTerminalResolveModeInfo, FilesTerminalTarget, FilesTerminalTargetKind,
-    FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
-    FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
-    ResolveTerminalPathInfo,
+    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    FilesTerminalTargetKind, FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent,
+    FilesWatchEventKindInfo, FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo,
+    OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
