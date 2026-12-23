@@ -211,7 +211,7 @@ class Component extends DCLogic {
     const unset = isWeb && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
     const row = (name, key, sub = '', tone = '') => ({ name, key, sub: conflicts ? sub : '', size: conflicts && sub ? 'two' : '', tone, plain: true, editing: false, fixed: false });
     const fixedRow = (name, key) => ({ ...row(name, key), plain: false, fixed: true });
-    // Desktop: the end of the list, scrolled to. The keys that edit a line in a terminal change like any other; the ones after them are fixed
+    // Desktop: the end of the list, scrolled to. The keys that edit a line in a terminal change like any other; the ones after them are fixed (approved 2026-12-23)
     const terminalRows = [
       row('Move back one word', '⌥←'),
       row('Move forward one word', '⌥→'),

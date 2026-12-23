@@ -1,3 +1,4 @@
+import type { ShortcutOverride } from "@sigo/keymap";
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot } from "sigo-native";
 
@@ -19,6 +20,8 @@ import {
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
+import { checkDesktopOverride } from "./override-check.ts";
+import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
 
 test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
   expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
@@ -315,4 +318,46 @@ test("the menu bar and the palette agree on which Commands can run", () => {
   expect(enabled(peeking)).toContain("terminal-search");
   expect(enabled(single)).not.toContain("toggle-pane-zoom");
   expect(enabled(single, true)).toContain("toggle-pane-zoom");
+});
+
+test("a new key names every shortcut it takes from, also when programs use it", () => {
+  const key = (name: string) => ({ kind: "character", key: name, modifiers: ["Alt"] }) as const;
+  const bind = (action: "word-left" | "word-right", name: string): ShortcutOverride => ({
+    action,
+    scope: "terminal",
+    kind: "bind",
+    trigger: { ...key(name), modifiers: ["Alt"] },
+  });
+  const preferences = {
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ ...bind("word-right", "b"), allowProgramInput: true }],
+  };
+  expect(checkDesktopOverride(preferences, bind("word-left", "b"))).toEqual({
+    reason: "confirm-program-input",
+    clashes: ["word-right"],
+  });
+  expect(checkDesktopOverride(preferences, bind("word-left", "u"))).toEqual({
+    reason: "confirm-program-input",
+    clashes: [],
+  });
+  const lineStart = { kind: "named", key: "ArrowLeft", modifiers: ["Meta"] } as const;
+  expect(
+    checkDesktopOverride(preferences, {
+      action: "word-left",
+      scope: "terminal",
+      kind: "bind",
+      trigger: { ...lineStart, modifiers: ["Meta"] },
+    }),
+  ).toEqual({ reason: "conflict", clashes: ["line-start"] });
+});
+
+test("a keyboard backup keeps changed terminal editing keys", () => {
+  const preview = previewKeyboardBackupImport(
+    JSON.stringify({
+      ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+      bindings: [{ action: "word-left", scope: "terminal", kind: "unbound" }],
+    }),
+  );
+  expect(preview.unknownActions).toEqual([]);
+  expect(preview.preferences?.bindings.map(({ action }) => action)).toEqual(["word-left"]);
 });

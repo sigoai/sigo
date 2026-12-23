@@ -4,6 +4,7 @@ import {
   DESKTOP_DEFAULTS,
   DESKTOP_COMMAND_IDS,
   desktopShortcutBindings,
+  desktopShortcutLabel,
   keyboardLayoutUnconfirmed,
   shortcutChordLabel,
   shortcutTriggerLabel,
@@ -154,4 +155,14 @@ test("binding, space, and numpad labels are all English", () => {
   expect(desktopShortcutBindings("toggle-scratch", "macos", false)).toEqual([
     keyboardLayoutUnconfirmed,
   ]);
+});
+
+test("macOS labels print arrows, Backspace and Escape as a Mac keyboard does", () => {
+  expect(desktopShortcutLabel("word-left", "macos")).toBe("⌥←");
+  expect(desktopShortcutLabel("delete-line", "macos")).toBe("⌘⌫");
+  expect(desktopShortcutLabel("leave-terminal-input", "macos")).toBe("⇧Esc");
+  expect(desktopShortcutLabel("focus-pane-left", "windows")).toBe("Alt+ArrowLeft");
+  const left = { kind: "named", key: "ArrowLeft", modifiers: ["Alt"] } as const;
+  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, true)).toBe("⌥←");
+  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, false)).toBe("Alt+ArrowLeft");
 });

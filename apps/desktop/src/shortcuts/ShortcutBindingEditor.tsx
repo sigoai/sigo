@@ -1,11 +1,9 @@
 import { SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
   captureShortcutTrigger,
-  resolveShortcutBindings,
   shortcutBindingScopes,
   shortcutTriggerLabel,
   type BindingScope,
-  type DesktopCommandId,
   type EffectiveShortcutBindings,
   type KeyboardPreferences,
   type ShortcutOverride,
@@ -16,11 +14,12 @@ import { cleanup, effect, type KeyEvent, signal, Text, View, type ViewRef } from
 import { SigoShortcuts } from "sigo-native";
 
 import { Icon, SettingsButton, SettingsMenuButton, SettingsRow } from "../ui/index.ts";
-import { NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
+import type { DesktopShortcutId } from "./desktop-command-routing.ts";
 import { MACOS_DESKTOP_ENVIRONMENT } from "./nsh-keymap.ts";
+import { checkDesktopOverride } from "./override-check.ts";
 
 export interface ShortcutBindingEditorProps {
-  readonly action: DesktopCommandId;
+  readonly action: DesktopShortcutId;
   readonly preferences: KeyboardPreferences;
   readonly effective: EffectiveShortcutBindings;
   readonly onSave: (next: KeyboardPreferences) => void;
@@ -69,7 +68,7 @@ const FOLLOW_LABELS: Readonly<Record<Follow, string>> = {
 /** What Save would write, and the sentence that says what it does. */
 interface Draft {
   readonly override?: ShortcutOverride;
-  readonly clashes: readonly DesktopCommandId[];
+  readonly clashes: readonly DesktopShortcutId[];
   readonly help: string;
   readonly tone: "text-fg-subtle" | "text-status-attention" | "text-danger";
   readonly save: string;
@@ -77,7 +76,7 @@ interface Draft {
 
 const EMPTY: Omit<Draft, "help"> = { clashes: [], tone: "text-fg-subtle", save: "Save" };
 
-const names = (ids: readonly DesktopCommandId[]) =>
+const names = (ids: readonly DesktopShortcutId[]) =>
   ids.map((id) => SHORTCUT_COMMAND_COPY[id][0]).join(", ");
 
 /** One rare choice: its name, and a menu of its values. */
@@ -150,7 +149,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         kind: "terminal",
         triggers,
       };
-      const clashes = [...resolve(override).issues.keys()].filter(isOtherCommand);
+      const { clashes } = checkDesktopOverride(props.preferences, override);
       return {
         override,
         clashes,
@@ -169,9 +168,8 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
       trigger: keys,
       ...(keepDefault() && { keepDefault: true }),
     };
-    const issue = resolve(override).issues.get(props.action);
-    const clashes = (issue?.conflicts ?? []).filter(isOtherCommand);
-    switch (issue?.reason) {
+    const { reason, clashes } = checkDesktopOverride(props.preferences, override);
+    switch (reason) {
       case undefined:
         return {
           ...EMPTY,
@@ -194,8 +192,11 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
       case "confirm-program-input":
         return {
           override: { ...override, allowProgramInput: true },
-          clashes: [],
-          help: `Terminal programs use ${label}. They won't receive it any more`,
+          clashes,
+          help:
+            clashes.length > 0
+              ? `Terminal programs and ${names(clashes)} use ${label}. They won't receive it any more`
+              : `Terminal programs use ${label}. They won't receive it any more`,
           tone: "text-status-attention",
           save: "Use anyway",
         };
@@ -203,18 +204,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
     return { ...EMPTY, help: `${label} can't be used here. Try another`, tone: "text-danger" };
   }
 
-  function isOtherCommand(id: string): id is DesktopCommandId {
-    return id !== props.action && NATIVE_DESKTOP_COMMAND_IDS.some((known) => known === id);
-  }
-
-  function resolve(override: ShortcutOverride) {
-    return resolveShortcutBindings(MACOS_DESKTOP_ENVIRONMENT, NATIVE_DESKTOP_COMMAND_IDS, [
-      ...others,
-      override,
-    ]);
-  }
-
-  function write(override?: ShortcutOverride, clashes: readonly DesktopCommandId[] = []) {
+  function write(override?: ShortcutOverride, clashes: readonly DesktopShortcutId[] = []) {
     const kept = others.filter((entry) => !clashes.some((id) => id === entry.action));
     const unbound = clashes.map((action): ShortcutOverride => ({
       action,
