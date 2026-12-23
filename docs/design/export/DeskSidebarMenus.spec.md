@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | not-started | 0 |
+| — | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 

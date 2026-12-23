@@ -164,7 +164,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
     });
 
     await test.step("the rail lists the repository and opens a file", async () => {
-      await press("desk-titlebar-files-toggle");
+      await press("pane-files-terminal");
       await expect.poll(() => read("files-tree-list")).toContain("src");
       await press("files-tree-row-src");
       await press("files-tree-row-src/app.rs");

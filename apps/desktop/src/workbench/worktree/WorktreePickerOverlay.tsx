@@ -325,10 +325,10 @@ export function WorktreePickerOverlay(props: WorktreePickerOverlayProps) {
                   role="button"
                   focusable
                   accessibilityLabel={actionLabel}
-                  class="h-[38px] px-4 items-center justify-center rounded-(--radius-capsule) bg-accent hover:opacity-90 cursor-default select-none"
+                  class="h-[38px] px-4 items-center justify-center rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default select-none"
                   onPress={handleConfirm}
                 >
-                  <Text class="text-(--text-body) font-semibold text-fg-on-accent">
+                  <Text class="text-(--text-body) font-semibold text-fg-on-primary">
                     {actionLabel}
                   </Text>
                 </View>

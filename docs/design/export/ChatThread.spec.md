@@ -37,7 +37,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=agents | desktop | partial | 0 |
 | state=plan | desktop | partial | 0 |
 | state=result, textSize=14 | desktop | implemented | 1 |
-| state=described / longOptions / notSent / answeredElsewhere / next / home / queued / loadingLong | desktop | not-started | 0 |
+| state=described | desktop | partial | 0 |
+| state=next / home | desktop | partial | 0 |
+| state=longOptions / notSent / answeredElsewhere / queued / loadingLong | desktop | not-started | 0 |
 | state=result, textSize=12 / 18 | desktop | not-started | 0 |
 | state=result, textSize=12 / 14 / 18 | web | not-started | 0 |
 | state=stopFailed / sendFailed / answerFailed / settingFailed | desktop | partial | 0 |
@@ -74,16 +76,16 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | state=result, textSize=14 | light | `ChatThread/state-result__textSize-14.light.png` |
 | state=described | dark | `ChatThread/state-described.dark.png` |
 | state=described | light | `ChatThread/state-described.light.png` |
+| state=next | dark | `ChatThread/state-next.dark.png` |
+| state=next | light | `ChatThread/state-next.light.png` |
+| state=home | dark | `ChatThread/state-home.dark.png` |
+| state=home | light | `ChatThread/state-home.light.png` |
 | state=longOptions | dark | `ChatThread/state-longOptions.dark.png` |
 | state=longOptions | light | `ChatThread/state-longOptions.light.png` |
 | state=notSent | dark | `ChatThread/state-notSent.dark.png` |
 | state=notSent | light | `ChatThread/state-notSent.light.png` |
 | state=answeredElsewhere | dark | `ChatThread/state-answeredElsewhere.dark.png` |
 | state=answeredElsewhere | light | `ChatThread/state-answeredElsewhere.light.png` |
-| state=next | dark | `ChatThread/state-next.dark.png` |
-| state=next | light | `ChatThread/state-next.light.png` |
-| state=home | dark | `ChatThread/state-home.dark.png` |
-| state=home | light | `ChatThread/state-home.light.png` |
 | state=queued | dark | `ChatThread/state-queued.dark.png` |
 | state=queued | light | `ChatThread/state-queued.light.png` |
 | state=loadingLong | dark | `ChatThread/state-loadingLong.dark.png` |

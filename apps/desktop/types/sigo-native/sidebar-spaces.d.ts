@@ -1,8 +1,19 @@
 /**
  * Sidebar Spaces and multi-computer projection slice types (`SigoProjection.sidebarSpaces()`).
  *
- * Ownership: `SIGO-1105` (Spaces sidebar section, worktree nesting, and computer filter).
+ * Ownership: `SIGO-1105` (computers, their Spaces and terminals in the sidebar, Decision 0168).
  */
+/** One agent or terminal of a Space, in layout order. */
+export interface SidebarTerminalSliceVm {
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly programKey: string;
+  readonly isAgent: boolean;
+  /** A shell at its prompt, or a program that ended: in the title menu, not in the sidebar. */
+  readonly resting: boolean;
+}
+
 export interface SidebarSpaceSliceVm {
   readonly environmentId: string;
   readonly spaceId: string;
@@ -18,6 +29,7 @@ export interface SidebarSpaceSliceVm {
   readonly active: boolean;
   readonly folder: string;
   readonly checkoutPath: string | null;
+  readonly terminals: readonly SidebarTerminalSliceVm[];
 }
 
 export interface RemoteMachineGroupSliceVm {
@@ -50,7 +62,6 @@ export interface ComputerGroupSliceVm {
 }
 
 export interface SidebarSpacesSliceVm {
-  readonly filter: string;
   readonly signedIn: boolean;
   readonly activeEnvironmentId: string;
   readonly activeSpaceId: string;

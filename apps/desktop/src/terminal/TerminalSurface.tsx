@@ -1,4 +1,4 @@
-import { SPACING_UNIT_PX, TERMINAL_SCHEME_NAMES, terminalPalette } from "@sigo/design-tokens";
+import { TERMINAL_SCHEME_NAMES, terminalPalette } from "@sigo/design-tokens";
 import { type Accessor, colorScheme, computed, nativeComponent, token, type Tokens } from "nsh";
 import { SigoShell } from "sigo-native";
 
@@ -6,11 +6,20 @@ export interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
 }
 
+/** Room around the text in points, the same at the left and right. */
+export interface TerminalPadding {
+  readonly x: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+const DEFAULT_PADDING: TerminalPadding = { x: 8, top: 8, bottom: 8 };
+
 const PaneSurface = nativeComponent<{
   readonly paneId: string;
   readonly visible: boolean;
   readonly focused: boolean;
-  readonly padding: number;
+  readonly padding: TerminalPadding;
   readonly palette: ReturnType<typeof terminalPalette>;
   readonly defaultColors: { readonly foreground: string; readonly background: string };
 }>("sigo.pane", {
@@ -24,6 +33,7 @@ interface TerminalSurfaceProps {
   readonly visible: boolean;
   readonly focused: boolean;
   readonly minHeight?: number;
+  readonly padding?: TerminalPadding;
   readonly backgroundToken?: Accessor<Extract<keyof Tokens, `surface-${string}`>>;
   readonly onSurface?: (surface: PaneSurfaceHandle) => void;
 }
@@ -60,7 +70,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       paneId={props.paneId}
       visible={props.visible}
       focused={props.focused}
-      padding={2 * SPACING_UNIT_PX}
+      padding={props.padding ?? DEFAULT_PADDING}
       palette={palette()}
       defaultColors={defaultColors()}
     />

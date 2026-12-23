@@ -228,7 +228,7 @@ export function CreateTokenDialog({
             </Button>
             <Button
               type="submit"
-              variant="accent"
+              variant="primary"
               size="small"
               loading={pending}
               disabled={!trimmed}
@@ -287,7 +287,7 @@ export function CreatedTokenDialog({
           </code>
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             className="px-3 font-semibold"
             onClick={() => onCopy(token.token, "Copied token")}
@@ -320,7 +320,7 @@ export function CreatedTokenDialog({
         <div className="mt-0.5 flex justify-end">
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             className="px-3 font-semibold"
             onClick={onDone}

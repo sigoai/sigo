@@ -90,7 +90,7 @@ describe("PlanAndUsageView", () => {
     expect(screen.queryByText(/trial/i)).not.toBeInTheDocument();
 
     const upgrade = within(plan).getByRole("button", { name: "Upgrade to Pro" });
-    expect(upgrade).toHaveAttribute("data-variant", "accent");
+    expect(upgrade).toHaveAttribute("data-variant", "primary");
     fireEvent.click(upgrade);
     expect(onUpgrade).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +113,7 @@ describe("PlanAndUsageView", () => {
     fireEvent.click(compare);
     expect(onComparePlans).toHaveBeenCalledTimes(1);
     // The plan block holds the page's only primary action, and on Pro it is not an upgrade.
-    expect(document.querySelectorAll('[data-variant="accent"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
     expect(screen.queryByRole("region", { name: /Not included/ })).toBeNull();
 
     expect(screen.getByText(/AI models aren't part of any plan/)).toBeInTheDocument();

@@ -30,7 +30,7 @@ test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTa
 
 test("desktop command titles mark the dialog-opening new-terminal command", () => {
   expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
-  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
+  expect(desktopCommandTitle("new-tab", false)).toBe("New terminal on its own");
   expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
     desktopCommandTitle("toggle-sidebar", false),
   );
@@ -52,7 +52,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   expect(menuNewTerminal?.title).toBe("New terminal...");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
-  expect(menuNewTab?.title).toBe("New tab");
+  expect(menuNewTab?.title).toBe("New terminal on its own");
   expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {

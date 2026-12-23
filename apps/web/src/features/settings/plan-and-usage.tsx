@@ -291,7 +291,7 @@ export function PlanAndUsageView({
           <Button
             type="button"
             size="small"
-            variant={primary ? "accent" : "secondary"}
+            variant={primary ? "primary" : "secondary"}
             className={cn(primary && "font-semibold")}
             disabled={updatingPlan}
             data-slot="plan-action-button"

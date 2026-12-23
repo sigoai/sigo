@@ -15,7 +15,7 @@ test("computer notice covers every actionable recovery phase and failure", () =>
 
 test("General holds this computer and what is rarely changed", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
-  await app.press("id:desk-sidebar-settings-button");
+  await app.press("id:sidebar-settings");
   await app.waitFor("id:desktop-computer-reach");
   expect(app.shows("Start at login")).toBe(true);
   await app.window("settings").pressClose();

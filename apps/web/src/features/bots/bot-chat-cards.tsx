@@ -95,7 +95,7 @@ export function BotQuotaLockCard({
         <Button
           type="button"
           size="small"
-          variant="accent"
+          variant="primary"
           data-slot="bot-move-to-local-button"
           onClick={onMoveBackToLocal}
         >

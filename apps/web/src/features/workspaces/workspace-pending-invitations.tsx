@@ -315,7 +315,7 @@ export function WorkspacePendingInvitations({
                 <Button
                   type="button"
                   size="small"
-                  variant="accent"
+                  variant="primary"
                   disabled={busy}
                   className="h-7 flex-none rounded-capsule px-3 text-label font-semibold"
                   onClick={() => handleApproveRequest(request, role)}

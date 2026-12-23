@@ -5,6 +5,7 @@
 
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
+pub(crate) mod open_panel;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
 pub(crate) mod power;

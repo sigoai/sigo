@@ -204,7 +204,6 @@ export interface ComputerEntrySnapshot {
 export interface ComputersSnapshot {
   readonly signedIn: boolean;
   readonly quota: number;
-  readonly filter: string;
   readonly activeEnvironmentId: string;
   readonly activeSpaceId: string;
   readonly activePaneId: string;
@@ -223,7 +222,6 @@ export interface ComputersSnapshot {
 export interface SigoComputersModule {
   snapshot(): Promise<Accessor<ComputersSnapshot>>;
   refresh(): Promise<ComputersSnapshot>;
-  setFilter(filter: string): Promise<ComputersSnapshot>;
   retryComputer(environmentId: string): Promise<ComputersSnapshot>;
   requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
   cancelRemoveComputer(): Promise<ComputersSnapshot>;

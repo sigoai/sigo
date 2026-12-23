@@ -86,7 +86,7 @@ describe("DeskDevices views", () => {
     const deny = screen.getByRole("button", { name: "Deny" });
     const approve = screen.getByRole("button", { name: "Approve" });
     expect(deny).toHaveAttribute("data-variant", "secondary");
-    expect(approve).toHaveAttribute("data-variant", "accent");
+    expect(approve).toHaveAttribute("data-variant", "primary");
 
     await user.click(deny);
     await user.click(approve);
