@@ -1,7 +1,7 @@
 import { WEB } from "./primitives.ts";
 
 /**
- * Brand mark color = Desk / Web value of semantic `accent` (indigo).
+ * Brand mark color = Desk / Web value of semantic `accent` (neutral, decision 0176).
  * Literal export for contexts without CSS variables, such as non-macOS desktop tray icons (main process).
  */
 export const BRAND_ACCENT: { readonly light: string; readonly dark: string } = {

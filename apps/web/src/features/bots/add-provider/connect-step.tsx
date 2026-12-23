@@ -245,7 +245,7 @@ export function AddProviderConnectStep({
                     href={errorPresentation.action.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="font-medium text-accent no-underline hover:underline"
+                    className="font-medium text-accent underline underline-offset-2"
                   >
                     {errorPresentation.action.label}
                   </a>
@@ -255,7 +255,7 @@ export function AddProviderConnectStep({
                     onClick={
                       errorPresentation.action.kind === "retry" ? onSubmit : onOpenModelPicker
                     }
-                    className="cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent hover:underline"
+                    className="cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent underline underline-offset-2"
                   >
                     {errorPresentation.action.label}
                   </button>

@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:#4F57D9}a:hover{color:#3E45B8}
+a{color:inherit;text-decoration:underline}a:hover{opacity:.7}
 </style>
 </helmet>
 <div style="width: 100%; min-height: 3000px; background: #F4F4F6; color: #18181B; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
@@ -33,7 +33,7 @@ a{color:#4F57D9}a:hover{color:#3E45B8}
   <section style="display: flex; flex-direction: column; gap: 16px">
     <div style="display: flex; flex-direction: column; gap: 4px">
       <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">1 · Color · Desktop / Web</h2>
-      <p style="margin: 0; color: #52525B">Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and indigo is reserved for brand and interaction.</p>
+      <p style="margin: 0; color: #52525B">Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).</p>
     </div>
     <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
       <div style="{{tableHead}}">
@@ -221,7 +221,7 @@ class Component extends DCLogic {
     const CHIP = {
       Existing: chipBase + ' background: rgba(0,0,0,.05); color: #52525B;',
       New: chipBase + ' background: rgba(21,128,61,.1); color: #166534;',
-      Changed: chipBase + ' background: rgba(79,87,217,.1); color: #3E45B8;',
+      Changed: chipBase + ' box-shadow: inset 0 0 0 1px currentColor;',
       Removed: chipBase + ' background: rgba(185,28,28,.08); color: #991B1B; text-decoration: line-through;'
     };
     const chip = { now: CHIP['Existing'], add: CHIP['New'], change: CHIP['Changed'], drop: CHIP['Removed'] };
@@ -237,12 +237,11 @@ class Component extends DCLogic {
       color('surface-card', '#1D1D23', '#FFFFFF', 'Focused card, dialog and overlay surface (dark was #141418).', 'Changed'),
       color('surface-canvas', '#0B0B0D', '#FFFFFF', 'Merged into surface-ground; pages no longer have their own base color.', 'Removed'),
       color('surface-sidebar', '#0F0F12', '#F7F7F8', 'Sidebar no longer has its own base color; it uses surface-ground directly.', 'Removed'),
-      color('fg', '#EDEDEF', '#18181B', 'Primary text.'),
+      color('fg', '#EDEDEF', '#18181B', 'Primary text. Also the value of accent (links, text actions, selected controls, focus), which has no hue of its own (decision 0176).', 'Changed'),
       color('fg-muted', '#A1A1AA', '#52525B', 'Secondary text and captions.'),
       color('fg-subtle', '#92929C', '#5F5F69', 'Tertiary text and metadata; keep 4.5:1 on surface-card and surface-ground (was #83838D / #6B6B75).', 'Changed'),
       color('line-hair', 'rgba(255,255,255,.07)', 'rgba(0,0,0,.07)', 'Dividers inside cards (bottom edge of the card header).'),
       color('line', 'rgba(255,255,255,.11)', 'rgba(0,0,0,.10)', 'Control strokes and keycaps.'),
-      color('accent', '#8B93FF', '#4F57D9', 'Brand and interaction: links, text actions, selected controls, focus.'),
       color('status-attention', '#F2A33A', '#B45309', 'Needs you: status icons and the “Waiting for reply” bar.'),
       color('status-attention-ring', 'rgba(242,163,58,.45)', 'rgba(180,83,9,.32)', 'Stroke for needs-you cards; focused cards get it too.', 'New'),
       color('status-active', '#6EA0FF', '#2563EB', 'In progress. The active hue only ever means this.'),
@@ -254,11 +253,10 @@ class Component extends DCLogic {
       color('surface-canvas', '#000000', '#FFFFFF', 'Page base, terminal page and chat view base.'),
       color('surface-grouped', '#000000', '#F2F2F7', 'Base for inset grouped lists and card groups.'),
       color('surface-card', '#1C1C1E', '#FFFFFF', 'Cards, grouped rows, chat bubbles (user messages).'),
-      color('fg', '#FFFFFF', '#000000', 'Primary text.'),
+      color('fg', '#FFFFFF', '#000000', 'Primary text. Also the value of accent, as on desktop (decision 0176).', 'Changed'),
       color('fg-muted', 'rgba(235,235,245,.62)', 'rgba(60,60,67,.72)', 'Secondary text.'),
       color('fg-subtle', 'rgba(235,235,245,.48)', 'rgba(60,60,67,.62)', 'Tertiary text.'),
       color('line-hair', 'rgba(84,84,88,.55)', 'rgba(60,60,67,.22)', '0.5pt divider, used only inside grouped cards.'),
-      color('accent', '#8B93FF', '#4F57D9', 'Brand and interaction, same as desktop.'),
       color('status-attention', '#FF9F0A', '#C2410C', 'Needs you (iOS system amber).'),
       color('status-active', '#0A84FF', '#007AFF', 'In progress (iOS system tint).'),
       color('status-done', '#30D158', '#248A3D', 'Done (iOS system success hue).'),
@@ -281,7 +279,7 @@ class Component extends DCLogic {
       type('display-sm', 28, 34, 700, SF), type('display', 34, 41, 700, SF)
     ];
 
-    const tile = (r, w, h) => 'display: block; width: ' + (w || 88) + 'px; height: ' + (h || 64) + 'px; border-radius: ' + (typeof r === 'number' ? r + 'px' : r) + '; background: #EEF0FF; box-shadow: inset 0 0 0 1.5px #4F57D9;';
+    const tile = (r, w, h) => 'display: block; width: ' + (w || 88) + 'px; height: ' + (h || 64) + 'px; border-radius: ' + (typeof r === 'number' ? r + 'px' : r) + '; background: transparent; box-shadow: inset 0 0 0 1.5px currentColor;';
     // Decision 0056: outer to inner always minus 6 (concentric); sibling surfaces share one step; fixed-height controls are always capsules.
     const webRadius = [
       { name: 'panel', value: '16', usage: 'Surfaces floating in the window: sidebar, main panel, terminal card, popups, command palette.', tile: tile(16) },

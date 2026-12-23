@@ -19,7 +19,7 @@ const VARIANT_CLASS = {
     "bg-surface-popover text-fg shadow-rest ring-[0.5px] ring-line-hair hover:bg-surface-modal",
   outline: "border border-line text-fg hover:bg-fill-strong hover:text-fg",
   ghost: "text-fg hover:bg-fill-strong hover:text-fg",
-  link: "text-accent underline-offset-4 hover:underline",
+  link: "text-accent underline underline-offset-2",
   destructive: "bg-danger text-fg-on-danger hover:bg-danger/90",
 } satisfies Record<Exclude<ButtonVariant, "accent"> | "float", string>;
 

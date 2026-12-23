@@ -3,7 +3,7 @@
 # State · Stale request (IOSStateStale)
 
 - Source: [IOSStateStale.dc.html](../IOSStateStale.dc.html)
-- Source hash: `sha256:ede67447a0af03f6`
+- Source hash: `sha256:47713745922ac0e9`
 - Page title: Sigo iOS Stale request
 - Group: iOS states
 - Preview size: 390 × 844

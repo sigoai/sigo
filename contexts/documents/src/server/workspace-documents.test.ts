@@ -27,6 +27,7 @@ it("moves a Document tree by mutating only its root, syncs metadata only, and wr
   const store = openNodeSqliteStore(":memory:");
   let now = 100;
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now,
     modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],
@@ -213,6 +214,7 @@ it("creates multiple Documents in the same millisecond without short_id collisio
   const store = openNodeSqliteStore(":memory:");
   const fixedNow = 1_765_700_000_000;
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => fixedNow,
     modules: [createWorkspaceDocumentsModule()],
@@ -291,7 +293,11 @@ it("upgrades existing v1 document_items through v4 without losing data and creat
       parentId,
     );
 
-    const kernel = new WorkspaceStoreKernel({ store, modules: [documentsModule] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [documentsModule],
+    });
     await kernel.applyRosterSnapshot(
       {
         workspaceId: "ws-1",
@@ -364,6 +370,7 @@ it("keeps Document links while a Project is deleted and clears them on purge", a
   const projectId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
   const documentId = "a186be71-700c-4b1b-bfc2-d6dc5e21da7d";
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now,
     modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],

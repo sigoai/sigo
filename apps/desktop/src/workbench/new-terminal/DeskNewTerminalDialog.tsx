@@ -248,7 +248,9 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
                 class="cursor-default"
                 onPress={handleNewWorktree}
               >
-                <Text class="text-(--text-body-sm) font-medium text-accent">New worktree</Text>
+                <Text class="text-(--text-body-sm) font-medium text-accent underline">
+                  New worktree
+                </Text>
               </View>
               <Text class="text-(--text-body-sm) text-fg-subtle select-none">
                 , giving this task its own branch

@@ -153,17 +153,13 @@ export const CONTROL_TOKENS: Readonly<Record<ControlColorTokenName, ColorToken>>
     values: modes(
       ["rgba(255,255,255,0.16)", "rgba(0,0,0,0.14)"],
       [IOS.dark.switchTrackOff, IOS.light.switchTrackOff],
-      ["#34353B", "#E3E1EA"],
+      ["#343438", "#E3E3E6"],
     ),
   },
   "fill-switch-on": {
     usage:
-      "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android.",
-    values: modes(
-      [ref("accent"), ref("accent")],
-      [ref("status-done"), ref("status-done")],
-      [ref("accent"), ref("accent")],
-    ),
+      "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on.",
+    values: same(ref("status-done")),
   },
   "fill-switch-thumb": {
     usage: "White thumb of system controls, white in every scheme.",

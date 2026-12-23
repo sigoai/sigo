@@ -9,6 +9,8 @@ date: 2026-12-23
 
 > 2026-12-23, from a review of all boards. The owner asked for the five problems that could make a person give a wrong answer or approve by mistake to be fixed first.
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): the phone's Inbox takes answers too, with the same hold.
+
 ## Background
 
 [0169](./0169-one-main-line-and-home.md) made answering fast: one card, one key. The review found five places where fast could become wrong:

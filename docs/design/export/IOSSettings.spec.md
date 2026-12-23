@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:67eef4b16932466b`
+- Source hash: `sha256:63a124e2cdaed5f1`
 - Page title: Sigo iOS Settings
 - Group: iOS
 - Preview size: 390 × 844
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| scroll=top | ios | partial | 1 |
-| scroll=top | android | partial | 1 |
+| scroll=top | ios | partial | 2 |
+| scroll=top | android | partial | 2 |
 | scroll=scrolled | ios | partial | 1 |
 | scroll=scrolled | android | partial | 1 |
 

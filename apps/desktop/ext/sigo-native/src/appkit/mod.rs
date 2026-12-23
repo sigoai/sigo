@@ -41,6 +41,25 @@ pub(crate) fn reduce_transparency() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
+/// Creates the shared Metal device, pipelines, and glyph pool off the main thread while AppKit
+/// launches. On the first launch after an install or update Metal compiles the shaders, which takes
+/// hundreds of milliseconds. The first pane reports any failure.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one-shot launch work that must not block the main thread; it ends once the shared GPU context exists"
+)]
+pub(crate) fn prepare_gpu(runtime: tokio::runtime::Handle) {
+    let spawned = std::thread::Builder::new()
+        .name(String::from("sigo-gpu-prepare"))
+        .spawn(move || {
+            pane::set_current_thread_qos(true);
+            let _ = pane::GpuContext::global(&runtime);
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "could not prepare the GPU ahead of the first pane");
+    }
+}
+
 /// Gracefully joins background GPU submitter and glyph cache worker threads and disables Secure
 /// Keyboard Entry on shutdown.
 pub(crate) fn shutdown() {

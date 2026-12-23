@@ -1,4 +1,4 @@
-import { Text, type JSX } from "nsh";
+import { Text, type JSX, type ViewRef } from "nsh";
 import { Button as NshButton } from "nsh/base";
 
 import { Icon, type IconName, type IconSize, type IconTone } from "./Icon.tsx";
@@ -58,7 +58,7 @@ export function Button(props: ButtonProps) {
   const size = () => props.size ?? "md";
   const classes = () => {
     const base =
-      "flex-row items-center justify-center font-medium corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus";
+      "flex-row items-center justify-center font-medium corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-focus";
     const parts = [base, VARIANT_CLASSES[variant()], SIZE_CLASSES[size()]];
     if (props.class) parts.push(props.class);
     return parts.join(" ");
@@ -124,6 +124,7 @@ export interface CapsuleButtonProps {
   readonly disabled?: boolean;
   readonly accessibilityLabel?: string;
   readonly testID?: string;
+  readonly ref?: (view: ViewRef) => void;
   readonly onPress: () => void;
 }
 
@@ -136,6 +137,7 @@ export function CapsuleButton(props: CapsuleButtonProps) {
       disabled={props.disabled ?? false}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       {...(props.testID !== undefined && { testID: props.testID })}
+      {...(props.ref !== undefined && { ref: props.ref })}
       onPress={() => props.onPress()}
     >
       {props.needsYou ? <AttentionDot /> : null}
@@ -239,12 +241,13 @@ export interface ExternalLinkProps {
 
 /**
  * External link control. Per macOS desktop cursor discipline, external links are the only
- * interactive text controls that use a pointer cursor.
+ * interactive text controls that use a pointer cursor. The label is underlined at rest, because
+ * the accent has no hue and color alone no longer says "link" (Decision 0176).
  */
 export function ExternalLink(props: ExternalLinkProps) {
   const classes = () => {
     const base =
-      "flex-row items-center gap-1 text-accent hover:underline cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-line-focus";
+      "flex-row items-center gap-1 text-accent cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-line-focus";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -257,7 +260,7 @@ export function ExternalLink(props: ExternalLinkProps) {
       {...(props.testID !== undefined && { testID: props.testID })}
       {...(props.onPress !== undefined && { onPress: props.onPress })}
     >
-      <Text class="text-accent text-(--text-body-sm) select-none">{props.label}</Text>
+      <Text class="text-accent text-(--text-body-sm) underline select-none">{props.label}</Text>
       {props.trailingIcon !== undefined ? (
         <Icon name={props.trailingIcon} size="xs" tone="accent" />
       ) : null}

@@ -211,6 +211,18 @@ describe("NoComputerGuide", () => {
     act(() => renderer.unmount());
   });
 
+  it("says when neither the command nor the download link could be copied", async () => {
+    setStringAsyncMock.mockRejectedValue(new Error("Clipboard denied"));
+    shareMock.mockRejectedValueOnce(new Error("No share sheet"));
+    const root = render(<NoComputerGuide name="Mei" onConfirmDevice={vi.fn()} />);
+
+    await act(async () => byTestId(root, "copy-sigo-login").props.onPress());
+    expect(byTestId(root, "copy-sigo-login").props.children).toBe("Copy failed");
+    await act(async () => byTestId(root, "share-download-link").props.onPress());
+    expect(byTestId(root, "share-download-link").props.value).toBe("Copy failed");
+    act(() => root.unmount());
+  });
+
   it("invokes onConfirmDevice when pressing the device code row", () => {
     const onConfirmDevice = vi.fn();
     const renderer = render(<NoComputerGuide name="alex-chen" onConfirmDevice={onConfirmDevice} />);

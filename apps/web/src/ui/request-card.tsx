@@ -80,7 +80,7 @@ const TERMINAL_BUTTON =
   "ml-1 h-7 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-body font-medium text-fg hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const OPEN_TERMINAL =
-  "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
+  "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent underline underline-offset-2 hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const KEYCAP =
   "grid size-5 flex-none place-items-center rounded-inner bg-fill-faint font-mono text-caption text-fg-subtle";

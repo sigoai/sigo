@@ -2,6 +2,7 @@
 import type { BotProofMedia, GetProofDiffResponse } from "@sigo/bots/contract";
 import { useState } from "react";
 
+import { PREVIEW_NOT_OPENED } from "./bot-delivery-copy.ts";
 import type { ActiveLivePreviewGrant } from "./live-preview-sheet.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
@@ -32,11 +33,12 @@ export function useBotChatProofModals({
 
   async function openPreview(proofId: string, wake: boolean) {
     setNotice(null);
-    const res = await conversation.openPreview(proofId, wake);
-    if (res.ok) {
-      setActivePreview(res);
-    } else {
-      setNotice(res.note ?? "Live preview is not ready.");
+    try {
+      const res = await conversation.openPreview(proofId, wake);
+      if (res.ok) setActivePreview(res);
+      else setNotice(res.note ?? "Live preview is not ready.");
+    } catch {
+      setNotice(PREVIEW_NOT_OPENED);
     }
   }
 

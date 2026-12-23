@@ -18,6 +18,8 @@ Shared action button used across the workbench, settings, and conversation cards
 - `variant`: `primary` / `secondary` / `float` / `outline` / `ghost` / `link` / `destructive` (shared vocabulary from `BUTTON_VARIANTS` in `@sigo/design-tokens`, plus Web-only `float` for elevated capsules over terminal/inset surfaces).
 - `size`: `small` / `regular` / `large`.
 
+The `link` variant has no fill, so its label is underlined at rest (decision 0176).
+
 ## States
 
 - `disabled`: true / false

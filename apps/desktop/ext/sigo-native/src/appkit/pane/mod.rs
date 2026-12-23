@@ -44,7 +44,7 @@ use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::{
     GridPadding, LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
 };
-pub(crate) use crate::appkit::pane::submitter::GpuContext;
+pub(crate) use crate::appkit::pane::submitter::{GpuContext, set_current_thread_qos};
 use crate::numeric::{narrow_f32, saturating_u16};
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
@@ -262,11 +262,7 @@ impl PaneComponent {
 
         self.surface_view.sync_geometry();
 
-        let Some(layer) = self.surface_view.metal_layer() else {
-            tracing::error!(pane_id, "sigo.pane backing layer is not a CAMetalLayer");
-            return;
-        };
-        let layer_ptr = Retained::as_ptr(&layer) as *mut c_void;
+        let layer_ptr = Retained::as_ptr(self.surface_view.metal_layer()) as *mut c_void;
         match PaneRenderHandle::spawn(
             pane,
             Arc::clone(&self.shared),

@@ -354,7 +354,7 @@ export function PlanAndUsageView({
                 type="button"
                 data-slot="plan-models-link"
                 onClick={onOpenModels}
-                className="cursor-pointer rounded-inner border-0 bg-transparent p-0 font-medium text-accent hover:underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+                className="cursor-pointer rounded-inner border-0 bg-transparent p-0 font-medium text-accent underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
               >
                 Open Models
               </button>

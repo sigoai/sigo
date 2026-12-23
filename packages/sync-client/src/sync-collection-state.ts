@@ -9,6 +9,7 @@ import {
   type SyncCollectionEntry,
 } from "./sync-collections.ts";
 import { applyFieldPatch, matchesPatchConditions } from "./sync-patch.ts";
+import { readRowId, SyncRowError } from "./sync-row-error.ts";
 import { applySetEdit } from "./sync-set-edit.ts";
 
 // Internal per-collection synced rows, optimistic overlay, and TanStack DB mirror.
@@ -89,7 +90,7 @@ export function createInternalCollection(
           return knownKey;
         }
         const parsed = entry.parseEntry(stripVirtualProps(item));
-        if (!parsed) {
+        if (!parsed.ok) {
           throw new Error(`Invalid row in collection "${entry.name}".`);
         }
         return parsed.id;
@@ -145,7 +146,7 @@ export function createInternalCollection(
             const next =
               op.op === "patch" ? applyFieldPatch(current, op.patch) : applySetEdit(current, op);
             const parsed = entry.parseEntry(next);
-            if (parsed && parsed.id === id) {
+            if (parsed.ok && parsed.id === id) {
               current = parsed.item;
             }
             break;
@@ -184,13 +185,17 @@ export function createInternalCollection(
     notify();
   }
 
-  function replaceAllSynced(items: readonly Record<string, unknown>[]): void {
+  function replaceAllSynced(items: readonly Record<string, unknown>[]): SyncRowError | undefined {
     cancelPendingBulkMirror();
     syncedRows.clear();
+    let firstInvalid: SyncRowError | undefined;
     for (let i = 0; i < items.length; i += 1) {
       const raw = items[i];
       const parsed = entry.parseEntry(raw);
-      if (!parsed) continue;
+      if (!parsed.ok) {
+        firstInvalid ??= new SyncRowError(entry.name, readRowId(raw), parsed.error);
+        continue;
+      }
       syncedRows.set(parsed.id, parsed.item);
     }
 
@@ -224,7 +229,7 @@ export function createInternalCollection(
       invalidateCachedList();
       scheduleBulkMirror();
       notify();
-      return;
+      return firstInvalid;
     }
 
     if (writer) {
@@ -232,19 +237,25 @@ export function createInternalCollection(
     }
     invalidateCachedList();
     notify();
+    return firstInvalid;
   }
 
-  function upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[] {
+  function upsertSyncedBatch(items: readonly unknown[]): string[] {
     const touchedIds: string[] = [];
+    let invalid: SyncRowError | undefined;
     for (let i = 0; i < items.length; i += 1) {
       const parsed = entry.parseEntry(items[i]);
-      if (!parsed) continue;
+      if (!parsed.ok) {
+        invalid = new SyncRowError(entry.name, readRowId(items[i]), parsed.error);
+        break;
+      }
       syncedRows.set(parsed.id, parsed.item);
       touchedIds.push(parsed.id);
     }
     if (touchedIds.length > 0) {
       recomputeKeys(touchedIds);
     }
+    if (invalid) throw invalid;
     return touchedIds;
   }
 
@@ -270,7 +281,7 @@ export function createInternalCollection(
       return;
     }
     const parsed = entry.parseEntry(change.payload);
-    if (!parsed) return;
+    if (!parsed.ok) throw new SyncRowError(entry.name, change.entityId, parsed.error);
     syncedRows.set(parsed.id, parsed.item);
     recomputeKeys([parsed.id]);
   }
@@ -284,7 +295,7 @@ export function createInternalCollection(
     }
     if (op.op === "upsert") {
       const parsed = entry.parseEntry(op.item);
-      if (!parsed) {
+      if (!parsed.ok) {
         throw new Error(`Invalid optimistic item for collection "${entry.name}".`);
       }
       ops.push({ op: "upsert", id: parsed.id, item: parsed.item });

@@ -43,13 +43,13 @@ The other axes are the desktop Chat states at phone size (decision [0094](../../
 
 - Status follows decision [0091](../../../../../../docs/design/decisions/0091-chat-view-states.md): skeleton while loading; a centered notice (52px icon, 17px title, 15px body, 44px capsule buttons) for not started, unavailable and error. `Open in terminal` switches to the Terminal segment.
 - Scenes:
-  - Tools: command output expands inline in a `fill-faint` box (mono 12 / 17, scrolls sideways, `Show all N lines`). Edit rows show `+N −N` and open the file's diff in Changes instead of expanding.
+  - Tools: command output expands inline in a `fill-faint` box (mono 12 / 17, scrolls sideways, underlined `Show all N lines`). Edit rows show `+N −N` and open the file's diff in Changes instead of expanding.
   - Subagents: groups on `fill-faint` at 15px with 13px meta lines. The background finish notice previews the result in two lines.
   - Blocks: chat-size headings at 17px, code blocks and tables that scroll sideways, file chips and pasted images in the user message, and the `Context compacted` divider.
 - Composer:
   - Short: the focused single-line draft stays between the attach control and Send.
   - Typing: the text lifts above a toolbar row (attach left, Send right) inside the same 27px-radius pill, the system keyboard up, and a waiting request folded to one `Waiting for reply` line.
-  - Mention: an `@` suggestion list above the composer, with 44px rows and matching text highlighted. Tapping a row inserts it using the native text field.
+  - Mention: an `@` suggestion list above the composer, with 44px rows and matching text in underlined semibold. Tapping a row inserts it using the native text field.
   - Image: 64px thumbnails inside the composer, each with a remove button. Pending thumbnails show a progress indicator. Send becomes available after the uploads finish.
   - Attachment menu: the native iOS action sheet offers `Photo Library` and `Paste Image`.
 - Background work (decision [0136](../../../../../../docs/design/decisions/0136-chat-background-strip.md)): a flat strip above the composer with one row per item. Three or more running items collapse, and the keyboard hides the strip while keeping work tracked.

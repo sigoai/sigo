@@ -1,6 +1,7 @@
 import { readBoardSource, type BoardSource } from "./board-source.ts";
 import { readBoards } from "./boards.ts";
 import { canvasStylesheetsCurrent, canvasStylesheetsRecorded } from "./canvas-stylesheets.ts";
+import { ANSWER_CHECKS } from "./check/answer-checks.ts";
 import { DOCS_CHECKS } from "./check/docs-checks.ts";
 import { LITERAL_CHECKS } from "./check/literal-checks.ts";
 import { MANIFEST_CHECKS } from "./check/manifest-checks.ts";
@@ -29,6 +30,7 @@ export const DESIGN_CHECKS: DesignCheck[] = [
   ...DOCS_CHECKS,
   ...LITERAL_CHECKS,
   boardsRender,
+  ...ANSWER_CHECKS,
   componentSpecs,
   canvasStylesheetsRecorded,
   canvasStylesheetsCurrent,

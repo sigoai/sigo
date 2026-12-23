@@ -94,7 +94,7 @@ export function ExplainerPublicLinkRow({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" aria-label="Public link options">
                 <DropdownMenuItem asChild>
-                  <a href={url} target="_blank" rel="noreferrer">
+                  <a href={url} target="_blank" rel="noreferrer" className="no-underline">
                     Open public page
                   </a>
                 </DropdownMenuItem>

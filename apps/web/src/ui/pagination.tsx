@@ -53,7 +53,7 @@ function PaginationLink({ className, isActive, href, onKeyDown, ...props }: Pagi
         }
       }}
       className={cn(
-        "inline-flex size-9 cursor-pointer items-center justify-center rounded-capsule bg-fill-regular text-body font-medium transition-colors",
+        "inline-flex size-9 cursor-pointer items-center justify-center rounded-capsule bg-fill-regular text-body font-medium no-underline transition-colors",
         isActive ? "border-[1.5px] border-fg text-fg" : "text-fg-muted hover:text-fg",
         className,
       )}

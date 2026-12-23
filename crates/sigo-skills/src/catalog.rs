@@ -1,6 +1,4 @@
 //! Bounded `SkillCatalog` projection for Bot system prompts (SIGO-375, SIGO-868).
-//!
-//! Mirrors `contexts/skills/src/domain/catalog.ts`.
 
 use sigo_protocol::skills::v1::{SkillCatalogEntry, SkillCatalogSnapshot, SkillSummary};
 

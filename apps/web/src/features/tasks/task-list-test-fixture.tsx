@@ -11,6 +11,7 @@ import {
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
+  type OpenWorkspaceSyncSessionOptions,
   type WorkspaceMutationRejection,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
@@ -136,6 +137,7 @@ export async function createSeededSession(options: {
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly role?: WorkspaceRole;
+  readonly connectWebSocket?: OpenWorkspaceSyncSessionOptions["connectWebSocket"];
 }): Promise<{
   readonly session: WorkspaceSyncSession;
   readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
@@ -149,7 +151,7 @@ export async function createSeededSession(options: {
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
-    connectWebSocket: () => new Promise(() => undefined),
+    connectWebSocket: options.connectWebSocket ?? (() => new Promise(() => undefined)),
     storage: {
       loadInitialState: async () => ({
         seq: 5,

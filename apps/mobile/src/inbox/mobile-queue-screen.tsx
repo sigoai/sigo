@@ -1,15 +1,20 @@
 // Mobile "Handle one by one" Queue Mode screen (board IOSQueue; Decision 0053 & 0057).
 // Includes both BotTasks (DecisionCards) and terminal Needs you entries sequentially.
-// Swipe left/right ONLY skips; Guardrail and Delivery cards require explicit button approval after inspection.
+// Skip leaves an item for later; Guardrail and Delivery cards require explicit button approval after inspection.
 import type {
   BotDecisionAnswer,
   BotTaskInboxEntry,
   GetProofDiffResponse,
 } from "@sigo/bots/contract";
-import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
+import type { InboxEntry, QuickReplyKey, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
+import {
+  DECISION_NOT_SENT,
+  PREVIEW_NOT_OPENED,
+  REPLY_NOT_SENT,
+} from "../bots/bot-delivery-copy.ts";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -21,10 +26,12 @@ import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon } from "../ui/index.ts";
+import { cardReplyProblem, type CardReplyOutcome } from "./card-reply.ts";
 import {
   QueueBotItem,
   QueueTerminalItem,
   buildMobileQueueItems,
+  queueReplyKey,
   type MobileQueueItem,
   type QueueMediaRequest,
 } from "./mobile-queue-items.tsx";
@@ -65,7 +72,10 @@ export function MobileQueueScreen({
     filePath?: string,
   ) => Promise<GetProofDiffResponse>;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
-  readonly onTerminalKey?: ((entry: InboxEntry, key: string) => Promise<void>) | undefined;
+  /** Sends one key to the terminal that asks; anything but `sent` keeps the item and shows why. */
+  readonly onTerminalKey?:
+    | ((entry: InboxEntry, key: QuickReplyKey) => Promise<CardReplyOutcome>)
+    | undefined;
 }) {
   const colors = useThemeColors();
   const [handledIds, setHandledIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -110,15 +120,17 @@ export function MobileQueueScreen({
   async function handleAnswerBot(
     item: Extract<MobileQueueItem, { kind: "bot_task" }>,
     answer: BotDecisionAnswer,
-  ) {
-    if (busy) return;
+  ): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setNotice(null);
     try {
       const res = await onAnswerBotCard(item.entry, answer);
       if (res.ok) {
         markHandled(item.id);
-      } else if (res.reason === "already_settled" || res.reason === "conflict") {
+        return true;
+      }
+      if (res.reason === "already_settled" || res.reason === "conflict") {
         setNotice(
           res.answeredBy
             ? `Already handled on ${res.answeredBy}.`
@@ -132,17 +144,64 @@ export function MobileQueueScreen({
         setNotice("Could not submit decision. Please try again.");
       }
     } catch {
-      setNotice("Could not submit decision. Check your connection.");
+      setNotice(DECISION_NOT_SENT);
+    } finally {
+      setBusy(false);
+    }
+    return false;
+  }
+
+  async function handleReplyBot(
+    item: Extract<MobileQueueItem, { kind: "bot_task" }>,
+    send: (entry: BotTaskInboxEntry, text: string) => Promise<void>,
+    text: string,
+  ): Promise<boolean> {
+    if (busy) return false;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await send(item.entry, text);
+      markHandled(item.id);
+      return true;
+    } catch {
+      setNotice(REPLY_NOT_SENT);
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  function openPreview(entry: BotTaskInboxEntry, proofId: string, wake: boolean) {
-    void onOpenBotPreview?.(entry, proofId, wake).then((res) => {
+  async function handleTerminalKey(
+    item: Extract<MobileQueueItem, { kind: "terminal" }>,
+    pressed: string,
+  ) {
+    const key = queueReplyKey(pressed);
+    if (!onTerminalKey || !key) {
+      openTerminal(item.entry.reference, item.entry.title);
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const outcome = await onTerminalKey(item.entry, key);
+      if (outcome.kind === "sent") markHandled(item.id);
+      else setNotice(cardReplyProblem(outcome));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openPreview(entry: BotTaskInboxEntry, proofId: string, wake: boolean) {
+    if (!onOpenBotPreview) return;
+    setNotice(null);
+    try {
+      const res = await onOpenBotPreview(entry, proofId, wake);
       if (res.ok) setActivePreview({ environmentId: entry.environmentId, grant: res });
       else setNotice(res.note ?? "Live preview is not ready.");
-    });
+    } catch {
+      setNotice(PREVIEW_NOT_OPENED);
+    }
   }
 
   function openFileDiff(entry: BotTaskInboxEntry, proofId: string, filePath?: string) {
@@ -257,9 +316,9 @@ export function MobileQueueScreen({
                   entry={current.entry}
                   now={now}
                   busy={busy}
-                  onAnswer={(answer) => void handleAnswerBot(current, answer)}
+                  onAnswer={(answer) => handleAnswerBot(current, answer)}
                   {...(onReplyBotCard && {
-                    onReply: (text: string) => void onReplyBotCard(current.entry, text),
+                    onReply: (text: string) => handleReplyBot(current, onReplyBotCard, text),
                   })}
                   onOpenTerminal={(reference) =>
                     openTerminal(
@@ -273,7 +332,7 @@ export function MobileQueueScreen({
                   }
                   {...(onOpenBotPreview && {
                     onOpenPreview: (proofId: string, wake: boolean) =>
-                      openPreview(current.entry, proofId, wake),
+                      void openPreview(current.entry, proofId, wake),
                   })}
                   {...(onFetchBotDiff && {
                     onOpenFileDiff: (proofId: string, filePath?: string) =>
@@ -286,21 +345,17 @@ export function MobileQueueScreen({
                   entry={current.entry}
                   now={now}
                   others={Math.max(0, orderedRemaining.length - 1)}
-                  onKey={(key) => {
-                    if (!onTerminalKey) {
-                      openTerminal(current.entry.reference, current.entry.title);
-                      return;
-                    }
-                    void onTerminalKey(current.entry, key).then(() => markHandled(current.id));
-                  }}
+                  onKey={(key) => void handleTerminalKey(current, key)}
                   onOpenTerminal={() => openTerminal(current.entry.reference, current.entry.title)}
                   onInbox={onClose}
                 />
               )}
 
-              <Text className="pt-2 text-center text-caption text-fg-subtle">
-                Advances to the next after reply · swipe left or right just skips
-              </Text>
+              {orderedRemaining.length > 1 && (
+                <Text className="pt-2 text-center text-caption text-fg-subtle">
+                  Advances to the next after reply · Skip leaves this one for later
+                </Text>
+              )}
             </ScrollView>
           )}
 

@@ -3,7 +3,7 @@
 # iOS · Pane map (IOSPaneMap)
 
 - Source: [IOSPaneMap.dc.html](../IOSPaneMap.dc.html)
-- Source hash: `sha256:e57b278232cefda7`
+- Source hash: `sha256:e3f07394ed2298e1`
 - Page title: Sigo iOS pane map
 - Group: iOS
 - Preview size: 390 × 844

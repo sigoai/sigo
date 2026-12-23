@@ -7,11 +7,11 @@ import {
   readinessLabel,
   readinessTone,
 } from "@sigo/model-access/headless";
-import * as Clipboard from "expo-clipboard";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
+import { openLink } from "../platform/open-link.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Icon } from "../ui/index.ts";
+import { Button, Icon, useCopy } from "../ui/index.ts";
 
 /** Model readiness after the Bot's name in the top bar (IOSBotChat `model`, decision 0122). */
 export function BotReadinessStatus({ readiness }: { readonly readiness: BotModelReadiness }) {
@@ -52,6 +52,7 @@ export function BotModelFixCard({
   readonly signingIn: boolean;
 }) {
   const colors = useThemeColors();
+  const clipboard = useCopy();
   const copy = readinessFixCopy(readiness, {
     botName,
     computerName: botComputerName(runtime),
@@ -60,6 +61,14 @@ export function BotModelFixCard({
   if (!copy) return null;
   const fix = readiness.fix;
   const command = copy.command;
+  const copyStatus =
+    command === undefined
+      ? undefined
+      : clipboard.isCopied(command)
+        ? copy.copiedNotice
+        : clipboard.error === command
+          ? "Could not copy the command. Select it and copy it yourself."
+          : undefined;
 
   return (
     <View
@@ -84,12 +93,26 @@ export function BotModelFixCard({
             accessibilityRole="button"
             accessibilityLabel="Copy command"
             hitSlop={8}
-            onPress={() => void Clipboard.setStringAsync(command)}
+            onPress={() => clipboard.copy(command)}
             className="size-[36px] items-center justify-center"
           >
-            <Icon accessible={false} name="copy-outline" size={15} color={colors.fgTerminal} />
+            <Icon
+              accessible={false}
+              name={clipboard.isCopied(command) ? "checkmark" : "copy-outline"}
+              size={15}
+              color={colors.fgTerminal}
+            />
           </Pressable>
         </View>
+      )}
+      {copyStatus !== undefined && (
+        <Text
+          accessibilityLiveRegion="polite"
+          testID="bot-chat-model-fix-copy-status"
+          className="text-caption text-fg-muted"
+        >
+          {copyStatus}
+        </Text>
       )}
       <View className="flex-row gap-2">
         {copy.actions.map((action) => (
@@ -100,11 +123,11 @@ export function BotModelFixCard({
               disabled={action.kind === "sign_in" && signingIn}
               onPress={() => {
                 if (action.kind === "install_guide" && fix?.kind === "install") {
-                  void Linking.openURL(fix.guideUrl);
+                  void openLink(fix.guideUrl);
                 } else if (action.kind === "sign_in" && fix?.kind === "sign_in") {
                   onSignIn(fix.codingPlan);
                 } else if (action.kind === "add_credit" && action.href) {
-                  void Linking.openURL(action.href);
+                  void openLink(action.href);
                 } else {
                   onOpenModelSettings();
                 }

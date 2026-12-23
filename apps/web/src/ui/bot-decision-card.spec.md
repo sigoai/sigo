@@ -61,7 +61,7 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 - `status-done`: settled confirmation check and passed check indicators
 - `danger`: failed header and destructive action accent
 - `fill-primary`: primary action capsule fill (decision 0170)
-- `accent`: picked option key and links
+- `accent`: picked option key and links; text actions (`Open terminal`, `N more files`, question `Back` / `Next` / `Send`) are underlined at rest (decision 0176)
 - `radius-card`: outer card radius
 - `radius-inner`: nested rule/command/stale banner radius
 - `radius-capsule`: action pill and chip radius

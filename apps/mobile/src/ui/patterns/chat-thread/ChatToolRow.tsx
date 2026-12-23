@@ -156,7 +156,7 @@ function ToolBody({ block, failed }: { readonly block: ChatToolBlock; readonly f
           </Text>
           {cut && (
             <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAll(true)}>
-              <Text className="text-label text-accent">
+              <Text className="text-label text-accent underline">
                 {block.showAllLabel ?? `Show all ${block.total ?? block.lines.length} lines`}
               </Text>
             </Pressable>
@@ -173,7 +173,7 @@ const TONE_CLASS = {
   danger: "text-danger",
   match: "text-fg underline",
   caption: "font-sans text-fg-subtle",
-  key: "text-accent",
+  key: "text-fg-muted",
   operator: "text-fg-muted",
   string: "text-fg",
 } as const;

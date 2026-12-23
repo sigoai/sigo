@@ -552,6 +552,13 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     expect(texts).toContain("Working · ¥86.20 left · Scout");
     expect(texts).toContain("Offline. Its providers show when it reconnects.");
 
+    // A coding plan opens nothing, so its row has no chevron; the three key rows open their key.
+    const chevronRows = root.container
+      .queryAll((n) => n.type === "Icon" && n.props.name === "chevron-forward")
+      .map((icon) => String(icon.parent?.props.testID));
+    expect(chevronRows).toHaveLength(3);
+    for (const id of chevronRows) expect(id).toMatch(/^models-row-/);
+
     // Online computers have Add provider button; offline computer does NOT.
     expect(
       root.container.queryAll((n) => n.props.testID === "models-add-provider-env_local"),

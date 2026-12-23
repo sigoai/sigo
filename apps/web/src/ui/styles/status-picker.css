@@ -221,6 +221,7 @@
 
 .status-picker-hit {
   color: var(--accent);
+  font-weight: 600;
 }
 
 .status-picker-match {

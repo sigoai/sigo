@@ -204,7 +204,7 @@ export function WorkspaceNoAccessRequestCard({
                   <button
                     type="button"
                     onClick={onSwitchAccount}
-                    className="cursor-pointer border-0 bg-transparent p-0 font-medium text-accent hover:underline"
+                    className="cursor-pointer border-0 bg-transparent p-0 font-medium text-accent underline underline-offset-2"
                   >
                     Switch account
                   </button>

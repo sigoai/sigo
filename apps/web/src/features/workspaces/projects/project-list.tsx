@@ -47,7 +47,7 @@ function ProjectRow({
         {...projectLink(workspaceId, project)}
         className={cn(
           columns,
-          "min-h-10 rounded-inner px-3 text-body text-fg outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+          "min-h-10 rounded-inner px-3 text-body text-fg no-underline outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
         )}
       >
         <span className="flex min-w-0 items-center gap-2.5">

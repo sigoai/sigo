@@ -3,7 +3,7 @@
 # iOS · Jump search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:fb92918697958c0e`
+- Source hash: `sha256:3ee600516414bcb8`
 - Page title: Sigo iOS Jump search
 - Group: iOS
 - Preview size: 390 × 844

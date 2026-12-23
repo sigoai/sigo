@@ -253,7 +253,7 @@ export function SignInPage({
                         <span
                           className={
                             variant === "primary"
-                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/18 px-2 text-caption font-medium text-fg-on-primary"
+                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/15 px-2 text-caption font-medium text-fg-on-primary"
                               : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
                           }
                         >

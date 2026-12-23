@@ -3,7 +3,7 @@
 # iOS · Scan to connect (IOSPair)
 
 - Source: [IOSPair.dc.html](../IOSPair.dc.html)
-- Source hash: `sha256:f5f3ea664b83ed7e`
+- Source hash: `sha256:bd9f08bb890040cb`
 - Page title: Sigo iOS scan to connect
 - Group: iOS
 - Preview size: 390 × 844
