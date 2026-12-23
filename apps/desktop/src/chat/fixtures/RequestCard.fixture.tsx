@@ -112,6 +112,7 @@ mount(() => (
   <Window id={FIXTURE_WINDOW_ID} title="RequestCard" defaultSize={FIXTURE_SIZE}>
     <View class="flex-1 bg-surface-popover p-4">
       <ChatRequestCard
+        keysWork={() => true}
         permission={() => permission}
         approval={() => approval}
         answering={() => false}

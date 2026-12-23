@@ -6,12 +6,12 @@ import type {
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
-  TabBarSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { runComponentCommand } from "../shortcuts/index.ts";
 import { Button } from "../ui/index.ts";
 import {
   makeFixtureComputerSnapshot,
@@ -19,7 +19,6 @@ import {
   makeFixtureShellSnapshot,
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
-  makeFixtureTabBar,
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
 } from "./fixture-snapshots.ts";
@@ -72,7 +71,6 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
-const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, boot.sidebarCollapsed, boot.fullScreen, true),
@@ -114,7 +112,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: 1440, height: 900 }}
   >
     {() => (
@@ -206,6 +204,20 @@ mount(() => (
               }}
             />
             <Button
+              testID="btn-stage-home"
+              size="sm"
+              label="Stage Home"
+              onPress={() => {
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "home" } });
+              }}
+            />
+            <Button
+              testID="btn-toggle-files"
+              size="sm"
+              label="Toggle Files"
+              onPress={() => runComponentCommand("toggle-files")}
+            />
+            <Button
               testID="btn-toggle-recovery"
               size="sm"
               label="Toggle startup recovery"
@@ -242,7 +254,6 @@ mount(() => (
           windowChrome={windowChrome}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
-          tabBar={tabBar}
           layout={layoutSnap}
           computerSnapshot={computerSnap}
           webSurface={webSurfaceSnap}
@@ -251,6 +262,9 @@ mount(() => (
           slots={{
             mainStage: {
               workbench: ({ hidden }) => <MockWorkbenchStage hidden={hidden} />,
+            },
+            rightRail: {
+              content: () => <Text class="p-4 text-(--text-body) text-fg">Files</Text>,
             },
           }}
         />

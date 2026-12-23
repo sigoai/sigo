@@ -5,8 +5,18 @@
       "board": "DeskSidebarMenus",
       "state": {},
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
+        }
+      ]
     },
     {
       "board": "DeskCliInstall",
@@ -316,7 +326,31 @@
     {
       "board": "ChatThread",
       "state": {
-        "state": "described|longOptions|notSent|answeredElsewhere|next|home|queued|loadingLong"
+        "state": "described"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "next|home"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatNextStep.tsx#ChatNextStep"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "longOptions|notSent|answeredElsewhere|queued|loadingLong"
       },
       "platform": "desktop",
       "target": {},
@@ -374,14 +408,6 @@
       "exceptions": [
         {
           "state": {
-            "platform": "desktop",
-            "sidebarCollapsed": "false"
-          },
-          "what": "The signed-in desktop sidebar defaults to This computer until the user saves a computer choice.",
-          "reason": "The board depicts the all-computer view. Desktop opens in the local scope to keep the sidebar focused on the computer in use."
-        },
-        {
-          "state": {
             "focus": "zsh",
             "platform": "desktop",
             "sidebarCollapsed": "false"
@@ -405,8 +431,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "Remote machine names in the Spaces sidebar open the machine's existing layout. Their New Space buttons create a Space on that machine. If opening fails, a notice invites the user to check the connection and try again",
-          "reason": "DeskShell does not depict a core-routed Remote machine. Both controls reuse the existing machine row and preserve its status text.",
+          "what": "A machine reached over SSH from a computer has a row of its own under that computer, and agents that are in no Space come after the Spaces",
+          "reason": "The board draws neither. Both would have no place to open from without a row.",
           "ticket": "SIGO-1136"
         }
       ],
@@ -509,8 +535,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -530,9 +559,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/tabs/TabBar.tsx#TabBar"
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
-      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -540,8 +569,8 @@
             "tabCreateOpen": "true",
             "platform": "desktop"
           },
-          "what": "Desktop TabBar Create menu renders as a native macOS NSMenu panel via Menu.popup rather than an in-window TSX popover",
-          "reason": "Decision 0156 mandates native NSMenu for Desktop action menus so they float above sigo.pane and sigo.webview without resizing terminals; menu model and disabled Not installed agent states are verified via SigoMenuProbe.",
+          "what": "The + of a Space opens a native macOS menu",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156).",
           "ticket": "SIGO-1107"
         }
       ]
@@ -555,9 +584,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar-bots/SidebarBotsSection.tsx#SidebarBotsSection"
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
-      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
     },
     {
@@ -569,9 +598,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar-bots/SidebarFooter.tsx#SidebarFooter"
+        "component": "apps/desktop/src/sidebar/SidebarAccountRow.tsx#SidebarAccountRow"
       },
-      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
     },
     {
@@ -582,9 +611,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar-bots/SidebarBotsSection.tsx#SidebarBotsSection"
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
-      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
     },
     {
@@ -597,8 +626,11 @@
         "keys": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneTitleRow.tsx#PaneTitleRow"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -718,8 +750,11 @@
         "requestMode": "question"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "RequestCard",
@@ -1324,22 +1359,54 @@
     {
       "board": "MainCards",
       "state": {
-        "state": "onlyThis|moving|swapping",
+        "state": "onlyThis",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneTitleRow.tsx#PaneTitleRow"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "MainCards",
       "state": {
-        "state": "chat|chatInTerminal|chatFinished|chatNext|chatLast",
+        "state": "moving|swapping",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/drag/PaneDragHighlightOverlay.tsx#PaneDragHighlightOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "MainCards",
+      "state": {
+        "state": "chat|chatInTerminal",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatPane.tsx#ChatPane"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "MainCards",
+      "state": {
+        "state": "chatFinished|chatNext|chatLast",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatNextStep.tsx#ChatNextStep"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "MainCards",
@@ -1354,7 +1421,29 @@
     {
       "board": "DeskHome",
       "state": {
-        "state": "needsYou|longOptions|guardrail|answered|answeredElsewhere|notSent|delivery|terminalOnly|writing|many|invitation|overQuota|accessRequest|transfer|explainerRequest|pastDue",
+        "state": "needsYou|longOptions|guardrail|answered|answeredElsewhere|notSent|terminalOnly|writing",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/home/HomePage.tsx#HomePage"
+      },
+      "fixture": "desktop-native:apps/desktop/src/home/DeskHome.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "guardrail"
+          },
+          "what": "Decline has no field for a reason, and the card does not name the rule that asks",
+          "reason": "The Host takes a decision without a note and does not send the rule."
+        }
+      ]
+    },
+    {
+      "board": "DeskHome",
+      "state": {
+        "state": "delivery|many|invitation|overQuota|accessRequest|transfer|explainerRequest|pastDue",
         "width": "wide"
       },
       "platform": "desktop",
@@ -1364,7 +1453,36 @@
     {
       "board": "DeskHome",
       "state": {
-        "state": "result|update|calm|agents|target|offline|loading|firstUse|noAgent",
+        "state": "result|calm|agents|target|offline|firstUse",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/home/HomePage.tsx#HomePage"
+      },
+      "fixture": "desktop-native:apps/desktop/src/home/DeskHome.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agents|target"
+          },
+          "what": "The lists of agents and folders are native macOS menus",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156)."
+        },
+        {
+          "state": {
+            "state": "result"
+          },
+          "what": "A result has Open and Later, without what changed",
+          "reason": "The Host reports that an agent finished, not which files it changed."
+        }
+      ]
+    },
+    {
+      "board": "DeskHome",
+      "state": {
+        "state": "update|loading|noAgent",
         "width": "wide"
       },
       "platform": "desktop",
@@ -2822,7 +2940,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/TerminalPaneView.tsx#TerminalPaneView"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "manual:verify-web",
       "status": "partial",
@@ -2884,8 +3002,23 @@
         "state": "input|output"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "legacyDeviations": [
+        {
+          "what": "The standalone terminal has no pane menu. The input box and screen-reader output list each have an accessible name.",
+          "reason": "The board illustrates keyboard access in a workbench pane and does not show the standalone terminal or the screen-reader output list.",
+          "ticket": "SIGO-229"
+        },
+        {
+          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
+          "ticket": "SIGO-309"
+        }
+      ]
     },
     {
       "board": "TerminalSearch",
@@ -3135,25 +3268,17 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/inbox/InboxPanel.tsx#InboxPanel"
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "pinned|rowMenu"
-          },
-          "what": "Pending new-device approvals appear above the local Inbox roster until decided or expired",
-          "reason": "Decision 0161 preserves the same Access request in Inbox after Add phone closes",
-          "ticket": "SIGO-1129"
-        },
-        {
-          "state": {
             "state": "rowMenu"
           },
-          "what": "Row action menu opens as a native macOS NSMenu popup rather than an inline popover box.",
-          "reason": "Desktop action menus use native macOS NSMenu (Decision 0156).",
+          "what": "The menu of an agent is a native macOS menu",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156).",
           "ticket": "SIGO-1105"
         }
       ]
@@ -3173,8 +3298,11 @@
         "state": "reminder|closed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "MainUndoClose",

@@ -12,6 +12,10 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_conversation_client::{
+    ConversationTarget, ConversationTransportPort as _, EnvironmentConversationTransport,
+    InboxRequestToken,
+};
 use sigo_environment_client::{
     InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
     InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
@@ -490,7 +494,42 @@ impl InboxController {
         })
     }
 
-    /// Marks an Inbox entry (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    /// Presses `keys` in the terminal of the question a card showed (ADR-0007). The Host checks
+    /// that the agent still waits for that very question. Anything but `"Sent"` means nothing was
+    /// pressed.
+    pub async fn reply_async(
+        &self,
+        core_id: String,
+        terminal_id: String,
+        created_at: u64,
+        turn: u64,
+        blocked_at: u64,
+        keys: Vec<String>,
+    ) -> Result<String, ShellError> {
+        let env = self
+            .inner
+            .workbench
+            .local_environment()
+            .ok_or_else(|| ShellError::Workbench(String::from("no local Host")))?;
+        let request = InboxRequestToken {
+            target: ConversationTarget {
+                environment_id: env.snapshot().environment_id,
+                core_id,
+                terminal_id,
+            },
+            created_at,
+            turn,
+            blocked_at,
+        };
+        EnvironmentConversationTransport::new(env)
+            .reply_inbox(request, keys)
+            .await
+            .map(|outcome| outcome.status.as_str().to_owned())
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Marks an Inbox entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
+    /// `unpin`).
     pub async fn mark_entry_async(
         &self,
         core_id: &str,
@@ -564,6 +603,7 @@ impl InboxController {
                     InboxMarkActionKind::Snooze => {
                         stored.mark.snoozed_until = Some(u64::MAX);
                     }
+                    InboxMarkActionKind::Unsnooze => stored.mark.snoozed_until = None,
                 }
             }
         }
@@ -768,11 +808,11 @@ fn pick_next_needs_you(
     if needs_you.is_empty() {
         return None;
     }
-    // Newer `since` (status_ms) first, deterministic tie-break on terminal_id.
+    // Longest wait first, as on Home (decision 0169), deterministic tie-break on terminal_id.
     needs_you.sort_by(|a, b| {
-        b.since
+        a.since
             .unwrap_or(0)
-            .cmp(&a.since.unwrap_or(0))
+            .cmp(&b.since.unwrap_or(0))
             .then_with(|| a.terminal_id.cmp(&b.terminal_id))
     });
     let chosen_idx = match current_terminal {
@@ -964,6 +1004,7 @@ fn parse_mark_action(raw: &str) -> Option<InboxMarkActionKind> {
         "read" => Some(InboxMarkActionKind::Read),
         "unread" => Some(InboxMarkActionKind::Unread),
         "snooze" => Some(InboxMarkActionKind::Snooze),
+        "unsnooze" => Some(InboxMarkActionKind::Unsnooze),
         "mute" => Some(InboxMarkActionKind::Mute),
         "unmute" => Some(InboxMarkActionKind::Unmute),
         "pin" => Some(InboxMarkActionKind::Pin),

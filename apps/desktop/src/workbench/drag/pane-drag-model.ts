@@ -2,6 +2,8 @@ import { type LayoutShellSnapshot, SigoLayout, type StagePaneRectVm } from "sigo
 
 import { parseResolvedDropZone } from "./pane-drag-parse.ts";
 
+/** Mirrors `sigo_layout_machine::PANE_GAP`. */
+const PANE_GAP = 8;
 export const PANE_DRAG_START_THRESHOLD = 4;
 export const OUTER_DROP_EDGE_BAND = 24;
 export const PANE_EDGE_DROP_FRACTION = 0.25;
@@ -33,25 +35,13 @@ export interface PaneDragPayload {
 
 export type PaneDropTarget =
   | { readonly kind: "outer"; readonly zone: Exclude<MovePaneZoneName, "center"> }
-  | { readonly kind: "pane"; readonly paneId: string; readonly zone: MovePaneZoneName }
-  | { readonly kind: "tab"; readonly tabId: string }
-  | { readonly kind: "tabBarEmpty" };
+  | { readonly kind: "pane"; readonly paneId: string; readonly zone: MovePaneZoneName };
 
 export interface ResolvedDropZone {
   readonly target: PaneDropTarget;
   readonly highlightRect: StageRect;
   readonly isSwap: boolean;
   readonly isOuter: boolean;
-}
-
-export interface CachedTabRect {
-  readonly tabId: string;
-  readonly rect: StageRect;
-}
-
-export interface TabBarDropRects {
-  readonly barRect: StageRect;
-  readonly tabs: readonly CachedTabRect[];
 }
 
 export function isPaneDragPayload(value: unknown): value is PaneDragPayload {
@@ -105,10 +95,6 @@ export function dropZoneAccessibilityLabel(target: PaneDropTarget | null): strin
         case "center":
           return "Swap with this pane";
       }
-    case "tab":
-      return "Move pane into this tab";
-    case "tabBarEmpty":
-      return "Detach pane into a new tab";
   }
 }
 
@@ -124,10 +110,7 @@ export function sameDropTarget(
   if (a.kind === "pane" && b.kind === "pane") {
     return a.paneId === b.paneId && a.zone === b.zone;
   }
-  if (a.kind === "tab" && b.kind === "tab") {
-    return a.tabId === b.tabId;
-  }
-  return a.kind === "tabBarEmpty" && b.kind === "tabBarEmpty";
+  return false;
 }
 
 function buildSolvedGeometryPayload(
@@ -135,10 +118,9 @@ function buildSolvedGeometryPayload(
   stageHeight: number,
   stagePanes: readonly StagePaneRectVm[],
 ): Record<string, unknown> {
-  const gap = stagePanes.length > 4 ? 4 : 6;
   return {
     stage: { width: stageWidth, height: stageHeight },
-    gap,
+    gap: PANE_GAP,
     panes: stagePanes.map((entry) => ({
       paneId: entry.paneId,
       rect: {
@@ -286,7 +268,6 @@ function resolveStageDropZoneFallback(params: {
   if (x < 0 || x > stageWidth || y < 0 || y > stageHeight) return null;
   const visible = stagePanes.filter((p) => p.visible);
   if (visible.length < 2) return null;
-  const gap = stagePanes.length > 4 ? 4 : 6;
 
   const distances: readonly [Exclude<MovePaneZoneName, "center">, number][] = [
     ["left", x],
@@ -339,8 +320,8 @@ function resolveStageDropZoneFallback(params: {
 
   const localX = Math.max(0, Math.min(targetPane.width, x - targetPane.x));
   const localY = Math.max(0, Math.min(targetPane.height, y - targetPane.y));
-  const canSplitH = (targetPane.width - gap) * 0.5 >= MIN_PANE_SPLIT_SIZE;
-  const canSplitV = (targetPane.height - gap) * 0.5 >= MIN_PANE_SPLIT_SIZE;
+  const canSplitH = (targetPane.width - PANE_GAP) * 0.5 >= MIN_PANE_SPLIT_SIZE;
+  const canSplitV = (targetPane.height - PANE_GAP) * 0.5 >= MIN_PANE_SPLIT_SIZE;
   const edgeW = targetPane.width * PANE_EDGE_DROP_FRACTION;
   const edgeH = targetPane.height * PANE_EDGE_DROP_FRACTION;
 

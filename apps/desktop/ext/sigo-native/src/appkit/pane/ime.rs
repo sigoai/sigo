@@ -250,10 +250,9 @@ impl ImeSession {
         );
         let cw = f64::from(metrics.cell_width_pt.max(1.0));
         let ch = f64::from(metrics.cell_height_pt.max(1.0));
-        let padding = f64::from(metrics.padding_pt);
         let rect = LocalRect {
-            x: padding + f64::from(col) * cw,
-            y: padding + f64::from(row) * ch,
+            x: f64::from(metrics.padding.x) + f64::from(col) * cw,
+            y: f64::from(metrics.padding.top) + f64::from(row) * ch,
             width: cw * f64::from(span_cols.max(1)),
             height: ch,
         };
@@ -1088,6 +1087,7 @@ pub(crate) mod automation_bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::appkit::pane::render_thread::GridPadding;
 
     fn press(key_code: u16, mods: KeyMods) -> ImeKeyContext {
         ImeKeyContext {
@@ -1234,7 +1234,11 @@ mod tests {
             rows: 10,
             cell_width_pt: 8.5,
             cell_height_pt: 18.0,
-            padding_pt: 8.0,
+            padding: GridPadding {
+                x: 8,
+                top: 8,
+                bottom: 8,
+            },
         };
 
         // Without preedit: rect matches VT cursor cell (4, 2).

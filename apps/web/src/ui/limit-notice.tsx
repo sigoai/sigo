@@ -117,7 +117,7 @@ const COMPARE_CLASS =
   "flex-none cursor-pointer border-0 bg-transparent px-1 text-label font-medium text-fg-muted no-underline outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus";
 
 const UPGRADE_CLASS =
-  "inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-accent px-3 text-label font-semibold text-fg-on-accent no-underline transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus";
+  "inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3 text-label font-semibold text-fg-on-primary no-underline transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus";
 
 const ASK_CLASS =
   "inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-strong px-3 text-label font-medium text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";

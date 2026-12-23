@@ -288,7 +288,7 @@ export function ShortcutBindingEditor({
         </Button>
         <Button
           type="button"
-          variant="accent"
+          variant="primary"
           size="small"
           disabled={!canSave && !saving}
           aria-disabled={saving}

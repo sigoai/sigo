@@ -291,7 +291,7 @@ const webHostPhaseSchema = z.discriminatedUnion("kind", [
 
 export const webSurfaceSnapshotSchema = z.object({
   host: webHostPhaseSchema,
-  presentation: z.object({ kind: z.enum(["workbench", "page", "peek"]) }),
+  presentation: z.object({ kind: z.enum(["workbench", "home", "page", "peek"]) }),
   activeTabId: z.string(),
   activeRoute: z.string(),
   activeTitle: z.string(),

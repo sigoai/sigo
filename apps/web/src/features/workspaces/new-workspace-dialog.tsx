@@ -247,7 +247,7 @@ function NewWorkspaceForm({
           >
             Cancel
           </Button>
-          <Button type="submit" variant="accent" disabled={!canCreate} className="h-7.5">
+          <Button type="submit" variant="primary" disabled={!canCreate} className="h-7.5">
             {submitting && <Spinner className="size-3" />}
             {submitting ? "Creating…" : "Create Workspace"}
           </Button>
