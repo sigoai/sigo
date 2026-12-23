@@ -484,6 +484,11 @@ export class NativeDesktopClient {
     return windowLifecycleSnapshotSchema.parse(await this.call("window.lifecycle"));
   }
 
+  /** Replaces the real focus state of the main window from now on. */
+  async windowSetForeground(foreground: boolean): Promise<void> {
+    await this.call("window.setForeground", { foreground });
+  }
+
   async windowMinimize(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.minimize"));
   }
