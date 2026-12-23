@@ -2,10 +2,10 @@ import { type Accessor, Clipboard, computed, Image, Text, View } from "nsh";
 import { DiffView } from "nsh/base";
 import type { FilePeekSliceVm } from "sigo-native";
 
-import { Button, Scroll } from "../ui/index.ts";
+import { Scroll } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
-import { FileReadError } from "./FileReadError.tsx";
 import { FileSelectionToolbar, type LineRange } from "./FileSelectionToolbar.tsx";
+import { FileStop } from "./FileStop.tsx";
 
 const LOADING_BARS = [72, 58, 84, 46, 68, 90, 52, 64] as const;
 
@@ -57,10 +57,16 @@ export function FileBody(props: FileBodyProps) {
       {view() === "loading" ? (
         <LoadingState testID={props.partTestID("loading")} />
       ) : view() === "error" ? (
-        <FileReadError
+        <FileStop
           testID={props.partTestID("error")}
-          detail={props.file().error ?? ""}
-          onRetry={props.onRetry}
+          role="alert"
+          title="Could not open this file"
+          text={props.file().error ?? ""}
+          action={{
+            testID: props.partTestID("error-retry"),
+            label: "Try again",
+            onPress: props.onRetry,
+          }}
         />
       ) : view() === "binary" ? (
         <BinaryState {...props} />
@@ -127,41 +133,27 @@ function LoadingState(props: { readonly testID: string }) {
 }
 
 function BinaryState(props: FileBodyProps) {
+  const canReveal = computed(() => props.file().canOpenExternally);
   return (
-    <View
+    <FileStop
       testID={props.partTestID("binary")}
       role="status"
-      class="flex-1 flex-col items-center justify-center gap-1 p-6"
-    >
-      <Text class="text-(--text-body-sm) font-medium text-fg select-none">
-        Binary file, no preview
-      </Text>
-      <Text class="text-(--text-label) text-fg-muted select-none">
-        {`${props.file().name} · ${formatFileSize(props.file().sizeBytes)}`}
-      </Text>
-      <View class="flex-row items-center gap-2 pt-3">
-        {props.file().canOpenExternally ? (
-          <Button
-            testID={props.partTestID("binary-reveal")}
-            size="sm"
-            variant="secondary"
-            accessibilityLabel="Reveal in Finder"
-            onPress={props.onRevealInFinder}
-          >
-            Reveal in Finder
-          </Button>
-        ) : null}
-        <Button
-          testID={props.partTestID("binary-copy")}
-          size="sm"
-          variant="secondary"
-          accessibilityLabel="Copy path"
-          onPress={props.onCopyPath}
-        >
-          Copy path
-        </Button>
-      </View>
-    </View>
+      title="This file has no preview"
+      text={`It is not text or an image. ${formatFileSize(props.file().sizeBytes)}`}
+      action={
+        canReveal()
+          ? {
+              testID: props.partTestID("binary-reveal"),
+              label: "Show in Finder",
+              onPress: props.onRevealInFinder,
+            }
+          : {
+              testID: props.partTestID("binary-copy"),
+              label: "Copy path",
+              onPress: props.onCopyPath,
+            }
+      }
+    />
   );
 }
 

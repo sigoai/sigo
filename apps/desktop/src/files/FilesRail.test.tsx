@@ -102,7 +102,7 @@ test("the rail, FilePeek and a file pane show a failed read with a next step and
       error: "id:file-pane-error-pane-file-1",
       label:
         "Could not open this file. The file is outside the folders of your terminals. Open a terminal in its folder and try again.",
-      retry: "id:file-pane-error-pane-file-1-retry",
+      retry: "id:file-pane-error-retry-pane-file-1",
       restored: "id:file-pane-code-pane-file-1",
     },
   ];
@@ -119,8 +119,8 @@ test("the rail, FilePeek and a file pane show a failed read with a next step and
 });
 
 test("a file pane shows the same loading, deleted, offline, binary and image states as the peek", async () => {
-  const deleted = "This file was deleted. Showing the last version read.";
-  const offline = "Computer offline. Showing the last version read.";
+  const deleted = "This file was deleted. This is what was in it.";
+  const offline = "This computer is offline. This is the last version read.";
   const states = [
     { state: "loading", part: "loading" },
     { state: "binary", part: "binary" },

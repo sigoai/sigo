@@ -178,13 +178,13 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             testID="files-error-notice"
             role="alert"
             accessibilityLabel={`Could not load files. ${props.slice().error}`}
-            class="mx-2 my-1 px-2.5 py-2 flex-col gap-0.5 rounded-(--radius-row) bg-fill-faint"
+            class="px-3 py-6 flex-col items-start gap-0.5"
           >
             <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
               Could not load files
             </Text>
-            <Text class="text-(--text-label) text-fg-muted">{props.slice().error}</Text>
-            <View class="flex-row pt-1.5">
+            <Text class="text-(--text-body-sm) text-fg-muted">{props.slice().error}</Text>
+            <View class="flex-row pt-2.5">
               <Button
                 testID="files-error-retry"
                 size="sm"
