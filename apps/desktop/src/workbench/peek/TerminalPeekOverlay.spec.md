@@ -44,4 +44,4 @@ Detached floating terminal peek covering the panes with no scrim (`Decision 0083
 ## Do not
 
 - Do not add a scrim backdrop or implement fill / anchored / bottom geometry (`Decision 0083`).
-- Do not intercept `Esc` or arrow keys after the user takes control of the peeked terminal.
+- Do not intercept `Esc` or arrow keys after the user takes control of the peeked terminal. The one exception is an open search: `Esc` closes it first, also when the terminal has the keyboard (`appkit/pane/keys.rs`, the same in every pane and in Scratch).

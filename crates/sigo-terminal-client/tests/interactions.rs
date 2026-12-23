@@ -223,7 +223,10 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     assert_eq!(search.total_matches, 1);
     assert_eq!(search.active_index_1based, 1);
     assert!(pane.grid_text().unwrap().text.contains("hist-00"));
-    let _ = pane.close_search().unwrap();
+    // Escape closes an open search; with no search open it belongs to the program.
+    assert!(pane.dismiss_search());
+    assert!(!pane.search_snapshot().open);
+    assert!(!pane.dismiss_search());
 
     // Snap back to bottom and verify link detection (OSC 7 file path + OSC 8 URL + plain URL).
     let _ = pane.scroll_to_bottom();

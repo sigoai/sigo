@@ -156,6 +156,29 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
     await press(KEY.escape, PEEK);
     await expect.poll(peekKeys).toBe("7a1b");
     expect((await peek()).open).toBe(true);
+
+    // The same holds when the terminal has the keyboard while its search is still open.
+    await press(KEY.find, PEEK);
+    await expect.poll(searchBar).toEqual({ label: "Find in terminal" });
+    await client.call("test.window.clickTerminal", { paneId: PEEK });
+    await press(KEY.escape, PEEK);
+    await expect.poll(async () => (await search(PEEK)).open).toBe(false);
+    expect(await peekKeys()).toBe("7a1b");
+    await press(KEY.escape, PEEK);
+    await expect.poll(peekKeys).toBe("7a1b1b");
     expect((await probe()).keys).toBe("7a");
+
+    // An ordinary pane follows the same rule.
+    await client.layoutDispatchIntent({ type: "closePeek" });
+    await expect.poll(async () => (await peek()).open).toBe(false);
+    await client.call("test.window.clickTerminal", { paneId: MAIN });
+    await press(KEY.find, MAIN);
+    await expect.poll(async () => (await search(MAIN)).open).toBe(true);
+    await client.call("test.window.clickTerminal", { paneId: MAIN });
+    await press(KEY.escape, MAIN);
+    await expect.poll(async () => (await search(MAIN)).open).toBe(false);
+    expect((await probe()).keys).toBe("7a");
+    await press(KEY.escape, MAIN);
+    await expect.poll(async () => (await probe()).keys).toBe("7a1b");
   });
 });

@@ -90,6 +90,13 @@ impl SigoPaneImeView {
             return false;
         }
 
+        // An open search takes one Escape even when the terminal has the keyboard, so that closing
+        // it cannot interrupt an agent (decision 0083).
+        if key_code == KEY_ESCAPE && mods == KeyMods::NONE && pane.dismiss_search() {
+            sync_workbench();
+            return true;
+        }
+
         // Output review keeps every program key; Enter resumes input.
         if pane.keyboard_access() == KeyboardAccessMode::Output {
             if mods.contains(KeyMods::SUPER) {
