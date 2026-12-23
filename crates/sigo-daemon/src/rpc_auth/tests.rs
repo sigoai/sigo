@@ -104,6 +104,7 @@ fn make_rpc_wiring(
         host: "cli".to_owned(),
         pid: 1,
         started_at_ms: 1000,
+        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
         features: vec!["access".to_owned()],
         workbench_origin: "http://127.0.0.1:1".to_owned(),
         relay_state: crate::relay_link::RelayState::new(),
@@ -1535,9 +1536,14 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let (stop_tx, stop_rx) = watch::channel(false);
     let (_link_tx, link_rx) = watch::channel(0u64);
     let mut state = make_rpc_wiring(&state_dir, &env_id);
-    let outbox =
-        crate::explainer_outbox::ExplainerOutbox::start(&state_dir, None, stop_rx.clone(), link_rx)
-            .unwrap();
+    let outbox = crate::explainer_outbox::ExplainerOutbox::start(
+        &state_dir,
+        None,
+        stop_rx.clone(),
+        link_rx,
+        Arc::new(|_| {}),
+    )
+    .unwrap();
     let _ = state.explainer_outbox.set(outbox);
     Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
     let router = DaemonRouter::new(&state);

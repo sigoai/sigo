@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:37f1df3fcbd8f756`
+- Source hash: `sha256:20e27256c4b0c920`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `files` | enum | ready / changed / clean / filter / loading / drag / menu / offline / error | "ready" |
+| `files` | enum | ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error | "ready" |
 | `width` | enum | wide / narrow | "wide" |
 | `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
@@ -32,11 +32,12 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | files=ready / loading, titlebar=mac | desktop | partial | 0 |
 | files=changed, titlebar=mac | desktop | partial | 0 |
-| files=filter, titlebar=mac | desktop | partial | 0 |
+| files=filter / truncated, titlebar=mac | desktop | partial | 0 |
 | files=offline, titlebar=mac | desktop | partial | 0 |
+| files=refused, titlebar=mac, width=wide | desktop | partial | 0 |
 | files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
-| files=clean, titlebar=mac, width=wide | desktop | not-started | 0 |
+| files=clean / nogit, titlebar=mac, width=wide | desktop | partial | 0 |
 | files=ready, titlebar=mac, width=narrow | desktop | not-started | 0 |
 | files=error, titlebar=mac | desktop | partial | 0 |
 
@@ -52,8 +53,12 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=changed, titlebar=mac | light | `DeskFiles/files-changed__titlebar-mac.light.png` |
 | files=filter, titlebar=mac | dark | `DeskFiles/files-filter__titlebar-mac.dark.png` |
 | files=filter, titlebar=mac | light | `DeskFiles/files-filter__titlebar-mac.light.png` |
+| files=truncated, titlebar=mac | dark | `DeskFiles/files-truncated__titlebar-mac.dark.png` |
+| files=truncated, titlebar=mac | light | `DeskFiles/files-truncated__titlebar-mac.light.png` |
 | files=offline, titlebar=mac | dark | `DeskFiles/files-offline__titlebar-mac.dark.png` |
 | files=offline, titlebar=mac | light | `DeskFiles/files-offline__titlebar-mac.light.png` |
+| files=refused, width=wide, titlebar=mac | dark | `DeskFiles/files-refused__width-wide__titlebar-mac.dark.png` |
+| files=refused, width=wide, titlebar=mac | light | `DeskFiles/files-refused__width-wide__titlebar-mac.light.png` |
 | files=drag, titlebar=mac | dark | `DeskFiles/files-drag__titlebar-mac.dark.png` |
 | files=drag, titlebar=mac | light | `DeskFiles/files-drag__titlebar-mac.light.png` |
 | files=menu, titlebar=mac | dark | `DeskFiles/files-menu__titlebar-mac.dark.png` |
@@ -64,6 +69,8 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=changed, titlebar=windows | light | `DeskFiles/files-changed__titlebar-windows.light.png` |
 | files=clean, width=wide, titlebar=mac | dark | `DeskFiles/files-clean__width-wide__titlebar-mac.dark.png` |
 | files=clean, width=wide, titlebar=mac | light | `DeskFiles/files-clean__width-wide__titlebar-mac.light.png` |
+| files=nogit, width=wide, titlebar=mac | dark | `DeskFiles/files-nogit__width-wide__titlebar-mac.dark.png` |
+| files=nogit, width=wide, titlebar=mac | light | `DeskFiles/files-nogit__width-wide__titlebar-mac.light.png` |
 | files=ready, width=narrow, titlebar=mac | dark | `DeskFiles/files-ready__width-narrow__titlebar-mac.dark.png` |
 | files=ready, width=narrow, titlebar=mac | light | `DeskFiles/files-ready__width-narrow__titlebar-mac.light.png` |
 | files=error, titlebar=mac | dark | `DeskFiles/files-error__titlebar-mac.dark.png` |
@@ -102,6 +109,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - label “Filter files”
       - input type=“text”
       - “{{filterCount}}”
+      - if `{{truncated}}`
+        - div role=“status” “Showing the first 2,000”
     - if `{{failed}}`
       - div role=“alert”
         - “Could not load files”
@@ -125,9 +134,10 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.hasMark}}`
               - span aria-label=“{{r.markLabel}}” “{{r.mark}}”
     - if `{{changedOn}}`
-      - if `{{clean}}`
-        - “Nothing has changed”
-        - “What you or an agent changes in sigo is listed here until it is committed.”
+      - if `{{noChanges}}`
+        - div role=“status”
+          - “{{noChanges.title}}”
+          - “{{noChanges.detail}}”
       - if `{{hasChanges}}`
         - “5 files since the last commit”
         - “+46”
@@ -145,6 +155,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“status”
         - “{{notice.title}}”
         - “{{notice.detail}}”
+        - if `{{notice.refused}}`
+          - span role=“alert” “{{notice.refused}}”
 - if `{{isWindows}}`
   - div role=“group” aria-label=“Window controls”
     - button aria-label=“Minimize” type=“button”
@@ -177,13 +189,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter files”
 - “Filter files /”
 - “Keep this folder”
+- “Showing the first 2,000”
 - “Could not load files”
 - “The folder is not available. Open a terminal in it and try again.”
 - “Try again”
 - “{{root.name}} files”
 - “An agent is writing this file”
-- “Nothing has changed”
-- “What you or an agent changes in sigo is listed here until it is committed.”
 - “5 files since the last commit”
 - “+46”
 - “−12”
@@ -197,6 +208,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “No working-tree changes”
+- “What you or an agent changes in sigo is listed here until it is committed.”
+- “Not a Git repository”
+- “Changes are compared with the last commit, and this folder has none.”
 - “A”
 - “M”
 - “D”
@@ -214,6 +229,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “vps-tokyo is offline”
 - “These are its files from 4 minutes ago. They open again when it is back.”
+- “Cannot open collect.rs while offline.”
 - “Preview”
 - “Space”
 - “Open as pane”

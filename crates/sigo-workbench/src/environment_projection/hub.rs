@@ -1,13 +1,13 @@
 use super::{
     Arc, BROADCAST_CAPACITY, BTreeMap, Clock, CoreSession, CoreStatePort, CoreTerminal,
-    DirectoryFreshness, Duration, EnvironmentCaughtUp, EnvironmentDelta, EnvironmentProjectionHub,
-    EnvironmentProjectionHubInner, EnvironmentScopePort, EnvironmentSnapshot,
-    EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor, HISTORY_CAPACITY,
-    HashMap, HashSet, ListDirectoryResponse, LocalCoreConnectionState, LocalCoreStatus,
-    MachineView, Mutex, MutexExt, Notify, ProjectedTerminal, ProjectionHubState, RETRY_DELAY,
-    SharedCoreFeedEvent, SharedFeedOrigin, StdMutex, StreamEnvironmentResponse, SystemClock,
-    TaskTracker, TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
-    stream_environment_response, watch,
+    DirectoryFreshness, Duration, EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady,
+    EnvironmentProjectionHub, EnvironmentProjectionHubInner, EnvironmentScopePort,
+    EnvironmentSnapshot, EnvironmentSnapshotReason, EnvironmentStatusUpdate,
+    EnvironmentTopicCursor, HISTORY_CAPACITY, HashMap, HashSet, ListDirectoryResponse,
+    LocalCoreConnectionState, LocalCoreStatus, MachineView, Mutex, MutexExt, Notify,
+    ProjectedTerminal, ProjectionHubState, RETRY_DELAY, SharedCoreFeedEvent, SharedFeedOrigin,
+    StdMutex, StreamEnvironmentResponse, SystemClock, TaskTracker, TerminalStreams, Uuid, VecDeque,
+    broadcast, mpsc, project_core_terminal, stream_environment_response, watch,
 };
 
 impl EnvironmentProjectionHub {
@@ -94,6 +94,14 @@ impl EnvironmentProjectionHub {
             let _ = self.inner.tx.send(resp);
         }
         self.inner.watcher_exited.notify_one();
+    }
+
+    /// Sends a ready Explainer to the streams open now. It has no revision and is not recorded, so
+    /// a stream that opens or resumes later does not see it.
+    pub fn announce_explainer_ready(&self, ready: EnvironmentExplainerReady) {
+        let _ = self.inner.tx.send(StreamEnvironmentResponse {
+            event: Some(stream_environment_response::Event::ExplainerReady(ready)),
+        });
     }
 
     pub(super) fn emit_feed_event(&self, event: &SharedCoreFeedEvent) {

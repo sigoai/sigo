@@ -41,7 +41,9 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 ## Accessibility
 
 - Dialog declares `role="dialog"` and `accessibilityLabel="<file> peek"`; view tabs use `role="tablist"` / `role="tab"`; selection toolbar uses `role="toolbar"`.
-- `Escape` closes the overlay; `Cmd+Enter` sends the selected line reference to the target terminal.
+- The dialog takes the keyboard when it opens. On close the Files list gets it back when the list had it, else the focused terminal.
+- `Space` or `Escape` closes; `Enter` opens the file as a pane, but not a binary or deleted file; `Option+Command+C` copies the path; the arrow keys, `Home` and `End` move in the Files list and the peek follows. A focused button in the peek keeps its own keys, except that `Escape` still closes.
+- `Cmd+Enter` sends the selected line reference to the target terminal.
 
 ## Do not
 

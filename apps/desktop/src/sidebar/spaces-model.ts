@@ -5,11 +5,43 @@ import type {
   SidebarSpaceSliceVm,
 } from "sigo-native";
 
+import { spaceRefKey } from "../shell/space-ref.ts";
+
 export interface ComputerStatusInfo {
   /** Words at the right of the row, or `null` when there is nothing to say. */
   readonly label: string | null;
   /** The computer cannot be reached: its rows go quiet. */
   readonly offlineVisual: boolean;
+}
+
+export interface ComputerUpdateNotice {
+  /** Which side is too old: the Computer in the row, or this app. */
+  readonly side: "computer" | "app";
+  readonly label: string;
+  /** What to do about it, in one sentence. */
+  readonly detail: string;
+}
+
+/** What to update when a Computer and this app cannot work together, or `null` when they can. */
+export function resolveComputerUpdate(
+  computer: Pick<ComputerGroupSliceVm, "name" | "status">,
+): ComputerUpdateNotice | null {
+  switch (computer.status) {
+    case "update_computer":
+      return {
+        side: "computer",
+        label: "Needs an update",
+        detail: `Update Sigo on ${computer.name}`,
+      };
+    case "update_app":
+      return {
+        side: "app",
+        label: "Update Sigo",
+        detail: `${computer.name} has a newer Sigo. Update Sigo on this computer`,
+      };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -60,6 +92,9 @@ export function resolveComputerStatusInfo(
 ): ComputerStatusInfo {
   const status = computer.status.trim().toLowerCase();
   const freshness = computer.freshness.trim().toLowerCase();
+
+  const update = resolveComputerUpdate(computer);
+  if (update) return { label: update.label, offlineVisual: true };
 
   if (status === "refused") {
     return {
@@ -114,6 +149,17 @@ export function resolveComputerStatusInfo(
   };
 }
 
+/** Key of the Space a worktree is listed under, or `null` when it has a row of its own. */
+export function listedParentKey(
+  space: SidebarSpaceSliceVm,
+  spaces: readonly SidebarSpaceSliceVm[],
+): string | null {
+  if (!space.nested || !space.parentSpaceId) return null;
+  // Two cores can use the same Space id.
+  const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId });
+  return spaces.some((other) => spaceRefKey(other) === key) ? key : null;
+}
+
 /**
  * Returns true when the given Space is backed by a Git checkout (enabling New Worktree).
  */
@@ -123,20 +169,18 @@ export function isGitCheckoutSpace(space: SidebarSpaceSliceVm | undefined): bool
 }
 
 /**
- * Formats the status description for a Remote machine (`hc machine`) entry under its host Computer.
+ * What the row of a Remote machine (`hc machine`) says, or `null` when its Spaces stand for it
+ * (decision 0168).
  */
 export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): {
   readonly label: string;
-  readonly showNewSpace: boolean;
-} {
+  readonly detail: string;
+} | null {
   if (!machine.online) {
     const reason = machine.why?.trim() || machine.state.trim() || "Disconnected";
-    return { label: reason, showNewSpace: false };
+    return { label: "Offline", detail: reason };
   }
-  if (machine.terminalCount === 0) {
-    return { label: "No Spaces yet", showNewSpace: true };
-  }
-  return { label: "", showNewSpace: true };
+  return machine.spaceCount === 0 ? { label: "No Spaces", detail: "No Spaces" } : null;
 }
 
 /** Codes that a pending computer asks the person to compare. */

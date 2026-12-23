@@ -46,13 +46,22 @@ export interface FilesRailSliceVm {
   readonly isLocal: boolean;
   readonly pinned: boolean;
   readonly offline: boolean;
+  /** Names the computer that is away; empty unless `offline`. */
+  readonly offlineTitle: string;
+  /** Says how old the shown files are; empty unless `offline`. */
   readonly offlineDetail: string;
   readonly loading: boolean;
   readonly filterOpen: boolean;
   readonly filterQuery: string;
+  /** Every file that matches the filter, `null` without an answer to a query. */
+  readonly filterTotalMatches: number | null;
+  /** `entries` holds only the first 2,000 of those matches. */
+  readonly filterTruncated: boolean;
   readonly selectedPath: string | null;
   readonly entries: readonly FilesRailEntrySliceVm[];
   readonly changes: readonly FilesChangeEntrySliceVm[];
+  /** `loading` | `notGit` | `unavailable` | `ready`: what an empty `changes` means. */
+  readonly changesState: string;
   readonly changesFileCount: number;
   readonly changesAdded: number;
   readonly changesRemoved: number;

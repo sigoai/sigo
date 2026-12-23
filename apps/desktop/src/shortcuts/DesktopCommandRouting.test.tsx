@@ -138,19 +138,8 @@ test("default bindings reach a focused terminal without taking a text field's ke
   ]);
 });
 
-test("a Command without an implementation is not shown and does not hold its key", () => {
-  const trigger = { kind: "character", key: "x", modifiers: ["Meta", "Shift"] } as const;
-  const effective = resolveDesktopBindings({
-    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
-    bindings: [
-      {
-        action: "new-terminal",
-        kind: "bind",
-        scope: "workbench",
-        trigger: { ...trigger, modifiers: [...trigger.modifiers] },
-      },
-    ],
-  });
+test("a Command without an implementation is not shown", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const menu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
@@ -161,14 +150,37 @@ test("a Command without an implementation is not shown and does not hold its key
   const palette = new Set(
     buildRustCommandInputs(undefined, effective, false, false).map(({ targetId }) => targetId),
   );
-  for (const hidden of ["open-ready-explainer", "rename-tab", "move-tab"]) {
+  for (const hidden of ["rename-tab", "move-tab"]) {
     expect(menu.some((id) => id === hidden)).toBe(false);
     expect(palette.has(hidden)).toBe(false);
   }
-  // Shift+Command+X is the catalog key of the hidden Explainer Command.
+});
+
+test("Open ready Explainer has its key and says why it is off without a ready Explainer", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   expect(
     buildNshKeymapSpecs(effective).find((spec) => spec.keystroke === "shift+cmd+x")?.action,
-  ).toBe("new-terminal");
+  ).toBe("open-ready-explainer");
+
+  const layout = makeFixtureLayoutSnapshot("dark", false, true);
+  const menuItem = (explainerReady: boolean) =>
+    buildDesktopMenuItems(effective, {
+      sidebarCollapsed: false,
+      paletteOpen: false,
+      layout,
+      explainerReady,
+      activeSpaceId: "sp-1",
+      menuGeneration: 1,
+    }).find(({ id }) => id === "open-ready-explainer");
+  const paletteReason = (explainerReady: boolean) =>
+    buildRustCommandInputs(layout, effective, false, false, explainerReady).find(
+      ({ targetId }) => targetId === "open-ready-explainer",
+    )?.unavailableReason;
+
+  expect(menuItem(false)?.enabled).toBe(false);
+  expect(paletteReason(false)).toBe("Requires a ready Explainer");
+  expect(menuItem(true)?.enabled).toBe(true);
+  expect(paletteReason(true)).toBe(null);
 });
 
 test("saved keys survive the removal of the Move tab Command", () => {

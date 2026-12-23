@@ -1,4 +1,15 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type Point,
+  type Signal,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import { Input } from "nsh/base";
 
 import {
@@ -12,12 +23,21 @@ import {
 } from "../ui/index.ts";
 import { rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
 
+/** The row a command elsewhere is about: it scrolls into view, and may take the keyboard. */
+export interface RevealedRow {
+  readonly key: string;
+  readonly focus: boolean;
+}
+
 export interface SidebarTreeRowProps {
   readonly row: Accessor<SidebarRow>;
   readonly renaming: Accessor<boolean>;
+  /** The row clears it once it has come into view. */
+  readonly revealed: Signal<RevealedRow | null>;
   readonly onOpen: (row: SidebarRow) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
+  readonly onRetry: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, at: Point) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
   readonly onCancelRename: () => void;
@@ -141,11 +161,21 @@ function RowEnd(props: { readonly row: Accessor<SidebarRow> }) {
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
   const row = props.row;
+  const view = signal<ViewRef | undefined>(undefined);
+  effect(() => {
+    const target = props.revealed();
+    const node = view();
+    if (!node || target?.key !== untracked(row).key) return;
+    node.reveal({ vertical: "nearest" });
+    if (target.focus) node.focus();
+    untracked(() => props.revealed.set(null));
+  });
   const selected = computed(() => row().selected);
   const level = computed(() => row().level);
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (row().expanded === true || hovered()),
   );
+  const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
   const description = computed(() => {
     const { mark, extra, unread, target } = row();
     const state =
@@ -156,6 +186,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
 
   return (
     <View
+      ref={(node: ViewRef) => view.set(node)}
       testID={`sidebar-row-${row().key}`}
       role="button"
       accessible={true}
@@ -168,8 +199,8 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       tooltip={<Tooltip>{() => row().tip}</Tooltip>}
       class={
         selected()
-          ? "relative h-[30px] shrink-0 pr-2.5 flex-row items-center bg-fill-selected rounded-(--radius-row) corner-squircle cursor-default select-none"
-          : "relative h-[30px] shrink-0 pr-2.5 flex-row items-center hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
+          ? "relative h-[30px] shrink-0 pr-2.5 flex-row items-center bg-fill-selected rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus"
+          : "relative h-[30px] shrink-0 pr-2.5 flex-row items-center hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus"
       }
       style={{
         paddingLeft: LEVEL_INSET[level()],
@@ -203,7 +234,23 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </Text>
         )
       }
-      {() => (showAdd() ? null : <RowEnd row={row} />)}
+      {() => (showAdd() || showRetry() ? null : <RowEnd row={row} />)}
+      {() =>
+        showRetry() ? (
+          <View class="-mr-1.5">
+            <IconButton
+              testID={`sidebar-retry-${row().key}`}
+              icon="refresh-cw"
+              size="sm"
+              iconSize="sm"
+              tone="subtle"
+              accessibilityLabel={row().retryLabel}
+              tooltip={<Tooltip>{() => row().retryLabel}</Tooltip>}
+              onPress={() => props.onRetry(row())}
+            />
+          </View>
+        ) : null
+      }
       {() =>
         showAdd() ? (
           <View class="-mr-1.5">

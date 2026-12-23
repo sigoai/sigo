@@ -600,6 +600,7 @@ mod tests {
             let receipt = ExplainerPublication {
                 id: attempt.claim.id.clone(),
                 version: 2,
+                thumbnail: None,
                 warning: None,
             };
             record_revision(&db, scope, &nonce, &receipt).unwrap();

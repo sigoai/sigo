@@ -41,7 +41,7 @@ function build(
   });
   return buildSidebarTree({
     spaces: { ...slice, computers },
-    inbox: { ...makeFixtureSidebarInbox(), entries },
+    inbox: makeFixtureSidebarInbox({ entries }),
     bots: undefined,
     current: { home: false, route: "", terminalId: "" },
     computerFolds: [],
@@ -98,7 +98,7 @@ test("lists a pinned agent once, and nothing inside a folder that is closed", ()
     makeFixtureInboxEntry({ terminalId: "t1", title: "Fix login", pinned: true }),
     makeFixtureInboxEntry({ terminalId: "t2", title: "Audit keys", state: "In progress" }),
   ];
-  const tree = build(terminals, entries, { folded: new Set(["space:local:space-1"]) });
+  const tree = build(terminals, entries, { folded: new Set(["space:local:core-fixture:space-1"]) });
   expect(outline(tree.pinned)).toEqual(["Fix login (needs)"]);
   expect(outline(tree.computers)).toEqual(["This computer (work)", "  sigo (work)"]);
 });
@@ -140,7 +140,7 @@ test("draws a waiting Bot task on its Bot, and never as an agent", () => {
   expect(tree.home.extra).toBe("2");
 });
 
-test("another computer keeps its +, which says why it is off", () => {
+test("an online computer has a +, and an offline one says so in its row", () => {
   const slice = makeFixtureSidebarSpaces();
   const [self] = slice.computers;
   if (!self) throw new Error("the fixture has one computer");
@@ -151,11 +151,76 @@ test("another computer keeps its +, which says why it is off", () => {
     return { label: row?.addLabel, off: row?.addOff };
   };
   expect(rowOf(other)).toEqual({
-    label: "New Space on vps-tokyo (only available on this computer)",
-    off: true,
+    label: "New Space on vps-tokyo",
+    off: false,
   });
-  // An offline computer says so in its row.
   expect(rowOf({ ...other, status: "offline", online: false })).toEqual({ label: "", off: false });
+});
+
+const onMachine = (space: SidebarSpaceSliceVm, online: boolean): SidebarSpaceSliceVm => ({
+  ...space,
+  coreId: "gpu",
+  displayName: "training",
+  machineName: "gpu-box",
+  isRemoteMachine: true,
+  online,
+  terminals: [],
+});
+
+function buildWithMachine(machine: { online: boolean; spaceCount: number }, activeCoreId?: string) {
+  const slice = makeFixtureSidebarSpaces();
+  const computers = slice.computers.map((computer): ComputerGroupSliceVm => ({
+    ...computer,
+    spaces: computer.spaces.flatMap((space) =>
+      machine.spaceCount > 0 ? [space, onMachine(space, machine.online)] : [space],
+    ),
+    remoteMachines: [
+      {
+        environmentId: computer.environmentId,
+        id: "gpu",
+        name: "gpu-box",
+        state: machine.online ? "connected" : "disconnected",
+        online: machine.online,
+        freshness: "fresh",
+        why: null,
+        terminalCount: 0,
+        spaceCount: machine.spaceCount,
+      },
+    ],
+  }));
+  const spaces = { ...slice, computers, ...(activeCoreId !== undefined && { activeCoreId }) };
+  return build([], [], { spaces }).computers;
+}
+
+test("a Remote machine shows through its Spaces, and has a row only offline or without one", () => {
+  const drawn = (machine: { online: boolean; spaceCount: number }) =>
+    buildWithMachine(machine).map(
+      ({ name, extra, off }) => `${name}${extra && ` / ${extra}`}${off ? " (off)" : ""}`,
+    );
+  expect(drawn({ online: true, spaceCount: 1 })).toEqual([
+    "This computer",
+    "sigo",
+    "training / gpu-box",
+  ]);
+  expect(drawn({ online: false, spaceCount: 1 })).toEqual([
+    "This computer",
+    "sigo",
+    "training / gpu-box (off)",
+    "gpu-box / Offline (off)",
+  ]);
+  expect(drawn({ online: true, spaceCount: 0 })).toEqual([
+    "This computer",
+    "sigo",
+    "gpu-box / No Spaces",
+  ]);
+});
+
+test("the same Space id on two cores is two rows, and only the one in front is selected", () => {
+  const rows = buildWithMachine({ online: true, spaceCount: 1 }, "gpu");
+  expect(rows.filter((row) => row.selected).map((row) => row.key)).toEqual([
+    "space:local:gpu:space-1",
+  ]);
+  expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
 });
 
 test("only the computer in use is open, until the person opens or folds one", () => {

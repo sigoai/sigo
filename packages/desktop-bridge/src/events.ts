@@ -216,6 +216,7 @@ function toProtoPaletteSearchItemKind(
   kind: DesktopBridgePaletteSearchItemKind,
 ): PaletteSearchItemKind {
   if (kind === "task") return PaletteSearchItemKind.TASK;
+  if (kind === "project") return PaletteSearchItemKind.PROJECT;
   if (kind === "document") return PaletteSearchItemKind.DOCUMENT;
   return PaletteSearchItemKind.EXPLAINER;
 }

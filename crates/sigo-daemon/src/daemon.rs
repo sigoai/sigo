@@ -8,6 +8,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
+use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, DegradedCapabilityCode, PrepareRestartResponse,
 };
@@ -494,6 +495,15 @@ pub enum DaemonRestartOutcome {
 /// 6. Records `daemon-health.json` = `serving` (in managed mode) and spawns supervised non-core
 ///    modules in the background.
 pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
+    start_daemon_speaking(options, SUPPORTED_PROTOCOL_VERSIONS).await
+}
+
+/// Starts a Host daemon that negotiates `protocol_versions` instead of those of this build, to
+/// stand in for a computer that runs another version.
+pub async fn start_daemon_speaking(
+    options: DaemonOptions,
+    protocol_versions: &'static [u32],
+) -> DaemonRestartOutcome {
     // 0. Load and unlink any planned-restart handoff envelope.
     let handoff = options
         .handoff_path
@@ -549,11 +559,13 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     );
     let tracker = TaskTracker::new();
     let explainer_outbox = Arc::new(OnceLock::new());
+    let projection = streams.environment_projection().clone();
     if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
         &options.state_dir,
         options.replica_credential_reader.map(|provider| provider.0),
         shutdown_rx.clone(),
         relay_state.link_generation(),
+        Arc::new(move |ready| projection.announce_explainer_ready(ready)),
     ) {
         let _ = explainer_outbox.set(outbox);
     }
@@ -654,6 +666,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         host: holder.host.clone(),
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
+        protocol_versions,
         features,
         workbench_origin: String::new(),
         relay_state: relay_state.clone(),

@@ -103,8 +103,8 @@ pub struct ComputerInboxSource<'a> {
     pub snapshot: &'a InboxSnapshotInfo,
     /// Bot tasks of this Computer. Empty while signed out.
     pub bot_tasks: &'a [BotInboxEntryInfo],
-    /// Lookup from `(core_id, terminal_id)` or `terminal_id` to canonical Space display name.
-    pub space_names_by_terminal: &'a BTreeMap<String, String>,
+    /// Lookup from `(core_id, terminal_id)` to canonical Space display name.
+    pub space_names_by_terminal: &'a BTreeMap<(String, String), String>,
 }
 
 /// Options controlling Inbox collapse state.
@@ -163,7 +163,9 @@ fn map_permission(perm: &InboxPermissionPromptInfo) -> InboxPermissionPromptSlic
     }
 }
 
-fn map_approval_state(state: OperationApprovalStateKind) -> &'static str {
+/// Name of the state of an operation approval, as the UI slices carry it.
+#[must_use]
+pub fn operation_approval_state(state: OperationApprovalStateKind) -> &'static str {
     match state {
         OperationApprovalStateKind::Unspecified => "unspecified",
         OperationApprovalStateKind::Pending => "pending",
@@ -204,7 +206,7 @@ fn map_approval(
         target: approval.target.clone(),
         created_at: approval.created_at,
         expires_at: approval.expires_at,
-        state: map_approval_state(approval.state).to_owned(),
+        state: operation_approval_state(approval.state).to_owned(),
         decided_by: approval.decided_by.clone(),
         explainer: approval.explainer.as_ref().map(map_explainer),
     }
@@ -311,9 +313,11 @@ fn prepare_bot_task(source: &ComputerInboxSource<'_>, task: &BotInboxEntryInfo) 
     }
 }
 
-/// Whether an entry counts toward `Needs you`.
+/// Whether an entry counts toward `Needs you`. Mute stops pushes only, so a muted entry counts.
 fn is_waiting(entry: &InboxEntrySlice) -> bool {
-    !entry.muted && !entry.snoozed && matches!(entry.state.as_str(), "Needs you" | "Error")
+    !entry.snoozed
+        && !entry.computer_offline
+        && matches!(entry.state.as_str(), "Needs you" | "Error")
 }
 
 fn compare_newest_first(a: &InboxEntrySlice, b: &InboxEntrySlice) -> Ordering {
@@ -390,7 +394,7 @@ pub fn project_unified_inbox(
             let state = canonical_agent_state(&detail.state).unwrap_or("Idle");
             let space_name = source
                 .space_names_by_terminal
-                .get(&detail.terminal_id)
+                .get(&(detail.core_id.clone(), detail.terminal_id.clone()))
                 .cloned()
                 .unwrap_or_default();
             let snoozed = detail.mark.snoozed_until.is_some();
@@ -443,14 +447,16 @@ pub fn project_unified_inbox(
         }
     }
 
-    // Count non-muted, non-snoozed entries needing attention (`Needs you` or `Error`).
-    let needs_you_count = u32::try_from(
-        all_prepared
-            .iter()
-            .filter(|entry| is_waiting(&entry.slice))
-            .count(),
-    )
-    .unwrap_or(u32::MAX);
+    let waiting_entries = all_prepared
+        .iter()
+        .filter(|entry| is_waiting(&entry.slice))
+        .count();
+    let waiting_approvals = sources
+        .iter()
+        .flat_map(|source| &source.snapshot.approvals)
+        .filter(|approval| approval.state == OperationApprovalStateKind::Pending)
+        .count();
+    let needs_you_count = u32::try_from(waiting_entries + waiting_approvals).unwrap_or(u32::MAX);
 
     // Build parent-child nesting lookup across known keys.
     let known: BTreeSet<InboxTarget> = all_prepared

@@ -18,6 +18,8 @@ use crate::types::{
 /// The only agent that hands an unanswered message back on Stop (`handsBack` in
 /// `contexts/conversations/src/contract/agents.ts`).
 const HANDS_BACK_AGENT: &str = "claude-code";
+/// The only agent that drafts the user's next message (decision 0127).
+const SUGGESTING_AGENT: &str = "claude-code";
 
 #[derive(Debug, Clone)]
 struct ToolCallMeta {
@@ -387,6 +389,11 @@ impl ConversationProjection {
         self.bump_version();
     }
 
+    /// Whether the agent drafts the user's next message (decision 0127).
+    pub(crate) fn suggests_next_message(&self) -> bool {
+        self.agent_app == SUGGESTING_AGENT
+    }
+
     /// The message Stop would hand back now (decision 0119 section 8).
     pub(crate) fn unanswered_message(&self) -> Option<UnansweredMessage> {
         if self.agent_app != HANDS_BACK_AGENT {
@@ -518,6 +525,7 @@ impl ConversationProjection {
             terminal_label: self.terminal_label.clone(),
             agent_name: self.agent_name.clone(),
             limits_agent: LimitsAgent::from_app(&self.agent_app),
+            suggests_next_message: self.suggests_next_message(),
             stats: ConversationStats {
                 total_events: self.total_events,
                 snapshots_published: self.snapshots_published,

@@ -91,7 +91,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // empty = nothing typed; results = one list of all kinds; actions = the menu of the chosen row; inside = one Space (Tab on it); spaces, spaces-switching = only Spaces, and Command-P held;
+    // empty = nothing typed; results = one list of all kinds (a Bot's conversation goes by its latest message, a Project by its name); actions = the menu of the chosen row; inside = one Space (Tab on it); spaces, spaces-switching = only Spaces, and Command-P held;
     // pane-name = found by the name of the agent's work, not of its row; pane-commands = only actions; labels-* = the labels of a Workspace, and nothing found.
     // explainerResults is set by DeskExplainerEntry
     const view = this.props.explainerResults ? 'explainers' : this.props.view ?? 'empty';
@@ -103,7 +103,7 @@ class Component extends DCLogic {
       out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
       open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
       splitRight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16', splitDown: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18', changes: 'M12 5v8M8 9h8M8 18h8',
-      clip: 'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900', enter: 'M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4'
+      clip: 'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900', target: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4', star: 'M12 3l2.7 5.6 6.1.8-4.500 4.300 1.100 6.100L12 16.900l-5.400 2.900 1.100-6.100L3.200 9.400l6.100-.8z', enter: 'M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4'
     };
     const query = { results: 'sig', actions: 'sig', 'pane-name': 'auth', 'labels-mixed': 'checkout', 'labels-similar': 'bug', 'labels-empty': 'Stripe v2', explainers: 'control' }[view] ?? '';
     // One row: [mark, name, place, options]. What was typed is marked in the name, or in the place when it was found there
@@ -126,7 +126,7 @@ class Component extends DCLogic {
         { label: 'Recent', rows: [row(who('claude'), 'Audit terminal shortcuts', 'sigo', { end: '1h' }), row(who('codex'), 'Review MR 769', 'edgex-web', { runs: true }), row(icon('folder'), 'explainers', 'Mac mini')] },
         { label: 'Actions', rows: [act('edit', 'New agent', '\u2318N'), act('shell', 'Terminal', '\u2318T'), act('phone', 'Add phone\u2026'), act('gear', 'Settings', '\u2318,')] }
       ],
-      results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }],
+      results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(who('iris'), 'The signal handler is fixed', 'Iris', { end: 'Conversation' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('target'), 'Signal routing', 'Design Crit', { end: 'Project' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }],
       inside: () => [{ rows: [row(who('claude'), 'SIGO-13 wrap-up', '', { needs: true, end: '\u23181' }), row(who('agy'), 'Computer slowdown check', '', { needs: true, end: '\u23182' }), row(who('claude'), 'Audit terminal shortcuts', '', { end: '\u23183' }), row(who('shell'), 'pnpm dev:web', '', { runs: true, end: '\u23184' })] }],
       spaces: () => [{ rows: [space(0, 'edgex-web', 'MacBook Pro', { runs: true }), space(1, 'explainers', 'Mac mini'), space(2, 'media', 'Mac mini'), space(3, 'acme-app', 'MacBook Pro'), space(4, 'service-api', 'vps-tokyo', { off: true, end: 'Offline' }), space(5, 'relay', 'vps-tokyo', { off: true, end: 'Offline' }), space(6, 'sigo', 'MacBook Pro', { needs: true, end: 'Open now' })] }],
       'pane-name': () => [{ rows: [row(who('codex'), 'Review MR 769', 'Auth refactor in edgex-web', { found: true, runs: true, end: 'Agent' }), row(task, 'CRIT-12 Auth expires during checkout', 'Design Crit', { end: 'Task' })] }],
@@ -149,8 +149,8 @@ class Component extends DCLogic {
       offlineMachine: onlySpaces ? 'vps-tokyo' : null, query, chip: { inside: 'sigo', spaces: 'Spaces', 'spaces-switching': 'Spaces', 'pane-commands': 'Actions' }[view] ?? '',
       placeholder: { inside: 'Search in sigo', 'pane-commands': 'Search actions' }[view] ?? (onlySpaces ? 'Search Spaces' : 'Search, or do something'),
       groups: groups[view]().map((g) => ({ label: '', about: '', ...g })),
-      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 276px;' : ''),
-      menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('window', 'Open in new window', '\u2318\u23ce'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')],
+      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 313px;' : ''),
+      menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('shell', 'New terminal here'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('star', 'Add to Favorites')],
       hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': ['\u23ce Hand off'], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
       leave: { actions: 'esc Back', 'spaces-switching': 'esc Cancel' }[view] ?? (query ? 'esc Clear' : ['inside', 'spaces', 'pane-commands'].includes(view) ? '\u232b Search everything' : 'esc Close')
     };

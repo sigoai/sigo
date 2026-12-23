@@ -17,13 +17,17 @@ export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   isLocal: true,
   pinned: false,
   offline: false,
+  offlineTitle: "",
   offlineDetail: "",
   loading: false,
   filterOpen: false,
   filterQuery: "",
+  filterTotalMatches: null,
+  filterTruncated: false,
   selectedPath: null,
   entries: [],
   changes: [],
+  changesState: "loading",
   changesFileCount: 0,
   changesAdded: 0,
   changesRemoved: 0,
@@ -93,6 +97,11 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** How many files match the filter. The bridge gives a number; a long one gets separators. */
+export function formatFileCount(count: number): string {
+  return `${String(count).replaceAll(/\B(?=(\d{3})+$)/gu, ",")} ${count === 1 ? "file" : "files"}`;
 }
 
 export function formatFileInfoFooter(peek: FilePeekSliceVm): string {

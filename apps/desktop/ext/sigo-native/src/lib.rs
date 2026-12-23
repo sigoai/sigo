@@ -21,11 +21,13 @@ mod automation_terminal;
 mod bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
+mod computer_watch;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
+pub mod explainer_ready;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
@@ -46,6 +48,7 @@ pub mod menu_probe;
 pub mod models;
 pub mod native_metrics;
 mod numeric;
+mod operation_approvals;
 pub mod owner_devices;
 pub mod page_zoom;
 pub mod power;
@@ -83,10 +86,15 @@ pub use crate::computers::{
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::core_log::CoreLogEntryVm;
-pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
+pub use crate::daemon_supervisor::{
+    ComputerController, ComputerSnapshot, InstallCommandOutcome, ProcessInfoSnapshot,
+};
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
     parse_workbench_deep_link,
+};
+pub use crate::explainer_ready::{
+    ExplainerReadyCardVm, ExplainerReadyController, ExplainerReadySnapshot,
 };
 pub use crate::files::{
     FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
@@ -107,7 +115,7 @@ use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
-    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+    AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
 pub use crate::native_metrics::{
     DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
@@ -169,6 +177,7 @@ struct CompositionRoot {
     shortcuts: ShortcutsController,
     scratch: ScratchController,
     sidebar_chrome: SidebarChromeController,
+    explainer_ready: ExplainerReadyController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -243,6 +252,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         }
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
+        layout.attach_computers(computers.clone());
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         let computer = ComputerController::from_env(
             workbench.clone(),
@@ -271,11 +281,19 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         shortcuts.attach_scratch(scratch.clone());
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
+        let explainer_ready = ExplainerReadyController::new(
+            store.clone(),
+            runtime.spawner(),
+            workbench.clone(),
+            &account,
+            web_surface.clone(),
+        );
         let power_events = PowerEvents::system();
         computer.start(
             &runtime,
             layout.clone(),
             scratch.clone(),
+            explainer_ready.clone(),
             power_events.subscribe(),
         );
         updater.start_background(
@@ -295,7 +313,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-        projection.start(&runtime);
+        projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
             workbench.clone(),
             layout.clone(),
@@ -308,9 +326,14 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
         #[cfg(target_os = "macos")]
         appkit::window_focus::observe_window_foreground(window_foreground);
-        let mut files =
-            FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
+        let mut files = FilesController::new(
+            runtime.spawner(),
+            computers.clone(),
+            workbench.clone(),
+            std::sync::Arc::new(files::FilesSnapshotStore::new(&workbench.state_dir())),
+        );
         files.attach_layout(layout.clone());
+        files.follow_access(account.subscribe(), computers.subscribe());
         if sidebar_chrome.chrome().files_rail_open {
             files.restore_rail();
         }
@@ -415,6 +438,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts,
             scratch,
             sidebar_chrome,
+            explainer_ready,
             inbox,
             handoff,
             web_surface,
@@ -590,6 +614,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
     registry.module::<SigoSidebarChrome>();
+    registry.module::<SigoExplainerReady>();
     registry.module::<SigoWebSurface>();
     registry.module::<SigoDevices>();
 }
@@ -721,6 +746,15 @@ impl SigoMenuProbe {
         }
     }
 
+    /// Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it.
+    pub fn record_alert(title: String, description: String) -> Result<(), ShellError> {
+        #[cfg(feature = "automation")]
+        menu_probe::shared().record_alert(title, description)?;
+        #[cfg(not(feature = "automation"))]
+        drop((title, description));
+        Ok(())
+    }
+
     /// Marks the active popup menu closed while preserving its recorded model.
     pub fn mark_closed() -> Result<u64, ShellError> {
         #[cfg(feature = "automation")]
@@ -846,9 +880,9 @@ async fn dispatch_desktop_layout_intent(
         | CreateAgentTab { .. }
         | EnterWorktree { .. }
         | EnterWorktreeBranch { .. } => Some(Target::Created),
-        SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
+        SelectSpace { space_id, .. } => Some(Target::Space(space_id.clone())),
         SelectTab { tab_id, .. } => Some(Target::Tab(tab_id.clone())),
-        FocusTerminal { terminal_id } => Some(Target::Terminal(terminal_id.clone())),
+        FocusTerminal { terminal_id, .. } => Some(Target::Terminal(terminal_id.clone())),
         OpenPeek { terminal_id, .. } => Some(Target::Peek(terminal_id.clone())),
         _ => None,
     }
@@ -923,7 +957,10 @@ impl SigoLayout {
         active
             .runtime
             .run_tracked(async move {
-                let intent = LayoutShellIntent::FocusTerminal { terminal_id };
+                let intent = LayoutShellIntent::FocusTerminal {
+                    target: None,
+                    terminal_id,
+                };
                 dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
             })
             .await??;
@@ -1784,6 +1821,21 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
+    /// Whether the app ships a runtime that `install_sigo_command` can install.
+    pub fn can_install_sigo_command() -> bool {
+        root().is_ok_and(|active| active.computer.can_install_sigo_command())
+    }
+
+    /// Installs the bundled CLI as `~/.local/bin/sigo`.
+    pub async fn install_sigo_command() -> Result<InstallCommandOutcome, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active
+            .runtime
+            .run_tracked(async move { computer.install_sigo_command().await })
+            .await
+    }
+
     /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
     pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
@@ -2299,19 +2351,6 @@ impl SigoChat {
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
-    pub async fn decide_operation_approval(
-        request_id: String,
-        decision: String,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        let approval = active
-            .chat
-            .decide_operation_approval(request_id, &decision)
-            .await?;
-        serde_json::to_string(&approval).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
     /// Requests stopping the agent's active turn.
     pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
         let active = root()?;
@@ -2374,6 +2413,17 @@ impl SigoChat {
             .run_tracked(async move { chat.read_agent_limits(&session_id).await })
             .await??;
         serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Reads the next message that the terminal's agent suggests now: `null` when it suggests none.
+    pub async fn read_suggestion(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let chat = active.chat.clone();
+        let suggestion = active
+            .runtime
+            .run_tracked(async move { chat.read_suggestion(&session_id).await })
+            .await??;
+        serde_json::to_string(&suggestion).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// Clears a `HasDraft` conflict banner without sending.
@@ -2449,6 +2499,25 @@ impl SigoInbox {
                 inbox
                     .approve_device(environment_id, device_id, code, expires_at_ms)
                     .await
+            })
+            .await?
+    }
+
+    /// Decides an operation approval on the Computer that asked, and returns the state its Host
+    /// reports. Fails without sending anything when that Computer is not connected.
+    pub async fn decide_operation_approval(
+        environment_id: String,
+        request_id: String,
+        decision: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                operation_approvals::decide(&computers, &environment_id, &request_id, &decision)
+                    .await
+                    .map(str::to_owned)
             })
             .await?
     }
@@ -3116,6 +3185,44 @@ impl SigoProjection {
             }));
         }
         sig
+    }
+}
+
+/// The cards for Explainers that a terminal just published, exposed to TSX via
+/// `import { SigoExplainerReady } from "sigo-native"` (SIGO-1217).
+#[module]
+pub struct SigoExplainerReady;
+
+#[module]
+impl SigoExplainerReady {
+    /// Returns a read-only equality-checked accessor for the cards on the mounted panes.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ExplainerReadySnapshot> {
+        let Ok(active) = root() else {
+            return signal(ExplainerReadySnapshot::default());
+        };
+        let mut rx = active.explainer_ready.subscribe();
+        let initial = rx.borrow_and_update().clone();
+        watch_signal(initial, rx)
+    }
+
+    /// Opens the Explainer of the card on a pane in the Peek.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn open(pane_id: String) -> Result<(), ShellError> {
+        root()?.explainer_ready.open(&pane_id);
+        Ok(())
+    }
+
+    /// Takes the card off a pane. The Explainer stays on Home.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn dismiss(pane_id: String) -> Result<(), ShellError> {
+        root()?.explainer_ready.dismiss(&pane_id);
+        Ok(())
     }
 }
 

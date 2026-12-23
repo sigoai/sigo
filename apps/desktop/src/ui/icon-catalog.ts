@@ -78,6 +78,7 @@ import smartphoneSvg from "./assets/icons/smartphone.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
 import squareSvg from "./assets/icons/square.svg";
 import sunSvg from "./assets/icons/sun.svg";
+import targetSvg from "./assets/icons/target.svg";
 import terminalActiveSvg from "./assets/icons/terminal-active.svg";
 import terminalSvg from "./assets/icons/terminal.svg";
 import trash2Svg from "./assets/icons/trash-2.svg";
@@ -172,6 +173,7 @@ export const ICON_ASSETS = {
   sparkles: sparklesSvg,
   square: squareSvg,
   sun: sunSvg,
+  target: targetSvg,
   terminal: terminalSvg,
   "terminal-active": terminalActiveSvg,
   "trash-2": trash2Svg,

@@ -305,9 +305,13 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
     // Enable DEC 2004 bracketed paste + SGR button mouse reporting.
     feed_and_wait(&down_tx, &pane, b"\x1b[?2004h\x1b[?1002h\x1b[?1006h").await;
 
+    let typed = pane.subscribe_typed();
+    assert_eq!(*typed.borrow(), 0, "program output is not typing");
+
     // Paste CJK multiline text -> wrapped in ESC[200~ ... ESC[201~ with \r normalization.
     let sent = pane.paste_text("你好\nworld");
     assert!(sent > 0);
+    assert_eq!(*typed.borrow(), 1);
     let rec = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
         rec,
@@ -334,6 +338,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         mouse_rec,
         UpstreamRecord::Input { ref data, .. } if data == b"\x1b[<0;3;3M"
     ));
+    assert_eq!(*typed.borrow(), 1, "a mouse report is not typing");
 
     let shift_out = pane.handle_mouse_event(&MouseInput {
         action: MouseAction::Press,

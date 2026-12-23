@@ -214,7 +214,12 @@ it("keeps rendered thumbnails and the phone warning immutable across publication
     expect(published.status).toBe(201);
     const receipt = await published.json();
     const { id } = idSchema.parse(receipt);
-    expect(receipt).toEqual({ id, version: 1, warning: "PHONE_HORIZONTAL_OVERFLOW" });
+    expect(receipt).toEqual({
+      id,
+      version: 1,
+      thumbnail: 1,
+      warning: "PHONE_HORIZONTAL_OVERFLOW",
+    });
     expect(await (await request("", "POST", input)).json()).toEqual(receipt);
     expect(render).toHaveBeenCalledTimes(1);
     const thumbnail = (width: string) => request(`/${id}/versions/1/thumbnail?width=${width}`);

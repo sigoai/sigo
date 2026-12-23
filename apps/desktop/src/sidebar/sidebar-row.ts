@@ -8,7 +8,9 @@ import type {
   TerminalTargetVm,
 } from "sigo-native";
 
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import type { IconName } from "../ui/index.ts";
+import { listedParentKey } from "./spaces-model.ts";
 
 /** Red dot, gray spinner, clock, or nothing (decision 0168). */
 export type SidebarMark = "needs" | "work" | "snoozed" | null;
@@ -28,7 +30,7 @@ export type SidebarRowTarget =
       readonly computer: ComputerGroupSliceVm;
       readonly space: SidebarSpaceSliceVm;
       /** The Space's active worktree, else the Space itself: where a click goes. */
-      readonly openSpaceId: string;
+      readonly openSpace: SpaceRef;
     }
   | { readonly kind: "agent"; readonly agent: SidebarAgentTarget };
 
@@ -54,6 +56,8 @@ export interface SidebarRow {
   readonly addLabel: string;
   /** The `+` cannot be used; its name says why. */
   readonly addOff: boolean;
+  /** Name of the button that tries a computer again; empty when the row has none. */
+  readonly retryLabel: string;
   /** Last row of a branch, followed by a little room. */
   readonly last: boolean;
   readonly tip: string;
@@ -84,8 +88,24 @@ export function entryKey(item: Pick<TerminalTargetVm, "coreId" | "terminalId">):
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
-export function spaceKey(environmentId: string, spaceId: string): string {
-  return `space:${environmentId}:${spaceId}`;
+export function spaceKey(space: SpaceRef): string {
+  return `space:${spaceRefKey(space)}`;
+}
+
+export interface SpaceGroup {
+  readonly space: SidebarSpaceSliceVm;
+  /** The Space and its worktrees, whose agents are listed with it (decision 0168). */
+  readonly members: readonly SidebarSpaceSliceVm[];
+}
+
+export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGroup[] {
+  const parentOf = (space: SidebarSpaceSliceVm) => listedParentKey(space, spaces);
+  return spaces
+    .filter((space) => parentOf(space) === null)
+    .map((space) => ({
+      space,
+      members: [space, ...spaces.filter((other) => parentOf(other) === spaceRefKey(space))],
+    }));
 }
 
 export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
@@ -96,10 +116,9 @@ export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
   );
 }
 
-/** What waits for the person: the number on Home. Mute stops pushes only, so it still counts. */
+/** What waits for the person: the number on Home. The native projection counts the Inbox. */
 export function countNeedsYou(inbox: SidebarInboxSliceVm | undefined, deviceApprovals = 0): number {
-  if (!inbox) return deviceApprovals;
-  return inbox.entries.filter(entryNeedsYou).length + inbox.approvals.length + deviceApprovals;
+  return (inbox?.needsYouCount ?? 0) + deviceApprovals;
 }
 
 export function markOf(entry: InboxEntrySliceVm | null, running: boolean): SidebarMark {

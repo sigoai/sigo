@@ -176,3 +176,58 @@ test("Reveal in Finder says why it failed and what to do next", async () => {
   await app.press("id:file-peek-binary-reveal");
   await app.waitFor("Check whether it was moved or deleted, then try again.");
 });
+
+async function openRail(files: string) {
+  return open("./DeskFiles.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "dark",
+    reducedMotion: true,
+    storage: {
+      sigo_fixture_state: JSON.stringify({ files, titlebar: "mac" }),
+      sigo_fixture_theme: "dark",
+    },
+  });
+}
+
+test("Changes without rows says why, and says nothing while it loads", async () => {
+  const clean = await openRail("clean");
+  expect(clean.shows("No working-tree changes")).toBe(true);
+  expect(clean.shows("Not a Git repository")).toBe(false);
+
+  const outside = await openRail("nogit");
+  expect(outside.shows("Not a Git repository")).toBe(true);
+  expect(outside.shows("No working-tree changes")).toBe(false);
+
+  const loading = await openRail("changesLoading");
+  expect(loading.shows("id:files-changes-loading")).toBe(true);
+  expect(loading.shows("id:files-changes-empty")).toBe(false);
+});
+
+test("the filter counts every match and says when the list stops early", async () => {
+  const cut = await openRail("truncated");
+  expect(cut.shows("5,312 files")).toBe(true);
+  expect(cut.shows("Showing the first 2,000")).toBe(true);
+
+  const whole = await openRail("filter");
+  expect(whole.shows("2 files")).toBe(true);
+  expect(whole.shows("id:files-filter-truncated")).toBe(false);
+
+  const empty = await openRail("ready");
+  await empty.press("id:files-filter-toggle");
+  await empty.waitFor("id:files-filter-input");
+  expect(empty.shows("id:files-filter-count")).toBe(false);
+});
+
+test("an offline computer shows its files with their age and says why one does not open", async () => {
+  const app = await openRail("offline");
+  expect(app.shows("vps-tokyo is offline")).toBe(true);
+  expect(
+    app.shows("These are its files from 4 minutes ago. They open again when it is back."),
+  ).toBe(true);
+  expect(app.shows("id:files-offline-refused")).toBe(false);
+
+  await app.press("id:files-tree-row-AGENTS.md");
+  await app.waitFor("id:files-offline-refused");
+  expect(app.shows("Cannot open AGENTS.md while offline.")).toBe(true);
+});

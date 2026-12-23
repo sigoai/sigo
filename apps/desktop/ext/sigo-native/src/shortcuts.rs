@@ -1111,6 +1111,7 @@ impl ShortcutsController {
                 if !target_space.is_empty() {
                     let _ = layout
                         .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
                             space_id: target_space.clone(),
                         })
                         .await
@@ -1364,6 +1365,7 @@ impl ShortcutsController {
             if layout_snap.spaces.iter().any(|s| s.id == selected) {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                        target: None,
                         space_id: selected.clone(),
                     })
                     .await
@@ -1520,7 +1522,10 @@ impl ShortcutsController {
                     && next.active_space_id != created
                 {
                     next = layout
-                        .dispatch_intent_async(LayoutShellIntent::SelectSpace { space_id: created })
+                        .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
+                            space_id: created,
+                        })
                         .await
                         .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 }
@@ -1530,6 +1535,7 @@ impl ShortcutsController {
             "new-tab" => {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::CreateTab {
+                        target: None,
                         space_id: None,
                         command: None,
                         name: None,
@@ -1645,7 +1651,7 @@ impl ShortcutsController {
             }
             "copy-terminal-id" => {
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId)
+                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId { terminal_id: None })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)
@@ -1679,7 +1685,10 @@ impl ShortcutsController {
                     return Ok(false);
                 };
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::FocusTerminal { terminal_id })
+                    .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
+                        target: None,
+                        terminal_id,
+                    })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)

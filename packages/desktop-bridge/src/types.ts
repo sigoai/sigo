@@ -152,7 +152,7 @@ export interface DesktopBridgeExplainerSummaryInput {
   readonly hasUnread: boolean;
 }
 
-export type DesktopBridgePaletteSearchItemKind = "task" | "document" | "explainer";
+export type DesktopBridgePaletteSearchItemKind = "task" | "project" | "document" | "explainer";
 
 export interface DesktopBridgePaletteSearchRequestEvent {
   readonly requestId: string;

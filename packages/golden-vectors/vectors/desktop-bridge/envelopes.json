@@ -167,6 +167,19 @@
       }
     },
     {
+      "name": "palette_search_response_project",
+      "wireHex": "0a1070616c657474652d7365617263682d319201780a067369676e616c126e0804120970726f6a6563742d311a0e5369676e616c20726f7574696e6722085061796d656e74732a352f3f776f726b7370616365733d77732d312670726f6a6563743d7369676e616c2d726f7574696e672d303132333435363738396162320477732d313a085061796d656e7473",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0xkgF4CgZzaWduYWwSbggEEglwcm9qZWN0LTEaDlNpZ25hbCByb3V0aW5nIghQYXltZW50cyo1Lz93b3Jrc3BhY2VzPXdzLTEmcHJvamVjdD1zaWduYWwtcm91dGluZy0wMTIzNDU2Nzg5YWIyBHdzLTE6CFBheW1lbnRz",
+      "expected": {
+        "requestId": "palette-search-1",
+        "payloadCase": "paletteSearchResponse",
+        "query": "signal",
+        "itemKind": "PALETTE_SEARCH_ITEM_KIND_PROJECT",
+        "itemId": "project-1",
+        "itemRoute": "/?workspaces=ws-1&project=signal-routing-0123456789ab"
+      }
+    },
+    {
       "name": "carrier_open_stream",
       "wireHex": "62180801120b656e762d6c6f63616c2d312a070a1d2f7369676f",
       "wireBase64": "YhgIARILZW52LWxvY2FsLTEqBwodL3NpZ28=",

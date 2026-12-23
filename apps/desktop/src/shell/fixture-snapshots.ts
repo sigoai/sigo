@@ -11,6 +11,8 @@ import type {
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { isPending } from "../inbox/index.ts";
+import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
@@ -209,6 +211,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   return {
     signedIn: false,
     activeEnvironmentId: "local",
+    activeCoreId: "core-fixture",
     activeSpaceId: "space-1",
     computers: [
       {
@@ -227,6 +230,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
         spaces: [
           {
             environmentId: "local",
+            coreId: "core-fixture",
             spaceId: "space-1",
             displayName: "sigo",
             nested: false,
@@ -242,6 +246,8 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
             isRemoteMachine: false,
+            machineName: null,
+            online: true,
           },
         ],
         remoteMachines: [],
@@ -250,16 +256,19 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   };
 }
 
-export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
+export function makeFixtureSidebarInbox({
+  entries = [],
+  approvals = [],
+}: Partial<Pick<SidebarInboxSliceVm, "entries" | "approvals">> = {}): SidebarInboxSliceVm {
   return {
     connected: true,
     inboxCollapsed: false,
-    needsYouCount: 0,
+    needsYouCount: entries.filter(entryNeedsYou).length + approvals.filter(isPending).length,
     hasFallback: false,
     fallback: [],
     groups: [],
-    entries: [],
-    approvals: [],
+    entries,
+    approvals,
     handoff: null,
   };
 }

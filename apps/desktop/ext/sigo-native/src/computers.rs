@@ -39,7 +39,7 @@ use crate::account::AccountController;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
-use crate::workbench::WorkbenchManager;
+use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -72,7 +72,7 @@ pub struct ComputerInboxEntrySnapshot {
 }
 
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -82,7 +82,8 @@ pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
     pub is_self: bool,
-    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
+    /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
     pub status: String,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
@@ -1932,6 +1933,67 @@ impl ComputersManager {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Another Computer that a layout can open now. The error tells the user why it cannot be
+    /// opened and what to do.
+    pub(crate) async fn reachable_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ReachableComputer, ShellError> {
+        let listed = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state
+                .computers
+                .get(environment_id)
+                .map(|entry| (entry.name.clone(), entry.status.clone(), entry.is_self))
+        };
+        let Some((name, status, own_computer)) = listed else {
+            return Err(ShellError::Target(String::from(
+                "This computer is no longer available. Check My computers, then try again.",
+            )));
+        };
+        if !own_computer && status != "online" {
+            return Err(ShellError::Target(unreachable_computer(&name, &status)));
+        }
+        let (env, own_computer) = self
+            .resolve_environment_client(environment_id)
+            .await
+            .map_err(|_| ShellError::Target(computer_offline(&name)))?;
+        Ok(ReachableComputer {
+            env,
+            own_computer,
+            name,
+        })
+    }
+
+    /// The Computers of the account, by Environment.
+    pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<String> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.computers.keys().cloned().collect()
+    }
+
+    /// The clients of the other Computers while the window is open, by Environment.
+    pub(crate) fn remote_clients(&self) -> BTreeMap<String, EnvironmentClient> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .computers
+            .iter()
+            .filter(|(_, entry)| !entry.is_self)
+            .filter_map(|(id, entry)| Some((id.clone(), entry.client.clone()?)))
+            .collect()
+    }
+
     /// Resolves the active `EnvironmentClient` for `environment_id` (local or remote Relay).
     /// Returns `(client, is_local)` so callers can enforce local-only policies (`OwnerAccessService`).
     pub async fn resolve_environment_client(
@@ -1985,6 +2047,57 @@ impl ComputersManager {
         Err(ShellError::Workbench(format!(
             "computer not found: {requested}"
         )))
+    }
+
+    /// The live connection to exactly this Computer, for calls that no other Computer may receive.
+    /// Never connects, and never falls back to this computer.
+    pub fn connected_client(&self, environment_id: &str) -> Result<EnvironmentClient, ShellError> {
+        if environment_id.is_empty() {
+            return Err(ShellError::InvalidIntent(String::from(
+                "missing environment id",
+            )));
+        }
+        if let Some(local) = self.inner.workbench.local_environment() {
+            let snapshot = local.snapshot();
+            if snapshot.connected && snapshot.environment_id == environment_id {
+                return Ok(local);
+            }
+        }
+        self.require_writable_computer(environment_id)
+    }
+
+    /// Adds another Computer without a signed-in Account.
+    #[cfg(test)]
+    pub(crate) fn add_remote_for_test(
+        &self,
+        environment_id: &str,
+        status: &str,
+        client: Option<EnvironmentClient>,
+    ) {
+        let entry = ComputerSessionEntry {
+            environment_id: environment_id.to_owned(),
+            name: environment_id.to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: String::new(),
+            status: status.to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: String::new(),
+            client,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .computers
+            .insert(environment_id.to_owned(), entry);
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
@@ -2113,6 +2226,16 @@ fn apply_connection_snapshot(
         "Online".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
+    } else if let Some(mismatch) = &snap.version_mismatch {
+        let (status, message) = if mismatch.update_desktop {
+            ("update_app", "Update Sigo on this computer")
+        } else {
+            ("update_computer", "Needs an update")
+        };
+        status.clone_into(&mut entry.status);
+        message.clone_into(&mut entry.status_message);
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
     } else if snap.relay_access == RelayAccessInfo::Revoked {
         "refused".clone_into(&mut entry.status);
         "This computer refused access".clone_into(&mut entry.status_message);
@@ -2135,6 +2258,25 @@ fn apply_connection_snapshot(
     } else {
         "connecting".clone_into(&mut entry.status);
         "Connecting...".clone_into(&mut entry.status_message);
+    }
+}
+
+fn unreachable_computer(name: &str, status: &str) -> String {
+    match status {
+        "pending_approval" => {
+            format!("{name} has not approved this computer. Approve it on {name}, then try again.")
+        }
+        "refused" => {
+            format!("{name} refused access. Ask for access again in My computers, then try again.")
+        }
+        "update_computer" => {
+            format!("{name} needs an update. Update Sigo on {name}, then try again.")
+        }
+        "update_app" => {
+            format!("{name} has a newer Sigo. Update Sigo on this computer, then try again.")
+        }
+        "connecting" => format!("{name} is still connecting. Try again in a moment."),
+        _ => computer_offline(name),
     }
 }
 
@@ -2188,6 +2330,8 @@ fn resolve_space_and_terminal(
 
 #[cfg(test)]
 mod tests {
+    use sigo_environment_client::VersionMismatchInfo;
+
     use super::*;
 
     #[test]
@@ -2275,5 +2419,47 @@ mod tests {
         };
         assert!(!offline_remote.can_create());
         assert!(offline_remote.can_remove());
+    }
+
+    #[test]
+    fn an_incompatible_computer_says_which_side_to_update_and_is_not_connecting() {
+        let mut entry = ComputerSessionEntry {
+            environment_id: "env-tokyo".to_owned(),
+            name: "vps-tokyo".to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: "g1".to_owned(),
+            status: "connecting".to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: "Connecting...".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        let refused = |update_desktop| EnvironmentConnectionSnapshot {
+            state_label: "failed",
+            version_mismatch: Some(VersionMismatchInfo {
+                update_desktop,
+                daemon_version: None,
+            }),
+            ..Default::default()
+        };
+        apply_connection_snapshot(&mut entry, &refused(false));
+        assert_eq!(entry.status, "update_computer");
+        assert_eq!(
+            unreachable_computer(&entry.name, &entry.status),
+            "vps-tokyo needs an update. Update Sigo on vps-tokyo, then try again."
+        );
+        apply_connection_snapshot(&mut entry, &refused(true));
+        assert_eq!(entry.status, "update_app");
+        assert!(!entry.can_create());
+        // Its update restarts it, and then it connects as before.
+        apply_connection_snapshot(&mut entry, &EnvironmentConnectionSnapshot::default());
+        assert_eq!(entry.status, "connecting");
     }
 }

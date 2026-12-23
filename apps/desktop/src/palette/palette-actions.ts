@@ -8,21 +8,13 @@ import {
   SigoWebSurface,
 } from "sigo-native";
 
-import { runDesktopCommand } from "../shortcuts/index.ts";
+import { requestTargetedCommand, runDesktopCommand } from "../shortcuts/index.ts";
 import { toast } from "../ui/index.ts";
 import {
   advanceQuickSwitch,
-  currentTimestampMs,
-  itemRefForPaletteRow,
   pushScope,
   QUICK_SWITCH_IDLE,
-  recordPaletteVisit,
-  serializeFavorites,
-  serializePaletteMemory,
   stepQuickSwitch,
-  togglePaletteFavorite,
-  type Favorites,
-  type PaletteMemory,
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
@@ -37,21 +29,27 @@ export function executePaletteRowActivation(params: {
   readonly row: PaletteResultRowVm | undefined;
   readonly alternate?: boolean;
   readonly layout: LayoutShellSnapshot | undefined;
-  readonly memory: PaletteMemory;
   readonly onReset: () => void;
 }): void {
-  const { row, alternate = false, layout, memory, onReset } = params;
+  const { row, alternate = false, layout, onReset } = params;
   if (!row || row.disabled) return;
-  const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
-  if (ref) {
-    const nextMemory = recordPaletteVisit(memory, ref, currentTimestampMs());
-    void SigoShortcuts.savePaletteMemory(serializePaletteMemory(nextMemory));
-  }
   onReset();
 
   if (row.itemKind === "space") {
-    void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId: row.targetId }));
-    void SigoShortcuts.recordSpaceVisit(row.targetId);
+    const { environmentId, coreId, targetId } = row;
+    void SigoLayout.dispatch(
+      JSON.stringify({
+        type: "selectSpace",
+        spaceId: targetId,
+        ...(coreId !== null && { target: { environmentId, coreId } }),
+      }),
+    ).catch((error: unknown) => {
+      toast({
+        title: `Could not open ${row.fullTitle}`,
+        description: error instanceof Error ? error.message : "Check its Computer and try again.",
+        tone: "danger",
+      });
+    });
     void SigoShortcuts.closePalette();
     return;
   }
@@ -66,22 +64,30 @@ export function executePaletteRowActivation(params: {
     });
     return;
   }
+  if (row.itemKind === "tab") {
+    void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: row.targetId }));
+    void SigoShortcuts.closePalette();
+    return;
+  }
   if (row.itemKind === "terminal" || row.itemKind === "inbox") {
     if (alternate) {
       void SigoLayout.dispatch(
-        JSON.stringify({ type: "splitPane", direction: "right", terminalId: row.targetId }),
-      );
+        JSON.stringify({ type: "splitPane", direction: "right", terminal: row.targetId }),
+      ).catch(() => {
+        toast({
+          title: "Could not open the terminal beside this pane. Open it on its own instead.",
+          tone: "danger",
+        });
+      });
     } else {
-      const tabs = layout?.tabs ?? [];
-      if (tabs.some((tab) => tab.id === row.targetId)) {
-        void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: row.targetId }));
-      } else {
-        void SigoLayout.dispatch(
-          JSON.stringify({ type: "focusTerminal", terminalId: row.targetId }),
-        );
-      }
+      void SigoLayout.dispatch(JSON.stringify({ type: "focusTerminal", terminalId: row.targetId }));
     }
     void SigoShortcuts.closePalette();
+    return;
+  }
+  if (row.itemKind === "computer") {
+    void SigoShortcuts.closePalette();
+    requestTargetedCommand("show-computer", row.targetId);
     return;
   }
   if (row.itemKind === "settings-page") {
@@ -96,54 +102,20 @@ export function executePaletteRowActivation(params: {
   }
   if (row.targetRoute) {
     void SigoShortcuts.closePalette();
+    // A Bot has one conversation, which is its page, so both rows open the tab the sidebar opens.
+    const isConversation = row.itemKind === "bot-conversation";
+    const isBot = isConversation || row.itemKind === "bot";
     void SigoWebSurface.openTab(
-      `palette-${row.itemKind}-${row.targetId}`,
+      isBot ? `bot:${row.targetId}` : `palette-${row.itemKind}-${row.targetId}`,
       row.targetRoute,
-      row.fullTitle,
+      // The tab has the name of the Bot, not its latest message.
+      isConversation ? row.meta : row.fullTitle,
     ).catch(() => {
       // Non-fatal if web surface is unavailable.
     });
     return;
   }
   void SigoShortcuts.closePalette();
-}
-
-export function executePaletteItemAction(params: {
-  readonly action: PaletteActionRowVm;
-  readonly row: PaletteResultRowVm;
-  readonly layout: LayoutShellSnapshot | undefined;
-  readonly memory: PaletteMemory;
-  readonly favorites: Favorites;
-  readonly onReset: () => void;
-  readonly onCloseActions: () => void;
-}): void {
-  const { action, row, layout, memory, favorites, onReset, onCloseActions } = params;
-  if (action.id.endsWith(".favorite")) {
-    const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
-    if (ref) {
-      const nextFavs = togglePaletteFavorite(favorites, ref);
-      void SigoShortcuts.savePaletteFavorites(serializeFavorites(nextFavs));
-    }
-    onCloseActions();
-    return;
-  }
-  if (action.id === "space.new-tab") {
-    void SigoLayout.dispatch(JSON.stringify({ type: "createTab" }));
-    onReset();
-    void SigoShortcuts.closePalette();
-    return;
-  }
-  if (action.id === "terminal.open-right" || action.id === "space.open-new-window") {
-    executePaletteRowActivation({ row, alternate: true, layout, memory, onReset });
-    return;
-  }
-  if (action.id === "terminal.close") {
-    void SigoLayout.dispatch(JSON.stringify({ type: "closePane" }));
-    onReset();
-    void SigoShortcuts.closePalette();
-    return;
-  }
-  executePaletteRowActivation({ row, layout, memory, onReset });
 }
 
 export interface PaletteKeyDownController {
@@ -158,8 +130,6 @@ export interface PaletteKeyDownController {
   readonly activeRow: () => PaletteResultRowVm | undefined;
   readonly coreId: () => string;
   readonly setQuickSwitch: (phase: QuickSwitchPhase) => void;
-  readonly setActionsOpen: (open: boolean) => void;
-  readonly setActionsQuery: (query: string) => void;
   readonly setActionsSelectedIndex: (index: number) => void;
   readonly setSelectedId: (id: string) => void;
   readonly setStack: (stack: ScopeStack) => void;
@@ -213,14 +183,6 @@ export function dispatchPaletteKeyDown(event: KeyEvent, ctrl: PaletteKeyDownCont
   }
 
   const cmdOnly = isCmdOnly(event.modifiers);
-  if (cmdOnly && event.key.toLowerCase() === "k") {
-    ctrl.setActionsOpen(!ctrl.actionsOpen());
-    ctrl.setActionsQuery("");
-    ctrl.setActionsSelectedIndex(0);
-    ctrl.mirrorState();
-    return;
-  }
-
   const topScope = ctrl.activeStack().at(-1);
   if (
     cmdOnly &&
@@ -259,7 +221,7 @@ export function dispatchPaletteKeyDown(event: KeyEvent, ctrl: PaletteKeyDownCont
           container: {
             kind: "space",
             environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-            coreId: ctrl.coreId() || LOCAL_CORE_ID,
+            coreId: row.coreId ?? (ctrl.coreId() || LOCAL_CORE_ID),
             spaceId: row.targetId,
           },
         }),
@@ -280,7 +242,7 @@ export function dispatchPaletteKeyDown(event: KeyEvent, ctrl: PaletteKeyDownCont
       if (row && act) ctrl.runAction(act, row);
       return;
     }
-    ctrl.activateRow(ctrl.activeRow(), cmdOnly);
+    ctrl.activateRow(ctrl.activeRow());
     return;
   }
 

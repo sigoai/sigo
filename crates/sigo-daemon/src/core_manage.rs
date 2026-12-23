@@ -1337,6 +1337,7 @@ mod tests {
             host: "cli".to_owned(),
             pid: 4242,
             started_at_ms: 1_700_000_000_000,
+            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
             features: vec![],
             workbench_origin: "http://127.0.0.1:0".to_owned(),
             relay_state,

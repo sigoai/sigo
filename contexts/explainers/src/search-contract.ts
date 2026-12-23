@@ -65,6 +65,7 @@ export const explainerThumbnailSchema: z.ZodType<ExplainerThumbnail, ExplainerTh
 export interface ExplainerPublishReceipt {
   id: string;
   version: number;
+  thumbnail?: number | undefined;
   warning?: "PHONE_HORIZONTAL_OVERFLOW" | undefined;
 }
 export const explainerPublishReceiptSchema: z.ZodType<
@@ -73,5 +74,6 @@ export const explainerPublishReceiptSchema: z.ZodType<
 > = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
+  thumbnail: z.union([z.literal(0), z.literal(1)]).optional(),
   warning: z.literal("PHONE_HORIZONTAL_OVERFLOW").optional(),
 });

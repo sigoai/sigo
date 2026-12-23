@@ -7,6 +7,8 @@ import {
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   type SidebarChromeSnapshot,
+  SigoComputer,
+  SigoExplainerReady,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
@@ -18,7 +20,9 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
@@ -33,6 +37,7 @@ import {
   routeTerminalCreationCommand,
   type UnsupportedDesktopCommandId,
 } from "./desktop-command-routing.ts";
+import { createInstallCommand } from "./install-command.ts";
 import {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
@@ -197,8 +202,11 @@ function runWorkbenchCommand(
         // The native side already says why in the layout notice.
       });
       return;
+    case "open-ready-explainer":
+      SigoExplainerReady.open(focusedPaneId);
+      return;
     case "copy-terminal-id":
-      void SigoLayout.dispatch(JSON.stringify({ type: "copyTerminalId" }));
+      copyTerminalId();
       return;
     case "font-increase":
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 1 }));
@@ -286,6 +294,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   let lastSyncKey = "";
   let lastTerminalCommand = 0;
 
+  const install = createInstallCommand();
+  const installItem = SigoComputer.canInstallSigoCommand()
+    ? { installCommand: () => void install() }
+    : {};
+
   effect(() => {
     const pending = (props.terminalCommands?.().requests ?? []).filter(
       (request) => request.sequence > lastTerminalCommand,
@@ -357,6 +370,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       paletteOpen: snap.paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
+      explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
@@ -371,7 +385,12 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
             runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { enabled: webContentVisible(), onZoom: zoomPage },
-          props.updater ? { updateItem: updateMenuItem(props.updater(), updateMenuActions) } : {},
+          {
+            ...(props.updater && {
+              updateItem: updateMenuItem(props.updater(), updateMenuActions),
+            }),
+            ...installItem,
+          },
         ),
       );
     } catch {

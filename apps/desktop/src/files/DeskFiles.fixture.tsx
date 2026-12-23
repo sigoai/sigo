@@ -5,6 +5,7 @@ import type { FilesRailSliceVm } from "sigo-native";
 import { CARD_GAP, RIGHT_RAIL_WIDTH } from "../shell/index.ts";
 import { CARD_CLASS } from "../ui/index.ts";
 import { makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
+import { nativeFilesNavigation } from "./files-navigation.ts";
 import { FilesRail } from "./FilesRail.tsx";
 
 /**
@@ -18,8 +19,12 @@ export const FIXTURE_STATES = [
   { files: "ready", titlebar: "mac" },
   { files: "loading", titlebar: "mac" },
   { files: "changed", titlebar: "mac" },
+  { files: "clean", titlebar: "mac", width: "wide" },
+  { files: "nogit", titlebar: "mac", width: "wide" },
   { files: "filter", titlebar: "mac" },
+  { files: "truncated", titlebar: "mac" },
   { files: "offline", titlebar: "mac" },
+  { files: "refused", titlebar: "mac", width: "wide" },
   { files: "drag", titlebar: "mac" },
   { files: "menu", titlebar: "mac" },
   { files: "error", titlebar: "mac" },
@@ -60,10 +65,14 @@ mount(() => (
       >
         <FilesRail
           slice={railSlice}
+          initialRefusedFile={boot.files === "refused" ? "collect.rs" : undefined}
           insertTarget={() => "SIGO-13 wrap-up"}
           onRetry={() => railSlice.set(makeFixtureFilesRailSlice("ready"))}
           onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
-          onSelectPath={(path) => railSlice.set({ ...railSlice(), selectedPath: path })}
+          navigation={{
+            ...nativeFilesNavigation,
+            selectPath: (path) => railSlice.set({ ...railSlice(), selectedPath: path }),
+          }}
           onTogglePin={() => railSlice.set({ ...railSlice(), pinned: !railSlice().pinned })}
           onSetFilter={(open, query) =>
             railSlice.set({ ...railSlice(), filterOpen: open, filterQuery: query })

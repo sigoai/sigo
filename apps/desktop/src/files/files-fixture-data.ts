@@ -50,41 +50,49 @@ export const SAMPLE_MARKDOWN_CONTENT = [
 ].join("\n");
 
 export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
+  const filtering = state === "filter" || state === "truncated";
+  const offline = state === "offline" || state === "refused";
+  const noChanges = state === "error" || state === "clean" || state === "nogit";
   const base: FilesRailSliceVm = {
     ...EMPTY_FILES_RAIL_SLICE,
     open: true,
-    activeTab: state === "changed" ? "changes" : "files",
+    activeTab:
+      state === "changed" || state === "clean" || state === "nogit" || state === "changesLoading"
+        ? "changes"
+        : "files",
     environmentId: "env-local",
     coreId: "core-local",
     spaceId: "space-1",
     rootHandle: "root-1",
-    rootName: "sigo",
-    rootDetail: "feat/sigo-13",
+    rootName: state === "nogit" ? "notes" : "sigo",
+    rootDetail: state === "nogit" ? "" : "feat/sigo-13",
     rootPath: "/Users/dev/sigo",
-    isGitRepo: true,
+    isGitRepo: state !== "nogit",
     isLocal: true,
     loading: state === "loading",
-    offline: state === "offline",
+    offline,
     error:
       state === "error"
         ? "The folder is not available. Open a terminal in it and try again."
         : null,
-    offlineDetail:
-      state === "offline"
-        ? "Showing files from 4 min ago. Files open again when the computer is back."
-        : "",
-    filterOpen: state === "filter",
-    filterQuery: state === "filter" ? "pane" : "",
+    offlineTitle: offline ? "vps-tokyo is offline" : "",
+    offlineDetail: offline
+      ? "These are its files from 4 minutes ago. They open again when it is back."
+      : "",
+    filterOpen: filtering,
+    filterQuery: filtering ? "pane" : "",
+    filterTotalMatches: state === "truncated" ? 5_312 : filtering ? 2 : null,
+    filterTruncated: state === "truncated",
     selectedPath:
       state === "drag" || state === "menu"
         ? "apps/web/src/ui/pane-frame.tsx"
-        : state === "offline"
+        : offline
           ? null
           : "apps/web/src/features/workbench/workbench-layout.tsx",
     entries:
       state === "loading" || state === "error"
         ? []
-        : state === "filter"
+        : filtering
           ? [
               {
                 path: "apps/web/src/ui/pane-frame.tsx",
@@ -201,8 +209,9 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
                 matchEnd: null,
               },
             ],
+    changesState: state === "nogit" ? "notGit" : state === "changesLoading" ? "loading" : "ready",
     changes:
-      state === "error"
+      noChanges || state === "changesLoading"
         ? []
         : [
             {
@@ -261,7 +270,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
               liveAgent: null,
             },
           ],
-    changesFileCount: state === "error" ? 0 : 5,
+    changesFileCount: noChanges || state === "changesLoading" ? 0 : 5,
     changesAdded: 46,
     changesRemoved: 12,
   };
@@ -318,7 +327,7 @@ export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
     sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
     isLocal: true,
     canOpenExternally: true,
-    canPinAsPane: !isPane && state !== "error",
+    canPinAsPane: !isPane && state !== "error" && state !== "binary",
     liveAgent: state === "file" ? "claude" : null,
     originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,
     highlightLine: state === "fromTerminal" ? 14 : null,

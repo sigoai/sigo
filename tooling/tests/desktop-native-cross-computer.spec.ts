@@ -1,47 +1,27 @@
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-} from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
-import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { multiChunkPng } from "./clipboard-image-fixture.ts";
-import { cleanUp, readProbe } from "./core-fixture.ts";
-import {
-  blockedAgent,
-  deviceId,
-  isolatedCore,
-  makeRepository,
-  probeScript,
-  readCoreLayout,
-  space,
-  writeSpaces,
-} from "./cross-computer-fixture.ts";
-import { ComputersAutomationClient } from "./desktop-native-computers-client.ts";
-import {
-  AutomationRpcError,
-  launchNativeDesktop,
-  type NativeDesktopSession,
-} from "./desktop-native-fixture.ts";
+import { readProbe } from "./core-fixture.ts";
+import { deviceId, readCoreLayout } from "./cross-computer-fixture.ts";
+import { AutomationRpcError } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import {
-  compiledSigo,
-  runDevices,
-  runDevicesAsync,
-  runHostDaemon,
-  runSigoCapture,
-} from "./host-daemon-fixture.ts";
+  chooseMenuItem,
+  clickView,
+  expectViewVisible,
+  messageText,
+  openMenuFrom,
+} from "./desktop-native-ui.ts";
+import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
+import {
+  resolveSigoBin,
+  setupTwoComputers,
+  type TwoComputersEnv,
+} from "./two-computers-fixture.ts";
 
 // Native NSH Desktop Cross-Computer Relay v2 + Noise NK E2E suite (SIGO-1055, ADR-0066, ADR-0087).
 // Covers DP-032 (revoke, no auto-poll, Retry), DP-033 (BootstrapGrant computer device + Observing -> Active),
@@ -50,15 +30,6 @@ import {
 // switch & Back history without remounting), and DP-090 (multi-chunk image paste across Relay).
 
 const hc = process.env.SIGO_TEST_HC;
-
-function resolveSigoBin(): string | undefined {
-  try {
-    const bin = compiledSigo();
-    return existsSync(bin) ? bin : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function parseBracketedPastePath(beforeHex: string, afterHex: string): string {
   expect(afterHex.startsWith(beforeHex)).toBe(true);
@@ -73,178 +44,6 @@ function parseBracketedPastePath(beforeHex: string, afterHex: string): string {
     ["-c", "import shlex, sys; [path] = shlex.split(sys.argv[1]); print(path)", argument],
     { encoding: "utf8" },
   ).trimEnd();
-}
-
-function probeArgv(base: string, index: number): string[] {
-  return [
-    "/bin/sh",
-    "-c",
-    "printf '\\033]7501;state=blocked:kind=question\\033\\\\'; exec python3 -u \"$@\"",
-    "probe",
-    probeScript,
-    join(base, index % 2 === 0 ? "scene.sock" : "scene-side.sock"),
-    "scene",
-    String(index),
-  ];
-}
-
-interface TwoComputersEnv {
-  root: string;
-  localRoot: string;
-  remoteRoot: string;
-  local: ReturnType<typeof isolatedCore>;
-  remote: ReturnType<typeof isolatedCore>;
-  remoteRepo: string;
-  remoteEnv: NodeJS.ProcessEnv;
-  remoteEnvId: string;
-  alphaAgent: string;
-  betaAgent: string;
-  site: AccountSite;
-  github: ReturnType<typeof fakeGitHub>;
-  remoteDaemon: ReturnType<typeof runHostDaemon>;
-  stopRemoteDaemon(): Promise<void>;
-  restartRemoteDaemon(): Promise<void>;
-  launchDesktop(
-    extraEnv?: Record<string, string>,
-  ): Promise<{ desktop: NativeDesktopSession; computers: ComputersAutomationClient }>;
-  cleanup(): Promise<void>;
-}
-
-async function setupTwoComputers(options: {
-  approval?: boolean;
-  probes?: boolean;
-}): Promise<TwoComputersEnv> {
-  const sigoBin = resolveSigoBin();
-  if (!sigoBin) throw new Error("Missing compiled sigo binary.");
-
-  const root = realpathSync(mkdtempSync("/tmp/sigo-n1055-"));
-  chmodSync(root, 0o700);
-  const localRoot = join(root, "local");
-  mkdirSync(join(localRoot, "herdr-core"), { recursive: true, mode: 0o700 });
-  const local = isolatedCore(
-    join(localRoot, "core"),
-    join(localRoot, "herdr-core", "default.sock"),
-  );
-  local.start();
-  const alphaAgent = local.run(
-    "alpha-agent",
-    localRoot,
-    ...(options.probes ? probeArgv(localRoot, 0) : blockedAgent()),
-  );
-  await writeSpaces(local.socket, [space("sp-alpha", "alpha", alphaAgent)]);
-
-  const remoteRoot = join(root, "remote");
-  const remote = isolatedCore(join(remoteRoot, "core"), join(remoteRoot, "core", "core.sock"));
-  const remoteRepo = makeRepository(remote, join(remoteRoot, "core"), "beta");
-  remote.start();
-  const betaAgent = remote.run(
-    "beta-agent",
-    remoteRepo,
-    ...(options.probes ? probeArgv(remoteRoot, 4) : blockedAgent()),
-  );
-  await writeSpaces(remote.socket, [space("sp-beta", "beta", betaAgent)]);
-
-  const github = fakeGitHub();
-  const site = await startAccountSite({ github });
-  const webBearer = await signInOnWeb(site.service, github);
-  const patRes = await site.service.fetch("/api/auth/personal-access-token/create", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${webBearer}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "remote-computer", expiresInDays: 7 }),
-  });
-  expect(patRes.status).toBe(200);
-  const pat = createdPersonalAccessTokenSchema.parse(await patRes.json());
-
-  const remoteEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    HOME: remoteRoot,
-    XDG_RUNTIME_DIR: remoteRoot,
-    XDG_CONFIG_HOME: remoteRoot,
-    XDG_STATE_HOME: remoteRoot,
-    XDG_DATA_HOME: remoteRoot,
-    XDG_CACHE_HOME: remoteRoot,
-    SIGO_STATE_DIR: join(remoteRoot, "state"),
-    SIGO_SERVICE_ORIGIN: site.service.origin.origin,
-    HC_SOCKET: remote.socket,
-    SIGO_CORE_SOCKETS: "[]",
-    SIGO_PORT: "0",
-  };
-  delete remoteEnv.SIGO_RELAY_ORIGIN;
-
-  const linked = runSigoCapture(
-    remoteEnv,
-    ["computer", "link", "--token", "--json"],
-    `${pat.token}\n`,
-  );
-  expect(linked.code, linked.output).toBe(0);
-
-  // Distinguish remote computer from local computer on the same macOS host.
-  const db = await site.service.d1();
-  await db.prepare("UPDATE environment_links SET name = 'vps-tokyo'").run();
-  const row = await db
-    .prepare("SELECT environment_id FROM environment_links WHERE name = 'vps-tokyo' LIMIT 1")
-    .first<{ environment_id: string }>();
-  if (!row?.environment_id) throw new Error("Missing linked remote environment_id in D1.");
-  const remoteEnvId = row.environment_id;
-
-  if (options.approval) {
-    expect(runDevices(remoteEnv, "approval", "on").code).toBe(0);
-  }
-
-  let remoteDaemon = runHostDaemon(remoteEnv);
-  await remoteDaemon.origin;
-
-  let activeDesktop: NativeDesktopSession | undefined;
-  return {
-    root,
-    localRoot,
-    remoteRoot,
-    local,
-    remote,
-    remoteRepo,
-    remoteEnv,
-    remoteEnvId,
-    alphaAgent,
-    betaAgent,
-    site,
-    github,
-    get remoteDaemon() {
-      return remoteDaemon;
-    },
-    async stopRemoteDaemon() {
-      await remoteDaemon.stop();
-    },
-    async restartRemoteDaemon() {
-      remoteDaemon = runHostDaemon(remoteEnv);
-      await remoteDaemon.origin;
-    },
-    async launchDesktop(extraEnv?: Record<string, string>) {
-      if (activeDesktop) await activeDesktop.close();
-      activeDesktop = await launchNativeDesktop(localRoot, {
-        serviceOrigin: site.service.origin.origin,
-        coreSocket: local.socket,
-        env: {
-          SIGO_HOST_DAEMON_BIN: sigoBin,
-          SIGO_COMPUTER_NAME: "Studio MacBook",
-          ...extraEnv,
-        },
-      });
-      return {
-        desktop: activeDesktop,
-        computers: new ComputersAutomationClient(activeDesktop.client),
-      };
-    },
-    async cleanup() {
-      await cleanUp(
-        () => activeDesktop?.close(),
-        () => remoteDaemon.stop(),
-        () => site.dispose(),
-        () => local.stop(),
-        () => remote.stop(),
-      );
-      rmSync(root, { recursive: true, force: true });
-    },
-  };
 }
 
 test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-native", () => {
@@ -584,6 +383,59 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     expect(addedRemote).toHaveLength(1);
     expect(realpathSync(fixture.remote.get(addedRemote[0]!).cwd)).toBe(realpathSync(worktreePath));
     expect(fixture.local.terminals()).toEqual(localBeforeTerminals);
+  });
+
+  test("New Space on another online computer creates it there, and an offline computer says why it cannot open", async () => {
+    test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(150_000);
+
+    fixture = await setupTwoComputers({ probes: false });
+    const { desktop } = await fixture.launchDesktop();
+    const { client } = desktop;
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
+    const { remoteEnvId } = fixture;
+    const spaceIds = async (socket: string) =>
+      (await readCoreLayout(socket)).value.spaces.map(({ id }) => id);
+    const front = async () => {
+      const { coreId, activeSpaceId } = await client.layoutSnapshot();
+      return { coreId, activeSpaceId };
+    };
+    await expect.poll(async () => (await front()).activeSpaceId).toBe("sp-alpha");
+    const here = await front();
+    const { environmentId } = await client.snapshot();
+    const localRow = `sidebar-row-space:${environmentId}:${here.coreId}:sp-alpha`;
+
+    const computerRow = `computer:${remoteEnvId}`;
+    await openMenuFrom(client, `sidebar-row-${computerRow}`, "right");
+    await chooseMenuItem(client, "New Space");
+    await expect.poll(() => spaceIds(fixture!.remote.socket), { timeout: 20_000 }).toHaveLength(2);
+    const created = (await spaceIds(fixture.remote.socket)).find((id) => id !== "sp-beta")!;
+    await expect.poll(async () => (await front()).activeSpaceId).toBe(created);
+    const there = await front();
+    expect(there.coreId).not.toBe(here.coreId);
+    expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
+
+    // Both computers keep their Spaces in the sidebar, and a click goes to either one.
+    const remoteRow = `sidebar-row-space:${remoteEnvId}:${there.coreId}:sp-beta`;
+    await clickView(client, `sidebar-row-computer:${environmentId}`);
+    await expectViewVisible(client, localRow);
+    await clickView(client, remoteRow);
+    await expect.poll(front).toEqual({ ...there, activeSpaceId: "sp-beta" });
+    await clickView(client, localRow);
+    await expect.poll(front).toEqual(here);
+    expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
+
+    // The other computer goes away: its Spaces stay, and opening one says what to do.
+    await clickView(client, `sidebar-row-${computerRow}`);
+    await expectViewVisible(client, remoteRow);
+    await fixture.stopRemoteDaemon();
+    await expectViewVisible(client, `sidebar-extra-${computerRow}`);
+    await clickView(client, remoteRow);
+    const message = await messageText(client);
+    expect(message).toContain("vps-tokyo is offline");
+    expect(message).toContain("then try again");
+    expect(await front()).toEqual(here);
   });
 
   test("DP-032: revoking Desktop from remote computer shows refused state without auto-polling and Retry reconnects cleanly", async () => {

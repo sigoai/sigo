@@ -43,7 +43,7 @@ impl Daemon {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let log = Arc::clone(&log);
-                std::thread::spawn(move || answer(stream, &log));
+                std::thread::spawn(move || answer(&stream, &log));
             }
         });
         Self { port, seen }
@@ -63,7 +63,7 @@ impl Daemon {
     }
 }
 
-fn answer(stream: TcpStream, log: &Mutex<Vec<Request>>) {
+fn answer(mut stream: &TcpStream, log: &Mutex<Vec<Request>>) {
     let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
     let Some(Ok(first)) = lines.next() else {
         return;
@@ -97,7 +97,7 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<Request>>) {
         ),
     };
     let _ = write!(
-        &stream,
+        stream,
         "{head}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
@@ -106,14 +106,14 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<Request>>) {
 fn pump(duration: Duration) {
     let class = AnyClass::get(c"NSRunLoop").unwrap();
     let date = AnyClass::get(c"NSDate").unwrap();
-    // SAFETY: main thread; both class methods return retained objects and `runUntilDate:`
-    // takes a live NSDate.
-    unsafe {
-        let run_loop: Retained<AnyObject> = msg_send![class, currentRunLoop];
-        let until: Retained<AnyObject> =
-            msg_send![date, dateWithTimeIntervalSinceNow: duration.as_secs_f64()];
-        let _: () = msg_send![&run_loop, runUntilDate: &*until];
-    }
+    // SAFETY: main thread; the class method returns a retained NSRunLoop.
+    let run_loop: Retained<AnyObject> = unsafe { msg_send![class, currentRunLoop] };
+    let seconds = duration.as_secs_f64();
+    // SAFETY: takes an NSTimeInterval and returns a retained NSDate.
+    let until: Retained<AnyObject> =
+        unsafe { msg_send![date, dateWithTimeIntervalSinceNow: seconds] };
+    // SAFETY: main thread; takes a live NSDate and returns void.
+    let () = unsafe { msg_send![&run_loop, runUntilDate: &*until] };
 }
 
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
@@ -194,11 +194,10 @@ impl Opened {
     }
 
     fn data_store(&self) -> Retained<AnyObject> {
-        // SAFETY: `configuration` and `websiteDataStore` return retained objects.
-        unsafe {
-            let config: Retained<AnyObject> = msg_send![self.web(), configuration];
-            msg_send![&config, websiteDataStore]
-        }
+        // SAFETY: returns a retained copy of the configuration.
+        let config: Retained<AnyObject> = unsafe { msg_send![self.web(), configuration] };
+        // SAFETY: returns the retained data store of a live configuration.
+        unsafe { msg_send![&config, websiteDataStore] }
     }
 }
 
@@ -207,35 +206,40 @@ fn off_screen_window(view: &PreviewView) -> Retained<AnyObject> {
     let app_class = AnyClass::get(c"NSApplication").unwrap();
     let window_class = AnyClass::get(c"NSWindow").unwrap();
     let frame = NSRect::new(NSPoint::new(-4000.0, -4000.0), NSSize::new(400.0, 300.0));
-    // SAFETY: main thread; standard NSApplication and NSWindow calls with matching types.
-    // 2 = NSApplicationActivationPolicyProhibited, 0 = borderless, 2 = buffered.
-    unsafe {
-        let app: Retained<AnyObject> = msg_send![app_class, sharedApplication];
-        let _: Bool = msg_send![&app, setActivationPolicy: 2isize];
-        let alloc: Allocated<AnyObject> = msg_send![window_class, alloc];
-        let window: Retained<AnyObject> = msg_send![
+    // SAFETY: main thread; returns the retained shared application.
+    let app: Retained<AnyObject> = unsafe { msg_send![app_class, sharedApplication] };
+    // SAFETY: main thread; 2 = NSApplicationActivationPolicyProhibited. Returns a BOOL.
+    let _: Bool = unsafe { msg_send![&app, setActivationPolicy: 2isize] };
+    // SAFETY: plain allocation, initialized just below.
+    let alloc: Allocated<AnyObject> = unsafe { msg_send![window_class, alloc] };
+    // SAFETY: main thread; the designated initializer. 0 = borderless, 2 = buffered.
+    let window: Retained<AnyObject> = unsafe {
+        msg_send![
             alloc,
             initWithContentRect: frame,
             styleMask: 0usize,
             backing: 2usize,
             defer: Bool::NO
-        ];
-        let _: () = msg_send![&window, setReleasedWhenClosed: Bool::NO];
-        let _: () = msg_send![&window, setContentView: view.view()];
-        let _: () = msg_send![&window, orderBack: std::ptr::null::<AnyObject>()];
-        window
-    }
+        ]
+    };
+    // SAFETY: main thread; takes a BOOL. `Retained` owns the window, so closing must not free it.
+    let () = unsafe { msg_send![&window, setReleasedWhenClosed: Bool::NO] };
+    // SAFETY: main thread; takes a live NSView.
+    let () = unsafe { msg_send![&window, setContentView: view.view()] };
+    // SAFETY: main thread; the sender may be nil.
+    let () = unsafe { msg_send![&window, orderBack: std::ptr::null::<AnyObject>()] };
+    window
 }
 
 fn click(window: &AnyObject) {
     let event_class = AnyClass::get(c"NSEvent").unwrap();
     // 1 = left mouse down, 2 = left mouse up.
     for kind in [1usize, 2] {
-        // SAFETY: main thread; the argument types match the NSEvent factory, and `sendEvent:`
-        // takes the event it returned.
-        unsafe {
-            let number: isize = msg_send![window, windowNumber];
-            let event: Retained<AnyObject> = msg_send![
+        // SAFETY: main thread; returns an NSInteger.
+        let number: isize = unsafe { msg_send![window, windowNumber] };
+        // SAFETY: the argument types match the NSEvent factory; the context may be nil.
+        let event: Retained<AnyObject> = unsafe {
+            msg_send![
                 event_class,
                 mouseEventWithType: kind,
                 location: NSPoint::new(100.0, 100.0),
@@ -246,9 +250,10 @@ fn click(window: &AnyObject) {
                 eventNumber: 1isize,
                 clickCount: 1isize,
                 pressure: 1.0f32
-            ];
-            let _: () = msg_send![window, sendEvent: &*event];
-        }
+            ]
+        };
+        // SAFETY: main thread; takes the live event made above.
+        let () = unsafe { msg_send![window, sendEvent: &*event] };
     }
 }
 

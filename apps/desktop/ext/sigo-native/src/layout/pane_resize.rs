@@ -8,6 +8,7 @@ use sigo_layout_client::{
 };
 
 use super::{LayoutController, LayoutShellSnapshot};
+#[cfg(target_os = "macos")]
 use crate::runtime::RuntimeSpawner;
 
 /// Resize mode as the workbench draws it.
@@ -71,6 +72,7 @@ impl PaneResizeVm {
 
 impl LayoutController {
     /// Whether the arrow keys, Enter and Escape belong to Resize mode right now.
+    #[cfg(target_os = "macos")]
     pub(crate) fn is_resizing_pane(&self) -> bool {
         self.current_client().is_some_and(|client| {
             client
@@ -125,6 +127,7 @@ impl LayoutController {
     }
 
     /// Ends the mode now, so that no later key can change what is saved, and saves on the runtime.
+    #[cfg(target_os = "macos")]
     pub(crate) fn finish_pane_resize(&self, spawner: &RuntimeSpawner) {
         if let Some(save) = self.begin_pane_resize_save() {
             let controller = self.clone();

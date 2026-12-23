@@ -15,13 +15,14 @@ use sigo_protocol::environment::v1::{
     PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
     StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
+use crate::explainer_outbox::sees_publications;
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
@@ -41,6 +42,7 @@ pub(crate) struct EnvironmentDeps {
     pub host: String,
     pub pid: u64,
     pub started_at_ms: i64,
+    pub protocol_versions: &'static [u32],
     pub features: Vec<String>,
     pub workbench_origin: String,
     pub relay_state: RelayState,
@@ -66,7 +68,7 @@ impl EnvironmentDeps {
         DaemonDescriptor {
             environment_id: self.environment_id(),
             app_version: self.app_version.clone(),
-            protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+            protocol_versions: self.protocol_versions.to_vec(),
             features: self.features.clone(),
             pid: self.pid,
             started_at_ms: self.started_at_ms,
@@ -96,7 +98,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             match negotiate_hello(
                 &request.protocol_versions,
                 &request.features,
-                SUPPORTED_PROTOCOL_VERSIONS,
+                state.protocol_versions,
                 &state.features,
             ) {
                 Ok((protocol_version, features)) => Ok(HelloResponse {
@@ -329,7 +331,8 @@ fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u
         stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
         stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
         stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
-        stream_environment_response::Event::CaughtUp(_) => None,
+        stream_environment_response::Event::CaughtUp(_)
+        | stream_environment_response::Event::ExplainerReady(_) => None,
     }
 }
 
@@ -400,6 +403,13 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                 received = event_rx.recv() => {
                     match received {
                         Ok(msg) => {
+                            if matches!(
+                                msg.event,
+                                Some(stream_environment_response::Event::ExplainerReady(_))
+                            ) && !sees_publications(&self.state.state_dir, caller.caller())
+                            {
+                                continue;
+                            }
                             if let Some((rev, generation)) = response_revision_and_gen(&msg) {
                                 if generation < last_generation
                                     || (generation == last_generation && rev <= last_revision)

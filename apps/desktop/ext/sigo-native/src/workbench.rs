@@ -43,6 +43,13 @@ use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowW
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Where the line with the cursor is, in points from the top of the pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CursorLine {
+    pub(crate) top: u32,
+    pub(crate) bottom: u32,
+}
+
 /// Per-pane GPU render & thread telemetry updated by `appkit::pane::render_thread`.
 #[derive(Debug, Default)]
 pub struct PaneRenderMetrics {
@@ -57,6 +64,8 @@ pub struct PaneRenderMetrics {
     pub mount_count: AtomicU64,
     /// Number of times a dedicated render thread spawned for this `pane_id`.
     pub render_thread_spawn_count: AtomicU64,
+    /// `None` until the first frame.
+    cursor_line: watch::Sender<Option<CursorLine>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -65,6 +74,15 @@ impl PaneRenderMetrics {
     pub fn record_present(&self, elapsed_us: u32) {
         self.render_count.fetch_add(1, Ordering::Relaxed);
         self.last_present_us.store(elapsed_us, Ordering::Relaxed);
+    }
+
+    /// Records the line of the cursor in the frame that is drawn now.
+    pub(crate) fn record_cursor_line(&self, line: CursorLine) {
+        self.cursor_line.send_if_modified(|current| {
+            let changed = *current != Some(line);
+            *current = Some(line);
+            changed
+        });
     }
 
     /// Records one render thread that exited.
@@ -86,6 +104,10 @@ impl PaneRenderMetrics {
 }
 
 impl PaneRenderMetrics {
+    pub(crate) fn subscribe_cursor_line(&self) -> watch::Receiver<Option<CursorLine>> {
+        self.cursor_line.subscribe()
+    }
+
     /// Whether a render thread is running for this `pane_id`.
     #[must_use]
     pub fn render_thread_alive(&self) -> bool {
@@ -154,7 +176,6 @@ pub(crate) struct ActiveCatalog {
     terminals: Vec<(String, String, String, bool)>,
 }
 
-/// Active local Environment + core target published whenever `WorkbenchManager` connects.
 impl ActiveCatalog {
     fn from_target(
         environment_id: String,
@@ -179,23 +200,46 @@ impl ActiveCatalog {
     }
 }
 
+/// The target in front: one core of this Computer, of a Remote machine, or of another Computer.
 #[derive(Clone)]
 pub struct ConnectedCoreHandle {
     pub env: EnvironmentClient,
+    pub environment_id: String,
+    /// Whether `env` is this Computer and not another one of the account.
+    pub own_computer: bool,
+    /// Name of the Computer, for messages.
+    pub computer_name: String,
     pub core_id: String,
+    /// Name of a Remote machine; empty for a core on the Computer itself.
+    pub core_name: String,
     pub state_dir: PathBuf,
     pub machine_target: bool,
     /// Monotonic connection epoch; increments whenever a new TerminalSession is installed.
     pub epoch: u64,
 }
 
+/// A Computer whose cores can be opened now.
+pub(crate) struct ReachableComputer {
+    pub(crate) env: EnvironmentClient,
+    pub(crate) own_computer: bool,
+    /// Name for messages; empty for this Computer while it has none.
+    pub(crate) name: String,
+}
+
 type FilePeekListener = Arc<dyn Fn(&crate::terminal_interactions::FilePeekState) + Send + Sync>;
+
+/// Terminal streams of the Computer in front.
+#[derive(Clone)]
+struct FrontSession {
+    env: EnvironmentClient,
+    terminals: TerminalSession,
+}
 
 struct WorkbenchInner {
     store: ShellStore,
     state_dir: RwLock<PathBuf>,
     environment: RwLock<Option<EnvironmentClient>>,
-    session: RwLock<Option<TerminalSession>>,
+    session: RwLock<Option<FrontSession>>,
     catalog: RwLock<Option<ActiveCatalog>>,
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
@@ -214,6 +258,7 @@ struct WorkbenchInner {
     window_demand: WindowDemand,
     window_foreground: WindowForeground,
     stream_work_lock: tokio::sync::Mutex<()>,
+    session_lock: tokio::sync::Mutex<()>,
     stream_work_lease: Mutex<Option<WindowWorkLease>>,
     streams_suspended: AtomicBool,
     pending_fallback_terminal: Mutex<Option<String>>,
@@ -266,6 +311,7 @@ impl WorkbenchManager {
                 window_demand: WindowDemand::new(initial_window_open),
                 window_foreground: WindowForeground::new(),
                 stream_work_lock: tokio::sync::Mutex::new(()),
+                session_lock: tokio::sync::Mutex::new(()),
                 stream_work_lease: Mutex::new(None),
                 streams_suspended: AtomicBool::new(false),
                 pending_fallback_terminal: Mutex::new(None),
@@ -327,18 +373,52 @@ impl WorkbenchManager {
         *guard = None;
     }
 
-    async fn ensure_session_for_env(
-        &self,
-        env: &EnvironmentClient,
-    ) -> Result<TerminalSession, ShellError> {
-        if let Some(existing) = self
-            .inner
+    fn front_session(&self) -> Option<FrontSession> {
+        self.inner
             .session
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    fn terminal_session(&self) -> Option<TerminalSession> {
+        self.front_session().map(|session| session.terminals)
+    }
+
+    fn take_session(&self) -> Option<TerminalSession> {
+        self.inner
+            .session
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .map(|session| session.terminals)
+    }
+
+    /// Whether the target in front is on another Computer, so this one can stop and start without
+    /// touching the panes.
+    fn front_is_elsewhere(&self) -> bool {
+        self.connected_core()
+            .is_some_and(|handle| !handle.own_computer)
+    }
+
+    /// The Computer whose terminals are in front.
+    fn front_environment(&self) -> Result<EnvironmentClient, ShellError> {
+        match self.connected_core().filter(|handle| !handle.own_computer) {
+            Some(handle) => Ok(handle.env),
+            None => self.require_env(),
+        }
+    }
+
+    /// The terminal session on `env`. A session on another Computer ends first, with its panes.
+    async fn ensure_session_for_env(
+        &self,
+        env: &EnvironmentClient,
+    ) -> Result<TerminalSession, ShellError> {
+        let _binding = self.inner.session_lock.lock().await;
+        if let Some(existing) = self.front_session()
+            && existing.env.same_client(env)
         {
-            return Ok(existing);
+            return Ok(existing.terminals);
         }
         if !self.inner.window_demand.is_open() {
             return Err(ShellError::Workbench(String::from(
@@ -348,11 +428,23 @@ impl WorkbenchManager {
         let created = TerminalSession::connect(env)
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        *self
+        let previous = self
             .inner
             .session
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .replace(FrontSession {
+                env: env.clone(),
+                terminals: created.clone(),
+            });
+        if let Some(previous) = previous {
+            self.inner
+                .pane_order
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
+            previous.terminals.shutdown().await;
+        }
         self.acquire_terminal_stream_lease();
         Ok(created)
     }
@@ -363,12 +455,7 @@ impl WorkbenchManager {
         let _guard = self.inner.stream_work_lock.lock().await;
         self.inner.streams_suspended.store(true, Ordering::Release);
         self.release_terminal_stream_lease();
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let session = self.terminal_session();
         if let Some(session) = session {
             session.close_streams();
         }
@@ -384,16 +471,16 @@ impl WorkbenchManager {
             return Ok(());
         }
         if self.inner.streams_suspended.load(Ordering::Acquire) {
+            // Clients of other Computers end with the window. Their target attaches again on a new
+            // client, which starts its own session.
+            if self.front_is_elsewhere() {
+                self.inner.streams_suspended.store(false, Ordering::Release);
+                return Ok(());
+            }
             let Some(env) = self.active_environment() else {
                 return Ok(());
             };
-            let session = self
-                .inner
-                .session
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            if let Some(session) = session {
+            if let Some(session) = self.terminal_session() {
                 session
                     .reconnect_on(&env)
                     .await
@@ -547,13 +634,7 @@ impl WorkbenchManager {
         size_px: Option<f32>,
     ) -> Result<ShellSnapshot, ShellError> {
         let font = self.inner.interactions.set_font(family, size_px);
-        if let Some(session) = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
+        if let Some(session) = self.terminal_session() {
             session.set_font_all(&font);
         }
         self.sync_store_snapshot()
@@ -562,13 +643,7 @@ impl WorkbenchManager {
     /// Steps terminal font size across every mounted pane (`+1` zoom in, `-1` zoom out, `0` reset).
     pub fn step_terminal_font_size(&self, direction: i8) -> Result<ShellSnapshot, ShellError> {
         let font = self.inner.interactions.step_font_size(direction);
-        if let Some(session) = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
+        if let Some(session) = self.terminal_session() {
             session.set_font_all(&font);
         }
         self.sync_store_snapshot()
@@ -577,13 +652,7 @@ impl WorkbenchManager {
     /// Updates macOS Option-as-Alt mode across every mounted pane (`DP-102`).
     pub fn set_terminal_option_as_alt(&self, raw_mode: &str) -> Result<ShellSnapshot, ShellError> {
         let mode = self.inner.interactions.set_option_as_alt(raw_mode);
-        if let Some(session) = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
+        if let Some(session) = self.terminal_session() {
             session.set_option_as_alt_all(mode);
         }
         self.sync_store_snapshot()
@@ -634,14 +703,15 @@ impl WorkbenchManager {
         let handle = self
             .connected_core()
             .ok_or(EnvironmentClientError::NotConnected)?;
-        FilesTarget::parse(&handle.env.snapshot().environment_id, &handle.core_id)
+        FilesTarget::parse(&handle.environment_id, &handle.core_id)
     }
 
     /// Whether `core_id` is known to run on this Mac and not on a Remote machine reached from it.
     #[must_use]
     pub fn is_local_core(&self, core_id: &str) -> bool {
-        self.connected_core()
-            .is_some_and(|handle| handle.core_id == core_id && !handle.machine_target)
+        self.connected_core().is_some_and(|handle| {
+            handle.own_computer && !handle.machine_target && handle.core_id == core_id
+        })
     }
 
     /// Installs a connected Environment and selected core without a Host daemon.
@@ -660,43 +730,45 @@ impl WorkbenchManager {
         self.inner
             .connected_core_tx
             .send_replace(Some(ConnectedCoreHandle {
+                environment_id: env.snapshot().environment_id,
+                own_computer: true,
+                computer_name: String::from("Test computer"),
                 env,
                 core_id: core_id.to_owned(),
+                core_name: if machine_target {
+                    String::from("box")
+                } else {
+                    String::new()
+                },
                 state_dir: self.state_dir(),
                 machine_target,
                 epoch: 1,
             }));
     }
 
+    /// Finds a core of `env` that a layout can open now: `core_id`, or its own core when `None`.
     pub(crate) async fn layout_target(
         &self,
-        environment_id: &str,
-        machine_id: Option<&str>,
+        ReachableComputer {
+            env,
+            own_computer,
+            name,
+        }: ReachableComputer,
+        core_id: Option<&str>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
-        let env = self.require_env()?;
-        if env.snapshot().environment_id != environment_id {
-            return Err(ShellError::Workbench(String::from(
-                "Select a target on this computer.",
-            )));
-        }
         let catalog = env
             .get_catalog()
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            .map_err(|_| ShellError::Target(computer_offline(&name)))?;
         let target = catalog
             .targets
             .iter()
-            .find(|target| {
-                if let Some(machine_id) = machine_id {
-                    target.id == machine_id && target.socket_path.is_empty()
-                } else {
-                    !target.socket_path.is_empty() && target.status == "ready"
-                }
+            .find(|target| match core_id {
+                Some(core_id) => target.id == core_id,
+                None => !target.socket_path.is_empty() && target.status == "ready",
             })
             .filter(|target| target.status == "ready")
-            .ok_or_else(|| {
-                ShellError::Workbench(String::from("Target is offline. Reconnect and try again."))
-            })?;
+            .ok_or_else(|| ShellError::Target(target_offline(&catalog, core_id)))?;
         let epoch = self
             .inner
             .connection_epoch
@@ -705,12 +777,16 @@ impl WorkbenchManager {
         Ok((
             ConnectedCoreHandle {
                 env,
+                environment_id: catalog.environment_id.clone(),
+                own_computer,
+                computer_name: catalog.name.clone(),
                 core_id: target.id.clone(),
+                core_name: target.name.clone(),
                 state_dir: self.state_dir(),
-                machine_target: machine_id.is_some(),
+                machine_target: target.socket_path.is_empty(),
                 epoch,
             },
-            ActiveCatalog::from_target(catalog.environment_id, target),
+            ActiveCatalog::from_target(catalog.environment_id.clone(), target),
         ))
     }
 
@@ -725,6 +801,11 @@ impl WorkbenchManager {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(catalog);
         self.inner.connected_core_tx.send_replace(Some(handle));
+    }
+
+    /// Leaves the target in front without another one, until this Computer connects.
+    pub(crate) fn release_front(&self) {
+        self.inner.connected_core_tx.send_replace(None);
     }
 
     /// Returns cached `(terminal_id, display_name, state_label, is_live)` entries for the active core.
@@ -911,15 +992,12 @@ impl WorkbenchManager {
         }
     }
 
-    /// Gates or ungates input across all currently mounted panes (`DP-001`, `DP-024`).
+    /// Gates or ungates input across the mounted panes of this Computer (`DP-001`, `DP-024`).
     pub fn set_all_pane_input_gated(&self, gated: bool) {
-        if let Some(session) = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
+        if self.front_is_elsewhere() {
+            return;
+        }
+        if let Some(session) = self.terminal_session() {
             session.set_all_input_gated(gated);
         }
     }
@@ -928,11 +1006,7 @@ impl WorkbenchManager {
     /// into the live mounted pane ID (skipping the transient Peek overlay pane).
     fn resolve_pane_id(&self, pane_id: &str) -> String {
         let exact_live = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
+            .terminal_session()
             .is_some_and(|session| session.pane(pane_id).is_some());
         if exact_live {
             return pane_id.to_owned();
@@ -962,7 +1036,7 @@ impl WorkbenchManager {
     /// Seamlessly reconnects the active [`TerminalSession`] onto the reconnected
     /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
     pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
-        if !self.inner.window_demand.is_open() {
+        if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
             return Ok(());
         }
         if self.inner.streams_suspended.load(Ordering::Acquire) {
@@ -984,13 +1058,12 @@ impl WorkbenchManager {
         env: &EnvironmentClient,
         force: bool,
     ) -> Result<(), ShellError> {
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        if let Some(session) = session.filter(|session| force || session.needs_reconnect()) {
+        let session = self.front_session();
+        if let Some(session) = session
+            .filter(|session| session.env.same_client(env))
+            .map(|session| session.terminals)
+            .filter(|session| force || session.needs_reconnect())
+        {
             session
                 .reconnect_on(env)
                 .await
@@ -1011,17 +1084,14 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
-    /// Shuts down the active terminal session and Environment client and clears their signals.
-    async fn shutdown_connections(&self) {
-        let session = self
-            .inner
-            .session
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(session) = session {
+    async fn shutdown_session(&self) {
+        if let Some(session) = self.take_session() {
             session.shutdown().await;
         }
+    }
+
+    /// Shuts down the Environment client of this Computer and clears its signal.
+    async fn shutdown_environment(&self) {
         let env = self
             .inner
             .environment
@@ -1052,11 +1122,17 @@ impl WorkbenchManager {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
-        self.reset_terminal_stream_state();
-        self.shutdown_connections().await;
+        let elsewhere = self.front_is_elsewhere();
+        if !elsewhere {
+            self.reset_terminal_stream_state();
+            self.shutdown_session().await;
+        }
+        self.shutdown_environment().await;
         self.stop_managed_daemon_child();
         self.clear_local_mismatch();
-        self.inner.connected_core_tx.send_replace(None);
+        if !elsewhere {
+            self.inner.connected_core_tx.send_replace(None);
+        }
     }
 
     /// Closes client connections without stopping an external CLI or OS-service daemon on quit.
@@ -1065,7 +1141,8 @@ impl WorkbenchManager {
         self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
         self.reset_terminal_stream_state();
-        self.shutdown_connections().await;
+        self.shutdown_session().await;
+        self.shutdown_environment().await;
     }
 
     /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
@@ -1083,24 +1160,22 @@ impl WorkbenchManager {
     #[must_use]
     pub fn terminal_pane(&self, pane_id: &str) -> Option<Arc<TerminalPane>> {
         let resolved = self.resolve_pane_id(pane_id);
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()?;
+        let session = self.terminal_session()?;
         session.pane(&resolved)
+    }
+
+    /// The mounted pane that shows `address`, if one does.
+    pub(crate) fn pane_showing(&self, address: &TerminalAddress) -> Option<Arc<TerminalPane>> {
+        self.terminal_session()?
+            .panes()
+            .into_iter()
+            .find(|pane| pane.address() == address)
     }
 
     /// Unmounts any synthetic fallback `pane-*` currently attached to `terminal_id` so
     /// layout-owned panes never double-mount the same terminal.
     pub fn unmount_fallback_panes_for_terminal(&self, terminal_id: &str) {
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let session = self.terminal_session();
         let Some(session) = session else {
             return;
         };
@@ -1534,7 +1609,8 @@ impl WorkbenchManager {
         self.cancel_pending_connect();
         self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
-        self.shutdown_connections().await;
+        self.shutdown_session().await;
+        self.shutdown_environment().await;
         self.stop_managed_daemon_child();
     }
 
@@ -1589,22 +1665,15 @@ impl WorkbenchManager {
         };
         let _ = self.inner.interactions.bind_state_dir(&state_dir);
 
-        // Shut down any previous session before replacing it.
-        self.release_terminal_stream_lease();
-        self.inner.streams_suspended.store(false, Ordering::Release);
-        *self
-            .inner
-            .pending_fallback_terminal
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        let prev_session = self
-            .inner
-            .session
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(prev) = prev_session {
-            prev.shutdown().await;
+        // Shut down any previous session on this Computer before replacing it.
+        if !self.front_is_elsewhere() {
+            self.reset_terminal_stream_state();
+            self.shutdown_session().await;
+            self.inner
+                .pane_order
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
         }
         let prev_env = self
             .inner
@@ -1616,11 +1685,6 @@ impl WorkbenchManager {
             prev.shutdown().await;
         }
         self.inner.environment_tx.send_replace(None);
-        self.inner
-            .pane_order
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
 
         let env = self
             .connect_or_spawn_local(&state_dir, recovery_attempt, cancel)
@@ -1646,8 +1710,10 @@ impl WorkbenchManager {
 
         let selected = self.connected_core();
         let active_target = match selected.as_ref().filter(|handle| {
-            handle.machine_target && handle.env.snapshot().environment_id == env_snap.environment_id
+            !handle.own_computer
+                || handle.machine_target && handle.environment_id == env_snap.environment_id
         }) {
+            Some(handle) if !handle.own_computer => None,
             Some(handle) => catalog
                 .targets
                 .iter()
@@ -1711,7 +1777,10 @@ impl WorkbenchManager {
                     .inner
                     .session
                     .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(FrontSession {
+                    env: env.clone(),
+                    terminals: session,
+                });
                 self.acquire_terminal_stream_lease();
 
                 // When a layout document already exists on this core, `LayoutController`
@@ -1755,7 +1824,11 @@ impl WorkbenchManager {
                 .connected_core_tx
                 .send_replace(Some(ConnectedCoreHandle {
                     env: env.clone(),
+                    environment_id: catalog.environment_id.clone(),
+                    own_computer: true,
+                    computer_name: catalog.name.clone(),
                     core_id: target.id.clone(),
+                    core_name: target.name.clone(),
                     state_dir: state_dir.clone(),
                     machine_target: target.socket_path.is_empty(),
                     epoch: self
@@ -1800,7 +1873,7 @@ impl WorkbenchManager {
         .await
         {
             Ok(client) => return Ok(client),
-            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                 return Err(self.record_local_mismatch(&err));
             }
             Err(
@@ -1832,7 +1905,7 @@ impl WorkbenchManager {
                     .await
                 {
                     Ok(client) => return Ok(client),
-                    Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                    Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                         return Err(self.record_local_mismatch(&err));
                     }
                     Err(EnvironmentClientError::SocketMissing) => refused = false,
@@ -1869,7 +1942,7 @@ impl WorkbenchManager {
             .await
         {
             Ok(_) => Ok(env),
-            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                 env.shutdown().await;
                 Err(self.record_local_mismatch(&err))
             }
@@ -1887,7 +1960,7 @@ impl WorkbenchManager {
     }
 
     fn record_local_mismatch(&self, err: &EnvironmentClientError) -> ShellError {
-        if let EnvironmentClientError::LocalProtocolMismatch {
+        if let EnvironmentClientError::VersionMismatch {
             update_desktop,
             daemon_version,
         } = &err
@@ -2005,7 +2078,10 @@ impl WorkbenchManager {
         terminal_id: String,
         visible: bool,
     ) -> Result<(), ShellError> {
-        if self.require_env()?.snapshot().environment_id != environment_id {
+        if self
+            .connected_core()
+            .is_none_or(|handle| handle.environment_id != environment_id)
+        {
             return Err(ShellError::Workbench(String::from(
                 "The active computer changed.",
             )));
@@ -2032,7 +2108,7 @@ impl WorkbenchManager {
             focused,
             auto_take,
         } = args;
-        let env = self.require_env()?;
+        let env = self.front_environment()?;
         let session = self.ensure_session_for_env(&env).await?;
 
         let (environment_id, core_id, terminal_id) = match (layout_core_id, requested_terminal) {
@@ -2162,12 +2238,7 @@ impl WorkbenchManager {
     /// `UpstreamRecord::Unmount` so connected phones immediately drop `"This computer"` from
     /// viewer presence.
     pub fn leave_terminal_view(&self) -> Result<ShellSnapshot, ShellError> {
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let session = self.terminal_session();
         if let Some(session) = session {
             let _ = session.release_all_mounts();
         }
@@ -2182,12 +2253,8 @@ impl WorkbenchManager {
     /// Returns the aggregated canonical viewer presence label across active panes (decision 0063).
     #[must_use]
     pub fn active_viewers_label(&self) -> Option<String> {
-        self.inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(TerminalSession::active_viewers_label)
+        self.terminal_session()
+            .and_then(|session| session.active_viewers_label())
     }
 
     async fn resolve_terminal_target(
@@ -2368,11 +2435,7 @@ impl WorkbenchManager {
     fn unmount_pane(&self, pane_id: &str) -> Result<(), ShellError> {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+            .terminal_session()
             .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
         session
             .unmount_pane(&resolved)
@@ -2404,11 +2467,7 @@ impl WorkbenchManager {
     fn focus_pane(&self, pane_id: &str) -> Result<(), ShellError> {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+            .terminal_session()
             .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
         if session.pane(&resolved).is_none() {
             return Err(ShellError::PaneNotFound(pane_id.to_owned()));
@@ -2480,12 +2539,7 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(EnvironmentClient::snapshot);
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let session = self.terminal_session();
         let order = self
             .inner
             .pane_order
@@ -2559,6 +2613,33 @@ impl WorkbenchManager {
             snap.file_peek_can_open_externally = file_peek.can_open_externally;
             snap.panes = pane_summaries;
         })
+    }
+}
+
+/// Why a Computer cannot be reached, and what to do next.
+pub(crate) fn computer_offline(name: &str) -> String {
+    let name = if name.is_empty() {
+        "This computer"
+    } else {
+        name
+    };
+    format!("{name} is offline. Check that it is on and connected, then try again.")
+}
+
+fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&str>) -> String {
+    match core_id.and_then(|id| catalog.targets.iter().find(|target| target.id == id)) {
+        Some(target) if target.socket_path.is_empty() => format!(
+            "{} is offline. Check that {} can reach it, then try again.",
+            target.name, catalog.name
+        ),
+        None if core_id.is_some() => format!(
+            "This remote machine is no longer reachable from {}. Reconnect it, then try again.",
+            catalog.name
+        ),
+        _ => format!(
+            "herdr-core is not running on {}. Start it there, then try again.",
+            catalog.name
+        ),
     }
 }
 

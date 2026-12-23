@@ -168,6 +168,8 @@ pub struct SidebarTerminalSlice {
 )]
 pub struct SidebarSpaceSlice {
     pub environment_id: String,
+    /// The core whose layout has this Space. Space ids can repeat across cores.
+    pub core_id: String,
     pub space_id: String,
     pub display_name: String,
     /// `true` when rendered indented beneath `parent_space_id` as a linked worktree.
@@ -189,6 +191,10 @@ pub struct SidebarSpaceSlice {
     pub checkout_path: Option<String>,
     /// Its layout belongs to a Remote machine, so `folder` is not on the disk of the Computer.
     pub is_remote_machine: bool,
+    /// Name of that Remote machine.
+    pub machine_name: Option<String>,
+    /// `false` when its Computer or Remote machine is offline and this is its last known layout.
+    pub online: bool,
     pub terminals: Vec<SidebarTerminalSlice>,
 }
 
@@ -205,6 +211,8 @@ pub struct RemoteMachineGroupSlice {
     pub online: bool,
     pub freshness: String,
     pub terminal_count: u32,
+    /// Spaces of this machine in the list of its Computer.
+    pub space_count: u32,
 }
 
 /// One Computer group in the sidebar Spaces section.
@@ -240,6 +248,7 @@ pub struct ComputerGroupSlice {
 pub struct SidebarSpacesSlice {
     pub signed_in: bool,
     pub active_environment_id: String,
+    pub active_core_id: String,
     pub active_space_id: String,
     pub computers: Vec<ComputerGroupSlice>,
 }
@@ -445,7 +454,8 @@ pub struct InboxHandoffSlice {
 pub struct SidebarInboxSlice {
     pub connected: bool,
     pub inbox_collapsed: bool,
-    /// Non-muted, non-snoozed count of `Needs you` (including `Error`) entries.
+    /// Everything that waits for the person: `Needs you` and `Error` entries that are not snoozed
+    /// and whose Computer is online, and pending operation approvals.
     pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSlice>,
@@ -516,7 +526,9 @@ pub struct PaletteComputerItem {
 #[serde(rename_all = "camelCase")]
 pub struct PaletteSpaceItem {
     pub environment_id: String,
+    pub core_id: String,
     pub computer_name: String,
+    pub machine_name: Option<String>,
     pub space_id: String,
     pub display_name: String,
     pub branch: Option<String>,
@@ -625,6 +637,8 @@ pub struct PaletteBotItem {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    /// Latest message of its one conversation; empty before the first.
+    pub last_message_preview: String,
 }
 
 /// Workspace item indexed for the Command palette (`SIGO-1106`).
@@ -637,12 +651,12 @@ pub struct PaletteWorkspaceItem {
     pub route: String,
 }
 
-/// Web-owned entity (Task, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
+/// Web-owned entity (Task, Project, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
 /// Command palette (`SIGO-1106`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteWebResultItem {
-    /// `"task"` | `"document"` | `"explainer"`.
+    /// `"task"` | `"project"` | `"document"` | `"explainer"`.
     pub kind: String,
     pub id: String,
     pub title: String,
@@ -654,7 +668,7 @@ pub struct PaletteWebResultItem {
 }
 
 /// Command palette search index slice across Computers, Spaces, Terminals, Inbox, Bots,
-/// Workspaces, and bridge-sourced Web entities (Tasks, Documents, Explainers).
+/// Workspaces, and bridge-sourced Web entities (Tasks, Projects, Documents, Explainers).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteIndexSlice {

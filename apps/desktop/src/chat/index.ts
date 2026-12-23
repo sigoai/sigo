@@ -31,7 +31,6 @@ export {
   filterCompletions,
   formatDurationMs,
   formatToolVerb,
-  mapOperationApprovalSlice,
   sliceDiffPreview,
   summarizeToolGroup,
 } from "./formatters.ts";
@@ -58,8 +57,6 @@ export type {
   ConversationStatsVm,
   LiveActivityCallVm,
   LiveActivityVm,
-  OperationApprovalState,
-  OperationApprovalVm,
   PaneViewMode,
   PermissionOptionVm,
   PermissionPromptVm,

@@ -14,7 +14,10 @@ Native 680px Command palette (`⌘K`) and bottom-right 300px Actions overlay bui
 - 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), and search `Input`.
 - Virtualized results list (`PaletteResultsList`): NSH `<List>` (`estimatedItemSize={40}`) rendering section headers and 40px `PaletteRow` rows (22x22 letter tile / vector icon / 8px label dot, matched-character `accent` highlights, open-task count, 6px status dot, right-aligned kind label, 20px shortcut capsule) plus centered `No results found` empty state.
 - A Command that cannot run now stays listed: title in `fg-disabled`, and what it needs (the condition of `SHORTCUT_COMMAND_COPY`) in place of its target. It is never the first selection and `Enter` does nothing on it. Commands the app does not implement are not listed.
-- 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 34px action rows + 20px kbd capsules, and 40px `Search actions` input.
+- 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 34px action rows + 20px kbd capsules, and 40px `Search actions` input. A row lists only what it can do now: `palette-row-actions.ts` has one handler for each action, and `Enter` is the only key shown because it is the only one that works there.
+- Choosing a Computer unfolds its row in the sidebar, brings it into view and gives it the keyboard. A Computer that cannot be reached is tried again.
+- A Bot conversation is a row of its own, found by its latest message or by the name of its Bot, and opens the page of the Bot. A Project opens its page in the Workspace.
+- `PaletteVisitRecorder` is the only writer of Recent. It watches the Space, terminal, page and Settings page in front, so every way to go somewhere counts; the palette itself records nothing.
 - 38px footer (`PaletteFooter`): dynamic left and right keyboard hints.
 
 ### NSH `Command` Spike Decision
@@ -23,7 +26,7 @@ Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `
 
 ## Variants
 
-- Root views: `empty` (`Recent` / `Needs you` / `Favorites`) and `results` (cross-type native `Results` + async Web surface `Tasks`, `Documents`, `Explainers` sections when SPA is ready).
+- Root views: `empty` (`Recent` / `Needs you` / `Favorites`) and `results` (cross-type native `Results` + async Web surface `Tasks`, `Projects`, `Documents`, `Explainers` sections when SPA is ready).
 - Scoped views: `spaces` (`⌘P`), `spaces-switching` (held/cycling `⌘P`), `inside` (`Tab` drill-in grouped by Tab with `⌘1..⌘9`), and `pane-commands` (`Commands` scope).
 - Specialized result views: `pane-name`, `actions` (`⌘K` Actions overlay), `labels-mixed`, `labels-similar`, `labels-long`, and `labels-empty`.
 
@@ -33,10 +36,10 @@ Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `
 
 ## Props mapping
 
-| Board              | Code                                                                                                     | Notes                                                                                                            |
-| ------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `view`             | Rust `query_palette` scope + query + `actionsOpen` + `quickSwitchPhase` (`fixtureProjection` in fixture) | Covers all 12 views of `DeskPalette.dc.html`.                                                                    |
-| `explainerResults` | `SigoProjection.paletteIndex().webResults` populated via `SigoWebSurface.requestPaletteSearch`           | Appends `Tasks` / `Documents` / `Explainers` sections when Web SPA is ready; omitted while offline or unmounted. |
+| Board              | Code                                                                                                     | Notes                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `view`             | Rust `query_palette` scope + query + `actionsOpen` + `quickSwitchPhase` (`fixtureProjection` in fixture) | Covers all 12 views of `DeskPalette.dc.html`.                                                                                 |
+| `explainerResults` | `SigoProjection.paletteIndex().webResults` populated via `SigoWebSurface.requestPaletteSearch`           | Appends `Tasks` / `Projects` / `Documents` / `Explainers` sections when Web SPA is ready; omitted while offline or unmounted. |
 
 ## Tokens
 

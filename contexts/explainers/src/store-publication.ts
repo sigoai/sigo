@@ -80,11 +80,22 @@ const receiptSchema = z.object({
   id: z.uuid(),
   version: z.number().int(),
   digest: z.string(),
+  thumbnail: z.number(),
   overflow: z.number(),
 });
 
-function publishReceipt(id: string, version: number, overflow: boolean): ExplainerPublishReceipt {
-  return { id, version, ...(overflow && { warning: "PHONE_HORIZONTAL_OVERFLOW" }) };
+function publishReceipt(
+  id: string,
+  version: number,
+  hasThumbnail: boolean,
+  overflow: boolean,
+): ExplainerPublishReceipt {
+  return {
+    id,
+    version,
+    thumbnail: Number(hasThumbnail),
+    ...(overflow && { warning: "PHONE_HORIZONTAL_OVERFLOW" }),
+  };
 }
 
 export async function commitExplainerPublication({
@@ -112,7 +123,8 @@ export async function commitExplainerPublication({
   const digest = input.publishId ? await publicationDigest(input) : undefined;
   if (input.publishId) {
     const stored = sqlite.get(
-      `SELECT v.id, v.version, v.publish_digest AS digest, COALESCE(p.overflow, 0) AS overflow
+      `SELECT v.id, v.version, v.publish_digest AS digest, COALESCE(p.desktop, 0) AS thumbnail,
+              COALESCE(p.overflow, 0) AS overflow
        FROM explainer_versions v LEFT JOIN explainersearch_versions p USING (id, version)
        WHERE v.publish_id = ?`,
       input.publishId,
@@ -123,7 +135,12 @@ export async function commitExplainerPublication({
       return receipt.digest === digest
         ? {
             ok: true,
-            value: publishReceipt(receipt.id, receipt.version, Boolean(receipt.overflow)),
+            value: publishReceipt(
+              receipt.id,
+              receipt.version,
+              Boolean(receipt.thumbnail),
+              Boolean(receipt.overflow),
+            ),
           }
         : { ok: false, code: "PUBLISH_ID_CONFLICT" };
     }
@@ -188,6 +205,8 @@ export async function commitExplainerPublication({
     }
   }
 
+  const hasDesktop = storedThumbnails.some(({ width }) => width === "desktop");
+
   // Order publication against the Workspace departure generation after the external content writes.
   // The Account queue keeps departure reconciliation and other publications behind this commit.
   if (previous) await beforeCommit(id);
@@ -227,7 +246,6 @@ export async function commitExplainerPublication({
         id,
       );
     }
-    const hasDesktop = storedThumbnails.some(({ width }) => width === "desktop");
     tx.run(
       "INSERT INTO explainersearch_versions VALUES (?, ?, ?, ?, ?)",
       id,
@@ -259,7 +277,7 @@ export async function commitExplainerPublication({
       payload: summary,
     });
   });
-  return { ok: true, value: publishReceipt(id, version, preview.overflow) };
+  return { ok: true, value: publishReceipt(id, version, hasDesktop, preview.overflow) };
 }
 
 export async function cleanStagedContent(

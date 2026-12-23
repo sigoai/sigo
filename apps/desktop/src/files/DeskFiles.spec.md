@@ -13,35 +13,36 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 - Header (`role="tablist"`): `Files` and `Changes` with the number of changed files. The selected word is `fg` and semibold, without a fill.
 - Root bar: the folder, its branch or computer, the filter (`/`) and `Keep this folder`.
 - `Files`: a virtual list of the lazy `FilesService/ListDir` tree.
-- `Changes`: the total against `HEAD`, then one 44px row for each file with its name, its folder (`Folder root` when it has none) and `+N −M`. An added name is green; a removed one is red with a line through it. A dot after the name says that an agent works on the file.
+- `Changes`: the total against `HEAD`, then one 44px row for each file with its name, its folder (`Folder root` when it has none) and `+N −M`. An added name is green; a removed one is red with a line through it. A dot after the name says that an agent works on the file. Without rows it says `No working-tree changes` or `Not a Git repository`, and it shows skeleton rows until the computer has answered.
+- Filter: asks Host for up to 2,000 files and shows how many match, with `Showing the first 2,000` when there are more. Without a query there is no number.
 - Error notice (`role="alert"`) with the failure, the next step, and `Try again`, which opens the same folder again.
 - The row menu is a native macOS menu (`popupMenu`).
 
 ## Variants
 
-- `files`: `ready` / `changed` / `filter` / `loading` / `drag` / `menu` / `offline` / `error`
+- `files`: `ready` / `changed` / `clean` / `nogit` / `filter` / `truncated` / `loading` / `drag` / `menu` / `offline` / `refused` / `error`
 - `titlebar`: `mac` (Windows out of scope for SIGO-1101)
 - `mode`: `inline` (>= 1080px with >= 480px stage) / `overlay` (narrow window with scrim + `Escape` close)
 
 ## States
 
-- `files`: ready / changed / clean / filter / loading / drag / menu / offline / error
+- `files`: ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error
 - `titlebar`: mac / windows
 - `width`: wide / narrow
 
 ## Props mapping
 
-| Board       | Code                                                                          | Notes                                                                            |
-| ----------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`, `error`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline`, `error` |
-| `titlebar`  | None: the card starts at the top of the window                                | `mac` implemented; `windows` out of scope for SIGO-1101                          |
-| `width`     | `resolveNarrowWindowLayout`                                                   | Over the panes under 1080px; the board starts it below the title row             |
-| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                          | Beside the panes, or over them in a narrow window                                |
-| `selected`  | `FilesRailSliceVm.selectedPath`                                               | Highlights selected tree or change row                                           |
-| `focus`     | `PaneChromeSliceVm.focused`                                                   | Underlying workbench focus managed by `SplitTree`                                |
-| `panes`     | `LayoutShellSnapshot.stagePanes`                                              | Underlying flat pane stage (never unmounts when rail toggles)                    |
-| `grid`      | `LayoutShellSnapshot.stageDividers`                                           | Rust-solved flat pane stage geometry                                             |
-| `paneProps` | `PaneChromeProps`                                                             | Passed through `SplitTree`                                                       |
+| Board       | Code                                                                                                                | Notes                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `filterTotalMatches`, `changesState`, `offline`, `error`) | `clean` and `nogit` are `changesState` `ready` without rows and `notGit`; `truncated` is `filterTruncated`; `offlineTitle` and `offlineDetail` word the offline notice, and `refused` is a file chosen while offline |
+| `titlebar`  | None: the card starts at the top of the window                                                                      | `mac` implemented; `windows` out of scope for SIGO-1101                                                                                                                                                              |
+| `width`     | `resolveNarrowWindowLayout`                                                                                         | Over the panes under 1080px; the board starts it below the title row                                                                                                                                                 |
+| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                                                                | Beside the panes, or over them in a narrow window                                                                                                                                                                    |
+| `selected`  | `FilesRailSliceVm.selectedPath`                                                                                     | Highlights selected tree or change row                                                                                                                                                                               |
+| `focus`     | `PaneChromeSliceVm.focused`                                                                                         | Underlying workbench focus managed by `SplitTree`                                                                                                                                                                    |
+| `panes`     | `LayoutShellSnapshot.stagePanes`                                                                                    | Underlying flat pane stage (never unmounts when rail toggles)                                                                                                                                                        |
+| `grid`      | `LayoutShellSnapshot.stageDividers`                                                                                 | Rust-solved flat pane stage geometry                                                                                                                                                                                 |
+| `paneProps` | `PaneChromeProps`                                                                                                   | Passed through `SplitTree`                                                                                                                                                                                           |
 
 ## Tokens
 
@@ -52,7 +53,9 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 ## Accessibility
 
 - Every row, field and button has a role and a name.
-- Full keyboard traversal: `Cmd+Shift+E` opens and closes the card, `ArrowUp`/`ArrowDown` moves selection, `Enter`/`Space` toggles folders or opens `FilePeek`, `/` opens filter, `Escape` closes filter or narrow overlay.
+- `Cmd+Shift+E` opens and closes the card. The list is one Tab stop and hears its keys only while it has the keyboard itself, so a button, a field or a menu keeps its own.
+- List keys: `ArrowUp`/`ArrowDown`/`Home`/`End` move the selection; `ArrowRight` opens a folder or goes to its first child; `ArrowLeft` closes it or goes to its parent; letters go to the next name that starts with them; `Enter` opens the file as a pane; `Space` opens or closes `FilePeek`; both toggle a folder; `Option+Command+C` copies the path; `Shift+F10` opens the row menu; `/` opens the filter; `Escape` closes the filter or the narrow overlay.
+- `FilePeek` takes the keyboard while it is open and gives it back to the list, or to the focused terminal, when it closes. There the same keys move through the list and the peek follows; `Space` and `Escape` close it.
 
 ## Do not
 
