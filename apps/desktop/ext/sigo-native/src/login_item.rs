@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_environment_client::{LoginItemMachine, LoginItemPolicy};
@@ -49,7 +50,7 @@ struct PersistedLoginItem {
 }
 
 /// What keeps "Start at login" from being what the user chose, for Settings to explain.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 #[serde(rename_all = "camelCase")]
 pub enum LoginItemIssue {
     #[default]
@@ -60,20 +61,6 @@ pub enum LoginItemIssue {
     TurnOffFailed,
     /// The item that an older version added could not be removed.
     LegacyItemKept,
-}
-
-impl LoginItemIssue {
-    /// The name the TSX bridge uses.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::NeedsApproval => "needsApproval",
-            Self::TurnOnFailed => "turnOnFailed",
-            Self::TurnOffFailed => "turnOffFailed",
-            Self::LegacyItemKept => "legacyItemKept",
-        }
-    }
 }
 
 /// Read-only snapshot of the desktop login-item and window-activation state.

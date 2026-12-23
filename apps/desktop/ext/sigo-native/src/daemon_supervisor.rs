@@ -39,7 +39,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
 use crate::layout::LayoutController;
-use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
 use crate::power::PowerMonitor;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -116,8 +116,8 @@ pub struct ComputerSnapshot {
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
     pub login_item_policy: String,
-    /// What keeps launch-at-login from the user's choice (`LoginItemIssue`), or `none`.
-    pub login_item_issue: String,
+    /// What keeps launch-at-login from the user's choice, for Settings to explain.
+    pub login_item_issue: LoginItemIssue,
     /// Whether Desktop launched hidden at login (`DP-021`).
     pub started_hidden: bool,
     /// Whether the main window is currently open (`DP-016`, `DP-021`).
@@ -160,7 +160,7 @@ impl Default for ComputerSnapshot {
             degraded_modules: Vec::new(),
             open_at_login: false,
             login_item_policy: String::from("autoFollow"),
-            login_item_issue: String::from("none"),
+            login_item_issue: LoginItemIssue::None,
             started_hidden: false,
             window_open: true,
             tray_status: String::from("Signed out"),
@@ -406,7 +406,7 @@ impl ComputerController {
         let initial = ComputerSnapshot {
             open_at_login: login_snap.open_at_login,
             login_item_policy: login_snap.policy,
-            login_item_issue: login_snap.issue.as_str().to_owned(),
+            login_item_issue: login_snap.issue,
             started_hidden: login_snap.started_hidden,
             window_open,
             ..ComputerSnapshot::default()
@@ -1193,7 +1193,7 @@ impl ComputerController {
         snap.power_state = power_state;
         snap.open_at_login = login.open_at_login;
         snap.login_item_policy = login.policy;
-        login.issue.as_str().clone_into(&mut snap.login_item_issue);
+        snap.login_item_issue = login.issue;
         snap.started_hidden = login.started_hidden;
         snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
