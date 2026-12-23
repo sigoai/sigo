@@ -8,7 +8,11 @@ use sigo_environment_client::{
 };
 use tokio::sync::mpsc;
 
+use sigo_types::time::FakeClock;
+
 use super::*;
+
+mod snapshots;
 
 struct FakeWatchStream {
     rx: mpsc::UnboundedReceiver<FilesWatchEvent>,
@@ -121,6 +125,8 @@ struct FakeFilesPort {
     /// Current root handle; a restarted Host answers with a new one.
     handle: Mutex<String>,
     offline: AtomicBool,
+    /// The computer no longer trusts this device.
+    revoked: AtomicBool,
     watches_opened: AtomicUsize,
     active_watch_streams: Arc<AtomicUsize>,
     active_changes_streams: Arc<AtomicUsize>,
@@ -149,6 +155,7 @@ impl FakeFilesPort {
             open_files_calls: Mutex::default(),
             handle: Mutex::new(String::from("root-1")),
             offline: AtomicBool::new(false),
+            revoked: AtomicBool::new(false),
             watches_opened: AtomicUsize::new(0),
             active_watch_streams: Arc::default(),
             active_changes_streams: Arc::default(),
@@ -168,6 +175,9 @@ impl FakeFilesPort {
     fn check(&self) -> Result<(), EnvironmentClientError> {
         if self.offline.load(Ordering::Acquire) {
             return Err(EnvironmentClientError::NotConnected);
+        }
+        if self.revoked.load(Ordering::Acquire) {
+            return Err(EnvironmentClientError::DeviceRevoked);
         }
         match *self.refuse_with.lock().unwrap() {
             Some(code) => Err(domain(code)),
@@ -506,6 +516,7 @@ impl FilesConnector for FakeConnector {
             let port = Arc::clone(&self.port);
             Ok(FilesConnection {
                 port,
+                computer_name: String::from("vps-tokyo"),
                 is_local: self.is_local,
             })
         })
@@ -517,6 +528,16 @@ impl FilesConnector for FakeConnector {
 }
 
 fn projection(port: &Arc<FakeFilesPort>, is_local: bool) -> Arc<FilesProjection> {
+    let clock = Arc::new(FakeClock::new(UnixMs(0)));
+    projection_with(port, is_local, Arc::default(), clock)
+}
+
+fn projection_with(
+    port: &Arc<FakeFilesPort>,
+    is_local: bool,
+    snapshots: Arc<snapshots::MemoryCache>,
+    clock: Arc<FakeClock>,
+) -> Arc<FilesProjection> {
     let connector = Arc::new(FakeConnector {
         port: Arc::clone(port),
         tasks: tokio_util::task::TaskTracker::new(),
@@ -525,6 +546,8 @@ fn projection(port: &Arc<FakeFilesPort>, is_local: bool) -> Arc<FilesProjection>
     Arc::new(FilesProjection::new(
         "sess-1",
         connector,
+        snapshots,
+        clock,
         CancellationToken::new(),
     ))
 }

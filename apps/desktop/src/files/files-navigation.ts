@@ -9,6 +9,8 @@ export interface FilesNavigation {
   /** Shows the file in File Peek and selects it. */
   readonly openFile: (path: string, mode: "file" | "diff") => void;
   readonly closePeek: () => void;
+  /** Says why a file of an offline computer does not open. */
+  readonly refuseOffline?: (path: string) => void;
 }
 
 function run(action: () => void): void {
@@ -26,9 +28,10 @@ export const nativeFilesNavigation: FilesNavigation = {
   closePeek: () => run(() => SigoFiles.closeFilePeek()),
 };
 
-/** An offline computer cannot read a file, so its rows only select. */
+/** An offline computer cannot read a file, so its rows only select and say why. */
 export function peekFile(rail: FilesRailSliceVm, path: string, go: FilesNavigation): void {
-  if (!rail.offline) go.openFile(path, rail.activeTab === "changes" ? "diff" : "file");
+  if (rail.offline) go.refuseOffline?.(path);
+  else go.openFile(path, rail.activeTab === "changes" ? "diff" : "file");
 }
 
 /** Selects `row`. An open peek follows to files and keeps its file on a folder. */

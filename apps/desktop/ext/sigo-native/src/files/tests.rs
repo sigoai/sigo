@@ -15,8 +15,12 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::time::SystemClock;
 use tokio::sync::mpsc;
 
+use sigo_environment_client::FilesDirEntryInfo;
+use sigo_shell_client::{FilesDirSnapshot, FilesTreeSnapshot};
+
 use super::*;
 use crate::account::AccountController;
+use crate::computers::ComputerEntrySnapshot;
 use crate::keychain::DesktopKeychain;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
@@ -257,7 +261,12 @@ impl Harness {
             .unwrap();
         workbench.connect_core_for_test(client, core_id, machine_target);
         let computers = ComputersManager::new(&runtime, account, workbench.clone());
-        let files = FilesController::new(runtime.spawner(), computers, workbench);
+        let files = FilesController::new(
+            runtime.spawner(),
+            computers,
+            workbench,
+            Arc::new(FilesSnapshotStore::new(&dir)),
+        );
         Self {
             runtime,
             files,
@@ -429,4 +438,118 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(call.text(3), "space-1");
+}
+
+/// Leaves one snapshot of `core_id` on the disk of `harness`, as an earlier launch would.
+fn remember(harness: &Harness, core_id: &str) {
+    let mut entry = FilesDirEntryInfo::default();
+    "old.txt".clone_into(&mut entry.name);
+    "old.txt".clone_into(&mut entry.path);
+    let snapshot = FilesTreeSnapshot {
+        environment_id: ENV.into(),
+        core_id: core_id.into(),
+        computer_name: String::from("Studio"),
+        is_local: false,
+        root: FilesRootInfo::default(),
+        spaces: [(String::from("space-1"), 1)].into(),
+        saved_at_ms: 1,
+        dirs: vec![FilesDirSnapshot {
+            path: String::new(),
+            entries: vec![entry],
+        }],
+        expanded: vec![],
+        changes: None,
+    };
+    let store = FilesSnapshotStore::new(&harness.dir);
+    let saved = store.save("signed-out", snapshot);
+    harness.runtime.handle().block_on(saved);
+}
+
+/// The senders keep the controller following.
+fn follow(
+    harness: &Harness,
+    phase: &str,
+) -> (
+    watch::Sender<AccountSnapshot>,
+    watch::Sender<ComputersSnapshot>,
+) {
+    let account = watch::Sender::new(AccountSnapshot {
+        phase: phase.into(),
+        ..AccountSnapshot::default()
+    });
+    let computers = watch::Sender::new(ComputersSnapshot::default());
+    harness
+        .files
+        .follow_access(account.subscribe(), computers.subscribe());
+    (account, computers)
+}
+
+/// The rail once `reached` holds.
+fn rail_when(harness: &Harness, reached: impl Fn(&FilesRailSlice) -> bool) -> FilesRailSlice {
+    let mut rail = harness.files.subscribe_files_rail();
+    harness.runtime.handle().block_on(async {
+        tokio::time::timeout(2 * WAIT, async {
+            loop {
+                let slice = rail.borrow_and_update_clone();
+                if reached(&slice) {
+                    return slice;
+                }
+                rail.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("the rail never got there")
+    })
+}
+
+#[test]
+fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
+    let harness = Harness::new(LOCAL_CORE, false);
+    remember(&harness, LOCAL_CORE);
+    let (account, _computers) = follow(&harness, "signedOut");
+    harness.files.restore_rail();
+    let rail = rail_when(&harness, |rail| !rail.entries.is_empty());
+    assert!(rail.offline && !rail.loading);
+    assert_eq!(rail.offline_title, "Studio is offline");
+    assert_eq!(rail.entries[0].name, "old.txt");
+
+    // Another account sees nothing of it.
+    account.send_modify(|account| account.phase = String::from("signedIn"));
+    rail_when(&harness, |rail| rail.entries.is_empty());
+}
+
+#[test]
+fn a_remote_machine_never_shows_the_tree_of_its_computer() {
+    let harness = Harness::new(REMOTE_CORE, true);
+    remember(&harness, LOCAL_CORE);
+    let _followed = follow(&harness, "signedOut");
+    harness.files.set_rail_open(true, String::new());
+    std::thread::sleep(Duration::from_millis(300));
+    let rail = harness.files.files_rail();
+    assert!(rail.offline && rail.entries.is_empty());
+}
+
+#[test]
+fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
+    let list = |signed_in: bool, computers: &[(&str, &str)]| ComputersSnapshot {
+        signed_in,
+        computers: computers
+            .iter()
+            .map(|(id, status)| ComputerEntrySnapshot {
+                environment_id: (*id).into(),
+                status: (*status).into(),
+                ..ComputerEntrySnapshot::default()
+            })
+            .collect(),
+        ..ComputersSnapshot::default()
+    };
+    let mut known = BTreeMap::new();
+    let mut lost = |now: ComputersSnapshot| lost_computers(&mut known, &now);
+    let online = [("a", "online"), ("b", "offline")];
+    assert_eq!(lost(list(true, &online)), [""; 0]);
+    let refused = [("a", "refused"), ("b", "offline")];
+    assert_eq!(lost(list(true, &refused)), ["a"]);
+    assert_eq!(lost(list(true, &refused)), [""; 0]);
+    assert_eq!(lost(list(true, &refused[..1])), ["b"]);
+    assert_eq!(lost(list(false, &[])), [""; 0]);
 }

@@ -200,7 +200,8 @@ export function FilesRailList(props: FilesRailListProps) {
     else if (key.kind === "togglePeek" && peekOpen() && props.peek?.().path === row.path) {
       go.closePeek();
     } else if (key.kind === "openAsPane" && row.canOpenAsPane) {
-      if (!slice.offline) props.onOpenAsPane(row.path);
+      if (slice.offline) go.refuseOffline?.(row.path);
+      else props.onOpenAsPane(row.path);
     } else peekFile(slice, row.path, go);
   };
 

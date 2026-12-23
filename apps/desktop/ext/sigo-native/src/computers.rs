@@ -72,7 +72,7 @@ pub struct ComputerInboxEntrySnapshot {
 }
 
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,

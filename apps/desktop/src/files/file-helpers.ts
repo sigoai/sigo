@@ -17,6 +17,7 @@ export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   isLocal: true,
   pinned: false,
   offline: false,
+  offlineTitle: "",
   offlineDetail: "",
   loading: false,
   filterOpen: false,

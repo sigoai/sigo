@@ -22,4 +22,5 @@ tokio-util = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

@@ -51,6 +51,7 @@ export const SAMPLE_MARKDOWN_CONTENT = [
 
 export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
   const filtering = state === "filter" || state === "truncated";
+  const offline = state === "offline" || state === "refused";
   const noChanges = state === "error" || state === "clean" || state === "nogit";
   const base: FilesRailSliceVm = {
     ...EMPTY_FILES_RAIL_SLICE,
@@ -69,15 +70,15 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     isGitRepo: state !== "nogit",
     isLocal: true,
     loading: state === "loading",
-    offline: state === "offline",
+    offline,
     error:
       state === "error"
         ? "The folder is not available. Open a terminal in it and try again."
         : null,
-    offlineDetail:
-      state === "offline"
-        ? "Showing files from 4 min ago. Files open again when the computer is back."
-        : "",
+    offlineTitle: offline ? "vps-tokyo is offline" : "",
+    offlineDetail: offline
+      ? "These are its files from 4 minutes ago. They open again when it is back."
+      : "",
     filterOpen: filtering,
     filterQuery: filtering ? "pane" : "",
     filterTotalMatches: state === "truncated" ? 5_312 : filtering ? 2 : null,
@@ -85,7 +86,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     selectedPath:
       state === "drag" || state === "menu"
         ? "apps/web/src/ui/pane-frame.tsx"
-        : state === "offline"
+        : offline
           ? null
           : "apps/web/src/features/workbench/workbench-layout.tsx",
     entries:

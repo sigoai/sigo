@@ -46,6 +46,9 @@ export interface FilesRailSliceVm {
   readonly isLocal: boolean;
   readonly pinned: boolean;
   readonly offline: boolean;
+  /** Names the computer that is away; empty unless `offline`. */
+  readonly offlineTitle: string;
+  /** Says how old the shown files are; empty unless `offline`. */
   readonly offlineDetail: string;
   readonly loading: boolean;
   readonly filterOpen: boolean;
