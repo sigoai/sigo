@@ -1,3 +1,4 @@
+import { appleKeyLabel } from "./binding-trigger.ts";
 import {
   PANE_NAVIGATION_ACTIONS,
   TAB_NAVIGATION_ACTIONS,
@@ -235,7 +236,7 @@ export function shortcutChordLabel(chord: string, platform: DesktopPlatform): st
     parts.includes("Alt") ? "⌥" : "",
     parts.includes("Shift") ? "⇧" : "",
     parts.includes("Meta") ? "⌘" : "",
-    key,
+    appleKeyLabel(key),
   ].join("");
 }
 

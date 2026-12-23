@@ -8,6 +8,7 @@ import {
   parseKeyboardPreferencesBackup,
   reservedByHost,
   shortcutTriggerLabel,
+  TERMINAL_EDIT_SHORTCUTS,
   type EffectiveShortcutBindings,
   type KeyboardPreferences,
   type ShortcutId,
@@ -117,6 +118,8 @@ export interface BackupImportPreview {
   readonly conflictActions: readonly ShortcutId[];
 }
 
+const IMPORTABLE_IDS: readonly ShortcutId[] = [...DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS];
+
 export function previewKeyboardBackupImport(rawJson: string): BackupImportPreview {
   const parsed = parseKeyboardPreferencesBackup(rawJson);
   if (parsed.status !== "ready") {
@@ -125,7 +128,7 @@ export function previewKeyboardBackupImport(rawJson: string): BackupImportPrevie
   const knownOverrides: ShortcutOverride[] = [];
   const unknownActions: string[] = [];
   for (const entry of parsed.value.bindings) {
-    const known = DESKTOP_COMMAND_IDS.find((id) => id === entry.action);
+    const known = IMPORTABLE_IDS.find((id) => id === entry.action);
     if (!known) {
       unknownActions.push(entry.action);
       continue;

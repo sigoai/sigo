@@ -1,21 +1,41 @@
 import { bindingScopeLabel, SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
-  desktopShortcutLabel,
-  isFixedShortcut,
+  desktopDefaultChords,
+  shortcutBindingScopes,
+  shortcutChordLabel,
   shortcutTriggerLabel,
-  type DesktopCommandId,
 } from "@sigo/keymap";
 import { type Accessor, computed, signal, Text, View } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import { SettingsInput, SettingsRow, SettingsSection } from "../ui/index.ts";
-import { NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
+import { DESKTOP_SHORTCUT_IDS, type DesktopShortcutId } from "./desktop-command-routing.ts";
 import {
   MACOS_DESKTOP_ENVIRONMENT,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { ShortcutBindingEditor } from "./ShortcutBindingEditor.tsx";
+
+/** Keys a terminal and its search always take. They are not Commands, and nobody can change them. */
+const FIXED_TERMINAL_KEYS = [
+  "search-next",
+  "search-previous",
+  "enter-terminal-input",
+  "leave-terminal-input",
+] as const;
+
+type ListedShortcutId = DesktopShortcutId | (typeof FIXED_TERMINAL_KEYS)[number];
+
+const LISTED_SHORTCUTS: readonly ListedShortcutId[] = [
+  ...DESKTOP_SHORTCUT_IDS,
+  ...FIXED_TERMINAL_KEYS,
+];
+
+/** Copy and Paste are Commands with a fixed key on macOS, so this asks the keymap. */
+function canChange(action: ListedShortcutId): action is DesktopShortcutId {
+  return shortcutBindingScopes(action, MACOS_DESKTOP_ENVIRONMENT).length > 0;
+}
 
 export interface KeyboardSettingsViewProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -24,7 +44,7 @@ export interface KeyboardSettingsViewProps {
 /** Every shortcut, one row each (`DeskKeyboardSettings.dc.html`). Pressing a row changes its key. */
 export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   const query = signal("");
-  const editing = signal<DesktopCommandId | null>(null);
+  const editing = signal<DesktopShortcutId | null>(null);
   const failure = signal("");
 
   // The snapshot also changes while a key is recorded. Following only the saved text keeps the list,
@@ -34,9 +54,11 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   const effective = computed(() => resolveDesktopBindings(preferences()));
 
   /** The keys, or a few words when there are none. */
-  function keyText(action: DesktopCommandId): string {
-    if (isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT)) {
-      return desktopShortcutLabel(action, "macos");
+  function keyText(action: ListedShortcutId): string {
+    if (!canChange(action)) {
+      return desktopDefaultChords(action, "macos")
+        .map((chord) => shortcutChordLabel(chord, "macos"))
+        .join(" or ");
     }
     const override = preferences().bindings.find((entry) => entry.action === action);
     if (override?.kind === "terminal") return "Goes to the terminal";
@@ -47,7 +69,7 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
 
   const visible = computed(() => {
     const wanted = query().trim().toLowerCase();
-    return NATIVE_DESKTOP_COMMAND_IDS.filter((action) =>
+    return LISTED_SHORTCUTS.filter((action) =>
       [SHORTCUT_COMMAND_COPY[action][0], bindingScopeLabel(action), keyText(action), action]
         .join(" ")
         .toLowerCase()
@@ -79,8 +101,18 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
       }
       <View testID="keyboard-settings-list" class="flex-col">
         {() =>
-          visible().map((action) =>
-            editing() === action ? (
+          visible().map((action) => {
+            const row = {
+              dense: true,
+              testID: `keyboard-row-${action}`,
+              title: SHORTCUT_COMMAND_COPY[action][0],
+              value: keyText(action),
+            };
+            if (!canChange(action)) return <SettingsRow {...row} tag="Fixed" />;
+            if (editing() !== action) {
+              return <SettingsRow {...row} onPress={() => editing.set(action)} />;
+            }
+            return (
               <ShortcutBindingEditor
                 action={action}
                 preferences={preferences()}
@@ -93,20 +125,8 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
                 }}
                 onClose={() => editing.set(null)}
               />
-            ) : (
-              <SettingsRow
-                dense
-                testID={`keyboard-row-${action}`}
-                title={SHORTCUT_COMMAND_COPY[action][0]}
-                value={keyText(action)}
-                onPress={
-                  isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT)
-                    ? undefined
-                    : () => editing.set(action)
-                }
-              />
-            ),
-          )
+            );
+          })
         }
         {() =>
           visible().length === 0 ? (
