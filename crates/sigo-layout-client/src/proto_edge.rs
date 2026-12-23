@@ -409,7 +409,7 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
                     TerminalLaunch::Command { command } => {
                         terminal_launch::Kind::Command(CommandLaunch { command })
                     }
-                    TerminalLaunch::AgentPreset { preset } => {
+                    TerminalLaunch::AgentPreset { preset, prompt } => {
                         let proto_preset = match preset {
                             AgentPreset::Claude => ProtoAgentPreset::Claude as i32,
                             AgentPreset::Codex => ProtoAgentPreset::Codex as i32,
@@ -418,6 +418,7 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
                         };
                         terminal_launch::Kind::AgentPreset(AgentPresetLaunch {
                             preset: proto_preset,
+                            prompt,
                         })
                     }
                 }),

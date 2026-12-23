@@ -58,6 +58,8 @@ const MAX_ID_LEN: usize = 256;
 const MAX_NAME_LEN: usize = 100;
 const MAX_PATH_LEN: usize = 4096;
 const MAX_COMMAND_LEN: usize = 1000;
+/// Characters of an agent's first message, which travels on its command line.
+const MAX_PROMPT_LEN: usize = 8000;
 const MAX_SPLIT_WEIGHT: f64 = 1_000_000.0;
 const MAX_SPLIT_SIZES: usize = 64;
 const MAX_REORDER_SPACES: usize = 1024;

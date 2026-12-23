@@ -114,7 +114,7 @@ export function WorkspacesStatus({
         </p>
       </div>
       {kind === "noWorkspaces" && (
-        <Button type="button" variant="accent" className="mt-1" onClick={onNewWorkspace}>
+        <Button type="button" variant="primary" className="mt-1" onClick={onNewWorkspace}>
           New Workspace
         </Button>
       )}

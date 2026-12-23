@@ -65,7 +65,7 @@ export function ExplainerCommentComposer({
           </span>
           <Button
             type="submit"
-            variant="accent"
+            variant="primary"
             size="small"
             iconOnly
             aria-label="Post comment"
@@ -152,7 +152,7 @@ export function ExplainerCommentThreads({
             <Button
               type="button"
               size="small"
-              variant="accent"
+              variant="primary"
               onClick={() => {
                 const chosen = selectedThreads;
                 setSelectedIds([]);

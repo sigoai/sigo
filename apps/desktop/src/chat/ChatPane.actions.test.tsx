@@ -152,12 +152,12 @@ test("a failed answer says why and a later answer clears it", async () => {
       reason: "stale",
       message: "The question is no longer open. Check the terminal.",
     });
-  await app.press("1. Yes");
+  await app.press("id:chat-perm-option-1");
   await app.waitFor("The question is no longer open. Check the terminal.");
   expect(app.shows("Allow cargo test?")).toBe(true);
 
   replies.answer = () => JSON.stringify({ status: "answered", via: "conversation" });
-  await app.press("1. Yes");
+  await app.press("id:chat-perm-option-1");
   expect(app.shows("id:chat-notice")).toBe(false);
 });
 

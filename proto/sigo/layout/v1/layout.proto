@@ -124,6 +124,8 @@ message CommandLaunch {
 
 message AgentPresetLaunch {
   AgentPreset preset = 1;
+  // First message for the agent. Empty starts it with none.
+  string prompt = 2;
 }
 
 message TerminalLaunch {

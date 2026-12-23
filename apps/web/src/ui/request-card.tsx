@@ -12,7 +12,7 @@ import { waitedLabel } from "./lib/waited.ts";
 interface RequestOption {
   key: string;
   text: string;
-  /** Under the label in `fg-subtle`, as the agent's question tool words it (decision 0119 §6). */
+  /** Under the label in `fg-muted`, as the agent's question tool words it (decision 0119 §6). */
   description?: string | undefined;
   /** `Other reply…`: opens the terminal, where the agent takes typed text, instead of sending `key`. */
   opensTerminal?: boolean | undefined;
@@ -83,7 +83,7 @@ const OPEN_TERMINAL =
   "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent underline underline-offset-2 hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const KEYCAP =
-  "grid size-5 flex-none place-items-center rounded-inner bg-fill-faint font-mono text-caption text-fg-subtle";
+  "grid size-5 flex-none place-items-center rounded-inner bg-fill-faint font-mono text-caption text-fg-muted";
 
 /**
  * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
@@ -346,7 +346,7 @@ function RequestOptions({
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate">{option.text}</span>
             {option.description && (
-              <span className="text-label text-fg-subtle">{option.description}</span>
+              <span className="text-label text-fg-muted">{option.description}</span>
             )}
           </span>
         </button>

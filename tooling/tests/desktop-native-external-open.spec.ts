@@ -202,13 +202,15 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await clickView(client, "file-peek-close");
 
     // Space row: Open in Finder opens the folder itself.
-    await choose(`workbench-space-${SPACE}`, "Open in Finder", "right");
+    const { environmentId } = await client.snapshot();
+    const spaceRow = `sidebar-row-space:${environmentId}:${SPACE}`;
+    await choose(spaceRow, "Open in Finder", "right");
     await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual([folder]);
 
     // A folder that went away opens nothing and says so.
     const before = await localFileOpens();
     rmSync(folder, { recursive: true });
-    await choose(`workbench-space-${SPACE}`, "Open in Finder", "right");
+    await choose(spaceRow, "Open in Finder", "right");
     await expectViewVisible(client, "toast-item-toast-1");
     expect(await localFileOpens()).toEqual(before);
   });

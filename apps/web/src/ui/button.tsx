@@ -10,9 +10,9 @@ function ButtonSpinner() {
 }
 
 // Shared vocabulary comes from design-tokens type contracts: any missing shared name fails tsc.
+// There is no `accent` button on Web: the accent is for links, selection and focus (decision 0170).
 // `float` is a Web-only elevated capsule (`surface-popover` + `elevation-rest` + 0.5px `line-hair`) for floating terminal controls and inset pane state bars (decisions 0055/0056).
 const VARIANT_CLASS = {
-  accent: "bg-accent text-fg-on-accent hover:bg-accent/90",
   primary: "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
   secondary: "bg-fill-regular text-fg hover:bg-fill-regular/80",
   float:
@@ -21,7 +21,7 @@ const VARIANT_CLASS = {
   ghost: "text-fg hover:bg-fill-strong hover:text-fg",
   link: "text-accent underline underline-offset-2",
   destructive: "bg-danger text-fg-on-danger hover:bg-danger/90",
-} satisfies Record<ButtonVariant | "float", string>;
+} satisfies Record<Exclude<ButtonVariant, "accent"> | "float", string>;
 
 const SIZE_CLASS = {
   small: "h-6.5 gap-1 px-2.5 py-1 text-label leading-[18px] [&_svg:not([class*='size-'])]:size-4",

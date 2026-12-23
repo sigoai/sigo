@@ -8,7 +8,6 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -43,7 +42,6 @@ use crate::window::WindowDemandWatcher;
 use crate::workbench::WorkbenchManager;
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
-const COMPUTER_FILTER_FILE: &str = "desktop-computer-filter.json";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
 const DEFAULT_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -101,7 +99,7 @@ pub struct ComputerEntrySnapshot {
 }
 
 /// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -110,8 +108,6 @@ pub struct ComputerEntrySnapshot {
 pub struct ComputersSnapshot {
     pub signed_in: bool,
     pub quota: u64,
-    /// `"this"` | `"all"` | `<environment_id>`.
-    pub filter: String,
     pub active_environment_id: String,
     pub active_space_id: String,
     pub active_pane_id: String,
@@ -125,29 +121,6 @@ pub struct ComputersSnapshot {
     pub computers: Vec<ComputerEntrySnapshot>,
     pub inbox: Vec<ComputerInboxEntrySnapshot>,
     pub revision: u64,
-}
-
-impl Default for ComputersSnapshot {
-    fn default() -> Self {
-        Self {
-            signed_in: false,
-            quota: 0,
-            filter: "this".into(),
-            active_environment_id: String::new(),
-            active_space_id: String::new(),
-            active_pane_id: String::new(),
-            active_terminal_id: String::new(),
-            opening: false,
-            opening_environment_id: String::new(),
-            can_go_back: false,
-            can_go_forward: false,
-            remove_confirm_environment_id: String::new(),
-            remove_confirm_name: String::new(),
-            computers: Vec::new(),
-            inbox: Vec::new(),
-            revision: 0,
-        }
-    }
 }
 
 /// Request parameters for opening a terminal on any local or remote Computer.
@@ -408,7 +381,6 @@ impl ComputerSessionEntry {
 struct ComputersState {
     signed_in: bool,
     quota: u64,
-    filter: String,
     active_environment_id: String,
     active_space_id: String,
     active_pane_id: String,
@@ -469,11 +441,6 @@ impl ComputersState {
         ComputersSnapshot {
             signed_in: self.signed_in,
             quota: self.quota,
-            filter: if self.signed_in {
-                self.filter.clone()
-            } else {
-                "this".to_owned()
-            },
             active_environment_id: self.active_environment_id.clone(),
             active_space_id: self.active_space_id.clone(),
             active_pane_id: self.active_pane_id.clone(),
@@ -517,36 +484,10 @@ fn resolve_device_label_name() -> String {
     sanitize_computer_label(&raw)
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct PersistedComputerFilter {
-    filter: String,
-}
-
-fn load_persisted_filter(path: &std::path::Path) -> String {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<PersistedComputerFilter>(&raw).ok())
-        .map(|doc| doc.filter)
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| "this".to_owned())
-}
-
-fn save_persisted_filter(path: &std::path::Path, filter: &str) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(encoded) = serde_json::to_string(&PersistedComputerFilter {
-        filter: filter.to_owned(),
-    }) {
-        let _ = std::fs::write(path, encoded);
-    }
-}
-
 struct ComputersInner {
     account: AccountController,
     workbench: WorkbenchManager,
     credentials: Arc<AccountRelayCredentials>,
-    filter_path: PathBuf,
     state: Mutex<ComputersState>,
     snapshot_tx: watch::Sender<ComputersSnapshot>,
     revision: AtomicU64,
@@ -571,8 +512,6 @@ impl ComputersManager {
         account: AccountController,
         workbench: WorkbenchManager,
     ) -> Self {
-        let filter_path = workbench.state_dir().join(COMPUTER_FILTER_FILE);
-        let initial_filter = load_persisted_filter(&filter_path);
         let initial_signed_in = account.snapshot().phase == "signedIn";
         let device_name = resolve_device_label_name();
         let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
@@ -580,7 +519,6 @@ impl ComputersManager {
         let initial_state = ComputersState {
             signed_in: initial_signed_in,
             quota: 0,
-            filter: initial_filter,
             active_environment_id: String::new(),
             active_space_id: String::new(),
             active_pane_id: String::new(),
@@ -600,7 +538,6 @@ impl ComputersManager {
                 account,
                 workbench,
                 credentials,
-                filter_path,
                 state: Mutex::new(initial_state),
                 snapshot_tx,
                 revision: AtomicU64::new(0),
@@ -1248,25 +1185,6 @@ impl ComputersManager {
             }
         }
         self.publish_snapshot();
-    }
-
-    /// Sets and persists the sidebar computer filter (`"this"`, `"all"`, or an `environment_id`).
-    pub fn set_filter(&self, filter: &str) -> ComputersSnapshot {
-        let normalized = if filter.trim().is_empty() {
-            "this".to_owned()
-        } else {
-            filter.trim().to_owned()
-        };
-        save_persisted_filter(&self.inner.filter_path, &normalized);
-        {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.filter = normalized;
-        }
-        self.publish_snapshot()
     }
 
     /// Explicitly retries a refused or offline remote computer (`DP-032`).

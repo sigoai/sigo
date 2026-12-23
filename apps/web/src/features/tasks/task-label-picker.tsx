@@ -300,7 +300,7 @@ export function TaskLabelPicker({
           <Button
             type="button"
             size="small"
-            variant="accent"
+            variant="primary"
             className="task-label-picker-add-starter rounded-capsule"
             onClick={() => {
               onAddStarterLabels?.();

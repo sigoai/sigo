@@ -9,7 +9,7 @@ Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([Desk
 
 ## Structure
 
-- Floats at the top of `DeskMainStage` above the dimmed Workbench stage (`opacity: 0.45`, `pointerEvents: "none"`) while keeping the 44px TitleBar and 264px Sidebar mounted and interactive.
+- Floats at the top of `DeskMainStage` above the dimmed Workbench stage (`opacity: 0.45`, `pointerEvents: "none"`) while keeping the 264px sidebar mounted and interactive.
 - Uses semantic theme classes from `apps/desktop/theme.json` and `Button` / `Icon` from `apps/desktop/src/ui/`.
 
 ## Variants
@@ -47,6 +47,6 @@ The board shows one notice at the bottom center in both phases: `reconnecting` h
 
 ## Do not
 
-- Do not block or dim the 264px Sidebar or 44px TitleBar when the local core disconnects.
+- Do not block or dim the 264px sidebar when the local core disconnects.
 - Do not show disconnect banners during planned Host daemon restarts (`plannedRestartInFlight`).
 - Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.

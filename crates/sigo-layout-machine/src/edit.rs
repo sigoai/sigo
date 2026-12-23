@@ -43,8 +43,15 @@ impl AgentPreset {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TerminalLaunch {
     Shell,
-    Command { command: String },
-    AgentPreset { preset: AgentPreset },
+    Command {
+        command: String,
+    },
+    AgentPreset {
+        preset: AgentPreset,
+        /// First message for the agent; empty starts it with none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        prompt: String,
+    },
 }
 
 /// Placement target for `CreateTerminal`.
@@ -122,6 +129,23 @@ pub struct ClosedEntry {
     pub tab_index: usize,
     /// Terminals in the closed subtree that were already shown elsewhere at close time.
     pub shared_terminals: Vec<String>,
+}
+
+impl ClosedEntry {
+    /// Terminals this close took off the screen: 1 for a pane, all of its panes for a Tab.
+    #[must_use]
+    pub fn terminal_count(&self) -> usize {
+        if !self.is_tab {
+            return 1;
+        }
+        let mut terminals = Vec::new();
+        if let Ok(space) = serde_json::from_str::<Value>(&self.closed_space_json)
+            && let Some(root) = space.pointer("/tabs/0/root")
+        {
+            collect_terminals_in_value(root, &mut terminals);
+        }
+        terminals.len().max(1)
+    }
 }
 
 /// Parameters for creating a new Git worktree alongside a new terminal (`CreateTerminalIntent`).
