@@ -14,6 +14,7 @@ use sigo_terminal_client::{
     SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
 
+use crate::appkit::pane::render_thread::GridPadding;
 use crate::numeric::{narrow_f32, saturating_u16};
 
 /// Live CSS-pixel cell dimensions read from `PaneRenderShared`.
@@ -21,7 +22,7 @@ use crate::numeric::{narrow_f32, saturating_u16};
 pub(crate) struct CellMetricsCss {
     pub(crate) width: f32,
     pub(crate) height: f32,
-    pub(crate) padding: f32,
+    pub(crate) padding: GridPadding,
 }
 
 impl Default for CellMetricsCss {
@@ -29,7 +30,7 @@ impl Default for CellMetricsCss {
         Self {
             width: 8.4,
             height: 18.0,
-            padding: 0.0,
+            padding: GridPadding::default(),
         }
     }
 }
@@ -60,8 +61,8 @@ pub(crate) fn event_cell(
 ) -> (f32, f32, u16, u16) {
     let win_point: NSPoint = event.locationInWindow();
     let local: NSPoint = view.convertPoint_fromView(win_point, None);
-    let x = (narrow_f32(local.x) - cell.padding).max(0.0);
-    let y = (narrow_f32(local.y) - cell.padding).max(0.0);
+    let x = (narrow_f32(local.x) - f32::from(cell.padding.x)).max(0.0);
+    let y = (narrow_f32(local.y) - f32::from(cell.padding.top)).max(0.0);
     let col = saturating_u16((x / cell.width.max(1.0)).floor());
     let row = saturating_u16((y / cell.height.max(1.0)).floor());
     (x, y, col, row)

@@ -12,14 +12,16 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_conversation_client::{
+    ConversationTarget, ConversationTransportPort as _, EnvironmentConversationTransport,
+    InboxRequestToken,
+};
 use sigo_environment_client::{
     InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
     InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
 };
 use sigo_layout_client::AgentState as LayoutAgentState;
-use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, TerminalTarget, bot_route, next_waiting_target,
-};
+use sigo_shell_client::{BotTaskTarget, InboxTarget, TerminalTarget, bot_route};
 use tokio::sync::watch;
 
 use crate::add_phone::PairingHost;
@@ -165,8 +167,8 @@ pub struct InboxController {
 }
 
 impl InboxController {
-    /// Creates a new Inbox controller. `projection` holds the rows the sidebar shows, which `Next`
-    /// follows; `web_surface` opens Bots.
+    /// Creates a new Inbox controller. `projection` holds the Bot tasks, and
+    /// `web_surface` opens Bots.
     #[must_use]
     pub fn new(
         workbench: WorkbenchManager,
@@ -357,8 +359,6 @@ impl InboxController {
     /// Toggles collapsed state of the top-level Inbox section (showing the collapsed `Needs you`
     /// badge per decision 0051).
     pub fn toggle_collapsed(&self) -> InboxSnapshotVm {
-        let projection = self.inner.projection.workbench();
-        projection.set_inbox_collapsed(!projection.sidebar_inbox().inbox_collapsed);
         {
             let mut st = self
                 .inner
@@ -372,15 +372,6 @@ impl InboxController {
 
     /// Toggles collapsed state of one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
     pub fn toggle_group(&self, group: &str) -> InboxSnapshotVm {
-        let projection = self.inner.projection.workbench();
-        let shown = projection
-            .sidebar_inbox()
-            .groups
-            .into_iter()
-            .find(|item| item.label == group);
-        if let Some(shown) = shown {
-            projection.set_inbox_group_collapsed(group, !shown.collapsed);
-        }
         {
             let mut st = self
                 .inner
@@ -394,18 +385,21 @@ impl InboxController {
         self.publish_snapshot()
     }
 
-    /// Opens the next waiting agent or Bot after the one on screen (`DP-058`, SIGO-1056,
-    /// SIGO-1203).
+    /// Opens the terminal whose agent has waited longest after the focused one. Automation only: the
+    /// window's own Next follows the cards of Home, Bots included (Decision 0169).
+    #[cfg(feature = "automation")]
     pub async fn next_needs_you_async(&self) -> Result<InboxJumpResultVm, ShellError> {
-        let web = self.inner.web_surface.snapshot();
-        let page = (web.presentation == WebSurfacePresentation::Page).then_some(web.active_route);
-        let terminal = self.currently_focused_terminal_id();
-        let next = next_waiting_target(
-            &self.inner.projection.workbench().sidebar_inbox(),
-            |target| is_on_screen(target, page.as_deref(), terminal.as_deref()),
-        );
+        let current = self.currently_focused_terminal_id();
+        let next = {
+            let st = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            pick_next_needs_you(&st.entries_by_key, current.as_deref())
+        };
         match next {
-            Some(target) => self.open_target_async(&target).await,
+            Some(target) => self.open_target_async(&InboxTarget::Terminal(target)).await,
             None => Ok(InboxJumpResultVm::default()),
         }
     }
@@ -458,9 +452,9 @@ impl InboxController {
         }
     }
 
-    /// Marks a Bot task read on the Computer that owns the Bot. The Bots stream then updates the
-    /// Inbox.
-    pub async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
+    /// Marks a Bot task read on the Computer that owns the Bot: the only Bot write the native shell
+    /// makes. The Bots stream then updates the Inbox.
+    async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
         let (environment, _) = self
             .inner
             .computers
@@ -573,7 +567,42 @@ impl InboxController {
             .cloned()
     }
 
-    /// Marks a terminal's entry (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    /// Presses `keys` in the terminal of the question a card showed (ADR-0007). The Host checks
+    /// that the agent still waits for that very question. Anything but `"Sent"` means nothing was
+    /// pressed.
+    pub async fn reply_async(
+        &self,
+        core_id: String,
+        terminal_id: String,
+        created_at: u64,
+        turn: u64,
+        blocked_at: u64,
+        keys: Vec<String>,
+    ) -> Result<String, ShellError> {
+        let env = self
+            .inner
+            .workbench
+            .local_environment()
+            .ok_or_else(|| ShellError::Workbench(String::from("no local Host")))?;
+        let request = InboxRequestToken {
+            target: ConversationTarget {
+                environment_id: env.snapshot().environment_id,
+                core_id,
+                terminal_id,
+            },
+            created_at,
+            turn,
+            blocked_at,
+        };
+        EnvironmentConversationTransport::new(env)
+            .reply_inbox(request, keys)
+            .await
+            .map(|outcome| outcome.status.as_str().to_owned())
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Marks a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
+    /// `unpin`).
     pub async fn mark_terminal_async(
         &self,
         target: &TerminalTarget,
@@ -633,6 +662,7 @@ impl InboxController {
                     InboxMarkActionKind::Snooze => {
                         stored.mark.snoozed_until = Some(u64::MAX);
                     }
+                    InboxMarkActionKind::Unsnooze => stored.mark.snoozed_until = None,
                 }
             }
         }
@@ -640,6 +670,7 @@ impl InboxController {
         Ok(())
     }
 
+    #[cfg(feature = "automation")]
     fn currently_focused_terminal_id(&self) -> Option<String> {
         let layout_snap = self.inner.layout.snapshot();
         if layout_snap.peek.open && !layout_snap.peek.terminal_id.is_empty() {
@@ -826,17 +857,38 @@ fn is_entry_unread(entry: &InboxEntryDetail) -> bool {
     !entry.mark.read
 }
 
-/// Whether the main area shows `target`: `page` is the route of the Web page in front, `terminal`
-/// the focused pane or Terminal Peek, which counts only while no page covers it.
-fn is_on_screen(target: &InboxTarget, page: Option<&str>, terminal: Option<&str>) -> bool {
-    match target {
-        InboxTarget::Terminal(target) => {
-            page.is_none() && terminal == Some(target.terminal_id.as_str())
-        }
-        InboxTarget::BotTask(target) => {
-            page == Some(bot_route(&target.bot_id, &target.environment_id).as_str())
-        }
+#[cfg(any(feature = "automation", test))]
+fn pick_next_needs_you(
+    entries_by_key: &BTreeMap<(String, String), InboxEntryDetail>,
+    current_terminal: Option<&str>,
+) -> Option<TerminalTarget> {
+    let mut needs_you: Vec<&InboxEntryDetail> = entries_by_key
+        .values()
+        .filter(|e| e.group == "Needs you" && !e.mark.muted && !is_entry_snoozed(e))
+        .collect();
+    if needs_you.is_empty() {
+        return None;
     }
+    // Longest wait first, as on Home (decision 0169), deterministic tie-break on terminal_id.
+    needs_you.sort_by(|a, b| {
+        a.since
+            .unwrap_or(0)
+            .cmp(&b.since.unwrap_or(0))
+            .then_with(|| a.terminal_id.cmp(&b.terminal_id))
+    });
+    let chosen_idx = match current_terminal {
+        Some(curr) => needs_you
+            .iter()
+            .position(|e| e.terminal_id == curr)
+            .map_or(0, |idx| (idx + 1) % needs_you.len()),
+        None => 0,
+    };
+    let chosen = needs_you.get(chosen_idx)?;
+    Some(TerminalTarget {
+        environment_id: chosen.environment_id.clone(),
+        core_id: chosen.core_id.clone(),
+        terminal_id: chosen.terminal_id.clone(),
+    })
 }
 
 fn project_inbox_vm(state: &InboxState, revision: u64) -> InboxSnapshotVm {
@@ -1017,6 +1069,7 @@ fn parse_mark_action(raw: &str) -> Option<InboxMarkActionKind> {
         "read" => Some(InboxMarkActionKind::Read),
         "unread" => Some(InboxMarkActionKind::Unread),
         "snooze" => Some(InboxMarkActionKind::Snooze),
+        "unsnooze" => Some(InboxMarkActionKind::Unsnooze),
         "mute" => Some(InboxMarkActionKind::Mute),
         "unmute" => Some(InboxMarkActionKind::Unmute),
         "pin" => Some(InboxMarkActionKind::Pin),
@@ -1073,7 +1126,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_order_needs_you_and_nest_helpers() {
+    fn groups_orders_needs_you_nests_helpers_and_cycles_next() {
         let mut st = InboxState {
             connected: true,
             ..Default::default()
@@ -1141,10 +1194,17 @@ mod tests {
                 .unwrap()
                 .unread
         );
+
+        // Cyclic Next starting from ask-b goes to ask-a, then wraps back to ask-b.
+        let after = |current| {
+            pick_next_needs_you(&st.entries_by_key, Some(current)).map(|next| next.terminal_id)
+        };
+        assert_eq!(after("ask-b").as_deref(), Some("ask-a"));
+        assert_eq!(after("ask-a").as_deref(), Some("ask-b"));
     }
 
     #[test]
-    fn muted_and_snoozed_entries_are_excluded_from_needs_you_badge() {
+    fn muted_and_snoozed_entries_excluded_from_needs_you_badge_and_next() {
         let mut st = InboxState {
             connected: true,
             ..Default::default()
@@ -1162,32 +1222,15 @@ mod tests {
 
         let vm = project_inbox_vm(&st, 1);
         assert_eq!(vm.needs_you_count, 1);
+        assert_eq!(
+            pick_next_needs_you(&st.entries_by_key, None).map(|next| next.terminal_id),
+            Some(String::from("ask"))
+        );
         assert!(
             vm.groups
                 .iter()
                 .any(|g| g.label == "Snoozed" && g.count == 1)
         );
-    }
-
-    #[test]
-    fn a_bot_page_covers_the_terminal_behind_it() {
-        let terminal = InboxTarget::Terminal(TerminalTarget {
-            environment_id: String::from("env"),
-            core_id: String::from("core"),
-            terminal_id: String::from("t1"),
-        });
-        let bot = InboxTarget::BotTask(BotTaskTarget {
-            environment_id: String::from("env"),
-            bot_id: String::from("iris"),
-            task_id: String::from("task"),
-        });
-        let route = "/?bot=iris&env=env";
-
-        assert!(is_on_screen(&terminal, None, Some("t1")));
-        assert!(!is_on_screen(&terminal, Some(route), Some("t1")));
-        assert!(is_on_screen(&bot, Some(route), Some("t1")));
-        assert!(!is_on_screen(&bot, Some("/?bot=nova&env=env"), None));
-        assert!(!is_on_screen(&bot, None, Some("t1")));
     }
 
     /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.
@@ -1256,25 +1299,5 @@ mod tests {
         let web = inbox.inner.web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
         assert_eq!(web.active_route, "/?bot=iris&env=env");
-    }
-
-    #[test]
-    fn collapsing_changes_the_rows_the_sidebar_shows() {
-        let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, _) = offline_inbox(&runtime);
-        let shown = || {
-            let slice = inbox.inner.projection.workbench().sidebar_inbox();
-            (
-                slice.inbox_collapsed,
-                slice.groups.iter().any(|group| group.collapsed),
-            )
-        };
-        assert_eq!(shown(), (false, false));
-        inbox.toggle_collapsed();
-        inbox.toggle_group("Done");
-        assert_eq!(shown(), (true, true));
-        inbox.toggle_collapsed();
-        inbox.toggle_group("Done");
-        assert_eq!(shown(), (false, false));
     }
 }

@@ -179,7 +179,7 @@ export function AddProviderManageStep({
           onClick={onReplaceKey}
           className={cn(
             FOOTER_CAPSULE,
-            "cursor-pointer bg-accent font-semibold text-fg-on-accent hover:opacity-90 disabled:cursor-default disabled:opacity-60",
+            "cursor-pointer bg-fill-primary font-semibold text-fg-on-primary hover:opacity-90 disabled:cursor-default disabled:opacity-60",
           )}
         >
           Replace key

@@ -313,7 +313,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     })()`);
 
     // 1. Click the sidebar row -> Bot "Nova" loads from isolated Host daemon.
-    await clickNative(`sidebar-bot-row-${created.bot.id}`);
+    await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Nova");
     expect((await client.webviewState()).activeRoute).toBe(
       `/?bot=${created.bot.id}&env=${created.bot.environmentId}`,
@@ -433,7 +433,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     const { session, client, stateDirectory } = await launchSignedIn("new-bot", sigoBin);
 
-    await clickNative("sidebar-bots-new-button");
+    await clickNative("sidebar-group-add-bots");
     await expect
       .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
       .toBe("ready");

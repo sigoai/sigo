@@ -12,15 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sigo_environment_client::{
     BotInboxEntryInfo, ExplainerOperationApprovalInfo, InboxAgentRequestInfo, InboxEntryDetail,
-    InboxHandoffInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, OperationApprovalInfo,
-    OperationApprovalStateKind,
+    InboxFallbackTerminalInfo, InboxHandoffInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    OperationApprovalInfo, OperationApprovalStateKind,
 };
 
 use crate::slices::{
     BotAvatarSlice, BotTaskTarget, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
-    InboxEntrySlice, InboxFallbackSlice, InboxFallbackTerminalSlice, InboxGroupSlice,
-    InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget,
-    OperationApprovalSlice, SidebarInboxSlice, TerminalTarget,
+    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice,
+    InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, OperationApprovalSlice,
+    SidebarInboxSlice, TerminalTarget,
 };
 
 /// Canonical Inbox group order across all Computers.
@@ -210,24 +210,18 @@ fn map_approval(
     }
 }
 
-fn map_fallback(source: &ComputerInboxSource<'_>) -> InboxFallbackSlice {
+fn map_fallback(
+    fb: &InboxFallbackTerminalInfo,
+    computer_name: &str,
+    computer_offline: bool,
+) -> InboxFallbackSlice {
     InboxFallbackSlice {
-        environment_id: source.environment_id.to_owned(),
-        computer_name: source.computer_name.to_owned(),
-        computer_offline: source.offline,
-        terminals: source
-            .snapshot
-            .fallback
-            .iter()
-            .map(|terminal| InboxFallbackTerminalSlice {
-                target: InboxTarget::Terminal(TerminalTarget {
-                    environment_id: terminal.environment_id.clone(),
-                    core_id: terminal.core_id.clone(),
-                    terminal_id: terminal.terminal_id.clone(),
-                }),
-                title: terminal.title.clone(),
-            })
-            .collect(),
+        environment_id: fb.environment_id.clone(),
+        computer_name: computer_name.to_owned(),
+        computer_offline,
+        core_id: fb.core_id.clone(),
+        terminal_id: fb.terminal_id.clone(),
+        title: fb.title.clone(),
     }
 }
 
@@ -317,46 +311,9 @@ fn prepare_bot_task(source: &ComputerInboxSource<'_>, task: &BotInboxEntryInfo) 
     }
 }
 
-/// Whether an entry counts toward `Needs you` and is a stop for `Next`.
+/// Whether an entry counts toward `Needs you`.
 fn is_waiting(entry: &InboxEntrySlice) -> bool {
     !entry.muted && !entry.snoozed && matches!(entry.state.as_str(), "Needs you" | "Error")
-}
-
-/// Whether both targets show the same thing: tasks of one Bot share its conversation.
-fn same_destination(a: &InboxTarget, b: &InboxTarget) -> bool {
-    match (a, b) {
-        (InboxTarget::BotTask(a), InboxTarget::BotTask(b)) => {
-            a.environment_id == b.environment_id && a.bot_id == b.bot_id
-        }
-        _ => a == b,
-    }
-}
-
-/// Picks where `Next` goes: the waiting destination after the one on screen, newest first, then
-/// around. Agents and Bots share one order. A Bot with several waiting tasks is one stop, so it
-/// cannot hold `Next` in place.
-#[must_use]
-pub fn next_waiting_target(
-    inbox: &SidebarInboxSlice,
-    on_screen: impl Fn(&InboxTarget) -> bool,
-) -> Option<InboxTarget> {
-    let mut waiting: Vec<&InboxEntrySlice> =
-        inbox.entries.iter().filter(|e| is_waiting(e)).collect();
-    waiting.sort_by(|a, b| compare_newest_first(a, b));
-    let mut stops: Vec<&InboxTarget> = Vec::new();
-    for entry in waiting {
-        if !stops
-            .iter()
-            .any(|stop| same_destination(stop, &entry.target))
-        {
-            stops.push(&entry.target);
-        }
-    }
-    let next = stops
-        .iter()
-        .position(|stop| on_screen(stop))
-        .map_or(0, |index| (index + 1) % stops.len());
-    stops.get(next).map(|target| (*target).clone())
 }
 
 fn compare_newest_first(a: &InboxEntrySlice, b: &InboxEntrySlice) -> Ordering {
@@ -396,12 +353,16 @@ pub fn project_unified_inbox(
 ) -> SidebarInboxSlice {
     let mut all_prepared: Vec<PreparedEntry> = Vec::new();
     let mut fallback: Vec<InboxFallbackSlice> = Vec::new();
+    let mut has_fallback = false;
     let mut approvals: Vec<OperationApprovalSlice> = Vec::new();
     let mut handoff: Option<InboxHandoffSlice> = None;
 
     for source in sources {
         if source.snapshot.has_fallback {
-            fallback.push(map_fallback(source));
+            has_fallback = true;
+            for fb in &source.snapshot.fallback {
+                fallback.push(map_fallback(fb, source.computer_name, source.offline));
+            }
         }
         for approval in &source.snapshot.approvals {
             approvals.push(map_approval(approval, source.computer_name, source.offline));
@@ -558,6 +519,7 @@ pub fn project_unified_inbox(
         connected: options.connected,
         inbox_collapsed: options.inbox_collapsed,
         needs_you_count,
+        has_fallback,
         fallback,
         groups,
         entries: flattened,

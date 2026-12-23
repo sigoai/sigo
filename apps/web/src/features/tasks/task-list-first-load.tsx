@@ -151,7 +151,7 @@ export function WorkspaceTaskListEmptyState({
           <button
             type="button"
             onClick={onNewTask}
-            className="h-8.5 cursor-pointer rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-8.5 cursor-pointer rounded-capsule border-0 bg-fill-primary px-4 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             New Task
           </button>

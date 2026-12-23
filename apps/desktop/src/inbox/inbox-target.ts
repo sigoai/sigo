@@ -24,7 +24,10 @@ export function inboxTargetKey(target: InboxTargetVm): string {
     : `botTask:${target.environmentId}:${target.botId}:${target.taskId}`;
 }
 
-/** Short ID used in row test IDs: the terminal ID, or the task ID of a Bot task. */
-export function inboxTargetId(target: InboxTargetVm): string {
-  return target.kind === "terminal" ? target.terminalId : target.taskId;
+/** Whether two targets open the same place: the tasks of one Bot share its page. */
+export function sameDestination(one: InboxTargetVm, other: InboxTargetVm): boolean {
+  if (one.kind === "botTask" && other.kind === "botTask") {
+    return one.environmentId === other.environmentId && one.botId === other.botId;
+  }
+  return inboxTargetKey(one) === inboxTargetKey(other);
 }

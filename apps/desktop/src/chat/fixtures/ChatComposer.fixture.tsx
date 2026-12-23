@@ -182,8 +182,14 @@ mount(() => (
         fileCandidates={() => files}
         attachments={() => attachments}
         detailMode={() => "normal"}
+        nextStep={() => "none"}
+        takesKeys={() => true}
+        nextName={() => ""}
         onDraftChange={(val) => draft.set(val)}
         onSend={() => {}}
+        onSay={() => {}}
+        onNext={() => {}}
+        onHome={() => {}}
         onDismissDraftConflict={() => {}}
         onDismissNotice={() => {}}
         onStop={() => {}}

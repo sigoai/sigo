@@ -57,7 +57,7 @@ export function ExplainerPublicationConsentCard({
             disabled={busy}
             onClick={() => onDecide("upload")}
             type="button"
-            variant="accent"
+            variant="primary"
           >
             Keep on Sigo
           </Button>

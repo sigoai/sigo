@@ -14,11 +14,11 @@ test("renders the skeleton before ready without standalone tab bar, and supports
   await app.press("Mark ready");
   expect(app.shows("id:web-host-status")).toBe(false);
 
-  // Opening Explainer Peek floats above without losing state, and Open as tab pins it.
+  // Opening Explainer Peek floats above without losing state, and Open puts it in the work area.
   await app.press("Open peek");
   await app.waitFor("Architecture Walkthrough");
-  expect(app.shows("Open as tab")).toBe(true);
-  await app.press("Open as tab");
+  expect(app.shows("Open")).toBe(true);
+  await app.press("Open");
   await app.waitFor("Action: pin-peek");
 });
 

@@ -37,7 +37,6 @@ const scratch = signal<ScratchSnapshot>(
 );
 const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(theme, false, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
-  filter: "all",
   signedIn: true,
   activeEnvironmentId: "local",
   activeSpaceId: "space-1",
@@ -68,6 +67,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           linked: false,
           highestAgentState: null,
           tabCount: 1,
+          terminals: [],
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
@@ -84,6 +84,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           linked: false,
           highestAgentState: null,
           tabCount: 1,
+          terminals: [],
           active: false,
           folder: "/Users/dev/payments",
           checkoutPath: "/Users/dev/payments",

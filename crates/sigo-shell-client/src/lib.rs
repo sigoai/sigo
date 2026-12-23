@@ -25,8 +25,7 @@ pub use files::{
     build_loading_file_slice,
 };
 pub use inbox::{
-    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, next_waiting_target,
-    project_unified_inbox,
+    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
 };
 pub use palette::{
     PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
@@ -43,12 +42,12 @@ pub use projection::{
 };
 pub use slices::{
     BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
-    InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxFallbackTerminalSlice,
-    InboxGroupSlice, InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
-    InboxTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
+    InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
+    InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget,
+    OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
     PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, TerminalTarget,
+    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TerminalTarget,
     ThemePreference, WindowChromeSlice,
 };

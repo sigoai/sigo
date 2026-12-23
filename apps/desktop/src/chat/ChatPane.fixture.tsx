@@ -1,7 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 
 import { ChatPane } from "./ChatPane.tsx";
-import { PaneViewToggle } from "./PaneViewToggle.tsx";
 import type { ChatRowVm, ConversationSnapshotVm, PaneViewMode } from "./types.ts";
 
 function row(partial: Partial<ChatRowVm> & { id: string }): ChatRowVm {
@@ -313,12 +312,9 @@ const streamSeq = signal(0);
 mount(() => (
   <View class="flex-1 gap-2 p-2">
     <View class="flex-row flex-wrap items-center justify-between gap-2">
-      <PaneViewToggle
-        paneId="pane-fixture"
-        mode={viewMode}
-        theme={() => "dark"}
-        onChange={(next) => viewMode.set(next)}
-      />
+      <View role="button" onPress={() => viewMode.set(viewMode() === "chat" ? "terminal" : "chat")}>
+        <Text>Switch view</Text>
+      </View>
       <View class="flex-row flex-wrap items-center gap-1.5">
         <View
           role="button"

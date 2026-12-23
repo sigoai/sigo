@@ -45,7 +45,6 @@ pub struct WindowChromeSliceVm {
     pub viewer_presence: String,
     pub reduced_motion: bool,
     pub signed_in: bool,
-    pub computer_filter: String,
     pub theme_preference: String,
     pub theme: String,
     pub density: String,
@@ -66,7 +65,6 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             viewer_presence: s.viewer_presence,
             reduced_motion: s.reduced_motion,
             signed_in: s.signed_in,
-            computer_filter: s.computer_filter,
             theme_preference: s.theme_preference.as_str().to_owned(),
             theme: s.theme.as_str().to_owned(),
             density: s.density.as_str().to_owned(),
@@ -95,6 +93,31 @@ pub struct SidebarSpaceSliceVm {
     pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
+    pub terminals: Vec<SidebarTerminalSliceVm>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarTerminalSliceVm {
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub program_key: String,
+    pub is_agent: bool,
+    pub resting: bool,
+}
+
+impl From<sigo_shell_client::SidebarTerminalSlice> for SidebarTerminalSliceVm {
+    fn from(s: sigo_shell_client::SidebarTerminalSlice) -> Self {
+        Self {
+            core_id: s.core_id,
+            terminal_id: s.terminal_id,
+            title: s.title,
+            program_key: s.program_key,
+            is_agent: s.is_agent,
+            resting: s.resting,
+        }
+    }
 }
 
 impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
@@ -114,6 +137,7 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             active: s.active,
             folder: s.folder,
             checkout_path: s.checkout_path,
+            terminals: s.terminals.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -195,7 +219,6 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarSpacesSliceVm {
-    pub filter: String,
     pub signed_in: bool,
     pub active_environment_id: String,
     pub active_space_id: String,
@@ -205,7 +228,6 @@ pub struct SidebarSpacesSliceVm {
 impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
     fn from(s: sigo_shell_client::SidebarSpacesSlice) -> Self {
         Self {
-            filter: s.filter,
             signed_in: s.signed_in,
             active_environment_id: s.active_environment_id,
             active_space_id: s.active_space_id,
@@ -419,24 +441,6 @@ impl From<TerminalTargetVm> for TerminalTarget {
     }
 }
 
-/// Bot task named by a TSX call that accepts no terminal.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct BotTaskTargetVm {
-    pub environment_id: String,
-    pub bot_id: String,
-    pub task_id: String,
-}
-
-impl From<BotTaskTargetVm> for BotTaskTarget {
-    fn from(target: BotTaskTargetVm) -> Self {
-        Self {
-            environment_id: target.environment_id,
-            bot_id: target.bot_id,
-            task_id: target.task_id,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct BotAvatarSliceVm {
@@ -511,20 +515,15 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxFallbackTerminalSliceVm {
-    pub target: InboxTargetVm,
-    pub title: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxFallbackSliceVm {
     pub environment_id: String,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub terminals: Vec<InboxFallbackTerminalSliceVm>,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -544,6 +543,7 @@ pub struct SidebarInboxSliceVm {
     pub connected: bool,
     pub inbox_collapsed: bool,
     pub needs_you_count: u32,
+    pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSliceVm>,
     pub groups: Vec<InboxGroupSliceVm>,
     pub entries: Vec<InboxEntrySliceVm>,
@@ -557,6 +557,7 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
             connected: s.connected,
             inbox_collapsed: s.inbox_collapsed,
             needs_you_count: s.needs_you_count,
+            has_fallback: s.has_fallback,
             fallback: s
                 .fallback
                 .into_iter()
@@ -564,14 +565,9 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
                     environment_id: f.environment_id,
                     computer_name: f.computer_name,
                     computer_offline: f.computer_offline,
-                    terminals: f
-                        .terminals
-                        .into_iter()
-                        .map(|terminal| InboxFallbackTerminalSliceVm {
-                            target: terminal.target.into(),
-                            title: terminal.title,
-                        })
-                        .collect(),
+                    core_id: f.core_id,
+                    terminal_id: f.terminal_id,
+                    title: f.title,
                 })
                 .collect(),
             groups: s
@@ -593,68 +589,6 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
                 left_at: h.left_at,
                 expires_at: h.expires_at,
             }),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct TabItemSliceVm {
-    pub id: String,
-    pub title: String,
-    pub explicit_name: Option<String>,
-    pub pane_count: u32,
-    pub active: bool,
-    pub zoomed: bool,
-    pub available: bool,
-    pub program_key: Option<String>,
-    pub program_name: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TabBarSliceVm {
-    pub environment_id: String,
-    pub space_id: String,
-    pub space_name: String,
-    pub active_tab_id: String,
-    pub viewer_presence: String,
-    pub directory_freshness: String,
-    pub tabs: Vec<TabItemSliceVm>,
-}
-
-impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
-    fn from(s: sigo_shell_client::TabBarSlice) -> Self {
-        Self {
-            environment_id: s.environment_id,
-            space_id: s.space_id,
-            space_name: s.space_name,
-            active_tab_id: s.active_tab_id,
-            viewer_presence: s.viewer_presence,
-            directory_freshness: s.directory_freshness,
-            tabs: s
-                .tabs
-                .into_iter()
-                .map(|t| TabItemSliceVm {
-                    id: t.id,
-                    title: t.title,
-                    explicit_name: t.explicit_name,
-                    pane_count: t.pane_count,
-                    active: t.active,
-                    zoomed: t.zoomed,
-                    available: t.available,
-                    program_key: t.program_key,
-                    program_name: t.program_name,
-                    is_agent: t.is_agent,
-                    agent_state: t.agent_state,
-                })
-                .collect(),
         }
     }
 }
@@ -1175,16 +1109,6 @@ impl ShellProjectionController {
     }
 
     #[must_use]
-    pub fn tab_bar(&self) -> TabBarSliceVm {
-        self.projection.tab_bar().into()
-    }
-
-    #[must_use]
-    pub fn subscribe_tab_bar(&self) -> SliceReceiver<sigo_shell_client::TabBarSlice> {
-        self.projection.subscribe_tab_bar()
-    }
-
-    #[must_use]
     pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSliceVm {
         self.projection.pane_chrome(pane_id).into()
     }
@@ -1331,7 +1255,6 @@ impl ShellProjectionController {
                 }
                 loop {
                     let snap = rx.borrow_and_update().clone();
-                    projection.set_computer_filter(snap.filter);
                     let mut footer_attention = false;
                     for comp in snap.computers {
                         if comp.status == "pending_approval" || comp.status == "refused" {

@@ -6,7 +6,7 @@ ticket: SIGO-1111
 
 # TerminalPeekOverlay
 
-Detached floating terminal peek covering the pane stage below the tab bar with no scrim (`Decision 0083`, `DP-064..071`, `DU-012`).
+Detached floating terminal peek covering the panes with no scrim (`Decision 0083`, `DP-064..071`, `DU-012`).
 
 ## Structure
 

@@ -82,7 +82,7 @@ export function DocumentSyncBanner({
             type="button"
             disabled={retrying}
             onClick={onRetrySave}
-            className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-accent px-3.5 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-wait disabled:opacity-60"
+            className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3.5 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-wait disabled:opacity-60"
           >
             Retry
           </button>
@@ -112,7 +112,7 @@ export function DocumentSyncBanner({
             type="button"
             disabled={retrying}
             onClick={onRetrySync}
-            className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-accent px-3.5 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-wait disabled:opacity-60"
+            className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3.5 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-wait disabled:opacity-60"
           >
             Retry
           </button>

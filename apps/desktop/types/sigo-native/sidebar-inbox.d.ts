@@ -56,16 +56,15 @@ export interface TerminalTargetVm {
   readonly terminalId: string;
 }
 
-export interface BotTaskTargetVm {
-  readonly environmentId: string;
-  readonly botId: string;
-  readonly taskId: string;
-}
-
 /** What an Inbox item opens. Terminal marks accept only `TerminalTargetVm`. */
 export type InboxTargetVm =
   | ({ readonly kind: "terminal" } & TerminalTargetVm)
-  | ({ readonly kind: "botTask" } & BotTaskTargetVm);
+  | {
+      readonly kind: "botTask";
+      readonly environmentId: string;
+      readonly botId: string;
+      readonly taskId: string;
+    };
 
 export interface BotAvatarSliceVm {
   readonly seed: number;
@@ -107,17 +106,13 @@ export interface InboxEntrySliceVm {
   readonly permission: InboxPermissionPromptSliceVm | null;
 }
 
-export interface InboxFallbackTerminalSliceVm {
-  readonly target: InboxTargetVm;
-  readonly title: string;
-}
-
-/** One Computer where no terminal has reported agent status yet. */
 export interface InboxFallbackSliceVm {
   readonly environmentId: string;
   readonly computerName: string;
   readonly computerOffline: boolean;
-  readonly terminals: readonly InboxFallbackTerminalSliceVm[];
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
 }
 
 export interface InboxHandoffSliceVm {
@@ -133,6 +128,7 @@ export interface SidebarInboxSliceVm {
   readonly connected: boolean;
   readonly inboxCollapsed: boolean;
   readonly needsYouCount: number;
+  readonly hasFallback: boolean;
   readonly fallback: readonly InboxFallbackSliceVm[];
   readonly groups: readonly InboxGroupSliceVm[];
   readonly entries: readonly InboxEntrySliceVm[];

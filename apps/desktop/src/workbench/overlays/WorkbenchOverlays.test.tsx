@@ -31,7 +31,6 @@ test("new-terminal model builds program cards, where options, and placement inte
 
   const where = buildWhereOptions(
     {
-      filter: "all",
       signedIn: true,
       activeEnvironmentId: "local",
       activeSpaceId: "sp-1",
@@ -62,6 +61,7 @@ test("new-terminal model builds program cards, where options, and placement inte
               linked: false,
               highestAgentState: "In progress",
               tabCount: 1,
+              terminals: [],
               active: true,
               folder: "/Users/dev/sigo",
               checkoutPath: "/Users/dev/sigo",
@@ -78,6 +78,7 @@ test("new-terminal model builds program cards, where options, and placement inte
               linked: true,
               highestAgentState: "In progress",
               tabCount: 1,
+              terminals: [],
               active: false,
               folder: "/Users/dev/sigo.worktrees/feat+sigo-13",
               checkoutPath: "/Users/dev/sigo.worktrees/feat+sigo-13",
@@ -201,6 +202,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 1,
+    hasFallback: false,
     fallback: [],
     groups: [
       {

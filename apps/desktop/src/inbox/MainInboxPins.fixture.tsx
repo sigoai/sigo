@@ -6,7 +6,6 @@ import type {
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
-  TabBarSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -17,7 +16,6 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
   makeFixtureSidebarSpaces,
-  makeFixtureTabBar,
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
 } from "../shell/fixture-snapshots.ts";
@@ -60,6 +58,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 2,
+    hasFallback: false,
     fallback: [],
     groups: [
       { label: "Pinned", count: 1, collapsed: false },
@@ -265,7 +264,6 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makePinnedInboxSlice());
-const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, false, false, true),
@@ -277,7 +275,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: 1440, height: 900 }}
   >
     {() => (
@@ -286,7 +284,6 @@ mount(() => (
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
-        tabBar={tabBar}
         layout={layoutSnap}
         computerSnapshot={computerSnap}
         webSurface={webSurfaceSnap}

@@ -15,8 +15,8 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Bot task rows in the native Inbox (SIGO-1203), through real clicks on the shell, a real isolated
-// core, and the Host daemon's own Bot store.
+// Bot tasks on Home and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
+// real isolated core, and the Host daemon's own Bot store.
 
 const hc = process.env.SIGO_TEST_HC;
 
@@ -49,7 +49,7 @@ function sigoBinary(): string | undefined {
   }
 }
 
-test.describe("native NSH desktop Bot tasks in Inbox @desktop-native", () => {
+test.describe("native NSH desktop Bot tasks @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -73,7 +73,7 @@ test.describe("native NSH desktop Bot tasks in Inbox @desktop-native", () => {
     root = undefined;
   });
 
-  test("clicking a Bot task opens its Bot and clears it from Done, and Next reaches Bots and agents", async () => {
+  test("opening a Bot task shows its Bot and clears it from Done, and Next reaches Bots and agents", async () => {
     test.setTimeout(150_000);
     const sigoBin = sigoBinary();
     test.skip(!sigoBin || !hc, "Requires compiled sigo daemon and SIGO_TEST_HC.");
@@ -113,55 +113,56 @@ test.describe("native NSH desktop Bot tasks in Inbox @desktop-native", () => {
         .poll(() => client.call("test.window.clickElement", { testId }), { timeout: 25_000 })
         .toEqual({ clicked: true });
     const sidebar = async () => sidebarSchema.parse(await client.call("inbox.sidebar"));
+    const next = () => client.call("shortcuts.invokeMenuItem", { id: "next-attention" });
     const mainArea = async () => {
       const web = await client.webviewState();
       const { peek } = await client.layoutSnapshot();
       return {
         page: web.presentation.kind === "page" ? web.activeRoute : null,
+        home: web.presentation.kind === "home",
         peek: peek.open ? peek.terminalId : null,
       };
     };
 
-    const { bot, finished, waiting } = await withLocalDaemon(
-      join(root, "state"),
-      async ({ rpc }) => {
-        const { bot } = await createBot(rpc, {
-          name: "Iris",
-          preset: "blank",
-          avatar: { seed: 5, tone: 5 },
+    const { bot, waiting } = await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
+      const { bot } = await createBot(rpc, {
+        name: "Iris",
+        preset: "blank",
+        avatar: { seed: 5, tone: 5 },
+      });
+      const add = async (title: string, status: "done" | "in_progress") => {
+        const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
+        await updateBotTask(rpc, {
+          botId: bot.id,
+          taskId: task.id,
+          action: "set_status",
+          status,
         });
-        const add = async (title: string, status: "done" | "in_progress") => {
-          const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
-          await updateBotTask(rpc, {
-            botId: bot.id,
-            taskId: task.id,
-            action: "set_status",
-            status,
-          });
-          return task;
-        };
-        return {
-          bot,
-          finished: await add("Weekly report", "done"),
-          waiting: await add("Approve the release", "in_progress"),
-        };
-      },
-    );
-    const botPage = { page: `/?bot=${bot.id}&env=${bot.environmentId}`, peek: null };
+        return task;
+      };
+      await add("Weekly report", "done");
+      return {
+        bot,
+        waiting: await add("Approve the release", "in_progress"),
+      };
+    });
+    const botPage = { page: `/?bot=${bot.id}&env=${bot.environmentId}`, home: false, peek: null };
 
     // Opening the finished task shows its Bot, never a peek, and the row leaves Done.
     await expect
       .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
       .toEqual(["Done", "In progress"]);
-    await click(`inbox-entry-${finished.id}`);
+    await click("sidebar-row-home");
+    // Home shows the one result as its card.
+    await click("home-open");
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
     await expect
       .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
       .toEqual(["In progress"]);
 
     // Only the Bot waits: Next opens it.
-    await client.call("webview.hide");
-    await expect.poll(mainArea).toEqual({ page: null, peek: null });
+    await click("sidebar-row-home");
+    await expect.poll(mainArea).toEqual({ page: null, home: true, peek: null });
     await withLocalDaemon(join(root, "state"), ({ rpc }) =>
       updateBotTask(rpc, {
         botId: bot.id,
@@ -170,7 +171,8 @@ test.describe("native NSH desktop Bot tasks in Inbox @desktop-native", () => {
         status: "needs_you",
       }),
     );
-    await click("inbox-next-button");
+    await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
+    await next();
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
 
     // An agent waits too: Next moves from the Bot to the agent, then back to the Bot.
@@ -207,11 +209,11 @@ test.describe("native NSH desktop Bot tasks in Inbox @desktop-native", () => {
     const agent = (await sidebar()).entries
       .map(({ target }) => target)
       .find((target) => target.kind === "terminal");
-    await click("inbox-next-button");
+    await next();
     await expect
       .poll(mainArea, { timeout: 25_000 })
-      .toEqual({ page: null, peek: agent?.terminalId });
-    await client.call("inbox.nextNeedsYou");
+      .toEqual({ page: null, home: false, peek: agent?.terminalId });
+    await next();
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
   });
 });

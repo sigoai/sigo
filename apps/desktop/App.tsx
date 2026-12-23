@@ -4,6 +4,7 @@ import {
   SigoAccount,
   SigoComputer,
   SigoComputers,
+  SigoInbox,
   SigoLayout,
   SigoProjection,
   SigoScratch,
@@ -26,7 +27,6 @@ const windowChrome = await SigoProjection.windowChrome();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
-const tabBar = await SigoProjection.tabBar();
 const paletteIndex = await SigoProjection.paletteIndex();
 const filesRail = await SigoProjection.filesRail();
 const filePeek = await SigoProjection.filePeek();
@@ -106,7 +106,7 @@ mount(() => (
         reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot().windowTitle}
-      titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
       minSize={{ width: 640, height: 420 }}
@@ -139,10 +139,10 @@ mount(() => (
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}
-              tabBar={tabBar}
               paletteIndex={paletteIndex}
               filesRail={filesRail}
               filePeek={filePeek}
+              loadDeviceApprovals={() => SigoInbox.deviceApprovals()}
               layout={layout}
               account={account}
               computers={computers}

@@ -312,7 +312,7 @@ export function actionsForPaletteRow(
     return [
       { id: "space.open", title: "Open", kbd: "↵" },
       { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
-      { id: "space.new-tab", title: "New tab here", kbd: "⌘T" },
+      { id: "space.new-tab", title: "New terminal here", kbd: "⌘T" },
       { id: "space.rename", title: "Rename", kbd: "⌘R" },
       { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
       { id: "space.favorite", title: favLabel, kbd: "⇧⌘F" },

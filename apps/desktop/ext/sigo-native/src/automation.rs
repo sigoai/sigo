@@ -1007,12 +1007,6 @@ async fn dispatch_method(
             Ok(linked) => RpcResponse::ok(id, json!({ "linked": linked })),
             Err(err) => rpc_shell_error(id, &err),
         },
-        "computers.setFilter" => {
-            let Some(filter) = params.get("filter").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: filter", None);
-            };
-            RpcResponse::ok(id, json!(computers.set_filter(filter)))
-        }
         "computers.retry" => {
             let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: environmentId", None);

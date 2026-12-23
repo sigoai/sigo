@@ -135,6 +135,7 @@ enum InboxMarkAction {
   INBOX_MARK_ACTION_UNREAD = 5;
   INBOX_MARK_ACTION_PIN = 6;
   INBOX_MARK_ACTION_UNPIN = 7;
+  INBOX_MARK_ACTION_UNSNOOZE = 8;
 }
 
 message InboxEntryIdentity {
