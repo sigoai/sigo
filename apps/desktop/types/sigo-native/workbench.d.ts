@@ -257,6 +257,13 @@ export interface SigoChatModule {
   stopTurn(sessionId: string): Promise<string>;
   loadOlder(sessionId: string): Promise<string>;
   setConfig(sessionId: string, configId: string, value: string): Promise<string>;
+  uploadImage(
+    sessionId: string,
+    uploadId: string,
+    mediaType: string,
+    bytes: Uint8Array,
+  ): Promise<string>;
+  cancelImage(sessionId: string, uploadId: string): boolean;
   clearDraftConflict(sessionId: string): boolean;
   retry(sessionId: string): boolean;
   close(sessionId: string): boolean;

@@ -5,6 +5,7 @@
 //! plain acyclic view-model snapshots for `sigo-native` and TSX. Generated `sigo-protocol` types
 //! stay strictly inside the private `proto_edge` module and never appear in the public API.
 
+mod image_upload;
 mod port;
 mod projection;
 mod proto_edge;
@@ -24,10 +25,11 @@ pub use types::{
     ConfigFailureKind, ConversationAskDomain, ConversationAskOptionDomain,
     ConversationAskQuestionDomain, ConversationChannelCommand, ConversationChannelEvent,
     ConversationClientError, ConversationEntryDomain, ConversationSnapshot, ConversationStats,
-    ConversationStatus, ConversationTarget, InboxAgentState, InboxPermissionDetail,
-    InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
-    InboxStreamEntry, InboxStreamEvent, LoadOlderOutcome, MessageKindDomain, NeedsTerminalReason,
-    NoticeTone, PermissionOption, PermissionPrompt, PermissionSource, PlanTask, PlanTaskStatus,
-    SendFailureKind, SendMessageOutcome, SetConfigOutcome, SlashCommand, StopFailureKind,
-    StopTurnOutcome, ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
+    ConversationStatus, ConversationTarget, ImageFailureKind, ImageSlice, InboxAgentState,
+    InboxPermissionDetail, InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus,
+    InboxRequestToken, InboxStreamEntry, InboxStreamEvent, LoadOlderOutcome, MessageKindDomain,
+    NeedsTerminalReason, NoticeTone, PermissionOption, PermissionPrompt, PermissionSource,
+    PlanTask, PlanTaskStatus, SendFailureKind, SendMessageOutcome, SetConfigOutcome, SlashCommand,
+    StopFailureKind, StopTurnOutcome, ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus,
+    UnavailableReason, UploadImageOutcome,
 };

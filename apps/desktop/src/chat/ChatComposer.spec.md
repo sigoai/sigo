@@ -12,7 +12,9 @@ Floating 16px squircle composer anchored below the Chat reading column ([ChatCom
 - Pinned `ChatTaskBoard` and `ChatBackgroundStrip` sit above the floating composer box inside the shared 720px column. `ChatNextStep`, when there is one, is right above the box.
 - Floating `surface-float` container (`rounded-(--radius-panel) corner-squircle`) switches to `border-line-well-focus` when focused.
 - Embeds `ChatRequestCard` above the input row when a permission prompt or operation approval is active.
-- Input row: `+` anchored `Popover` menu, auto-growing multiline `Input` (15/24) with `@` / `/` / `$` completions and pasted image thumbnails, and 32px capsule `Send` / `Stop` button.
+- Input row: `+` anchored `Popover` menu, auto-growing multiline `Input` (15/24) with `@` / `/` / `$` completions, and 32px capsule `Send` / `Stop` button.
+- `ChatComposerAttachments` sits above the input row: 56px thumbnails of picked or pasted images, each uploading as soon as it is attached (Decision 0090). An uploading one dims under a spinner; its remove button cancels the upload. A copied file is attached instead of its name being typed.
+- `Send` during an upload waits: the settings row says `Uploading N images. It is sent when that is done.`, and the message goes once, with the image paths ahead of the text. A path never shows in the draft.
 - Unframed 28px settings row beneath the box holds Model / Effort / Permissions anchored `Popover` selectors (Decision 0156, never `NSMenu`) and Normal/Detailed view toggle.
 
 ## Variants

@@ -94,8 +94,10 @@ export interface OperationApprovalVm {
 
 export interface ComposerAttachmentVm {
   readonly id: string;
-  readonly label: string;
-  readonly uploading: boolean;
+  /** What its thumbnail shows; null until the file is read, or for an image from an older message. */
+  readonly preview: string | null;
+  /** The quoted path a message names it by; null while it uploads. */
+  readonly reference: string | null;
 }
 
 export interface ChatContextVm {

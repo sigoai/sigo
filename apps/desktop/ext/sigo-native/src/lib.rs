@@ -2230,6 +2230,33 @@ impl SigoChat {
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Uploads an image for a message to the terminal's computer. `upload_id` is the caller's name
+    /// for this upload in `cancelImage`.
+    pub async fn upload_image(
+        session_id: String,
+        upload_id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .upload_image(&session_id, upload_id, media_type, bytes)
+            .await;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Cancels an upload that has not finished.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn cancel_image(session_id: String, upload_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.cancel_image(&session_id, upload_id);
+        Ok(true)
+    }
+
     /// Clears a `HasDraft` conflict banner without sending.
     #[expect(
         clippy::needless_pass_by_value,
