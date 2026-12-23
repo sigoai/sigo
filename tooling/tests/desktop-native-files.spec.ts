@@ -145,18 +145,19 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
         .toBeGreaterThanOrEqual(0);
       const click = await ux.clickLink("terminal", 3, row);
       expect(click.outcome?.kind).toBe("filePeek");
+      // Only Host registers a root and answers with a path relative to it. A closed peek is also
+      // `text` without an error, so wait for the whole answer.
       await expect
         .poll(async () => (await files()).peek)
-        .toMatchObject({ kind: "text", error: null });
-      const { peek } = await files();
-      // Only Host registers a root and answers with a path relative to it.
-      expect(peek.rootHandle).not.toBe("");
-      expect(peek).toMatchObject({
-        source: "terminal",
-        path: "src/app.rs",
-        environmentId,
-        highlightLine: 2,
-      });
+        .toMatchObject({
+          source: "terminal",
+          kind: "text",
+          error: null,
+          rootHandle: expect.stringMatching(/.+/u),
+          path: "src/app.rs",
+          environmentId,
+          highlightLine: 2,
+        });
       await expect.poll(() => read("file-peek-code")).toContain("fn edited_in_worktree() {}");
       await press("file-peek-close");
       await expect.poll(() => read("file-peek-code")).toBe("");
@@ -164,6 +165,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
 
     await test.step("the rail lists the repository and opens a file", async () => {
       await press("desk-titlebar-files-toggle");
+      await expect.poll(() => read("files-tree-list")).toContain("src");
       await press("files-tree-row-src");
       await press("files-tree-row-src/app.rs");
       await expect.poll(() => read("file-peek-code")).toContain("fn edited_in_worktree() {}");
