@@ -1,0 +1,87 @@
+import { expect } from "@playwright/test";
+import { z } from "zod";
+
+import type { NativeDesktopClient } from "./desktop-native-fixture.ts";
+
+// Drives NSH views of the automation app the way a person does: mouse events go through the
+// window by `testID`, and a context menu choice goes through the open NSMenu.
+
+const openMenuSchema = z.object({
+  items: z
+    .array(z.object({ title: z.string(), enabled: z.boolean(), separator: z.boolean() }))
+    .nullable(),
+});
+
+async function acted(client: NativeDesktopClient, method: string, params: Record<string, unknown>) {
+  return Object.values((await client.call(method, params)) as Record<string, unknown>)[0];
+}
+
+/** Clicks the view with `testId` once it is on screen. */
+export async function clickView(
+  client: NativeDesktopClient,
+  testId: string,
+  button: "left" | "right" = "left",
+) {
+  await expect
+    .poll(() => acted(client, "test.ui.click", { testId, button }), {
+      message: `click ${testId}`,
+      timeout: 15_000,
+    })
+    .toBe(true);
+}
+
+export async function expectViewVisible(client: NativeDesktopClient, testId: string) {
+  await expect
+    .poll(() => acted(client, "test.ui.visibleIds", {}), {
+      message: `${testId} is visible`,
+      timeout: 15_000,
+    })
+    .toContain(testId);
+}
+
+/** Clicks a text input, then commits `text` to it. A new dialog ignores a click in its first frames. */
+export async function typeInto(client: NativeDesktopClient, testId: string, text: string) {
+  await expect(async () => {
+    await clickView(client, testId);
+    expect(await acted(client, "test.ui.insertText", { testId, text })).toBe(true);
+  }, `type into ${testId}`).toPass({ timeout: 20_000 });
+}
+
+async function menuRows(client: NativeDesktopClient): Promise<string[]> {
+  const { items } = openMenuSchema.parse(await client.call("test.ui.openMenu"));
+  return (items ?? []).map((item) =>
+    item.separator ? "---" : `${item.title}${item.enabled ? "" : " (off)"}`,
+  );
+}
+
+/**
+ * Clicks `testId` and returns the rows of the native menu it opens: `---` for a separator,
+ * ` (off)` after a disabled row. It clicks again when nothing opened, because a dialog ignores a
+ * click in its first frames.
+ */
+export async function openMenuFrom(
+  client: NativeDesktopClient,
+  testId: string,
+  button: "left" | "right" = "left",
+): Promise<string[]> {
+  let rows: string[] = [];
+  await expect(async () => {
+    await clickView(client, testId, button);
+    await expect
+      .poll(async () => (rows = await menuRows(client)).length, { timeout: 3_000 })
+      .toBeGreaterThan(0);
+  }, `a native menu opens from ${testId}`).toPass({ timeout: 20_000 });
+  return rows;
+}
+
+/**
+ * Chooses an enabled row of the open native menu, named after the submenus on the way to it, and
+ * waits until the menu is closed.
+ */
+export async function chooseMenuItem(client: NativeDesktopClient, ...path: string[]) {
+  expect(
+    await acted(client, "test.ui.chooseMenuItem", { path }),
+    `choose ${path.join(" > ")}`,
+  ).toBe(true);
+  await expect.poll(() => menuRows(client)).toEqual([]);
+}

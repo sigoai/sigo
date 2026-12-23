@@ -1,14 +1,17 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -43,6 +46,32 @@ const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
   import.meta.url,
 );
+
+/** A noise PNG: 256 x 256 RGB does not compress, so it takes seven 32 KiB slices to upload. */
+function noisePng(): Buffer {
+  const side = 256;
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = Array.from({ length: side }, () =>
+    Buffer.concat([Buffer.from([0]), randomBytes(side * 3)]),
+  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 function resolveSigoBin(): string | undefined {
   try {
@@ -673,8 +702,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await expect.poll(() => clicked("chat-composer-stop"), { timeout: 25_000 }).toBe(true);
     await expect
       .poll(() => labelOf("chat-notice"), { timeout: 15_000 })
-      .toBe("Stop didn't take effect: the agent is still working.");
-    expect(await labelOf("chat-notice-action")).toBe("Open in terminal");
+      .toBe("Stop did not take effect. The agent is still working.");
+    expect(await labelOf("chat-notice-action")).toBe("Open terminal");
     const snap = chatSnapshotSchema.parse(
       await client.call("chat.snapshot", { paneId: "pane-claude" }),
     );
@@ -684,5 +713,101 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await expect
       .poll(async () => (await client.paneMetrics("pane-claude")).visible, { timeout: 10_000 })
       .toBe(true);
+  });
+
+  test("SIGO-1199: images pasted into the message field reach the agent as files on its computer", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1199-");
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    const labelOf = async (testId: string) =>
+      z
+        .object({ label: z.string().nullable() })
+        .parse(await client.call("test.window.elementLabel", { testId })).label;
+    const clicked = async (testId: string) =>
+      z
+        .object({ clicked: z.boolean() })
+        .parse(await client.call("test.window.clickElement", { testId })).clicked;
+    const paste = async (content: Record<string, string>) =>
+      z
+        .object({ pasted: z.boolean() })
+        .parse(
+          await client.call("test.window.paste", { testId: "chat-composer-input", ...content }),
+        ).pasted;
+
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+
+    // A screenshot, then an image file copied in Finder.
+    const images = [noisePng(), noisePng()];
+    const files = images.map((bytes, index) => {
+      const path = join(home, `shot ${index + 1}.png`);
+      writeFileSync(path, bytes);
+      expect(bytes.length).toBeGreaterThan(6 * 32 * 1024);
+      return path;
+    });
+    await expect.poll(() => paste({ pngPath: files[0]! }), { timeout: 25_000 }).toBe(true);
+    await expect.poll(() => labelOf("chat-attachment-1"), { timeout: 20_000 }).toBe("Picture 1");
+    expect(await paste({ filePath: files[1]! })).toBe(true);
+    await expect.poll(() => labelOf("chat-attachment-2"), { timeout: 20_000 }).toBe("Picture 2");
+    expect(await paste({ text: "compare these" })).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          await clicked("chat-composer-send");
+          return labelOf("chat-attachment-1");
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(null);
+
+    // The agent's own transcript: the saved paths first, then the words.
+    const transcript = join(home, ".claude/projects/-work-app", `${FAKE_CLAUDE_SESSION_ID}.jsonl`);
+    const typedMessages = () =>
+      readFileSync(transcript, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((line) =>
+          z
+            .looseObject({
+              uuid: z.string().optional(),
+              message: z.looseObject({ content: z.unknown() }).optional(),
+            })
+            .parse(JSON.parse(line)),
+        )
+        .filter((entry) => entry.uuid?.startsWith("typed-"))
+        .map((entry) => entry.message?.content);
+    await expect.poll(() => typedMessages().length, { timeout: 20_000 }).toBe(1);
+    const message = z.string().parse(typedMessages()[0]);
+    const saved = /^'([^']+)' '([^']+)' compare these$/u.exec(message);
+    expect(saved, message).not.toBeNull();
+    expect(readFileSync(saved![1]!).equals(images[0]!)).toBe(true);
+    expect(readFileSync(saved![2]!).equals(images[1]!)).toBe(true);
+
+    // The bubble names the images instead of their paths.
+    const sentRow = async () =>
+      chatSnapshotSchema
+        .parse(await client.call("chat.snapshot", { paneId: "pane-claude" }))
+        .rows.find((row) => row.text === message);
+    await expect.poll(sentRow, { timeout: 20_000 }).toBeDefined();
+    const row = (await sentRow())!;
+    await expect
+      .poll(() => labelOf(`chat-message-images-${row.id}`), { timeout: 10_000 })
+      .toBe("Picture 1, Picture 2");
   });
 });

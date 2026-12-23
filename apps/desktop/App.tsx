@@ -89,6 +89,7 @@ mount(() => (
       shortcuts={shortcuts}
       layout={layout}
       scratch={scratch}
+      webSurface={webSurface}
       terminalCommands={terminalCommands}
     />
     <NativeTrayBridge

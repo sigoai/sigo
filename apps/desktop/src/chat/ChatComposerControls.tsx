@@ -227,7 +227,7 @@ export function ChatComposerSettingsBar(props: ChatComposerSettingsBarProps) {
           if (count === 0) return null;
           return (
             <Text role="status" class="text-(--text-caption) text-fg-subtle">
-              {`Uploading ${count} ${count === 1 ? "image" : "images"} · sends when it finishes`}
+              {`Uploading ${count} ${count === 1 ? "image" : "images"}. It is sent when that is done.`}
             </Text>
           );
         }}

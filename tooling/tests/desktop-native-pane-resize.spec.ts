@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { chooseMenuItem, openMenuFrom } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Keyboard Resize mode (SIGO-1204, design decision 0180). Clicks and keys are real NSEvents sent
@@ -168,19 +169,8 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     };
     /** Clicks the pane's name and chooses More > Resize pane in the native menu. */
     const openFromMenu = async () => {
-      // The click returns once the menu closed.
-      const opening = client().call("test.window.clickElement", {
-        testId: `pane-title-button-${LEFT}`,
-        throughApplication: true,
-      });
-      await expect
-        .poll(() =>
-          client()
-            .call("test.window.chooseMenuItem", { path: ["More", "Resize pane"] })
-            .catch((error: unknown) => String(error)),
-        )
-        .toEqual({ chosen: true });
-      await opening;
+      expect(await openMenuFrom(client(), `pane-title-button-${LEFT}`)).toContain("More");
+      await chooseMenuItem(client(), "More", "Resize pane");
       await expect.poll(resizing).toBe(LEFT);
     };
 
@@ -262,12 +252,12 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     const type = (key: { text: string; keyCode: number }) =>
       client().call("test.window.keyDown", {
         windowPaneId: TOP,
-        expectedPaneId: "",
+        expectedPaneId: "textInput",
         throughApplication: true,
         ...key,
       });
     for (const key of letters("resize pane")) {
-      expect(await type(key)).toEqual({ firstResponderPaneId: "" });
+      expect(await type(key)).toEqual({ firstResponderPaneId: "textInput" });
     }
     await expect
       .poll(async () => paletteSchema.parse(await client().call("shortcuts.snapshot")).paletteQuery)

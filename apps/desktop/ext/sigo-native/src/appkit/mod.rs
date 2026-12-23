@@ -5,13 +5,18 @@
 
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
+pub(crate) mod idle;
+pub(crate) mod login_item;
 pub(crate) mod open_panel;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
 pub(crate) mod power;
+pub(crate) mod presence;
 pub(crate) mod resize_keys;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
+#[cfg(feature = "automation")]
+pub(crate) mod ui_automation;
 #[cfg(feature = "automation")]
 pub(crate) mod view_probe;
 pub(crate) mod webview;
@@ -21,6 +26,7 @@ pub(crate) mod window_placement;
 use nsh_platform_macos::Components;
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2_app_kit::NSWorkspace;
+use nsh_platform_macos::objc2_foundation::NSString;
 
 /// Verifies we are on the macOS AppKit main thread without forging a `MainThreadMarker`.
 #[expect(
@@ -31,8 +37,10 @@ pub(crate) fn require_main_thread() -> MainThreadMarker {
     MainThreadMarker::new().expect("AppKit view must be constructed on the main thread")
 }
 
-/// Registers Sigo-owned native AppKit components with the NSH macOS backend.
+/// Registers Sigo-owned native AppKit components with the NSH macOS backend. NSH calls it on the main
+/// thread before the app runs, which is also the last moment to listen for the launch.
 pub(crate) fn register(components: &Components) {
+    login_item::observe_launch();
     pane::register(components);
     pane_edit::register(components);
     divider::register(components);
@@ -43,6 +51,11 @@ pub(crate) fn register(components: &Components) {
 /// The system's Reduce transparency setting, as it is now.
 pub(crate) fn reduce_transparency() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+}
+
+/// Whether Finder shows this folder as one item, such as an app bundle.
+pub(crate) fn is_file_package(path: &std::path::Path) -> bool {
+    NSWorkspace::sharedWorkspace().isFilePackageAtPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
 /// Creates the shared Metal device, pipelines, and glyph pool off the main thread while AppKit

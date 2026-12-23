@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
+use crate::state::validate_link_url;
+
 /// Bundled custom scheme for Sigo's embedded Web surface (`ADR-0087 §5`, `SIGO-1061`).
 pub(crate) const BUNDLED_SCHEME: &str = "sigo-app";
 /// Bundled custom host for Sigo's embedded Web surface (`SIGO-1061`).
@@ -69,6 +71,21 @@ pub(crate) enum NavigationDecision {
     Allow,
     Cancel,
     CancelAndOpenExternal,
+    /// A `mailto:` link the user clicked goes to the mail app.
+    CancelAndOpenLink,
+}
+
+/// `WKNavigationType.linkActivated`: the navigation comes from a clicked link.
+pub(crate) const NAVIGATION_TYPE_LINK_ACTIVATED: isize = 0;
+
+/// `WKPermissionDecision.deny`: refuses without a prompt.
+pub(crate) const PERMISSION_DENY: isize = 2;
+
+/// Answers a page that asks for the camera (`WKMediaCaptureType` 0), the microphone (1), or both
+/// (2). No Web surface records media, so every origin and every kind is refused.
+#[must_use]
+pub(crate) const fn media_capture_decision(_capture_type: isize) -> isize {
+    PERMISSION_DENY
 }
 
 /// Parses an `http://` or `https://` origin string, rejecting credentials or control characters.
@@ -440,7 +457,8 @@ fn is_allowed_blob_subframe_url(url: &str, origin_mode: &WebOriginMode) -> bool 
 /// Classifies a `WKWebView` navigation request according to ADR-0087 §5:
 /// - Main-frame and `target=_blank` navigations allow only the configured Web surface origin.
 /// - External `http://` / `https://` navigations are cancelled and routed to the system browser.
-/// - Non-HTTP schemes (`file://`, `javascript:`, `sigo://`, `data:`) are unconditionally cancelled.
+/// - `mailto:` goes to the mail app only when the user clicked a link (`link_clicked`).
+/// - Other schemes (`file://`, `javascript:`, `sigo://`, `data:`) are unconditionally cancelled.
 /// - Subframes allow same-origin, `about:blank`, `about:srcdoc`, and same-origin `blob:` URLs
 ///   (supporting sandboxed Explainer iframes without letting them load arbitrary remote frames).
 #[must_use]
@@ -448,6 +466,7 @@ pub(crate) fn classify_navigation(
     url: &str,
     is_main_frame: bool,
     is_new_window: bool,
+    link_clicked: bool,
     origin_mode: &WebOriginMode,
 ) -> NavigationDecision {
     if is_new_window || is_main_frame {
@@ -456,6 +475,9 @@ pub(crate) fn classify_navigation(
         }
         if is_valid_external_http_url(url) {
             return NavigationDecision::CancelAndOpenExternal;
+        }
+        if link_clicked && validate_link_url(url).is_ok() {
+            return NavigationDecision::CancelAndOpenLink;
         }
         return NavigationDecision::Cancel;
     }
@@ -619,41 +641,80 @@ mod tests {
     fn navigation_policy_enforces_origin_and_rejects_dangerous_schemes() {
         let dev = WebOriginMode::DevOrigin("http://127.0.0.1:5173".into());
         assert_eq!(
-            classify_navigation("http://127.0.0.1:5173/?workspaces=ws-1", true, false, &dev),
+            classify_navigation(
+                "http://127.0.0.1:5173/?workspaces=ws-1",
+                true,
+                false,
+                true,
+                &dev
+            ),
             NavigationDecision::Allow
         );
         assert_eq!(
-            classify_navigation("https://docs.sigo.sh/guide", true, false, &dev),
+            classify_navigation("https://docs.sigo.sh/guide", true, false, true, &dev),
             NavigationDecision::CancelAndOpenExternal
         );
         assert_eq!(
-            classify_navigation("http://example.com/", true, true, &dev),
+            classify_navigation("http://example.com/", true, true, true, &dev),
             NavigationDecision::CancelAndOpenExternal
         );
         assert_eq!(
-            classify_navigation("file:///etc/passwd", true, false, &dev),
+            classify_navigation("file:///etc/passwd", true, false, true, &dev),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("javascript:alert(1)", true, false, &dev),
+            classify_navigation("javascript:alert(1)", true, false, true, &dev),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("sigo://auth?code=1", true, false, &dev),
+            classify_navigation("sigo://auth?code=1", true, false, true, &dev),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("data:text/html,<h1>hi</h1>", true, false, &dev),
+            classify_navigation("data:text/html,<h1>hi</h1>", true, false, true, &dev),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("about:srcdoc", false, false, &dev),
+            classify_navigation("about:srcdoc", false, false, true, &dev),
             NavigationDecision::Allow
         );
         assert_eq!(
-            classify_navigation("https://evil.example/embed", false, false, &dev),
+            classify_navigation("https://evil.example/embed", false, false, true, &dev),
             NavigationDecision::Cancel
         );
+    }
+
+    #[test]
+    fn mail_links_open_only_when_the_user_clicked_them() {
+        let dev = WebOriginMode::DevOrigin("http://127.0.0.1:5173".into());
+        let classify = |url: &str, main, new_window, clicked| {
+            classify_navigation(url, main, new_window, clicked, &dev)
+        };
+        for new_window in [false, true] {
+            assert_eq!(
+                classify("mailto:a@b.c", true, new_window, true),
+                NavigationDecision::CancelAndOpenLink
+            );
+            assert_eq!(
+                classify("mailto:a@b.c", true, new_window, false),
+                NavigationDecision::Cancel
+            );
+        }
+        assert_eq!(
+            classify("mailto:a@b.c", false, false, true),
+            NavigationDecision::Cancel
+        );
+    }
+
+    #[test]
+    fn media_capture_is_denied_for_camera_microphone_and_both() {
+        const WK_PERMISSION_DECISION_DENY: isize = 2;
+        for camera_microphone_or_both in [0, 1, 2] {
+            assert_eq!(
+                media_capture_decision(camera_microphone_or_both),
+                WK_PERMISSION_DECISION_DENY
+            );
+        }
     }
 
     #[test]
@@ -961,31 +1022,37 @@ mod tests {
             root: PathBuf::from("/tmp/web-dist"),
         };
         assert_eq!(
-            classify_navigation("sigo-app://web/workspaces/ws-1", true, false, &bundled),
+            classify_navigation(
+                "sigo-app://web/workspaces/ws-1",
+                true,
+                false,
+                true,
+                &bundled
+            ),
             NavigationDecision::Allow
         );
         assert_eq!(
-            classify_navigation("https://example.com/docs", true, false, &bundled),
+            classify_navigation("https://example.com/docs", true, false, true, &bundled),
             NavigationDecision::CancelAndOpenExternal
         );
         assert_eq!(
-            classify_navigation("http://example.com/", true, true, &bundled),
+            classify_navigation("http://example.com/", true, true, true, &bundled),
             NavigationDecision::CancelAndOpenExternal
         );
         assert_eq!(
-            classify_navigation("sigo-app://other/index.html", true, false, &bundled),
+            classify_navigation("sigo-app://other/index.html", true, false, true, &bundled),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("file:///etc/passwd", true, false, &bundled),
+            classify_navigation("file:///etc/passwd", true, false, true, &bundled),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("javascript:alert(1)", true, false, &bundled),
+            classify_navigation("javascript:alert(1)", true, false, true, &bundled),
             NavigationDecision::Cancel
         );
         assert_eq!(
-            classify_navigation("blob:sigo-app://web/1234", false, false, &bundled),
+            classify_navigation("blob:sigo-app://web/1234", false, false, true, &bundled),
             NavigationDecision::Allow
         );
     }

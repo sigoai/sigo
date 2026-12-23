@@ -82,11 +82,10 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
       (() => (
         <DeskStateCoreLostView
           phase={input.corePhase}
-          socketPath={() => input.computerSnapshot?.().coreSocket ?? ""}
-          onRetry={() => {
+          onReconnect={() => {
             void SigoComputer.retry();
           }}
-          onUseAnotherSocket={input.onOpenSettings}
+          onLoadCoreLog={() => SigoComputer.coreLog()}
         />
       )),
     ...(input.customSlots?.home

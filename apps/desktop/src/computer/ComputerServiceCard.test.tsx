@@ -13,12 +13,32 @@ test("computer notice covers every actionable recovery phase and failure", () =>
   expect(hasComputerNotice({ ...healthy, degradedCount: 1 })).toBe(true);
 });
 
-test("General holds this computer and what is rarely changed", async () => {
+test("General holds this computer, and Start at login can be turned on", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.press("id:sidebar-settings");
   await app.waitFor("id:desktop-computer-reach");
-  expect(app.shows("Start at login")).toBe(true);
+  const startsAtLogin = () =>
+    app.accessibility("id:desk-settings-general-login-switch")?.checked === "true";
+  expect(startsAtLogin()).toBe(false);
+  await app.press("id:desk-settings-general-login-switch");
+  await app.waitUntil(startsAtLogin);
+  expect(app.shows("id:desktop-login-item-note")).toBe(false);
   await app.window("settings").pressClose();
+});
+
+test("Start at login says why it is off and leads to Login Items", async () => {
+  for (const [loginItemIssue, note] of [
+    ["needsApproval", "Allow Sigo in System Settings to use this."],
+    ["turnOnFailed", "macOS did not turn this on. Try again, or add Sigo in Login Items."],
+  ] as const) {
+    const app = await open("../settings/SettingsDialog.fixture.tsx", {
+      platform: "macos",
+      storage: { sigo_fixture_state: JSON.stringify({ loginItemIssue }) },
+    });
+    await app.waitFor(note);
+    await app.press("id:desktop-login-item-settings");
+    expect(app.shows("id:desktop-computer-error")).toBe(false);
+  }
 });
 
 test("a CLI-held computer stays online and says where to stop it", () => {
@@ -51,6 +71,18 @@ test("failed startup displays diagnostics, copies details, and opens independent
   await app.waitFor("id:desk-settings-page-general");
   expect(app.windowIds()).toEqual(["main", "settings"]);
   await app.window("settings").pressClose();
+});
+
+test("a computer service that failed verification says to reinstall Sigo", async () => {
+  const app = await open("./StartupRecoveryView.fixture.tsx", {
+    storage: { recoveryState: "rejected" },
+  });
+  await app.waitFor("Sigo couldn't start on this computer");
+  expect(app.texts()).toContain(
+    "Sigo's computer service is damaged or was changed. Reinstall Sigo, then try again",
+  );
+  expect(app.shows("Try again")).toBe(true);
+  expect(app.shows("Copy details")).toBe(false);
 });
 
 test("version mismatches show the matching recovery action", async () => {

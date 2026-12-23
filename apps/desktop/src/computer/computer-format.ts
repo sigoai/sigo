@@ -1,4 +1,4 @@
-import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
+import type { ComputerSnapshot, LoginItemIssue, UpdaterSnapshot } from "sigo-native";
 
 export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
   return Boolean(
@@ -36,22 +36,27 @@ function updateDesktopAction(updater: UpdaterSnapshot | undefined) {
 
 function startFailure(snap: ComputerSnapshot): ServiceProblem {
   const failed = snap.startupFailureCount;
-  const at = new Date(snap.startupFailureAtMs);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const message = snap.startupFailureMessage.replace(/\.$/, "");
-  return {
+  const problem = {
     title: "Sigo couldn't start on this computer",
     actionLabel: "Try again",
-    action: "goOnline",
-    ...(failed > 0 && {
-      why: `${message}. Failed ${failed} ${failed === 1 ? "time" : "times"}, last at ${time}`,
-      details: [
-        `Sigo ${snap.startupFailureVersion} failed to start ${failed} ${failed === 1 ? "time" : "times"}`,
-        snap.startupFailureMessage,
-        snap.startupFailureCode,
-        at.toISOString(),
-      ].join(" | "),
-    }),
+    action: "goOnline" as const,
+  };
+  // Desktop refused to run a damaged or changed computer service, so there are no attempts to count.
+  if (snap.startupFailureCode === "runtime_rejected") return { ...problem, why: message };
+  if (failed === 0) return problem;
+  const at = new Date(snap.startupFailureAtMs);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const times = `${failed} ${failed === 1 ? "time" : "times"}`;
+  return {
+    ...problem,
+    why: `${message}. Failed ${times}, last at ${time}`,
+    details: [
+      `Sigo ${snap.startupFailureVersion} failed to start ${times}`,
+      snap.startupFailureMessage,
+      snap.startupFailureCode,
+      at.toISOString(),
+    ].join(" | "),
   };
 }
 
@@ -145,3 +150,12 @@ export function describeReach(snap: ComputerSnapshot): ReachState {
     note: notes[phase] ?? "Even after you quit Sigo",
   };
 }
+
+/** Why Start at login is not what the person chose. The way out is always Login Items. */
+export const LOGIN_ITEM_NOTES: Readonly<Record<LoginItemIssue, string>> = {
+  none: "",
+  needsApproval: "Allow Sigo in System Settings to use this.",
+  turnOnFailed: "macOS did not turn this on. Try again, or add Sigo in Login Items.",
+  turnOffFailed: "macOS did not turn this off. Remove Sigo in Login Items.",
+  legacyItemKept: "An older version of Sigo still starts at login. Remove it in Login Items.",
+};

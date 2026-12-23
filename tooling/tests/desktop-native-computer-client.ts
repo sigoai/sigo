@@ -28,6 +28,7 @@ export const computerSnapshotSchema = z.object({
   degradedSummary: z.string(),
   openAtLogin: z.boolean(),
   loginItemPolicy: z.string(),
+  loginItemIssue: z.string(),
   startedHidden: z.boolean(),
   windowOpen: z.boolean(),
   trayStatus: z.string(),
@@ -40,6 +41,7 @@ export type ComputerSnapshot = z.infer<typeof computerSnapshotSchema>;
 export const loginItemSnapshotSchema = z.object({
   openAtLogin: z.boolean(),
   policy: z.string(),
+  issue: z.string(),
   startedHidden: z.boolean(),
   windowOpen: z.boolean(),
   stubbed: z.boolean(),

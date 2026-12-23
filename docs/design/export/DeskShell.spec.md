@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:ed07401bb671377f`
+- Source hash: `sha256:86ac2d6356fb14fd`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -267,6 +267,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - “{{notice.text}}”
       - if `{{notice.detail}}` “{{notice.detail}}”
+      - if `{{notice.link}}`
+        - button type=“button” “{{notice.link}}”
       - if `{{notice.action}}`
         - button type=“button”
           - “{{notice.action}}”

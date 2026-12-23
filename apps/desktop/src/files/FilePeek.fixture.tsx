@@ -2,6 +2,7 @@ import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { FilePeekSliceVm } from "sigo-native";
 
+import { ToastViewport } from "../ui/index.ts";
 import { FilePaneContent } from "./FilePaneContent.tsx";
 import { FilePeekOverlay } from "./FilePeekOverlay.tsx";
 import { isPaneState, makeFixtureFilePeekSlice } from "./files-fixture-data.ts";
@@ -27,6 +28,12 @@ export const FIXTURE_STATES = [
   { peek: "pane" },
   { peek: "error" },
   { peek: "paneError" },
+  { peek: "offline" },
+  { peek: "paneLoading" },
+  { peek: "paneGone" },
+  { peek: "paneBinary" },
+  { peek: "paneImage" },
+  { peek: "paneOffline" },
 ] as const;
 
 async function readBootState(): Promise<{
@@ -82,6 +89,7 @@ mount(() => (
           skipNativeMenuPopup
         />
       )}
+      <ToastViewport />
     </View>
   </Window>
 ));

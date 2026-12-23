@@ -4,6 +4,7 @@ import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
+  TerminalHistoryBoundary,
   TerminalSearchBar,
   TerminalSurface,
   type PaneSurfaceHandle,
@@ -85,6 +86,10 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                   </View>
                 ) : null
               }
+              <TerminalHistoryBoundary
+                pane={props.livePane}
+                belowStatus={() => props.keyboardStatus() !== ""}
+              />
               <TerminalSearchBar pane={props.livePane} onFocusTerminal={props.onFocusTerminal} />
               <ViewportScrollPill pane={props.livePane} />
             </View>

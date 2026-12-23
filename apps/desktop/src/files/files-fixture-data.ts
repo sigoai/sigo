@@ -269,17 +269,25 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
 
 /** Board states drawn as a pane beside terminals instead of the floating peek. */
 export function isPaneState(state: string): boolean {
-  return state === "pane" || state === "paneError";
+  return state.startsWith("pane");
 }
 
 export const SAMPLE_FILE_ERROR =
   "The file is outside the folders of your terminals. Open a terminal in its folder and try again.";
 
-export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
+/** The state of the content: a pane shows the same states as the peek. */
+function contentState(state: string): string {
+  const shown = state.replace(/^pane(?=.)/u, "");
+  return shown.charAt(0).toLowerCase() + shown.slice(1);
+}
+
+export function makeFixtureFilePeekSlice(boardState: string): FilePeekSliceVm {
+  const state = contentState(boardState);
+  const isPane = isPaneState(boardState);
   const base: FilePeekSliceVm = {
     ...EMPTY_FILE_PEEK_SLICE,
-    open: !isPaneState(state),
-    source: state === "fromTerminal" ? "terminal" : isPaneState(state) ? "pane" : "rail",
+    open: !isPane,
+    source: state === "fromTerminal" ? "terminal" : isPane ? "pane" : "rail",
     environmentId: "env-local",
     rootHandle: "root-1",
     path: "apps/web/src/features/workbench/workbench-layout.tsx",
@@ -292,13 +300,12 @@ export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
     kind:
       state === "loading"
         ? "loading"
-        : state === "gone"
-          ? "gone"
-          : state === "image"
-            ? "image"
-            : state === "binary"
-              ? "binary"
-              : "text",
+        : state === "image"
+          ? "image"
+          : state === "binary"
+            ? "binary"
+            : "text",
+    freshness: state === "gone" ? "deleted" : state === "offline" ? "offline" : "live",
     content: state === "markdown" ? SAMPLE_MARKDOWN_CONTENT : SAMPLE_TSX_CONTENT,
     diffPatch: SAMPLE_UNIFIED_PATCH,
     added: 18,
@@ -309,13 +316,13 @@ export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
     sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
     isLocal: true,
     canOpenExternally: true,
-    canPinAsPane: !isPaneState(state) && state !== "error",
+    canPinAsPane: !isPane && state !== "error",
     liveAgent: state === "file" ? "claude" : null,
     originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,
     highlightLine: state === "fromTerminal" ? 14 : null,
   };
 
-  if (state === "error" || state === "paneError") {
+  if (state === "error") {
     return { ...base, kind: "error", content: "", lineCount: 0, error: SAMPLE_FILE_ERROR };
   }
   if (state === "markdown") {

@@ -29,7 +29,6 @@ import type {
   ChangedFileVm,
   ChatDetailMode,
   ChatRowVm,
-  ComposerAttachmentVm,
   ConversationSnapshotVm,
   LiveActivityVm,
 } from "./types.ts";
@@ -85,8 +84,6 @@ export function ChatPane(props: ChatPaneProps) {
   const liveExpanded = signal(props.initialLiveExpanded ?? false);
   const awayFromBottom = signal(props.initialJumpToLatest ?? false);
   const unreadWhileAway = signal(props.initialJumpToLatest ? 3 : 0);
-  const attachments = signal<readonly ComposerAttachmentVm[]>([]);
-  const attachmentSeq = signal(0);
   const dismissedBgIds = signal<ReadonlySet<string>>(new Set());
   const listRef = signal<ListRef | undefined>(undefined);
 
@@ -127,8 +124,7 @@ export function ChatPane(props: ChatPaneProps) {
     snapshot: snap,
     initiallyAnswered: props.initialAnswered ?? false,
     inboxApproval: inbox.approval,
-    onArrived: (fromDraft) => {
-      if (fromDraft) attachments.set([]);
+    onArrived: () => {
       draftDismissed.set(true);
       awayFromBottom.set(false);
       unreadWhileAway.set(0);
@@ -139,7 +135,7 @@ export function ChatPane(props: ChatPaneProps) {
     ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
     fixtureSend: props.fixtureSnapshot && ((text) => props.fixtureSend?.(text)),
   });
-  const { draft, permission: activePermission, approval: activeApproval } = outbox;
+  const { draft, attachments, permission: activePermission, approval: activeApproval } = outbox;
 
   const activePlan = computed(() => snap()?.activePlan ?? []);
   const backgroundItems = computed<readonly BackgroundWorkVm[]>(() => {
@@ -218,6 +214,7 @@ export function ChatPane(props: ChatPaneProps) {
   cleanup(() => {
     const timer = copyTimerId();
     if (timer !== undefined) clearTimeout(timer);
+    attachments.dispose();
     sessionSlot.dispose();
   });
 
@@ -245,7 +242,11 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   const takesKeys = computed(
-    () => props.active() && (props.focused?.() ?? true) && draft().length === 0,
+    () =>
+      props.active() &&
+      (props.focused?.() ?? true) &&
+      draft().length === 0 &&
+      attachments.items().length === 0,
   );
   bindAnswerKeys({
     face: () => {
@@ -370,7 +371,7 @@ export function ChatPane(props: ChatPaneProps) {
             commands={commands}
             skills={skills}
             fileCandidates={fileCandidates}
-            attachments={attachments}
+            attachments={attachments.items}
             detailMode={detailMode}
             onDraftChange={(val) => draft.set(val)}
             nextStep={nextStep}
@@ -399,17 +400,9 @@ export function ChatPane(props: ChatPaneProps) {
             onToggleDetailMode={() =>
               detailMode.set(detailMode() === "normal" ? "detailed" : "normal")
             }
-            onAttachImage={() => {
-              const nextSeq = attachmentSeq() + 1;
-              attachmentSeq.set(nextSeq);
-              attachments.update((prev) => [
-                ...prev,
-                { id: `img-${nextSeq}`, label: `Image ${nextSeq}`, uploading: false },
-              ]);
-            }}
-            onRemoveAttachment={(id) =>
-              attachments.update((prev) => prev.filter((item) => item.id !== id))
-            }
+            onAttachImage={attachments.pick}
+            onPasteImages={attachments.paste}
+            onRemoveAttachment={attachments.remove}
             onDismissBackground={(id) => dismissedBgIds.update((prev) => new Set([...prev, id]))}
             onOpenTerminal={props.onSwitchToTerminal}
           />

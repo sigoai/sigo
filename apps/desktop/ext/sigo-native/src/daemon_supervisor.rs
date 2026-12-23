@@ -11,8 +11,8 @@
 //! - System sleep/wake forwarding (`ReportCorePower`), startup health diagnostics, degraded modules (`DP-001`, `DP-005`, `DP-006`)
 //! - Distinct `Go offline`, `Go online`, `Remove Sigo`, and quit confirmation lifecycles (`DP-007..009`, `DP-016..017`, `DP-022`)
 
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::Child;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -27,8 +27,7 @@ use sigo_environment_client::{
     StartupHealthSummary, resolve_local_socket_endpoint,
 };
 use sigo_host_core::{
-    daemon_registration, desktop_daemon_pid, read_startup_health, resolve_current_runtime,
-    uninstall_service,
+    daemon_registration, desktop_daemon_pid, read_startup_health, uninstall_service,
 };
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use sigo_platform::process::{Signal, is_process_alive, signal_process};
@@ -38,10 +37,11 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
+use crate::bundled_runtime::{BundledRuntimeError, RuntimeSource};
 use crate::layout::LayoutController;
-use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
-use crate::power::PowerMonitor;
+use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::workbench::WorkbenchManager;
@@ -116,6 +116,8 @@ pub struct ComputerSnapshot {
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
     pub login_item_policy: String,
+    /// What keeps launch-at-login from the user's choice, for Settings to explain.
+    pub login_item_issue: LoginItemIssue,
     /// Whether Desktop launched hidden at login (`DP-021`).
     pub started_hidden: bool,
     /// Whether the main window is currently open (`DP-016`, `DP-021`).
@@ -158,6 +160,7 @@ impl Default for ComputerSnapshot {
             degraded_modules: Vec::new(),
             open_at_login: false,
             login_item_policy: String::from("autoFollow"),
+            login_item_issue: LoginItemIssue::None,
             started_hidden: false,
             window_open: true,
             tray_status: String::from("Signed out"),
@@ -226,9 +229,11 @@ impl LocalDaemonHostPort {
 
 impl DaemonHostPort for LocalDaemonHostPort {
     fn spawn_managed_daemon(&self, state_dir: &Path) -> Result<u64, EnvironmentClientError> {
-        let daemon_bin = resolve_bundled_daemon_bin().ok_or_else(|| {
-            EnvironmentClientError::Transport(String::from("bundled Host daemon binary not found"))
-        })?;
+        let runtime = self
+            .workbench
+            .bundled_runtime()
+            .verify_blocking(RuntimeSource::BundleOrStore)
+            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
         let _ = std::fs::create_dir_all(state_dir);
         #[cfg(unix)]
         {
@@ -236,19 +241,15 @@ impl DaemonHostPort for LocalDaemonHostPort {
             let _ = std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700));
         }
 
-        let mut cmd = Command::new(&daemon_bin);
-        cmd.args(["daemon", "run"])
-            .env("SIGO_DAEMON_HOST", "desktop")
-            .env("SIGO_STATE_DIR", state_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let child = cmd.spawn().map_err(|err| {
-            EnvironmentClientError::Transport(format!(
-                "failed to spawn managed Host daemon {}: {err}",
-                daemon_bin.display()
-            ))
-        })?;
+        let child = runtime
+            .command(state_dir)
+            .args(["daemon", "run"])
+            .spawn()
+            .map_err(|err| {
+                EnvironmentClientError::Transport(format!(
+                    "failed to spawn managed Host daemon: {err}"
+                ))
+            })?;
         let pid = u64::from(child.id());
         *self
             .child
@@ -389,7 +390,10 @@ impl ComputerController {
             login_item.clone(),
             workbench.clone(),
         ));
-        let can_manage = should_manage_daemon() && resolve_bundled_daemon_bin().is_some();
+        let can_manage = should_manage_daemon()
+            && workbench
+                .bundled_runtime()
+                .is_present(RuntimeSource::BundleOrStore);
         let restart_backoff = configured_restart_backoff();
         let coordinator = Arc::new(DaemonHostCoordinator::new(
             state_dir,
@@ -403,6 +407,7 @@ impl ComputerController {
         let initial = ComputerSnapshot {
             open_at_login: login_snap.open_at_login,
             login_item_policy: login_snap.policy,
+            login_item_issue: login_snap.issue,
             started_hidden: login_snap.started_hidden,
             window_open,
             ..ComputerSnapshot::default()
@@ -439,10 +444,12 @@ impl ComputerController {
         runtime: &ShellRuntime,
         layout: LayoutController,
         scratch: crate::scratch::ScratchController,
+        power: PowerEventStream,
     ) {
         self.spawn_account_watcher(runtime);
         self.spawn_supervisor_loop(runtime, layout, scratch);
-        self.spawn_power_observer(runtime);
+        self.spawn_power_observer(runtime, power);
+        self.spawn_login_item_observer(runtime);
         self.spawn_window_demand_watcher(runtime);
     }
 
@@ -837,9 +844,11 @@ impl ComputerController {
 
     async fn install_computer_runtime(&self) -> Result<(), ShellError> {
         let state_dir = self.workbench.state_dir();
-        let bundle = resolve_configured_or_bundle_daemon_bin().ok_or_else(|| {
-            ShellError::Workbench(String::from("Bundled computer service unavailable."))
-        })?;
+        let runtime = self
+            .workbench
+            .bundled_runtime()
+            .verify(RuntimeSource::Bundle)
+            .await?;
         let old_pid = desktop_daemon_pid(&state_dir).ok_or_else(|| {
             ShellError::Workbench(String::from(
                 "Desktop does not manage this computer service",
@@ -847,13 +856,9 @@ impl ComputerController {
         })?;
         self.workbench.allow_local_connection(false);
         let outcome = tokio::task::spawn_blocking(move || {
-            Command::new(bundle)
+            runtime
+                .command(&state_dir)
                 .args(["update", "--bootstrap"])
-                .env("SIGO_STATE_DIR", state_dir)
-                .env("SIGO_DAEMON_HOST", "desktop")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
                 .status()
         })
         .await;
@@ -1061,6 +1066,39 @@ impl ComputerController {
         Ok(self.refresh_projection())
     }
 
+    /// Projects a core loss as it escalates on time alone. Recovery stays with the stream reader,
+    /// which also reconnects terminals when it sees the phase return to `connected`.
+    async fn project_core_loss(
+        self,
+        env: EnvironmentClient,
+        cancel: CancellationToken,
+        shutdown: CancellationToken,
+    ) {
+        let mut health = env.subscribe_core_health().await;
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = shutdown.cancelled() => return,
+                changed = health.changed() => if changed.is_err() { return },
+            }
+            {
+                // Read under the write lock, so a phase older than a recovery cannot replace it.
+                let mut guard = self
+                    .inner
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let phase = health.borrow_and_update().phase;
+                if !matches!(phase, "reconnecting" | "warning")
+                    || guard.snapshot.core_phase == phase
+                {
+                    continue;
+                }
+                phase.clone_into(&mut guard.snapshot.core_phase);
+            }
+            let _ = self.refresh_projection();
+        }
+    }
+
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
         self.workbench
             .active_environment()
@@ -1153,7 +1191,10 @@ impl ComputerController {
             .unwrap_or_default();
         snap.can_update_computer = snap.service_phase == "updateComputer"
             && should_manage_daemon()
-            && resolve_configured_or_bundle_daemon_bin().is_some()
+            && self
+                .workbench
+                .bundled_runtime()
+                .is_present(RuntimeSource::Bundle)
             && desktop_daemon_pid(&self.workbench.state_dir()).is_some();
         let service_connected = env_snap.as_ref().is_some_and(|env| env.connected);
         if matches!(snap.service_phase.as_str(), "offline" | "removed") {
@@ -1188,6 +1229,7 @@ impl ComputerController {
         snap.power_state = power_state;
         snap.open_at_login = login.open_at_login;
         snap.login_item_policy = login.policy;
+        snap.login_item_issue = login.issue;
         snap.started_hidden = login.started_hidden;
         snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
@@ -1229,6 +1271,22 @@ impl ComputerController {
             snap.startup_failure_version.clear();
             snap.startup_failure_code.clear();
             snap.startup_failure_message.clear();
+            snap.startup_failure_count = 0;
+            snap.startup_failure_at_ms = 0;
+        }
+        if self.workbench.bundled_runtime().is_rejected()
+            && !service_connected
+            && !matches!(
+                snap.service_phase.as_str(),
+                "offline" | "removed" | "updateDesktop" | "updateComputer"
+            )
+        {
+            // The runtime never ran, so its own startup health cannot explain this failure.
+            snap.service_phase = String::from("startFailed");
+            snap.startup_recovery = true;
+            snap.startup_failure_version.clear();
+            snap.startup_failure_code = String::from("runtime_rejected");
+            snap.startup_failure_message = BundledRuntimeError::Rejected.to_string();
             snap.startup_failure_count = 0;
             snap.startup_failure_at_ms = 0;
         }
@@ -1280,11 +1338,13 @@ impl ComputerController {
                         let now_signed_in = rx.borrow_and_update().phase == "signedIn";
                         if now_signed_in != last_signed_in {
                             last_signed_in = now_signed_in;
-                            if now_signed_in {
-                                let _ = controller.login_item.on_account_signed_in();
-                            } else {
-                                let _ = controller.login_item.on_account_signed_out();
-                            }
+                            let _ = tokio::task::block_in_place(|| {
+                                if now_signed_in {
+                                    controller.login_item.on_account_signed_in()
+                                } else {
+                                    controller.login_item.on_account_signed_out()
+                                }
+                            });
                             let _ = controller.refresh_projection();
                         }
                     }
@@ -1545,6 +1605,8 @@ impl ComputerController {
                                     &mut state,
                                 )
                                 .await;
+                            } else {
+                                let _ = controller.refresh_projection();
                             }
                         }
                         if state
@@ -1606,23 +1668,49 @@ impl ComputerController {
         });
     }
 
-    fn spawn_power_observer(&self, runtime: &ShellRuntime) {
+    fn spawn_power_observer(&self, runtime: &ShellRuntime, mut power: PowerEventStream) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            #[cfg(target_os = "macos")]
-            crate::appkit::power::observe_system_power(tx.clone());
-            drop(tx);
             loop {
                 let event = tokio::select! {
                     () = shutdown.cancelled() => break,
-                    event = rx.recv() => match event {
+                    event = power.next() => match event {
                         Some(event) => event,
                         None => break,
                     },
                 };
                 let _ = controller.report_power(event, None).await;
+                let _ = controller.refresh_projection();
+            }
+        });
+    }
+
+    /// Reads the login item at launch and each time the app becomes active, because the user can
+    /// change it in System Settings meanwhile. The old login item is removed on its own thread: it
+    /// may wait for the user to answer macOS.
+    fn spawn_login_item_observer(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        runtime.spawn_blocking_tracked(move || {
+            let _ = controller.login_item.remove_legacy_item();
+            let _ = controller.refresh_projection();
+        });
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            #[cfg(target_os = "macos")]
+            crate::appkit::login_item::observe_activation(tx.clone());
+            let _ = tx.send(());
+            drop(tx);
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    active = rx.recv() => if active.is_none() {
+                        break;
+                    },
+                }
+                let _ = tokio::task::block_in_place(|| controller.login_item.refresh());
                 let _ = controller.refresh_projection();
             }
         });
@@ -1651,6 +1739,11 @@ impl ComputerController {
         let controller = self.clone();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
+        tracker.spawn_on(
+            self.clone()
+                .project_core_loss(env.clone(), cancel.clone(), shutdown.clone()),
+            handle,
+        );
         tracker.spawn_on(
             async move {
                 let mut cursor = None;
@@ -2164,54 +2257,6 @@ async fn handle_supervisor_environment_snapshot(
     let _ = controller.refresh_projection();
 }
 
-/// Locates a Host daemon binary bundled inside a packaged macOS `.app/Contents` directory.
-///
-/// Checks `Resources/host-daemon/sigo` first (matching `package-nsh-mac.sh` and
-/// `verify-nsh-bundle.sh`), then legacy candidate locations.
-#[must_use]
-pub(crate) fn resolve_bundle_daemon_bin_from_contents(contents_dir: &Path) -> Option<PathBuf> {
-    [
-        contents_dir
-            .join("Resources")
-            .join("host-daemon")
-            .join("sigo"),
-        contents_dir.join("Helpers").join("sigo"),
-        contents_dir.join("MacOS").join("sigo-daemon"),
-        contents_dir.join("Resources").join("sigo"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.is_file())
-}
-
-/// Locates a Host daemon binary bundled inside the currently running `.app` bundle, if any.
-#[must_use]
-pub(crate) fn resolve_current_bundle_daemon_bin() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let contents_dir = exe.parent().and_then(Path::parent)?;
-    resolve_bundle_daemon_bin_from_contents(contents_dir)
-}
-
-/// Locates the bundled or configured Host daemon binary (respects `SIGO_HOST_DAEMON_BIN`,
-/// packaged `.app/Contents/Resources/host-daemon/sigo`, and runtime store).
-#[must_use]
-pub fn resolve_bundled_daemon_bin() -> Option<PathBuf> {
-    resolve_configured_or_bundle_daemon_bin().or_else(|| {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
-        let (exe, _) = resolve_current_runtime(&home).ok()?;
-        exe.exists().then_some(exe)
-    })
-}
-
-fn resolve_configured_or_bundle_daemon_bin() -> Option<PathBuf> {
-    if let Some(configured) = std::env::var_os("SIGO_HOST_DAEMON_BIN")
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty() && path.exists())
-    {
-        return Some(configured);
-    }
-    resolve_current_bundle_daemon_bin()
-}
-
 fn should_manage_daemon() -> bool {
     if std::env::var("SIGO_MANAGE_HOST_DAEMON").as_deref() == Ok("0") {
         return false;
@@ -2244,34 +2289,74 @@ fn configured_restart_backoff() -> BackoffConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
+    use crate::bundled_runtime::BundledRuntime;
+    use crate::bundled_runtime::testing::FakeRuntime;
+
+    fn host_port(fake: &FakeRuntime, trusted: bool) -> LocalDaemonHostPort {
+        let store = ShellStore::new();
+        let runtime = BundledRuntime::enforcing(fake.executable(), move |_| trusted);
+        let login_item = LoginItemStore::with_path(
+            fake.state_dir().join("login-item.json"),
+            false,
+            store.clone(),
+        );
+        LocalDaemonHostPort::new(login_item, WorkbenchManager::with_runtime(store, runtime))
+    }
+
+    #[tokio::test]
+    async fn respawning_the_daemon_verifies_the_runtime_first() {
+        let fake = FakeRuntime::new("exec sleep 30");
+        let rejected = host_port(&fake, false);
+        let error = rejected
+            .spawn_managed_daemon(&fake.state_dir())
+            .expect_err("an untrusted runtime must not start");
+        assert!(error.to_string().contains("Reinstall Sigo"), "{error}");
+        assert_eq!(rejected.tracked_managed_pid(), None);
+        assert_eq!(fake.recorded(), None);
+
+        let trusted = host_port(&fake, true);
+        let pid = trusted
+            .spawn_managed_daemon(&fake.state_dir())
+            .expect("a trusted runtime starts");
+        assert_eq!(fake.wait_recorded().await, "desktop daemon run");
+        trusted.stop_managed_daemon(Some(pid)).expect("stop");
+    }
 
     #[test]
-    fn resolves_packaged_host_daemon_under_resources_host_daemon() {
-        let root =
-            std::env::temp_dir().join(format!("sigo-daemon-bin-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let contents = root.join("Sigo.app").join("Contents");
-        assert!(resolve_bundle_daemon_bin_from_contents(&contents).is_none());
-
-        let legacy = contents.join("Resources").join("sigo");
-        fs::create_dir_all(legacy.parent().expect("parent")).expect("create legacy dir");
-        fs::write(&legacy, b"legacy").expect("write legacy");
-        assert_eq!(
-            resolve_bundle_daemon_bin_from_contents(&contents),
-            Some(legacy)
+    fn a_rejected_runtime_cannot_update_the_computer_and_the_shell_says_what_to_do() {
+        let fake = FakeRuntime::new("exit 0");
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::with_runtime(
+            store.clone(),
+            BundledRuntime::enforcing(fake.executable(), |_| false),
         );
+        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+            .expect("account");
+        // The first connection is refused, and binds the controller to the isolated state directory.
+        runtime
+            .handle()
+            .block_on(
+                workbench.dispatch_intent_async(crate::state::ShellIntent::ConnectLocal {
+                    state_dir: Some(fake.state_dir().to_string_lossy().into_owned()),
+                }),
+            )
+            .expect_err("an untrusted runtime must not start");
+        let controller = ComputerController::from_env(workbench, account, store);
 
-        let packaged = contents.join("Resources").join("host-daemon").join("sigo");
-        fs::create_dir_all(packaged.parent().expect("parent")).expect("create packaged dir");
-        fs::write(&packaged, b"packaged").expect("write packaged");
-        assert_eq!(
-            resolve_bundle_daemon_bin_from_contents(&contents),
-            Some(packaged)
-        );
+        let error = runtime
+            .handle()
+            .block_on(controller.install_computer_runtime())
+            .expect_err("an untrusted runtime must not install itself");
+        assert!(error.to_string().contains("Reinstall Sigo"), "{error}");
+        assert_eq!(fake.recorded(), None);
 
-        let _ = fs::remove_dir_all(&root);
+        let snapshot = controller.refresh_projection();
+        assert_eq!(snapshot.service_phase, "startFailed");
+        assert!(snapshot.startup_recovery);
+        assert_eq!(snapshot.startup_failure_code, "runtime_rejected");
+        assert!(snapshot.startup_failure_message.contains("Reinstall Sigo"));
+        assert!(!snapshot.input_allowed);
     }
 }

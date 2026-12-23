@@ -104,7 +104,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       <View
         testID="desk-core-lost-overlay-host"
-        class="absolute top-[24px] left-0 right-0 z-10 items-center"
+        class="absolute bottom-[24px] left-0 right-0 z-10 items-center"
         style={{
           visibility: showWorkbench() || showEmptyWork() ? "visible" : "hidden",
           pointerEvents: "box-none",

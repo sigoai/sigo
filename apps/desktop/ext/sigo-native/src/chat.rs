@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use sigo_conversation_client::{
     AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind, ConversationSession,
     ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
-    ConversationTransportPort, EnvironmentConversationTransport, LoadOlderOutcome, SendFailureKind,
-    SendMessageOutcome, SetConfigOutcome, StopFailureKind, StopTurnOutcome,
+    ConversationTransportPort, EnvironmentConversationTransport, ImageFailureKind,
+    LoadOlderOutcome, SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopFailureKind,
+    StopTurnOutcome, UploadImageOutcome,
 };
 use sigo_environment_client::{
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
@@ -482,6 +483,27 @@ impl ChatController {
             return SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into());
         };
         rec.session.set_config(config_id, value).await
+    }
+
+    /// Uploads an image for a message to the terminal's computer.
+    pub async fn upload_image(
+        &self,
+        session_or_pane: &str,
+        upload_id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> UploadImageOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return UploadImageOutcome::Failed(ImageFailureKind::NotOpen.into());
+        };
+        rec.session.upload_image(upload_id, media_type, bytes).await
+    }
+
+    /// Cancels an upload that has not finished; a closed session has none.
+    pub fn cancel_image(&self, session_or_pane: &str, upload_id: String) {
+        if let Ok(rec) = self.resolve_session(session_or_pane) {
+            rec.session.cancel_image(upload_id);
+        }
     }
 
     /// Clears a `HasDraft` conflict banner without sending.

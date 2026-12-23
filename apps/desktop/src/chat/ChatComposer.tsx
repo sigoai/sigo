@@ -1,7 +1,9 @@
-import { type Accessor, computed, signal, Text, View } from "nsh";
+import { type Accessor, computed, type InputRef, type PasteEvent, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { Icon, Popover } from "../ui/index.ts";
+import { MAX_IMAGE_BYTES } from "./chat-attachments.ts";
+import { ChatComposerAttachments } from "./ChatComposerAttachments.tsx";
 import { ChatComposerBanners } from "./ChatComposerBanners.tsx";
 import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
 import { ChatNextStep } from "./ChatNextStep.tsx";
@@ -44,7 +46,7 @@ export interface ChatComposerProps {
   readonly commands: Accessor<readonly SlashCommandVm[]>;
   readonly skills?: Accessor<readonly SlashCommandVm[]>;
   readonly fileCandidates?: Accessor<readonly string[]>;
-  readonly attachments?: Accessor<readonly ComposerAttachmentVm[]>;
+  readonly attachments: Accessor<readonly ComposerAttachmentVm[]>;
   readonly detailMode: Accessor<ChatDetailMode>;
   /** What the row right above the message field offers (decision 0169). */
   readonly nextStep: Accessor<NextStep>;
@@ -64,8 +66,10 @@ export interface ChatComposerProps {
   readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
   readonly onSelectConfig: (configId: string, value: string) => void;
   readonly onToggleDetailMode: () => void;
-  readonly onAttachImage?: () => void;
-  readonly onRemoveAttachment?: (id: string) => void;
+  readonly onAttachImage: () => void;
+  /** Attaches the images of a paste; false when there are none, so the field takes its text. */
+  readonly onPasteImages: (event: PasteEvent) => boolean;
+  readonly onRemoveAttachment: (id: string) => void;
   readonly onDismissBackground?: (id: string) => void;
   readonly onOpenTerminal: () => void;
 }
@@ -109,12 +113,13 @@ export function ChatComposer(props: ChatComposerProps) {
     ),
   );
 
+  const field = signal<InputRef | undefined>(undefined);
+  const blank = () => props.draft().trim().length === 0 && props.attachments().length === 0;
+
   const canSend = () => {
     const state = props.composerState();
-    const hasDraft = props.draft().trim().length > 0;
-    const hasAttachments = (props.attachments?.() ?? []).length > 0;
     return (
-      (hasDraft || hasAttachments) &&
+      !blank() &&
       !props.sending() &&
       (state === "ready" || state === "streaming" || state === "needs_permission")
     );
@@ -128,7 +133,7 @@ export function ChatComposer(props: ChatComposerProps) {
   };
 
   const uploadingCount = computed(
-    () => (props.attachments?.() ?? []).filter((a) => a.uploading).length,
+    () => props.attachments().filter((image) => image.reference === null).length,
   );
 
   const requestInBox = computed(
@@ -205,41 +210,10 @@ export function ChatComposer(props: ChatComposerProps) {
         >
           {() => (requestInBox() ? request() : null)}
 
-          {() => {
-            const attached = props.attachments?.() ?? [];
-            if (attached.length === 0) return null;
-            return (
-              <View
-                testID="chat-composer-attachments"
-                accessibilityLabel={`${attached.length} images attached`}
-                class="flex-row flex-wrap gap-2 px-1 pt-0.5"
-              >
-                {attached.map((img) => (
-                  <View class="relative w-[56px] h-[56px] rounded-(--radius-row) border border-line-hair bg-surface-ground items-center justify-center">
-                    <Icon
-                      name={img.uploading ? "loader-2" : "image"}
-                      size="md"
-                      tone={img.uploading ? "accent" : "muted"}
-                    />
-                    <Text class="text-(--text-caption) text-fg-subtle px-1 truncate">
-                      {img.label}
-                    </Text>
-                    {props.onRemoveAttachment ? (
-                      <View
-                        testID={`chat-remove-attachment-${img.id}`}
-                        role="button"
-                        accessibilityLabel={`Remove ${img.label}`}
-                        class="absolute -top-1 -right-1 w-[18px] h-[18px] items-center justify-center rounded-(--radius-capsule) bg-surface-popover border border-line-hair cursor-default"
-                        onPress={() => props.onRemoveAttachment?.(img.id)}
-                      >
-                        <Icon name="x" size="xs" tone="muted" />
-                      </View>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            );
-          }}
+          <ChatComposerAttachments
+            attachments={props.attachments}
+            onRemove={props.onRemoveAttachment}
+          />
 
           <View class="flex-row items-end gap-1">
             <Popover
@@ -273,7 +247,7 @@ export function ChatComposer(props: ChatComposerProps) {
                   class="h-[32px] flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-fill-selected cursor-default"
                   onPress={() => {
                     plusOpen.set(false);
-                    props.onAttachImage?.();
+                    props.onAttachImage();
                   }}
                 >
                   <Icon name="image" size="sm" tone="muted" />
@@ -306,6 +280,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 props.onDraftChange(value);
                 completionIndex.set(0);
               }}
+              ref={(node: InputRef) => field.set(node)}
+              // The field must not type the name of a file copied in Finder.
+              pasteBehavior="report"
+              pasteMaxSize={MAX_IMAGE_BYTES}
+              onPaste={(event) => {
+                if (!props.onPasteImages(event)) field()?.insertText(event.text);
+              }}
               onFocus={() => focused.set(true)}
               onBlur={() => focused.set(false)}
               multiline
@@ -328,7 +309,8 @@ export function ChatComposer(props: ChatComposerProps) {
             />
 
             {() => {
-              if (props.streaming() && props.draft().trim().length === 0) {
+              // A message on its way leaves nothing to send, so the turn can be stopped meanwhile.
+              if (props.streaming() && (blank() || props.sending())) {
                 return (
                   <View
                     testID="chat-composer-stop"

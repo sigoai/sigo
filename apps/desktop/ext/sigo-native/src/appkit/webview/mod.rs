@@ -31,8 +31,10 @@ use dispatch2::DispatchQueue;
 use nsh_core::{FocusDirection, JsonValue};
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool};
-use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
-use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
+use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use nsh_platform_macos::objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSResponder, NSView,
+};
 use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
@@ -48,6 +50,7 @@ use crate::appkit::webview::policy::{
 };
 use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
 use crate::launch;
+use crate::page_zoom::{PageZoom, PageZoomLevel};
 #[cfg(feature = "automation")]
 use crate::state::ShellError;
 use crate::web_host::WebHostFailure;
@@ -93,7 +96,7 @@ fn audit_storage_enabled() -> bool {
 unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &WebViewProps) {
     let mut bridge_js =
         build_bridge_user_script(props.service_origin.as_deref(), audit_storage_enabled());
-    bridge_js.push_str(&header_inset_script(props.header_inset));
+    bridge_js.push_str(&header_inset_script(props));
     // The caller guarantees the main thread and a valid `WKUserContentController`.
     // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
     let _: () = unsafe { msg_send![content_controller, removeAllUserScripts] };
@@ -116,7 +119,9 @@ unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &Web
     }
 }
 
-fn header_inset_script(inset: u64) -> String {
+/// Publishes the space native window controls take, in the page's zoomed CSS pixels.
+fn header_inset_script(props: &WebViewProps) -> String {
+    let inset = f64::from(props.header_inset) / props.page_zoom.factor();
     format!(
         ";(() => {{
             const apply = () => document.documentElement.style.setProperty('--sigo-native-header-inset', '{inset}px');
@@ -131,6 +136,27 @@ fn header_inset_script(inset: u64) -> String {
             }}
         }})();"
     )
+}
+
+/// Updates the inset in the current document and in every later one.
+fn update_header_inset(web: &AnyObject, content_controller: &AnyObject, props: &WebViewProps) {
+    // SAFETY: callers run on the AppKit main thread with a live `WKUserContentController`.
+    unsafe { install_bridge_user_script(content_controller, props) };
+    let script = NSString::from_str(&header_inset_script(props));
+    // SAFETY: main thread; `evaluateJavaScript:completionHandler:` takes an NSString and a
+    // nullable block and returns void.
+    unsafe {
+        let _: () = msg_send![
+            web,
+            evaluateJavaScript: &*script,
+            completionHandler: std::ptr::null::<AnyObject>()
+        ];
+    }
+}
+
+fn apply_page_zoom(web: &AnyObject, level: PageZoomLevel) {
+    // SAFETY: main-thread `WKWebView.setPageZoom:` (macOS 11+) takes a CGFloat and returns void.
+    let _: () = unsafe { msg_send![web, setPageZoom: level.factor()] };
 }
 
 fn reload_webview(web: &AnyObject) {
@@ -159,7 +185,8 @@ fn notify_surface_visibility(web: &AnyObject, visible: bool) {
 struct WebViewProps {
     service_origin: Option<String>,
     visible: bool,
-    header_inset: u64,
+    header_inset: u32,
+    page_zoom: PageZoomLevel,
     inspectable: bool,
 }
 
@@ -206,8 +233,67 @@ impl LiveWebView {
     }
 }
 
+define_class!(
+    /// Hosts the `WKWebView` and takes the page zoom keys of the window it is visible in.
+    ///
+    /// NSH never fires a `notEditing` binding while a hosted view or text field has the keyboard,
+    /// so the zoom keys arrive here. A key NSH does fire is routed in `DesktopShortcutsBootstrap`.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SigoDesktopWebHostView"]
+    struct SigoWebHostView;
+
+    impl SigoWebHostView {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            self.zoom_for_key(event) || {
+                // SAFETY: Invokes the superclass method on the AppKit main thread.
+                let handled: Bool = unsafe { msg_send![super(self), performKeyEquivalent: event] };
+                handled.as_bool()
+            }
+        }
+    }
+);
+
+impl SigoWebHostView {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: Invokes `NSView`'s designated initializer.
+        unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] }
+    }
+
+    fn zoom_for_key(&self, event: &NSEvent) -> bool {
+        // `performKeyEquivalent:` visits hidden views and every view of the window.
+        if self.isHiddenOrHasHiddenAncestor()
+            || !event
+                .modifierFlags()
+                .contains(NSEventModifierFlags::Command)
+        {
+            return false;
+        }
+        let Some(zoom) = crate::appkit::pane::keystroke(event)
+            .and_then(|stroke| PageZoom::from_keystroke(&stroke))
+        else {
+            return false;
+        };
+        // A focused terminal changes its font with the same keys.
+        if self
+            .window()
+            .is_none_or(|window| crate::appkit::pane::terminal_has_keyboard(&window))
+        {
+            return false;
+        }
+        // Shortcut Diagnostic only records the key.
+        if crate::shortcuts_handle().is_ok_and(|shortcuts| shortcuts.snapshot().diagnostic_focused)
+        {
+            return false;
+        }
+        crate::web_surface_handles().is_ok_and(|(_, web_surface)| web_surface.zoom_page(zoom))
+    }
+}
+
 struct SharedWebViewState {
-    container: Retained<NSView>,
+    container: Retained<SigoWebHostView>,
     cx: ComponentContext,
     props: WebViewProps,
     live: Option<LiveWebView>,
@@ -266,6 +352,7 @@ fn build_live_webview(
         if !snapshot.service_origin.is_empty() {
             st.props.service_origin = Some(snapshot.service_origin);
         }
+        st.props.page_zoom = web_surface.page_zoom();
         (st.props.clone(), st.container.clone(), st.cx.clone())
     };
 
@@ -339,6 +426,7 @@ fn build_live_webview(
             configuration: &*config
         ]
     };
+    apply_page_zoom(&web, props.page_zoom);
     // SAFETY: `setNavigationDelegate:` takes the live delegate (retained in `LiveWebView`).
     let _: () = unsafe { msg_send![&web, setNavigationDelegate: &*delegate] };
     // SAFETY: `setUIDelegate:` takes the live delegate (retained in `LiveWebView`).
@@ -421,7 +509,7 @@ struct SigoWebViewComponent {
 
 impl SigoWebViewComponent {
     fn new(mtm: MainThreadMarker, cx: ComponentContext) -> Self {
-        let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
+        let container = SigoWebHostView::new(mtm);
         container.setWantsLayer(true);
         container.setHidden(true);
 
@@ -444,6 +532,7 @@ impl SigoWebViewComponent {
             service_origin: env_service_origin,
             visible: false,
             header_inset: 0,
+            page_zoom: PageZoomLevel::default(),
             inspectable: default_inspectable,
         };
 
@@ -503,7 +592,7 @@ impl Drop for SigoWebViewComponent {
 
 impl NativeComponent for SigoWebViewComponent {
     fn view(&self) -> Retained<NSView> {
-        self.state.borrow().container.clone()
+        self.state.borrow().container.clone().into_super()
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -524,7 +613,11 @@ impl NativeComponent for SigoWebViewComponent {
                     }
                 }
                 "headerInset" => {
-                    let inset = value.and_then(JsonValue::as_u64).unwrap_or(0).min(200);
+                    let inset = value
+                        .and_then(JsonValue::as_u64)
+                        .and_then(|inset| u32::try_from(inset).ok())
+                        .unwrap_or(0)
+                        .min(200);
                     if inset != st.props.header_inset {
                         st.props.header_inset = inset;
                         if let Some(live) = &st.live {
@@ -562,18 +655,7 @@ impl NativeComponent for SigoWebViewComponent {
             notify_surface_visibility(&web, visible);
         }
         if let Some((web, content_controller, props)) = live_header_update {
-            // SAFETY: AppKit's NSH prop callback is on the main thread, with a retained controller.
-            unsafe { install_bridge_user_script(&content_controller, &props) };
-            let script = NSString::from_str(&header_inset_script(props.header_inset));
-            // SAFETY: main thread; `evaluateJavaScript:completionHandler:` takes an NSString and a
-            // nullable block and returns void.
-            unsafe {
-                let _: () = msg_send![
-                    &web,
-                    evaluateJavaScript: &*script,
-                    completionHandler: std::ptr::null::<AnyObject>()
-                ];
-            }
+            update_header_inset(&web, &content_controller, &props);
         }
         if became_visible && let Ok((spawner, surface)) = crate::web_surface_handles() {
             surface.demand_host();
@@ -615,6 +697,24 @@ pub(crate) fn sync_active_visibility() {
                 if let Some(live) = &state.live {
                     notify_surface_visibility(&live.web, state.props.visible);
                 }
+            }
+        });
+    });
+}
+
+/// Zooms the live view and keeps the space reserved for native window controls unchanged.
+pub(crate) fn set_page_zoom(level: PageZoomLevel) {
+    DispatchQueue::main().exec_async(move || {
+        ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let Some((state, _)) = guard.as_ref() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            state.props.page_zoom = level;
+            if let Some(live) = &state.live {
+                apply_page_zoom(&live.web, level);
+                update_header_inset(&live.web, &live.content_controller, &state.props);
             }
         });
     });
@@ -768,6 +868,31 @@ pub(crate) fn contains_responder(responder: Retained<NSResponder>) -> bool {
     })
 }
 
+/// Clicks the active Web page at viewport coordinates.
+#[cfg(feature = "automation")]
+pub(crate) async fn click_page(x: f64, y: f64) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let web = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let (state, _) = guard.as_ref()?;
+            state.borrow().live.as_ref().map(|live| live.web.clone())
+        });
+        let clicked = web
+            .and_then(|web| web.downcast::<NSView>().ok())
+            .and_then(|view| {
+                crate::appkit::pane::automation::send_click(
+                    &view,
+                    nsh_platform_macos::objc2_foundation::NSPoint::new(x, y),
+                    nsh_platform_macos::objc2_app_kit::NSEventModifierFlags::empty(),
+                )
+            })
+            .is_some();
+        let _ = tx.send(clicked);
+    });
+    rx.await.unwrap_or(false)
+}
+
 /// Lets the active Web page veto a native close while it has edits to protect.
 pub(crate) async fn can_close_active_webview(
     tab_id: String,
@@ -892,6 +1017,23 @@ pub(crate) async fn content_process_id() -> Option<i32> {
             (pid > 0).then_some(pid)
         });
         let _ = tx.send(pid);
+    });
+    rx.await.ok().flatten()
+}
+
+/// `pageZoom` of the live view, as `WebKit` reports it.
+#[cfg(feature = "automation")]
+pub(crate) async fn native_page_zoom() -> Option<f64> {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let zoom = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let state = guard.as_ref()?.0.borrow();
+            let live = state.live.as_ref()?;
+            // SAFETY: main thread; `WKWebView.pageZoom` returns a CGFloat.
+            Some(unsafe { msg_send![&live.web, pageZoom] })
+        });
+        let _ = tx.send(zoom);
     });
     rx.await.ok().flatten()
 }
