@@ -826,7 +826,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### Desktop · ⌘K command palette (DeskPalette)
 
-- Web surface entities (Tasks, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.. Reason: Native palette indexes Computers, Spaces, Terminals, Inbox, Bots, Workspaces, and Commands in Rust immediately without depending on WKWebView readiness. (SIGO-1109 · Desktop view=empty / results)
+- Web surface entities (Tasks, Projects, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.. Reason: Native palette indexes Computers, Spaces, Terminals, Inbox, Bots, Workspaces, and Commands in Rust immediately without depending on WKWebView readiness. (SIGO-1109 · Desktop view=empty / results)
 
 ### Desktop · Appearance settings (DeskAppearance)
 

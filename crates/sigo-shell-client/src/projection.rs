@@ -1941,6 +1941,7 @@ fn project_sidebar_bots(
                     status: bot.status.clone(),
                     unread: bot.unread || bot.needs_you_count > 0,
                     route: route.clone(),
+                    last_message_preview: bot.last_message_preview.clone(),
                 });
 
                 if state.hidden_bot_ids.contains(&bot.id) {

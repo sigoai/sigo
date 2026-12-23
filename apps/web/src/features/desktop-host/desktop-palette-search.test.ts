@@ -24,6 +24,17 @@ function documentItem(documentId: string, title: string): PaletteItem {
   };
 }
 
+function projectItem(projectId: string, title: string): PaletteItem {
+  return {
+    ref: { kind: "project", workspaceId: "ws-1", projectId },
+    title,
+    subtitle: "Acme · In progress",
+    searchTerms: ["Ship the checkout"],
+    primaryCommand: "open-project",
+    enterable: false,
+  };
+}
+
 const workspaceRow: PaletteItem = {
   ref: { kind: "workspace", workspaceId: "ws-1" },
   title: "Acme roadmap workspace",
@@ -69,6 +80,37 @@ describe("searchDesktopPaletteItems", () => {
         route: "/?explainers=e-1",
       },
     ]);
+  });
+
+  test("returns the Projects of the open Workspace with the links their pages use", () => {
+    const items = searchDesktopPaletteItems("checkout", 20, {
+      taskItems: [],
+      workspaceItems: [
+        workspaceRow,
+        projectItem("p-1", "Payments"),
+        projectItem("p-2", "Checkout"),
+        documentItem("d-1", "Checkout brief"),
+      ],
+      explainers: [],
+      workspaceName: "Acme",
+      linkReference: (ref) =>
+        ref.kind === "project" && ref.projectId === "p-1"
+          ? "payments-0123456789ab"
+          : ref.kind === "document"
+            ? "checkout-brief-ba9876543210"
+            : undefined,
+    });
+
+    expect(items.map(({ kind, id, route }) => ({ kind, id, route }))).toEqual([
+      { kind: "project", id: "p-1", route: "/?workspaces=ws-1&project=payments-0123456789ab" },
+      {
+        kind: "document",
+        id: "d-1",
+        route: "/?workspaces=ws-1&document=checkout-brief-ba9876543210",
+      },
+      { kind: "project", id: "p-2", route: "/?workspaces=ws-1&project=p-2" },
+    ]);
+    expect(items[0]).toMatchObject({ title: "Payments", subtitle: "Acme · In progress" });
   });
 
   test("omits Tasks and Documents gracefully when no Workspace is loaded", () => {

@@ -1,9 +1,9 @@
-import { normalizeQuery, type PaletteItem } from "@sigo/commands";
+import { normalizeQuery, type ItemRef, type PaletteItem } from "@sigo/commands";
 import type { DesktopBridgePaletteSearchResultItemInput } from "@sigo/desktop-bridge";
 import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
 // Native Desktop Command palette search over `sigo.desktop_bridge.v1` (`PaletteSearchRequest`):
-// projects already-loaded Web palette sources (open Workspace Tasks and Documents, Explainers) into
+// projects already-loaded Web palette sources (open Workspace Tasks, Projects and Documents, Explainers) into
 // bridge result items. Nothing here fetches; kinds without loaded data are simply omitted.
 
 const DEFAULT_LIMIT = 20;
@@ -17,13 +17,15 @@ export interface DesktopPaletteExplainerRow {
 export interface DesktopPaletteSearchSources {
   /** Task palette items from the open Workspace's local replica; empty outside Workspaces. */
   readonly taskItems: readonly PaletteItem[];
-  /** Workspace palette items from the open Workspace; only `document` refs are used. */
+  /** Workspace palette items from the open Workspace; only `project` and `document` refs are used. */
   readonly workspaceItems: readonly PaletteItem[];
   readonly explainers: readonly DesktopPaletteExplainerRow[];
   /** Name of the open Workspace, used as result context. */
   readonly workspaceName?: string | undefined;
   /** Route key (identifier or id) for a Task in the open Workspace. */
   readonly taskRouteKey?: ((taskId: string) => string | undefined) | undefined;
+  /** Reference in the canonical link of a Project or Document, which its page puts in the route. */
+  readonly linkReference?: ((ref: ItemRef) => string | undefined) | undefined;
 }
 
 export function clampPaletteSearchLimit(limit: number): number {
@@ -62,6 +64,28 @@ function taskResults(
   return results;
 }
 
+function projectResults(
+  needle: string,
+  sources: DesktopPaletteSearchSources,
+): DesktopBridgePaletteSearchResultItemInput[] {
+  const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  for (const item of sources.workspaceItems) {
+    const { ref } = item;
+    if (ref.kind !== "project" || !matchesNeedle(needle, item)) continue;
+    const reference = sources.linkReference?.(ref) ?? ref.projectId;
+    results.push({
+      kind: "project",
+      id: ref.projectId,
+      title: item.title,
+      subtitle: item.subtitle ?? "Project",
+      route: workspaceRoute(ref.workspaceId, { kind: "project", id: reference }),
+      workspaceId: ref.workspaceId,
+      workspaceName: sources.workspaceName,
+    });
+  }
+  return results;
+}
+
 function documentResults(
   needle: string,
   sources: DesktopPaletteSearchSources,
@@ -70,12 +94,13 @@ function documentResults(
   for (const item of sources.workspaceItems) {
     const { ref } = item;
     if (ref.kind !== "document" || !matchesNeedle(needle, item)) continue;
+    const reference = sources.linkReference?.(ref) ?? ref.documentId;
     results.push({
       kind: "document",
       id: ref.documentId,
       title: item.title,
       subtitle: item.subtitle ?? "Document",
-      route: workspaceRoute(ref.workspaceId, { kind: "document", id: ref.documentId }),
+      route: workspaceRoute(ref.workspaceId, { kind: "document", id: reference }),
       workspaceId: ref.workspaceId,
       workspaceName: sources.workspaceName,
     });
@@ -102,7 +127,7 @@ function explainerResults(
 }
 
 /**
- * Searches loaded Tasks, Documents, and Explainers for a native palette request. Kinds are merged
+ * Searches loaded Tasks, Projects, Documents, and Explainers for a native palette request. Kinds are merged
  * round-robin so one large kind never starves the others within `limit`.
  */
 export function searchDesktopPaletteItems(
@@ -114,6 +139,7 @@ export function searchDesktopPaletteItems(
   const max = clampPaletteSearchLimit(limit);
   const groups = [
     taskResults(needle, sources),
+    projectResults(needle, sources),
     documentResults(needle, sources),
     explainerResults(needle, sources),
   ];
