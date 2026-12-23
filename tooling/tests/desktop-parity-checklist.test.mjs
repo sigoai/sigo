@@ -58,6 +58,7 @@ const VALID_DU_TICKETS = new Set([
   "SIGO-1120",
   // Gaps found by the Electron code audit (section 7).
   "SIGO-1196",
+  "SIGO-1202",
 ]);
 
 const EXPECTED_NT_IDS = Array.from(

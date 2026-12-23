@@ -45,6 +45,60 @@ pub struct WindowDemand {
     inner: Arc<WindowDemandInner>,
 }
 
+/// Whether the workbench window is in front of the user: the app is active, the window has the
+/// keyboard and is not covered. Starts as `false` until the platform reports.
+#[derive(Debug, Clone)]
+pub struct WindowForeground {
+    tx: watch::Sender<bool>,
+    /// A test drives the value, so the real focus of the Mac running it is ignored.
+    #[cfg(feature = "automation")]
+    scripted: Arc<AtomicBool>,
+}
+
+impl Default for WindowForeground {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WindowForeground {
+    /// Creates the state with no platform observer.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            tx: watch::Sender::new(false),
+            #[cfg(feature = "automation")]
+            scripted: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Subscribes to changes.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<bool> {
+        self.tx.subscribe()
+    }
+
+    /// Applies what the platform reports.
+    pub fn set(&self, foreground: bool) {
+        self.tx.send_if_modified(|current| {
+            #[cfg(feature = "automation")]
+            if self.scripted.load(Ordering::Acquire) {
+                return false;
+            }
+            std::mem::replace(current, foreground) != foreground
+        });
+    }
+
+    /// Replaces the platform state from now on.
+    #[cfg(feature = "automation")]
+    pub fn script(&self, foreground: bool) {
+        self.tx.send_if_modified(|current| {
+            self.scripted.store(true, Ordering::Release);
+            std::mem::replace(current, foreground) != foreground
+        });
+    }
+}
+
 /// RAII marker for one window-only subscription/timer/render resource.
 ///
 /// Dropping the lease removes its label from [`WindowDemand::snapshot`].
@@ -245,6 +299,31 @@ impl Default for WindowDemand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_foreground_publishes_only_changes() {
+        let foreground = WindowForeground::new();
+        let mut rx = foreground.subscribe();
+        assert!(!*rx.borrow_and_update());
+        foreground.set(false);
+        assert!(!rx.has_changed().unwrap());
+        foreground.set(true);
+        assert!(rx.has_changed().unwrap());
+        assert!(*rx.borrow_and_update());
+    }
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn a_scripted_window_foreground_ignores_the_platform() {
+        let foreground = WindowForeground::new();
+        let rx = foreground.subscribe();
+        foreground.script(true);
+        foreground.set(false);
+        assert!(*rx.borrow());
+        foreground.script(false);
+        foreground.set(true);
+        assert!(!*rx.borrow());
+    }
 
     #[test]
     fn transitions_publish_only_on_change_and_leases_track_work() {
