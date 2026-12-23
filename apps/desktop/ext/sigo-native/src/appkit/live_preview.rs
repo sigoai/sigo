@@ -1,0 +1,306 @@
+//! The web view of a Live Preview window (decision 0172, SIGO-1215).
+//!
+//! A preview is untrusted. Its view shares nothing with `sigo.webview`:
+//! - its data store is in memory, its own, and gone with the view;
+//! - it has no script message handler, user script or URL scheme handler, so no Desktop bridge;
+//! - `live_preview::NavigationGuard` decides every navigation;
+//! - Sigo's own JSON answers are reported to the owner and never shown.
+//!
+//! Nothing here logs an address: the first one carries the grant.
+
+use std::cell::RefCell;
+
+use block2::Block;
+use nsh_platform_macos::objc2::rc::{Allocated, Retained};
+use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
+use nsh_platform_macos::objc2_app_kit::NSView;
+use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
+
+use crate::appkit::webkit::ensure_webkit_loaded;
+use crate::live_preview::{
+    self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation,
+};
+
+const POLICY_CANCEL: isize = 0;
+const POLICY_ALLOW: isize = 1;
+/// `WKNavigationType.linkActivated`.
+const LINK_ACTIVATED: isize = 0;
+/// `WKPermissionDecision.deny`.
+const PERMISSION_DENY: isize = 2;
+
+/// What the owner of a view learns about its page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PreviewViewEvent {
+    /// A page of the preview is loaded.
+    PageLoaded,
+    /// Sigo answered instead of the page's server, with this HTTP status.
+    Refused { status: u16 },
+    /// No answer came back.
+    Unreachable,
+    /// A person clicked a link to another site.
+    OpenInBrowser { url: String },
+}
+
+type OnEvent = Box<dyn Fn(PreviewViewEvent)>;
+
+struct DelegateIvars {
+    guard: RefCell<NavigationGuard>,
+    on_event: OnEvent,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DelegateIvars]
+    #[name = "SigoLivePreviewDelegate"]
+    struct PreviewDelegate;
+
+    unsafe impl NSObjectProtocol for PreviewDelegate {}
+
+    impl PreviewDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_navigation(
+            &self,
+            web: &AnyObject,
+            action: &AnyObject,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            // SAFETY: `WKNavigationAction.request` returns a retained NSURLRequest.
+            let request: Retained<AnyObject> = unsafe { msg_send![action, request] };
+            // SAFETY: `NSURLRequest.URL` returns a nullable retained NSURL.
+            let url: Option<Retained<NSURL>> = unsafe { msg_send![&request, URL] };
+            let url = url
+                .and_then(|url| url.absoluteString())
+                .map(|url| url.to_string())
+                .unwrap_or_default();
+            let decision = self.ivars().guard.borrow_mut().decide(
+                &url,
+                navigation_target(action),
+                is_person_click(action),
+            );
+            decide.call((if decision == PreviewNavigation::Allow {
+                POLICY_ALLOW
+            } else {
+                POLICY_CANCEL
+            },));
+            match decision {
+                PreviewNavigation::Allow => {}
+                PreviewNavigation::LoadHere => load(web, &request),
+                PreviewNavigation::OpenInBrowser => {
+                    (self.ivars().on_event)(PreviewViewEvent::OpenInBrowser { url });
+                }
+                PreviewNavigation::Block => tracing::warn!("blocked a Live Preview navigation"),
+            }
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_response(
+            &self,
+            _web: &AnyObject,
+            navigation_response: &AnyObject,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            // SAFETY: `WKNavigationResponse.forMainFrame` returns a BOOL.
+            let main_frame: Bool = unsafe { msg_send![navigation_response, isForMainFrame] };
+            let refused = if main_frame.as_bool() {
+                refused_status(navigation_response)
+            } else {
+                None
+            };
+            decide.call((if refused.is_some() {
+                POLICY_CANCEL
+            } else {
+                POLICY_ALLOW
+            },));
+            if let Some(status) = refused {
+                (self.ivars().on_event)(PreviewViewEvent::Refused { status });
+            }
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish(&self, _web: &AnyObject, _navigation: Option<&AnyObject>) {
+            (self.ivars().on_event)(PreviewViewEvent::PageLoaded);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
+            self.report_failure(error);
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional(
+            &self,
+            _web: &AnyObject,
+            _navigation: Option<&AnyObject>,
+            error: &AnyObject,
+        ) {
+            self.report_failure(error);
+        }
+
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn request_media_capture(
+            &self,
+            _web: &AnyObject,
+            _origin: &AnyObject,
+            _frame: &AnyObject,
+            _capture_type: isize,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            decide.call((PERMISSION_DENY,));
+        }
+    }
+);
+
+impl PreviewDelegate {
+    fn new(mtm: MainThreadMarker, entry: &PreviewEntry, on_event: OnEvent) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(DelegateIvars {
+            guard: RefCell::new(NavigationGuard::new(entry)),
+            on_event,
+        });
+        // SAFETY: NSObject designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn report_failure(&self, error: &AnyObject) {
+        // SAFETY: `NSError.domain` returns a retained NSString.
+        let domain: Retained<NSString> = unsafe { msg_send![error, domain] };
+        // SAFETY: `NSError.code` returns an NSInteger.
+        let code: isize = unsafe { msg_send![error, code] };
+        // A cancelled load, and one that a policy above stopped, are not failures.
+        if !matches!(
+            (domain.to_string().as_str(), code),
+            ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
+        ) {
+            (self.ivars().on_event)(PreviewViewEvent::Unreachable);
+        }
+    }
+}
+
+fn navigation_target(action: &AnyObject) -> NavigationTarget {
+    // SAFETY: `WKNavigationAction.targetFrame` returns a nullable retained WKFrameInfo.
+    let frame: Option<Retained<AnyObject>> = unsafe { msg_send![action, targetFrame] };
+    let Some(frame) = frame else {
+        return NavigationTarget::NewWindow;
+    };
+    // SAFETY: `WKFrameInfo.isMainFrame` returns a BOOL.
+    let main_frame: Bool = unsafe { msg_send![&frame, isMainFrame] };
+    if main_frame.as_bool() {
+        NavigationTarget::MainFrame
+    } else {
+        NavigationTarget::SubFrame
+    }
+}
+
+/// Whether a person activated the link. A script's `link.click()` has the same navigation type,
+/// but no button; WebKit names one for the mouse and for Return.
+fn is_person_click(action: &AnyObject) -> bool {
+    // SAFETY: `WKNavigationAction.navigationType` returns an NSInteger.
+    let kind: isize = unsafe { msg_send![action, navigationType] };
+    // SAFETY: `WKNavigationAction.buttonNumber` returns an NSInteger.
+    let button: isize = unsafe { msg_send![action, buttonNumber] };
+    kind == LINK_ACTIVATED && button != 0
+}
+
+/// The status of an answer that is not a page of the preview, or `None` for a page.
+fn refused_status(navigation_response: &AnyObject) -> Option<u16> {
+    // SAFETY: `WKNavigationResponse.response` returns a retained NSURLResponse.
+    let response: Retained<AnyObject> = unsafe { msg_send![navigation_response, response] };
+    let http = AnyClass::get(c"NSHTTPURLResponse").is_some_and(|class| {
+        // SAFETY: `isKindOfClass:` takes a class and returns a BOOL.
+        let is_http: Bool = unsafe { msg_send![&response, isKindOfClass: class] };
+        is_http.as_bool()
+    });
+    if !http {
+        return Some(0);
+    }
+    let name = NSString::from_str(live_preview::PASSED_ON_HEADER);
+    // SAFETY: the response is an NSHTTPURLResponse (checked above); the method takes an NSString
+    // and returns a nullable retained NSString.
+    let header: Option<Retained<NSString>> =
+        unsafe { msg_send![&response, valueForHTTPHeaderField: &*name] };
+    if live_preview::is_preview_page(header.map(|value| value.to_string()).as_deref()) {
+        return None;
+    }
+    // SAFETY: `NSHTTPURLResponse.statusCode` returns an NSInteger.
+    let status: isize = unsafe { msg_send![&response, statusCode] };
+    Some(u16::try_from(status).unwrap_or(0))
+}
+
+fn load(web: &AnyObject, request: &AnyObject) {
+    // SAFETY: `loadRequest:` takes a live NSURLRequest and returns a nullable WKNavigation.
+    let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadRequest: request] };
+}
+
+/// One preview page. Dropping it stops the page and frees its data.
+pub(crate) struct PreviewView {
+    web: Retained<AnyObject>,
+    /// WebKit does not retain its delegate.
+    _delegate: Retained<PreviewDelegate>,
+}
+
+impl PreviewView {
+    /// Builds a view for `entry` and starts loading it. `None` when WebKit is not available.
+    pub(crate) fn open(
+        mtm: MainThreadMarker,
+        frame: NSRect,
+        entry: &PreviewEntry,
+        on_event: OnEvent,
+    ) -> Option<Self> {
+        if !ensure_webkit_loaded() {
+            return None;
+        }
+        let config_class = AnyClass::get(c"WKWebViewConfiguration")?;
+        let store_class = AnyClass::get(c"WKWebsiteDataStore")?;
+        let web_class = AnyClass::get(c"WKWebView")?;
+        let request_class = AnyClass::get(c"NSURLRequest")?;
+        let url = NSURL::URLWithString(&NSString::from_str(entry.url().expose_secret()))?;
+
+        // SAFETY: main thread; `+new` returns a retained configuration.
+        let config: Retained<AnyObject> = unsafe { msg_send![config_class, new] };
+        // SAFETY: `+nonPersistentDataStore` returns a new in-memory store on every call.
+        let store: Retained<AnyObject> = unsafe { msg_send![store_class, nonPersistentDataStore] };
+        // SAFETY: `setWebsiteDataStore:` takes a live store and returns void.
+        let _: () = unsafe { msg_send![&config, setWebsiteDataStore: &*store] };
+
+        // SAFETY: `+alloc` returns an uninitialized instance.
+        let alloc: Allocated<AnyObject> = unsafe { msg_send![web_class, alloc] };
+        // SAFETY: `initWithFrame:configuration:` takes an NSRect and a live configuration.
+        let web: Retained<AnyObject> =
+            unsafe { msg_send![alloc, initWithFrame: frame, configuration: &*config] };
+        let delegate = PreviewDelegate::new(mtm, entry, on_event);
+        // SAFETY: `setNavigationDelegate:` takes the live delegate, kept in `Self`.
+        let _: () = unsafe { msg_send![&web, setNavigationDelegate: &*delegate] };
+        // SAFETY: `setUIDelegate:` takes the live delegate, kept in `Self`.
+        let _: () = unsafe { msg_send![&web, setUIDelegate: &*delegate] };
+
+        // SAFETY: `+requestWithURL:` takes a live NSURL and returns a retained NSURLRequest.
+        let request: Retained<AnyObject> =
+            unsafe { msg_send![request_class, requestWithURL: &*url] };
+        load(&web, &request);
+        Some(Self {
+            web,
+            _delegate: delegate,
+        })
+    }
+
+    pub(crate) fn view(&self) -> &NSView {
+        // SAFETY: WKWebView is an NSView subclass and `self.web` keeps it alive for this borrow.
+        unsafe { &*Retained::as_ptr(&self.web).cast::<NSView>() }
+    }
+}
+
+impl Drop for PreviewView {
+    fn drop(&mut self) {
+        // SAFETY: `self.web` is a live WKWebView; `stopLoading` returns void.
+        let _: () = unsafe { msg_send![&self.web, stopLoading] };
+        // SAFETY: `setNavigationDelegate:` accepts nil and returns void.
+        let _: () =
+            unsafe { msg_send![&self.web, setNavigationDelegate: std::ptr::null::<AnyObject>()] };
+        // SAFETY: `setUIDelegate:` accepts nil and returns void.
+        let _: () = unsafe { msg_send![&self.web, setUIDelegate: std::ptr::null::<AnyObject>()] };
+        self.view().removeFromSuperview();
+    }
+}

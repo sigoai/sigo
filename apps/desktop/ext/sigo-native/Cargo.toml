@@ -94,3 +94,8 @@ objc2-quartz-core = { workspace = true, features = [
 [dev-dependencies]
 quircs = { workspace = true }
 tokio = { workspace = true, features = ["macros", "test-util"] }
+
+# WebKit views need the main thread, which the default harness does not give a test.
+[[test]]
+name = "live_preview_isolation"
+harness = false

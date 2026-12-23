@@ -34,6 +34,11 @@ pub mod keychain;
 #[cfg(target_os = "macos")]
 mod launch;
 pub mod layout;
+#[expect(
+    dead_code,
+    reason = "the preview window that uses it comes next (SIGO-1215)"
+)]
+mod live_preview;
 pub mod local_files;
 pub mod login_item;
 pub mod menu_bar;

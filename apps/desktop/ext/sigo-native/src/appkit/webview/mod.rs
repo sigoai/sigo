@@ -22,9 +22,8 @@ pub(crate) mod policy;
 mod scheme_handler;
 
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -39,6 +38,7 @@ use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
 
+use crate::appkit::webkit::ensure_webkit_loaded;
 use crate::appkit::webview::bridge_script::{BRIDGE_HANDLER_NAME, build_bridge_user_script};
 use crate::appkit::webview::content_rules::compile_and_attach_content_rules;
 use crate::appkit::webview::data_store::{
@@ -58,23 +58,6 @@ use crate::web_surface::{StoreWipe, WebSurfaceController};
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.webview", ...)`.
 pub(crate) const NAME: &str = "sigo.webview";
-
-static WEBKIT_LOADED: OnceLock<bool> = OnceLock::new();
-
-fn ensure_webkit_loaded() -> bool {
-    *WEBKIT_LOADED.get_or_init(|| {
-        const PATH: &CStr = c"/System/Library/Frameworks/WebKit.framework/WebKit";
-        // SAFETY: Loading the macOS system WebKit.framework on the main thread; the handle
-        // remains open for process lifetime.
-        let handle = unsafe { libc::dlopen(PATH.as_ptr(), libc::RTLD_LAZY) };
-        if handle.is_null() {
-            tracing::error!("sigo.webview: failed to dlopen WebKit.framework");
-            false
-        } else {
-            true
-        }
-    })
-}
 
 fn audit_storage_enabled() -> bool {
     #[cfg(any(debug_assertions, feature = "automation"))]
