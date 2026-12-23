@@ -1092,6 +1092,12 @@ impl WorkbenchProjection {
 
             // Index terminals from directory + layout for Command palette.
             let pane_by_terminal = pane_id_by_terminal(record.layout.as_ref());
+            // Terminal IDs repeat across cores: only the terminal the layout means is in a pane.
+            let laid_out = record
+                .layout
+                .as_ref()
+                .map(|layout| record.terminal_lookup(&layout.core_id))
+                .unwrap_or_default();
             if let Some(dir) = &record.directory {
                 for core in &dir.cores {
                     let is_remote = core.machine.is_some();
@@ -1102,7 +1108,13 @@ impl WorkbenchProjection {
                         if term.scratch.is_some() {
                             continue;
                         }
-                        let space_info = grouped.terminal_space_by_id.get(&term.terminal_id);
+                        let in_layout = laid_out
+                            .get(&term.terminal_id)
+                            .is_some_and(|(owner, _)| owner.core_id == core.core_id);
+                        let space_info = grouped
+                            .terminal_space_by_id
+                            .get(&term.terminal_id)
+                            .filter(|_| in_layout);
                         let agent_state = agent_state_for_terminal(
                             &record.inbox_entries,
                             &core.core_id,
@@ -1113,7 +1125,10 @@ impl WorkbenchProjection {
                             computer_name: record.meta.name.clone(),
                             core_id: core.core_id.clone(),
                             terminal_id: term.terminal_id.clone(),
-                            pane_id: pane_by_terminal.get(&term.terminal_id).cloned(),
+                            pane_id: pane_by_terminal
+                                .get(&term.terminal_id)
+                                .filter(|_| in_layout)
+                                .cloned(),
                             space_id: space_info.map(|(sid, _)| sid.clone()),
                             space_name: space_info.map(|(_, sname)| sname.clone()),
                             title: non_empty_title(

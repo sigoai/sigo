@@ -1,12 +1,10 @@
-// Palette item-action registry, memory/favorites persistence helpers, and scope encoding
+// Palette memory/favorites persistence helpers and scope encoding
 // built directly on `@sigo/commands` (`SIGO-1057`).
 import {
   addFavorite,
-  createCommandRegistry,
   emptyFavorites,
   emptyPaletteMemory,
   isFavorite,
-  itemActions,
   itemOwner,
   itemRefKey,
   itemScope,
@@ -14,12 +12,8 @@ import {
   parsePaletteMemory,
   recordVisit,
   removeFavorite,
-  type CommandRegistry,
-  type ExecutionContext,
   type Favorites,
-  type ItemAction,
   type ItemRef,
-  type PaletteItem,
   type PaletteMemory,
   type ScopeStack,
 } from "@sigo/commands";
@@ -62,99 +56,6 @@ export function togglePaletteFavorite(favorites: Favorites, ref: ItemRef): Favor
 
 export function isItemFavorited(favorites: Favorites, ref: ItemRef): boolean {
   return isFavorite(favorites, itemRefKey(ref), { isOwnerAuthorized: allowAllOwners });
-}
-
-interface PaletteActionContext extends ExecutionContext {
-  readonly favorited: boolean;
-}
-
-function macBindings(...chords: string[]) {
-  return { macos: chords, windows: [], linux: [] } as const;
-}
-
-function createDesktopItemActionRegistry(): CommandRegistry<PaletteActionContext> {
-  return createCommandRegistry<PaletteActionContext>([
-    {
-      id: "space.open",
-      title: "Open",
-      subject: "space",
-      defaultBindings: macBindings("Enter"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "space.open-new-window",
-      title: "Open in new window",
-      subject: "space",
-      defaultBindings: macBindings("Meta+Enter"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "space.new-tab",
-      title: "New terminal here",
-      subject: "space",
-      defaultBindings: macBindings("Meta+t"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "space.favorite",
-      title: "Add to Favorites",
-      subject: "space",
-      defaultBindings: macBindings("Meta+Shift+f"),
-      label: (ctx) => (ctx.favorited ? "Remove from Favorites" : "Add to Favorites"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "terminal.open",
-      title: "Open",
-      subject: "terminal",
-      defaultBindings: macBindings("Enter"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "terminal.favorite",
-      title: "Add to Favorites",
-      subject: "terminal",
-      defaultBindings: macBindings("Meta+Shift+f"),
-      label: (ctx) => (ctx.favorited ? "Remove from Favorites" : "Add to Favorites"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "command.run",
-      title: "Run command",
-      subject: "command",
-      defaultBindings: macBindings("Enter"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-    {
-      id: "command.favorite",
-      title: "Add to Favorites",
-      subject: "command",
-      defaultBindings: macBindings("Meta+Shift+f"),
-      label: (ctx) => (ctx.favorited ? "Remove from Favorites" : "Add to Favorites"),
-      availability: () => ({ available: true }),
-      run: () => undefined,
-    },
-  ]);
-}
-
-const ITEM_ACTION_REGISTRY = createDesktopItemActionRegistry();
-
-export function actionsForPaletteItem(
-  item: PaletteItem,
-  favorites: Favorites,
-): readonly ItemAction[] {
-  return itemActions(
-    ITEM_ACTION_REGISTRY,
-    { platform: "macos", favorited: isItemFavorited(favorites, item.ref) },
-    item,
-  );
 }
 
 export function decodeInitialScope(scopeName: string, coreId = LOCAL_CORE_ID): ScopeStack {

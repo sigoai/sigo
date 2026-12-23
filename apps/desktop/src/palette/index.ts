@@ -4,13 +4,11 @@ export { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 export type { PaletteActionsOverlayProps } from "./PaletteActionsOverlay.tsx";
 export { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 export {
-  actionsForPaletteRow,
   advanceQuickSwitch,
   buildPaletteQueryRequestJson,
   currentTimestampMs,
   decodeInitialScope,
   encodeScopeStack,
-  filterPaletteActions,
   flatRowsFromProjection,
   flattenPaletteGroups,
   isItemFavorited,
@@ -29,6 +27,7 @@ export {
   stepQuickSwitch,
   togglePaletteFavorite,
 } from "./palette-model.ts";
+export { actionsForPaletteRow, filterPaletteActions } from "./palette-row-actions.ts";
 export type {
   Favorites,
   ItemRef,
