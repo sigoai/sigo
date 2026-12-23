@@ -162,6 +162,11 @@ pub(crate) fn remove_data_store_with_retry(
                     }
                 });
 
+                // Removing a store does not set up WebKit's main run loop, and WebKit then crashes on
+                // it when no web view was made in this process. Making any store sets it up.
+                // SAFETY: `+nonPersistentDataStore` returns a retained data store; main thread.
+                let _webkit: Retained<AnyObject> =
+                    unsafe { msg_send![store_cls, nonPersistentDataStore] };
                 // SAFETY: the class responds to the selector (checked above), which takes a live
                 // NSUUID and a completion block and returns void.
                 unsafe {
