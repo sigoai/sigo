@@ -39,7 +39,7 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
-use crate::window::{WindowDemand, WindowDemandWatcher, WindowWorkLease};
+use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -212,6 +212,7 @@ struct WorkbenchInner {
     interactions: TerminalInteractionController,
     file_peek_listener: RwLock<Option<FilePeekListener>>,
     window_demand: WindowDemand,
+    window_foreground: WindowForeground,
     stream_work_lock: tokio::sync::Mutex<()>,
     stream_work_lease: Mutex<Option<WindowWorkLease>>,
     streams_suspended: AtomicBool,
@@ -263,6 +264,7 @@ impl WorkbenchManager {
                 interactions,
                 file_peek_listener: RwLock::new(None),
                 window_demand: WindowDemand::new(initial_window_open),
+                window_foreground: WindowForeground::new(),
                 stream_work_lock: tokio::sync::Mutex::new(()),
                 stream_work_lease: Mutex::new(None),
                 streams_suspended: AtomicBool::new(false),
@@ -297,6 +299,12 @@ impl WorkbenchManager {
     #[must_use]
     pub fn window_demand(&self) -> WindowDemand {
         self.inner.window_demand.clone()
+    }
+
+    /// Returns whether the workbench window is in front of the user (SIGO-1202).
+    #[must_use]
+    pub fn window_foreground(&self) -> WindowForeground {
+        self.inner.window_foreground.clone()
     }
 
     fn acquire_terminal_stream_lease(&self) {
