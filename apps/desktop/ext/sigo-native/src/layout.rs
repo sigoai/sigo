@@ -342,10 +342,6 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
     pub core_id: String,
