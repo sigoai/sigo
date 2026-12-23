@@ -733,15 +733,11 @@ pub struct TaskRow {
     pub priority: TaskPriority,
     pub owner_id: Option<String>,
     pub due_date: Option<String>,
-    #[serde(default)]
     pub description_markdown: String,
-    #[serde(default = "default_description_source")]
     pub description_source: String,
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
-    #[serde(default)]
     pub sub_task_order_key: Option<String>,
-    #[serde(default = "default_manual_order_key")]
     pub manual_order_key: String,
     #[serde(default)]
     pub label_ids: Vec<String>,
@@ -750,14 +746,6 @@ pub struct TaskRow {
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
     pub deleted_by: Option<String>,
-}
-
-fn default_description_source() -> String {
-    "client".to_owned()
-}
-
-fn default_manual_order_key() -> String {
-    "aV".to_owned()
 }
 
 /// Task row emitted by `task list` (omits `descriptionMarkdown`, matching `replicaTaskListRowSchema`).
@@ -775,9 +763,7 @@ pub struct TaskListRow {
     pub description_source: String,
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
-    #[serde(default)]
     pub sub_task_order_key: Option<String>,
-    #[serde(default = "default_manual_order_key")]
     pub manual_order_key: String,
     #[serde(default)]
     pub label_ids: Vec<String>,
@@ -861,10 +847,8 @@ impl StoredProjectProjection {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocumentListItem {
     pub id: String,
-    #[serde(default)]
     pub short_id: String,
     pub parent_id: Option<String>,
-    #[serde(default)]
     pub sort_key: String,
     #[serde(default)]
     pub project_id: Option<String>,
@@ -908,10 +892,8 @@ impl WorkspaceDocumentListItem {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocument {
     pub id: String,
-    #[serde(default)]
     pub short_id: String,
     pub parent_id: Option<String>,
-    #[serde(default)]
     pub sort_key: String,
     #[serde(default)]
     pub project_id: Option<String>,

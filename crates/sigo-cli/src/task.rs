@@ -455,6 +455,7 @@ async fn write_task(
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo task list".to_owned(),
             request_id: Some(mutation_id),
+            required_version: None,
         });
     };
 
@@ -468,6 +469,7 @@ async fn write_task(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             let text = format!("Queued Task {operation} ({id}).");
@@ -493,6 +495,7 @@ async fn write_task(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             if operation == "comment" {

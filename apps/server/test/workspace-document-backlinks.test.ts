@@ -28,6 +28,7 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
     let now = 1_765_700_000_000;
     try {
       const kernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         now: () => now,
         modules: [

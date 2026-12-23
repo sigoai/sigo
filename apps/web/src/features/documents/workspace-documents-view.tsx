@@ -9,6 +9,8 @@ import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
+  useWorkspaceSyncProblem,
+  WorkspaceSyncProblem,
   TaskUndoToast,
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
@@ -96,6 +98,7 @@ function WorkspaceDocumentsLoaded({
     setCollabRoomActive,
     setCollabPendingCount,
   } = useWorkspaceTasksSession();
+  const syncProblem = useWorkspaceSyncProblem();
   const documentsQuery = useWorkspaceDocuments(session);
   const allDocuments = documentsQuery.items;
   const active = activeDocuments(allDocuments);
@@ -355,6 +358,8 @@ function WorkspaceDocumentsLoaded({
           now={clockNow}
           onRestore={handleRestoreDocument}
         />
+      ) : view.isEmpty && syncProblem ? (
+        <WorkspaceSyncProblem kind={syncProblem} />
       ) : view.isEmpty ? (
         <section aria-label="No Document open" className="flex min-w-0 flex-1 flex-col">
           <DocumentEmptyState

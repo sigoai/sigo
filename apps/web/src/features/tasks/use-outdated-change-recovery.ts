@@ -3,18 +3,19 @@ import { useEffect, useState } from "react";
 
 import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 
-function downloadEdits(edits: readonly WorkspaceMutationRejection[]): void {
-  const values = edits.map(({ mutationId, payload }) => ({ mutationId, values: payload }));
-  const blob = new Blob([JSON.stringify(values, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "sigo-offline-task-edits.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+async function copyChanges(changes: readonly WorkspaceMutationRejection[]): Promise<boolean> {
+  const values = changes.map(({ type, payload }) => ({ type, values: payload }));
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(values, null, 2));
+    return true;
+  } catch {
+    // The browser refused clipboard access; the notice stays open for another try.
+    return false;
+  }
 }
 
-export function useOfflineTaskEditRecovery(session: WorkspaceSyncSession | null) {
+/** Offers the content of queued changes that an older version of Sigo made and never synced. */
+export function useOutdatedChangeRecovery(session: WorkspaceSyncSession | null) {
   const [archive, setArchive] = useState<{
     readonly session: WorkspaceSyncSession;
     readonly edits: readonly WorkspaceMutationRejection[];
@@ -23,6 +24,8 @@ export function useOfflineTaskEditRecovery(session: WorkspaceSyncSession | null)
     session: WorkspaceSyncSession;
     count: number;
   } | null>(null);
+
+  const [copied, setCopied] = useState<readonly WorkspaceMutationRejection[] | null>(null);
 
   useEffect(() => {
     if (!session?.listArchivedMutations) return;
@@ -34,7 +37,7 @@ export function useOfflineTaskEditRecovery(session: WorkspaceSyncSession | null)
         ?.listArchivedMutations?.()
         .then((entries) => {
           if (!cancelled && session && current === request) {
-            setArchive({ session, edits: entries.filter(({ type }) => type === "tasks.update") });
+            setArchive({ session, edits: entries });
           }
         })
         .catch(() => {
@@ -58,11 +61,21 @@ export function useOfflineTaskEditRecovery(session: WorkspaceSyncSession | null)
         kind: "rejected",
         message:
           edits.length === 1
-            ? "An offline Task edit needs review"
-            : "Offline Task edits need review",
-        detail: "Download the original values to reapply them.",
+            ? "A change was not synced"
+            : `${String(edits.length)} changes were not synced`,
+        detail:
+          edits.length === 1
+            ? "It was made with an older version of Sigo. Copy it to make it again."
+            : "They were made with an older version of Sigo. Copy them to make them again.",
         undoable: false,
-        action: { label: "Download edits", onSelect: () => downloadEdits(edits) },
+        action: {
+          label: copied === edits ? "Copied" : "Copy",
+          onSelect: () => {
+            void copyChanges(edits).then((done) => {
+              if (done) setCopied(edits);
+            });
+          },
+        },
       }
     : null;
   return {

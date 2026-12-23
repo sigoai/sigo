@@ -55,6 +55,7 @@ function taskStatusColumns(store: ReturnType<typeof openNodeSqliteStore>): strin
 function createHarness() {
   const store = openNodeSqliteStore(":memory:");
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [createTasksWorkspaceModule()],
     now: () => 1_700_000_000_000,
@@ -208,6 +209,7 @@ describe("Task status storage model", () => {
       ).not.toContain("name_key");
 
       const kernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         modules: [createTasksWorkspaceModule()],
         now: () => 1_700_000_000_000,
@@ -272,6 +274,7 @@ describe("Task status storage model", () => {
 
       // Re-running startup migrations and reading again is idempotent.
       const secondKernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         modules: [createTasksWorkspaceModule()],
         now: () => 1_800_000_000_000,
@@ -342,6 +345,7 @@ describe("Task status storage model", () => {
       }
 
       const kernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         modules: [createTasksWorkspaceModule()],
         now: () => 1_700_000_000_000,

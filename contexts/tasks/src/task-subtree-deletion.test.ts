@@ -26,6 +26,7 @@ async function taskWorkspace() {
   let sequence = 0;
   const purged: string[] = [];
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [
       createTasksWorkspaceModule(),

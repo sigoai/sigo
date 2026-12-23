@@ -4,6 +4,27 @@ import { syncStoreSchemaSql } from "@sigo/sync-store";
 // Preserve the original namespace, prefix, and migration versions for existing objects.
 const syncSql = syncStoreSchemaSql("ws_");
 
+/**
+ * Moves retained history to a new sync contract version by raising the minimum retained sequence to
+ * the current one: any client that is behind catches up from a snapshot and never receives a change
+ * in an older shape (ADR-0090). Mutation receipts keep deduplicating, but no longer repeat their
+ * changes. Every raised contract version needs one migration named by `contractHistoryMigrationName`:
+ * this one, or one that rewrites the retained payloads into the new shape.
+ */
+function dropHistoryBeforeContract(contractVersion: number): { name: string; sql: string } {
+  return {
+    name: contractHistoryMigrationName(contractVersion),
+    sql: `
+      DELETE FROM ws_changes;
+      UPDATE ws_mutations SET changes_json = '[]';
+    `,
+  };
+}
+
+export function contractHistoryMigrationName(contractVersion: number): string {
+  return `migrate_history_to_sync_contract_v${String(contractVersion)}`;
+}
+
 export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "workspace-store",
   prefix: "ws_",
@@ -61,5 +82,6 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE ws_rooms ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;
       `,
     },
+    { version: 6, ...dropHistoryBeforeContract(2) },
   ],
 };

@@ -39,6 +39,11 @@ export type {
   SyncSnapshotCollection,
 } from "./changes.ts";
 
+export interface SyncOutgoingRow {
+  readonly collection: string;
+  readonly payload: unknown;
+}
+
 export interface SyncStoreOptions {
   readonly store: SqliteStore;
   readonly now?: (() => number) | undefined;
@@ -48,6 +53,11 @@ export interface SyncStoreOptions {
   readonly mutationRetentionMs: number;
   readonly alarmScheduler?: SyncAlarmScheduler | undefined;
   readonly onMigrationError?: ((error: Error) => Error) | undefined;
+  /**
+   * Checks every row before it leaves the store: when a change is written, replayed or returned
+   * again, and when a snapshot is read. Throwing inside a write rolls it back.
+   */
+  readonly checkOutgoing?: ((row: SyncOutgoingRow) => void) | undefined;
   readonly onBroadcastChanges?:
     | ((changes: readonly SyncChangeRecord[], excludeSocketId?: string) => void)
     | undefined;
@@ -132,8 +142,16 @@ export class SyncStore {
       const seq = readSeq(tx, this.tables.meta);
       const cutoff = this.now() - this.options.changeLogRetentionMs;
       const changes = replayChanges(tx, this.tables.changes, input.sinceSeq, seq, cutoff);
-      if (changes !== null) return { ...access, mode: "delta", seq, changes };
+      if (changes !== null) {
+        this.checkChanges(changes);
+        return { ...access, mode: "delta", seq, changes };
+      }
       const collections = sortSnapshotCollections(input.readSnapshot(tx, access));
+      const { checkOutgoing } = this.options;
+      if (checkOutgoing) {
+        for (const { collection, items } of collections)
+          for (const payload of items) checkOutgoing({ collection, payload });
+      }
       return { ...access, mode: "snapshot", seq, collections };
     });
   }
@@ -145,7 +163,10 @@ export class SyncStore {
     const output = store.transaction((tx) => {
       const access = input.authorize(tx);
       const existing = readRecordedMutation(tx, this.tables.mutations, input.mutationId);
-      if (existing) return existing;
+      if (existing) {
+        this.checkChanges(existing.changes);
+        return existing;
+      }
       const write = this.createWrite(tx, now, input.actorAccountId);
       const result = input.apply(write.context, access) ?? null;
       const seq = readSeq(tx, this.tables.meta);
@@ -224,6 +245,7 @@ export class SyncStore {
           );
         },
         emitChange: (change) => {
+          this.checkChanges([change]);
           const record = appendChange(tx, this.tables, change, actorAccountId, now);
           changes.push(record);
           return record;
@@ -238,6 +260,13 @@ export class SyncStore {
         },
       },
     };
+  }
+
+  private checkChanges(changes: readonly SyncChangeInput[]): void {
+    const { checkOutgoing } = this.options;
+    if (!checkOutgoing) return;
+    for (const { op, collection, payload } of changes)
+      if (op === "upsert") checkOutgoing({ collection, payload });
   }
 
   private broadcast(changes: readonly SyncChangeRecord[], excludeSocketId?: string): void {

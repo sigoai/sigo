@@ -72,6 +72,7 @@ fn task_value(
         "projectId": project,
         "parentTaskId": null,
         "subTaskOrderKey": format!("a{number:020}"),
+        "manualOrderKey": "aV",
         "createdBy": "acct-owner",
         "createdAt": FIXED_NOW + number,
         "updatedAt": FIXED_NOW + number,
@@ -83,6 +84,7 @@ fn task_value(
 fn document_value(id: &str, title: &str, deleted: bool) -> Value {
     json!({
         "id": id,
+        "shortId": document_short_id_from_id(id),
         "title": title,
         "parentId": null,
         "projectId": null,

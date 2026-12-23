@@ -50,11 +50,22 @@ pub enum ServiceError {
 
     #[error("protocol error: {0}")]
     Protocol(String),
+
+    /// The Service syncs Workspaces with another contract version (ADR-0090). `required_version` is
+    /// absent when only the WebSocket close code was seen.
+    #[error("This Sigo build is out of date. Run `sigo update`.")]
+    SyncContractMismatch { required_version: Option<u32> },
 }
+
+/// Detail key carrying the contract version the Service requires.
+pub const DETAIL_REQUIRED_VERSION: &str = "required_version";
 
 impl IntoDomainError for ServiceError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match &self {
+            Self::SyncContractMismatch { .. } => {
+                (ErrorKind::FailedPrecondition, codes::SYNC_CONTRACT_MISMATCH)
+            }
             Self::InvalidOrigin(_) | Self::InvalidUrl(_) => {
                 (ErrorKind::InvalidArgument, codes::SERVICE_REQUEST_INVALID)
             }
@@ -71,7 +82,13 @@ impl IntoDomainError for ServiceError {
             }
             Self::Tls(_) | Self::Crypto(_) => (ErrorKind::Internal, codes::INTERNAL_ERROR),
         };
-        DomainError::new(kind, code, self.to_string())
+        let error = DomainError::new(kind, code, self.to_string());
+        match self {
+            Self::SyncContractMismatch {
+                required_version: Some(version),
+            } => error.with_detail(DETAIL_REQUIRED_VERSION, version.to_string()),
+            _ => error,
+        }
     }
 }
 
