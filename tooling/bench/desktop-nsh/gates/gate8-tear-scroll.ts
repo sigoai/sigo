@@ -86,7 +86,7 @@ export async function runTearCase(params: {
 
     try {
       if (app.client) {
-        await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        await app.client.toggleSidebar();
       }
       runDriver([
         "move-resize",
@@ -185,7 +185,7 @@ export async function runInertialScroll(
     try {
       let sidebarCollapsed = false;
       if (app.client) {
-        const snap = await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        const snap = await app.client.toggleSidebar();
         sidebarCollapsed = snap.sidebarCollapsed;
       }
       runDriver([

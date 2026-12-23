@@ -24,7 +24,7 @@ const theme = await readTheme();
 setColorScheme(theme);
 
 const open = signal(true);
-const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, true));
+const layout = signal(makeFixtureLayoutSnapshot(theme, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: true,
   activeEnvironmentId: "local",

@@ -205,6 +205,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         <CommandPaletteOverlay
           shortcuts={props.shortcuts}
           signedIn={() => props.account?.().phase === "signedIn"}
+          sidebarCollapsed={props.sidebarCollapsed}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
         />

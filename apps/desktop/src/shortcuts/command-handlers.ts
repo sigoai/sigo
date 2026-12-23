@@ -2,6 +2,7 @@
 export type ComponentCommandId =
   | "home"
   | "next-attention"
+  | "toggle-sidebar"
   | "toggle-files"
   | "toggle-right-panel"
   | "rename-pane";

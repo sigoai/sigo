@@ -18,14 +18,16 @@ use sigo_protocol::conversations::v1::{
     conversation_entry,
 };
 use sigo_protocol::terminals::v1::{
-    AgentRequest, AgentState, InboxEntry, InboxPermissionPrompt, InboxQuickReplyInput,
-    InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse,
-    ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
-    stream_inbox_response,
+    AgentLimitState, AgentLimitWindow, AgentLimitWindowKind, AgentRequest, AgentState,
+    GetAgentLimitsRequest, GetAgentLimitsResponse, InboxEntry, InboxPermissionPrompt,
+    InboxQuickReplyInput, InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest,
+    PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest,
+    StreamInboxResponse, TerminalRef, stream_inbox_response,
 };
 use std::fmt::Write as _;
 use tokio::sync::watch;
 
+use crate::agent_limits::{AgentLimits, LimitWindow, LimitWindowKind, LimitsAgent};
 use crate::port::{
     BoxFuture, ConversationChannelReceiver, ConversationChannelSender, ConversationTransportPort,
     InboxStreamPort,
@@ -205,9 +207,63 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
         })
     }
 
+    fn read_agent_limits(
+        &self,
+        core_id: String,
+        agent: LimitsAgent,
+    ) -> BoxFuture<'_, Result<Option<AgentLimits>, ConversationClientError>> {
+        Box::pin(async move {
+            let req = GetAgentLimitsRequest {
+                core_id,
+                agents: vec![agent.id().to_owned()],
+            };
+            let bytes = self.env.get_agent_limits(req.encode_to_vec()).await?;
+            let resp = GetAgentLimitsResponse::decode(bytes.as_slice()).map_err(|err| {
+                ConversationClientError::Transport(format!("decode GetAgentLimitsResponse: {err}"))
+            })?;
+            Ok(map_agent_limits(agent, resp))
+        })
+    }
+
     fn subscribe_connection(&self) -> Option<watch::Receiver<EnvironmentConnectionSnapshot>> {
         Some(self.env.subscribe())
     }
+}
+
+/// The windows `agent` reported. `None` when it reported nothing, or a run without limits (for
+/// example an API key sign-in): neither has anything to show.
+fn map_agent_limits(agent: LimitsAgent, resp: GetAgentLimitsResponse) -> Option<AgentLimits> {
+    let entry = resp
+        .entries
+        .into_iter()
+        .find(|entry| entry.agent == agent.id())?;
+    if entry.state() != AgentLimitState::Reported {
+        return None;
+    }
+    let windows: Vec<LimitWindow> = entry
+        .windows
+        .into_iter()
+        .filter_map(map_limit_window)
+        .collect();
+    (!windows.is_empty()).then_some(AgentLimits {
+        agent,
+        reported_at_ms: entry.reported_at_ms,
+        windows,
+    })
+}
+
+fn map_limit_window(window: AgentLimitWindow) -> Option<LimitWindow> {
+    let kind = match window.kind() {
+        AgentLimitWindowKind::Session => LimitWindowKind::Session,
+        AgentLimitWindowKind::Weekly => LimitWindowKind::Weekly,
+        AgentLimitWindowKind::Other | AgentLimitWindowKind::Unspecified => LimitWindowKind::Other,
+    };
+    window.used_percent.is_finite().then_some(LimitWindow {
+        kind,
+        label: window.label.filter(|label| !label.trim().is_empty()),
+        used_percent: window.used_percent.clamp(0.0, 100.0),
+        resets_at_ms: window.has_resets_at.then_some(window.resets_at_ms),
+    })
 }
 
 struct ProtoChannelSender {
@@ -917,8 +973,92 @@ fn map_image_failure(raw: i32) -> ImageFailureKind {
 #[cfg(test)]
 mod tests {
     use sigo_protocol::conversations::v1::{ImageFailedEvent, ImageSavedEvent, StopFailedEvent};
+    use sigo_protocol::terminals::v1::AgentLimitEntry;
 
     use super::*;
+
+    fn limit_window(
+        kind: AgentLimitWindowKind,
+        used: f64,
+        resets: Option<i64>,
+    ) -> AgentLimitWindow {
+        AgentLimitWindow {
+            kind: kind as i32,
+            label: None,
+            used_percent: used,
+            has_resets_at: resets.is_some(),
+            resets_at_ms: resets.unwrap_or(0),
+        }
+    }
+
+    fn limits_response(
+        agent: &str,
+        state: AgentLimitState,
+        windows: Vec<AgentLimitWindow>,
+    ) -> GetAgentLimitsResponse {
+        GetAgentLimitsResponse {
+            entries: vec![AgentLimitEntry {
+                agent: agent.to_owned(),
+                state: state as i32,
+                has_reported_at: true,
+                reported_at_ms: 1_700_000_100_000,
+                windows,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_reported_limit_keeps_its_windows_and_a_reset_one_stays_at_zero() {
+        // The Host answers 0% with the passed time for a window that has reset.
+        let resp = limits_response(
+            "claude-code",
+            AgentLimitState::Reported,
+            vec![
+                limit_window(AgentLimitWindowKind::Session, 0.0, Some(1_600_000_000_000)),
+                limit_window(AgentLimitWindowKind::Weekly, 82.5, None),
+            ],
+        );
+        let limits = map_agent_limits(LimitsAgent::ClaudeCode, resp).expect("reported");
+        assert_eq!(
+            serde_json::to_value(&limits).unwrap(),
+            serde_json::json!({
+                "agent": "claude-code",
+                "reportedAtMs": 1_700_000_100_000_i64,
+                "windows": [
+                    {"kind": "session", "label": null, "usedPercent": 0.0, "resetsAtMs": 1_600_000_000_000_i64},
+                    {"kind": "weekly", "label": null, "usedPercent": 82.5, "resetsAtMs": null},
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn an_agent_without_a_report_has_no_limits() {
+        let window = || vec![limit_window(AgentLimitWindowKind::Session, 34.0, None)];
+        for resp in [
+            GetAgentLimitsResponse { entries: vec![] },
+            limits_response("codex", AgentLimitState::None, vec![]),
+            limits_response("codex", AgentLimitState::Unreported, vec![]),
+            limits_response("codex", AgentLimitState::Unspecified, window()),
+            limits_response("codex", AgentLimitState::Reported, vec![]),
+            limits_response("claude-code", AgentLimitState::Reported, window()),
+        ] {
+            assert_eq!(map_agent_limits(LimitsAgent::Codex, resp), None);
+        }
+    }
+
+    #[test]
+    fn a_limit_out_of_range_never_reaches_the_view() {
+        let window = |used| limit_window(AgentLimitWindowKind::Session, used, None);
+        let resp = limits_response(
+            "codex",
+            AgentLimitState::Reported,
+            vec![window(f64::NAN), window(140.0), window(-3.0)],
+        );
+        let limits = map_agent_limits(LimitsAgent::Codex, resp).expect("reported");
+        let used: Vec<f64> = limits.windows.iter().map(|w| w.used_percent).collect();
+        assert_eq!(used, [100.0, 0.0]);
+    }
 
     #[test]
     fn stop_failures_keep_their_reason_across_the_protocol_edge() {

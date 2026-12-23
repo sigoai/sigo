@@ -10,6 +10,7 @@ import {
   SigoScratch,
   SigoShell,
   SigoShortcuts,
+  SigoSidebarChrome,
   SigoUpdater,
   SigoWebSurface,
   SigoWindow,
@@ -21,9 +22,11 @@ import { AgentNotifications } from "./src/notifications/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
+import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
+const sidebarChrome = await SigoSidebarChrome.snapshot();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
@@ -90,6 +93,8 @@ mount(() => (
       layout={layout}
       scratch={scratch}
       webSurface={webSurface}
+      sidebarChrome={sidebarChrome}
+      updater={updaterSnapshot}
       terminalCommands={terminalCommands}
     />
     <NativeTrayBridge
@@ -98,6 +103,7 @@ mount(() => (
       onOpenWindow={openMainWindow}
       onOpenSettings={() => openSettings()}
     />
+    <UpdateHandoff layout={layout} webSurface={webSurface} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
     <Window
       id="main"
@@ -137,6 +143,7 @@ mount(() => (
             <DesktopShell
               snapshot={snapshot}
               windowChrome={windowChrome}
+              sidebarChrome={sidebarChrome}
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}

@@ -387,7 +387,7 @@ mod tests {
             pane_resize_stop: (0, String::new()),
             undo_toast: None,
             closed_history_len: 0,
-            chrome: WindowChromeMetrics::compute(false, false),
+            chrome: WindowChromeMetrics::compute(false),
             theme: ThemeMode::Dark,
             window_title: "Sigo".into(),
             edit_write_count: 0,
