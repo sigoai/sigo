@@ -73,14 +73,12 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
           title="Start at login"
           description={loginNote()}
           descriptionTestID="desktop-login-item-note"
-          tone="attention"
         >
           {() =>
             loginNote() ? (
               <SettingsButton
                 testID="desktop-login-item-settings"
                 variant="fix"
-                inset
                 label="Open Login Items"
                 onPress={() => void actions.openLoginItems()}
               />

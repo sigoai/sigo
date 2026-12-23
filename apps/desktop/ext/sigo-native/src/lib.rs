@@ -197,6 +197,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
 
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
+        #[cfg(target_os = "macos")]
+        if workbench.window_demand().is_open() {
+            appkit::prepare_gpu(runtime.handle());
+        }
         let layout = LayoutController::new(workbench.clone());
         let chat = ChatController::new(workbench.clone());
         layout.start_auto_attach(&runtime);

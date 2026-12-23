@@ -28,8 +28,8 @@ test("General holds this computer, and Start at login can be turned on", async (
 
 test("Start at login says why it is off and leads to Login Items", async () => {
   for (const [loginItemIssue, note] of [
-    ["needsApproval", "Allow Sigo in System Settings to use this"],
-    ["turnOnFailed", "macOS couldn't turn this on. Try again, or add Sigo in Login Items"],
+    ["needsApproval", "Allow Sigo in System Settings to use this."],
+    ["turnOnFailed", "macOS did not turn this on. Try again, or add Sigo in Login Items."],
   ] as const) {
     const app = await open("../settings/SettingsDialog.fixture.tsx", {
       platform: "macos",

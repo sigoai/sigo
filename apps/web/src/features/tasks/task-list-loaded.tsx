@@ -30,6 +30,7 @@ import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts"
 import { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useTaskListState } from "./use-task-list-state.ts";
 import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
+import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskListLoaded({
@@ -61,6 +62,7 @@ export function TaskListLoaded({
     recordWorkspaceUndo,
     dismissToast,
   } = useWorkspaceTasksSession();
+  const syncProblem = useWorkspaceSyncProblem();
 
   const labels = useWorkspaceTaskLabels();
   const {
@@ -226,6 +228,8 @@ export function TaskListLoaded({
       );
     },
   });
+
+  if (tasksById.size === 0 && syncProblem) return <WorkspaceSyncProblem kind={syncProblem} />;
 
   // Empty Workspace (no non-deleted Tasks at all).
   if (tasksById.size === 0 && !isProjectList && !hasFilters) {

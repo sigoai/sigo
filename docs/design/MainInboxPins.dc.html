@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo Workbench · Sidebar states</title>
+<title>Main window · Pinned, reminders and closed Spaces</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -19,21 +19,20 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"pins":{"editor":"enum","options":["pinned","menu","snoozed","folded"],"default":"pinned"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["pinned","rowMenu","reminder","closed"],"default":"pinned"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // What people do to the tree (decision 0168). Pins and reminders belong to the environment, so every trusted device sees the same; they clear when the terminal ends.
-    // pinned: pinned tasks move to Pinned, with their Space or Bot at the right, and leave their old place
-    // menu: right-click "Metrics API"; Pin / Mark as unread / Remind in 1 hour / Mute
-    // snoozed: Remind in 1 hour on "Computer slowdown check": a quiet clock, and it leaves the count until it is due
-    // folded: a folded Space with something waiting keeps one red dot; one whose task is open is the selected row
-    const pins = this.props.pins ?? 'pinned';
+    // What a person can do to the sidebar (decision 0168). Every trusted device sees the same; it ends with the terminal.
+    // pinned: two agents are kept in Pinned, above the Bots, and leave their old place
+    // rowMenu: right-click "Metrics API": Pin, Mark as unread, Remind in 1 hour, Mute
+    // reminder: Remind in 1 hour on "Computer slowdown check": a clock instead of the dot, and it is not counted until then
+    // closed: a closed Space keeps the red dot of what is inside; the one whose agent is open is the selected row
     const inbox = {
       pinned: { pins: ['SIGO-13 wrap-up', 'Review MR 769'] },
-      menu: { menu: 'Metrics API', menuOn: 'pin', unfolded: ['vps-tokyo', 'service-api'] },
-      snoozed: { snoozed: ['Computer slowdown check'] },
-      folded: { folded: ['sigo', 'acme-app'] }
-    }[pins];
+      rowMenu: { menu: 'Metrics API', menuOn: 'pin', unfolded: ['vps-tokyo', 'service-api'] },
+      reminder: { snoozed: ['Computer slowdown check'] },
+      closed: { folded: ['sigo', 'acme-app'] }
+    }[this.props.state ?? 'pinned'];
     return { theme: this.props.theme ?? 'dark', inbox };
   }
 }

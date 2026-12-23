@@ -23,7 +23,9 @@ What Bots think with, per computer (`DeskModels.dc.html`, Decisions 0132 and 016
 ## States
 
 - `platform`: desktop / web
-- `view`: empty / connected / attention / loading / error
+- `view`: connected / empty / attention / loading / slow / error
+
+`slow` is loading for more than 10 seconds: it names the computer it waits for and offers `Try again`.
 
 ## Props mapping
 
@@ -34,7 +36,7 @@ What Bots think with, per computer (`DeskModels.dc.html`, Decisions 0132 and 016
 
 ## Tokens
 
-- `surface-pane`, `fill-hover`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `status-attention`, `radius-inner`, `text-body`, `text-label`.
+- `surface-pane`, `fill-hover`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `fill-regular`, `radius-capsule`, `text-body`, `text-label`.
 
 ## Accessibility
 

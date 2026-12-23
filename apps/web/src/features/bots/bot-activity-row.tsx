@@ -202,7 +202,7 @@ export function ActivitySummaryRow({
                     <button
                       type="button"
                       onClick={() => onOpenTerminal(entry.terminalRef!)}
-                      className="flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-1.5 text-caption font-medium text-accent hover:bg-fill-hover"
+                      className="flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-1.5 text-caption font-medium text-accent underline underline-offset-2 hover:bg-fill-hover"
                     >
                       Open terminal
                     </button>

@@ -73,8 +73,8 @@ test("每个 token 六档齐全，absent 必须写理由（tokens:check 槽位�
 });
 
 test("关键槽取画板值", () => {
-  assert.equal(tokenLiteral("accent", "web-dark"), "#8B93FF");
-  assert.equal(tokenLiteral("accent", "web-light"), "#4F57D9");
+  assert.equal(tokenLiteral("accent", "web-dark"), "#EDEDEF");
+  assert.equal(tokenLiteral("accent", "web-light"), "#18181B");
   assert.equal(tokenLiteral("surface-canvas", "web-dark"), "#0B0B0D");
   assert.equal(tokenLiteral("surface-canvas", "web-light"), "#FFFFFF");
   assert.equal(tokenLiteral("status-attention", "web-dark"), "#F87171");
@@ -83,11 +83,11 @@ test("关键槽取画板值", () => {
   assert.equal(tokenLiteral("status-active", "web-dark"), "#F2A33A");
   assert.equal(tokenLiteral("status-active", "ios-dark"), "#FF9F0A");
   assert.equal(tokenLiteral("status-active", "android-dark"), "#FFB86B");
-  assert.equal(tokenLiteral("accent", "android-dark"), "#BCC2FF");
+  assert.equal(tokenLiteral("accent", "android-dark"), "#E4E4E7");
   assert.equal(tokenLiteral("surface-canvas", "ios-dark"), "#000000");
   assert.equal(tokenLiteral("surface-canvas", "ios-light"), "#FFFFFF");
   assert.equal(tokenLiteral("line-focus", "web-dark"), "var(--accent)");
-  assert.equal(BRAND_ACCENT.light, "#4F57D9");
+  assert.equal(BRAND_ACCENT.light, "#18181B");
 });
 
 test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", () => {
@@ -111,8 +111,8 @@ test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", ()
   }
   assert.equal(tokenLiteral("surface-card", "web-dark"), "#1D1D23");
   assert.equal(tokenLiteral("surface-card", "web-light"), "#FAFAFB");
-  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#92929C");
-  assert.equal(tokenLiteral("fg-subtle", "web-light"), "#696A73");
+  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#9E9EA8");
+  assert.equal(tokenLiteral("fg-subtle", "web-light"), "#66676F");
   assert.equal(
     ELEVATION.lift["web-dark"],
     "inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55)",
@@ -533,7 +533,7 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   );
   const android = sheets.get("docs/design/sigo-android.css") ?? "";
   assert.ok(android.includes(".sa-dark {"));
-  assert.ok(android.includes("--surface-canvas: #121318;"));
+  assert.ok(android.includes("--surface-canvas: #121214;"));
   const desk = sheets.get("docs/design/sigo-desk.css") ?? "";
   const ios = sheets.get("docs/design/sigo-ios.css") ?? "";
   for (const sheet of [desk, ios])
@@ -552,13 +552,13 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   assert.ok(deskDark.includes("--surface-pane-dim: #15151A;"));
   assert.ok(deskDark.includes("--surface-card: #1D1D23;"));
   assert.ok(deskDark.includes("--status-attention: #F87171;"));
-  assert.ok(deskDark.includes("--fg-muted: #A1A1AA;"));
+  assert.ok(deskDark.includes("--fg-muted: #A9A9B2;"));
   assert.ok(deskDark.includes("--elevation-lift: inset 0 1px 0"));
   assert.ok(deskLight.includes("--surface-ground: #EEEEF0;"));
   assert.ok(deskLight.includes("--surface-pane: #FFFFFF;"));
   assert.ok(deskLight.includes("--surface-pane-dim: #F6F6F7;"));
   assert.ok(deskLight.includes("--status-attention-ring: rgba(220,38,38,0.32);"));
-  assert.ok(deskLight.includes("--fg-subtle: #696A73;"));
+  assert.ok(deskLight.includes("--fg-subtle: #66676F;"));
   assert.ok(!deskDark.includes("--surface-glass:"), "iOS 专用槽不进 Desk 样式表");
   for (const desk of [deskDark, deskLight]) {
     assert.ok(desk.includes("--radius-row: 10px;"));

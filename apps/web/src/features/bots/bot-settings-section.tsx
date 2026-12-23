@@ -22,7 +22,7 @@ export const BOT_SETTINGS_TEXT_ACTION_CLASS =
 /** The one action that fixes a row that is not ready (`Sign in`, `Install guide`, `Replace key`). */
 export const BOT_SETTINGS_FIX_ACTION_CLASS = cn(
   BOT_SETTINGS_TEXT_ACTION_CLASS,
-  "text-accent hover:text-accent",
+  "text-accent underline underline-offset-2 hover:text-accent",
 );
 
 /** Quiet value menu at the end of a row (DeskBotChat `valueBtn`, decision 0137): the value, then an up-down chevron. */

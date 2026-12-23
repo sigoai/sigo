@@ -151,12 +151,13 @@ export function ChatToolRow(props: ChatToolRowProps) {
                   <View
                     role="button"
                     accessibilityLabel={`Show ${preview.remaining} more lines`}
-                    class="px-3 py-1.5 border-t border-line-hair hover:bg-fill-hover cursor-default"
+                    class="flex-row items-center gap-1 px-3 py-1.5 border-t border-line-hair hover:bg-fill-hover cursor-default"
                     onPress={() => props.onToggleExpand(current.id)}
                   >
                     <Text class="text-(--text-caption) font-medium text-accent">
                       {`Show ${preview.remaining} more lines`}
                     </Text>
+                    <Icon name="chevron-down" size="xs" tone="accent" />
                   </View>
                 ) : null}
               </View>
@@ -236,7 +237,7 @@ export function ChatToolRow(props: ChatToolRowProps) {
                           }
                         }}
                       >
-                        <Text class="text-(--text-caption) font-medium text-accent">
+                        <Text class="text-(--text-caption) font-medium text-accent underline">
                           {current.diffPatch !== null ? "Open diff" : "Open file"}
                         </Text>
                       </View>

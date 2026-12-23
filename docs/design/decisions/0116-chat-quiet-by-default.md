@@ -23,7 +23,7 @@ Chat is a view of an agent's terminal ([ADR-0012](../../adr/0012-chat-view-from-
 - Body text used the UI size (13px, [0114](./0114-chat-agent-settings-and-text-size.md)), and tool rows named their tool in full-contrast text, so what the agent did read as loud as what it said.
 - The bottom of the pane stacked framed boxes: the strip, the request card, a framed capsule per option, and the composer.
 
-Boards: [RequestCard](../RequestCard.dc.html), [ChatThread](../ChatThread.dc.html), [ChatComposer](../ChatComposer.dc.html), [ChatToolRow](../ChatToolRow.dc.html), [ChatToolGroup](../ChatToolGroup.dc.html), [ChatBlocks](../ChatBlocks.dc.html), [ChatTextSize](../ChatTextSize.dc.html), [PaneCard](../PaneCard.dc.html).
+Boards: [RequestCard](../RequestCard.dc.html), [ChatThread](../ChatThread.dc.html), [ChatComposer](../ChatComposer.dc.html), [ChatToolRow](../ChatToolRow.dc.html), ChatToolGroup, [ChatBlocks](../ChatBlocks.dc.html), ChatTextSize, [PaneCard](../PaneCard.dc.html).
 
 ## Decision
 

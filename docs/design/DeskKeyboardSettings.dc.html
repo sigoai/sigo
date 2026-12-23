@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,51 +47,65 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 .search{margin-bottom:6px;color:var(--fg-subtle)}
 .set-kit .keys .set-row{min-height:34px}
 .set-kit .keys .set-row.two{min-height:44px}
+.edit .say{color:var(--fg)}
 .key{flex:none;font-size:12px;letter-spacing:.04em;color:var(--fg-subtle)}
 .key.word{letter-spacing:0}
 .key.fix{letter-spacing:0;color:var(--accent)}
 .edit{margin:4px -14px;display:flex;flex-direction:column;gap:6px;padding:6px 14px 12px;border-radius:var(--radius-card);background:var(--fill-faint)}
 .edit .set-actions{margin-top:6px}
-.edit .set-btn:first-child{margin-left:-9px}
+.edit .set-actions .set-btn:first-child{margin-left:-10px}
 .options .set-row{min-height:34px}
-.set-kit .recorder{min-width:148px;height:28px;flex:none;padding:0 10px;border-radius:var(--radius-inner);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line);text-align:center}
-.set-kit .recorder.on{color:var(--fg-subtle);box-shadow:0 0 0 2px var(--line-focus)}
+/* The window's one notice, bottom center (rule M8) */
+.undone{position:absolute;z-index:3;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-capsule);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.set-kit .recorder{min-width:148px;height:28px;flex:none;padding:0 10px;border-radius:var(--radius-row);background:var(--surface-pane);box-shadow:inset 0 0 0 1px var(--line-well);text-align:center}
+.set-kit .recorder.on{color:var(--fg-subtle);box-shadow:inset 0 0 0 2px var(--line-focus)}
 </style>
 </helmet>
 <!-- Keyboard (decision 0167): how keys behave in a terminal, then every shortcut. A row is its name and its key; click it to change the key. Test, export, import and restore are behind the dots -->
@@ -109,7 +124,7 @@ body{margin:0}
       <header class="set-head">
         <h1>Keyboard</h1>
         <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{menuOpen}}" hint-placeholder-val="{{ true }}">
-          <div class="set-menu" role="menu" aria-label="More" style="right: -9px; top: 30px"><button type="button" role="menuitem">Test a shortcut…</button><button type="button" role="menuitem">Export…</button><button type="button" role="menuitem">Import…</button><button type="button" role="menuitem">Restore defaults…</button></div>
+          <div class="set-menu" role="menu" aria-label="More" style="right: -6px; top: 32px"><button type="button" role="menuitem">Test a shortcut…</button><button type="button" role="menuitem">Export…</button><button type="button" role="menuitem">Import…</button><button type="button" role="menuitem">Restore defaults</button></div>
         </sc-if></span>
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
@@ -120,7 +135,7 @@ body{margin:0}
           <!-- Off, Left, Right or Both: TerminalOptionSettings draws every value, and the note while the two keys cannot be told apart -->
           <div class="set-row"><span class="set-text"><span id="option-alt">Use Option as Alt</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="option-alt">Off<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
           <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-            <div class="set-row two"><span class="set-text"><label for="secure-entry">Secure Keyboard Entry</label><span class="set-sub">Other apps can't read what you type</span></span><button type="button" id="secure-entry" class="set-sw" role="switch" aria-checked="false"></button></div>
+            <div class="set-row two"><span class="set-text"><label for="secure-entry">Secure Keyboard Entry</label><span class="set-sub">Other apps can't read what you type.</span></span><button type="button" id="secure-entry" class="set-sw" role="switch" aria-checked="false"></button></div>
           </sc-if>
         </section>
         <section class="set-group" aria-labelledby="shortcuts-label">
@@ -128,7 +143,7 @@ body{margin:0}
           <label class="set-input search" for="keyboard-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg><input id="keyboard-search" type="search" placeholder="Search by name or key" aria-label="Search shortcuts by name or key"></label>
           <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}">
             <!-- Web: said once, and shown on the rows only when asked -->
-            <div class="set-row"><span class="set-text set-help">In a terminal, 3 shortcuts take over browser keys</span><button type="button" class="set-btn" aria-expanded="{{conflictsOpen}}">{{conflictToggle}}</button></div>
+            <div class="set-row"><span class="set-text set-help">In a terminal, 3 shortcuts take over browser keys.</span><button type="button" class="set-btn" aria-expanded="{{conflictsOpen}}">{{conflictToggle}}</button></div>
           </sc-if>
           <ul class="keys" aria-label="Shortcuts">
             <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
@@ -162,13 +177,9 @@ body{margin:0}
     <sc-if value="{{dimmed}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
     </sc-if>
-    <sc-if value="{{restoring}}" hint-placeholder-val="{{ true }}">
-      <div class="set-scrim" aria-hidden="true"></div>
-      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="restore-title" aria-describedby="restore-body">
-        <h2 id="restore-title">Restore default shortcuts?</h2>
-        <p id="restore-body">{{restoreBody}}</p>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Restore</button></div>
-      </div>
+    <sc-if value="{{restored}}" hint-placeholder-val="{{ true }}">
+      <!-- It can be taken back, so it does not ask first (rule D10) -->
+      <div class="undone" role="status">Shortcuts are back to the defaults<button type="button" class="set-btn soft">Undo<span class="set-kbd" aria-hidden="true">⌘Z</span></button></div>
     </sc-if>
   </section>
 </div>
@@ -183,20 +194,22 @@ class Component extends DCLogic {
     const conflicts = isWeb && state === 'browserConflicts';
     // What the recorder shows, the sentence under it, its tone, the button, and whether it can be pressed
     const [recorded, help, tone, save, canSave] = {
-      recording: [null, 'Esc cancels', '', 'Save', false],
-      position: ['Ctrl+Shift+M', 'Follows the place of the key, whatever the layout prints on it', '', 'Save', true],
-      conflict: ['⌘J', 'Next needs you uses ⌘J. It will be left without a key', 'warn', 'Use anyway', true],
-      terminalConflict: ['⌘K', 'Command palette uses ⌘K. It will be left without a key', 'warn', 'Pass to terminal', true],
-      protected: ['Ctrl+C', "Terminal programs use Ctrl+C. They won't receive it any more", 'warn', 'Use anyway', true],
-      unavailable: ['⌘Q', isWeb ? 'The browser keeps ⌘Q. Try another' : '⌘Q quits Sigo. Try another', 'bad', 'Save', false]
+      recording: [null, 'Esc cancels.', '', 'Save', false],
+      position: ['Ctrl+Shift+M', 'Follows the place of the key, whatever is printed on it.', '', 'Save', true],
+      conflict: ['⌘J', 'New Scratch Terminal uses ⌘J. It will be left without a key.', 'say', 'Use anyway', true],
+      terminalConflict: ['⌘K', 'Command palette uses ⌘K. It will be left without a key.', 'say', 'Pass to terminal', true],
+      protected: ['Ctrl+C', "Programs in a terminal stop with Ctrl+C. They won't get it any more.", 'say', 'Use anyway', true],
+      unavailable: ['⌘Q', isWeb ? 'The browser keeps ⌘Q. Try another.' : '⌘Q quits Sigo. Try another.', 'bad', 'Save', false]
     }[state] ?? [null, '', '', 'Save', false];
     const editing = help !== '';
     const none = { disabled: 'No key', terminal: 'Goes to the terminal', layoutConflict: 'Off in this keyboard layout' }[state];
     const unset = isWeb && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
     const row = (name, key, sub = '', tone = '') => ({ name, key, sub: conflicts ? sub : '', size: conflicts && sub ? 'two' : '', tone, plain: true, editing: false });
     const rows = [
+      row('Home', isWeb ? 'No key' : '⌘N', '', isWeb ? 'word' : ''),
+      row('Next that needs you', '⇧⌘J'),
       row('Command palette', '⌘K'),
-      ...(isWeb ? [] : [row('New terminal', '⌘T')]),
+      ...(isWeb ? [] : [row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
       row('Split right', '⌘D', "Instead of the browser's bookmark"),
       row('Split down', '⇧⌘D', "Instead of the browser's bookmark all tabs"),
       { ...row('Collapse sidebar', none ?? (isWeb ? 'No key' : '⌘B'), '', none || isWeb ? 'word' : ''), plain: !editing, editing },
@@ -205,15 +218,14 @@ class Component extends DCLogic {
       // Opens the test in TerminalKeyboardAccess: the old key stays until a new one is tested and saved
       row('Leave the terminal', unset ? 'Set a key' : isWeb ? 'Ctrl+Shift+F9' : '⇧Esc', '', unset ? 'fix' : ''),
       ...(isWeb ? [] : [row('Bigger terminal text', '⌘+ or ⌘=')])
-    ];
+    ].filter((r) => state !== 'position' || !['Home', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       rows, conflictsOpen: String(conflicts), conflictToggle: conflicts ? 'Hide' : 'Show',
       recorded: recorded ?? 'Press the new keys…', recording: state === 'recording' ? 'on' : '', help, helpTone: tone, save, cannotSave: String(!canSave),
       options: state === 'position', optionsOpen: String(state === 'position'), optionsTurn: state === 'position' ? 90 : 0,
       useValue: isWeb ? 'Replace' : 'Replace ⌘B', whereValue: isWeb ? 'In terminals' : 'Everywhere',
-      menuOpen: state === 'menu', dimmed: !!this.props.dimmed, restoring: state === 'restore',
-      restoreBody: (isWeb ? 'Shortcuts, copy on select and the Option keys go' : 'Every shortcut goes') + ' back to how Sigo shipped. The key you tested for leaving a terminal stays.'
+      menuOpen: state === 'menu', dimmed: !!this.props.dimmed, restored: state === 'restore'
     };
   }
 }

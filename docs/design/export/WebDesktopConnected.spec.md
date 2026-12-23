@@ -3,7 +3,7 @@
 # Web · Connected to Sigo (WebDesktopConnected)
 
 - Source: [WebDesktopConnected.dc.html](../WebDesktopConnected.dc.html)
-- Source hash: `sha256:078b0d8fa6345a87`
+- Source hash: `sha256:d3c13c9333c30c24`
 - Page title: Connected to Sigo
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,24 +16,26 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | success / webFailed / oauthFailed | "success" |
+| `state` | enum | waiting / success / failed / expired | "success" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=success / webFailed / oauthFailed | web | implemented | 4 |
+| state=waiting / success / failed / expired | web | implemented | 2 |
 
 State screenshots (run `pnpm design:render WebDesktopConnected` into `docs/design/export/WebDesktopConnected/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=waiting | dark | `WebDesktopConnected/state-waiting.dark.png` |
+| state=waiting | light | `WebDesktopConnected/state-waiting.light.png` |
 | state=success | dark | `WebDesktopConnected/state-success.dark.png` |
 | state=success | light | `WebDesktopConnected/state-success.light.png` |
-| state=webFailed | dark | `WebDesktopConnected/state-webFailed.dark.png` |
-| state=webFailed | light | `WebDesktopConnected/state-webFailed.light.png` |
-| state=oauthFailed | dark | `WebDesktopConnected/state-oauthFailed.dark.png` |
-| state=oauthFailed | light | `WebDesktopConnected/state-oauthFailed.light.png` |
+| state=failed | dark | `WebDesktopConnected/state-failed.dark.png` |
+| state=failed | light | `WebDesktopConnected/state-failed.light.png` |
+| state=expired | dark | `WebDesktopConnected/state-expired.dark.png` |
+| state=expired | light | `WebDesktopConnected/state-expired.light.png` |
 
 ## Shared components
 
@@ -41,79 +43,40 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-active`, `--status-active-dim`, `--status-attention-dim`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-ground`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--status-done`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- header
-  - svg
-  - “Sigo”
-  - if `{{isSuccess}}`
-    - a
-      - “A”
-      - “alex-chen”
 - main
-  - section aria-label=“{{heading}}”
-    - if `{{isSuccess}}`
-      - “A”
+  - header
+    - svg
+    - “Sigo”
+  - div role=“status”
+    - if `{{isWaiting}}`
       - svg
-      - h1 “Connected to Sigo”
-      - “alex-chen”
-      - “alex@example.com”
-      - a “Open Sigo”
-      - p
-        - “Didn't open?”
-        - a “Download Sigo”
-      - p “You can close this tab.”
-    - if `{{isWebFailed}}`
+    - if `{{isDone}}`
       - svg
-      - h1 “Connected to Sigo”
-      - p “Sigo Desktop is ready to open.”
-      - div role=“status”
-        - svg
-        - p “Browser sign-in did not complete. Your desktop app can still finish signing in, and you can sign in to Sigo on the web later.”
-      - a “Open Sigo”
-      - p
-        - “Didn't open?”
-        - a “Download Sigo”
-      - p “You can close this tab after Sigo opens.”
-    - if `{{isOauthFailed}}`
-      - svg
-      - h1 “Sign-in did not complete”
-      - p “Sigo Desktop was not signed in.”
-      - div role=“alert”
-        - svg
-        - p “Authorization was canceled or could not be verified. Sigo Desktop was notified so it stopped waiting.”
-      - button type=“button” “Try again”
-      - p “You can also start again from Sigo Desktop.”
-- footer “Server · Official”
+    - h1 “{{title}}”
+    - p “{{body}}”
+    - if `{{action}}`
+      - button type=“button” “{{action}}”
 
 ## Copy
 
 ### Template
 
 - “Sigo”
-- “A”
-- “alex-chen”
-- “Connected to Sigo”
-- “alex@example.com”
-- “Open Sigo”
-- “Didn't open?”
-- “Download Sigo”
-- “You can close this tab.”
-- “Sigo Desktop is ready to open.”
-- “Browser sign-in did not complete. Your desktop app can still finish signing in, and you can sign in to Sigo on the web later.”
-- “You can close this tab after Sigo opens.”
-- “Sign-in did not complete”
-- “Sigo Desktop was not signed in.”
-- “Authorization was canceled or could not be verified. Sigo Desktop was notified so it stopped waiting.”
-- “Try again”
-- “You can also start again from Sigo Desktop.”
-- “Server · Official”
 
 ### Script (default data and state-switched copy)
 
-- “Sign-in did not complete”
-- “Connected to Sigo”
+- “Signing in MacBook Pro”
+- “Keep Sigo open on that computer. This takes a few seconds.”
+- “MacBook Pro is signed in”
+- “Go on in Sigo. You can close this tab.”
+- “MacBook Pro is not signed in”
+- “GitHub did not finish signing you in. Nothing has changed on that computer.”
+- “Try again”
+- “This page is too old to use”
+- “Go back to Sigo on your computer and press Sign in again.”

@@ -2,102 +2,90 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS scan to connect</title>
+<title>iOS · Scan the code</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-modal:#1C1C1E;--surface-card:#2C2C2E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-grabber:rgba(235,235,245,.3);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-done:#30D158;--fill-avatar:rgba(139,147,255,.22)}
-.t-light{--surface-modal:#FFFFFF;--surface-card:#F2F2F7;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-grabber:rgba(60,60,67,.3);--accent:#4F57D9;--fg-on-accent:#FFF;--status-done:#248A3D;--fill-avatar:rgba(79,87,217,.12)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0E0F12; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-
-  <div role="img" aria-label="Camera view: QR code in the computer's “Add phone” window" style="position: absolute; left: 0; right: 0; top: 0; height: 520px; background: radial-gradient(120% 80% at 50% 40%, #2A2D34, #0E0F12); display: grid; place-items: center">
-    <div style="position: relative; width: 220px; height: 220px">
-      <span style="position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-left: 4px solid #fff; border-top: 4px solid #fff; border-radius: 18px 0 0 0"></span>
-      <span style="position: absolute; right: 0; top: 0; width: 44px; height: 44px; border-right: 4px solid #fff; border-top: 4px solid #fff; border-radius: 0 18px 0 0"></span>
-      <span style="position: absolute; left: 0; bottom: 0; width: 44px; height: 44px; border-left: 4px solid #fff; border-bottom: 4px solid #fff; border-radius: 0 0 0 18px"></span>
-      <span style="position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; border-right: 4px solid #fff; border-bottom: 4px solid #fff; border-radius: 0 0 18px 0"></span>
-      <sc-if value="{{scanning}}" hint-placeholder-val="{{ true }}">
-      <span style="position: absolute; inset: 40px; border-radius: 10px; background: rgba(255,255,255,.9); display: grid; place-items: center; color: #3A3A3C; font-size: 12px; text-align: center">[QR code on computer]</span>
-      </sc-if>
+<!-- First run, step 3 of 4, and the way back in from Computers. The camera is always dark. After a code is read the sheet says what will happen before it does (decision 0161); IOSStateApproval follows when the computer wants to approve new devices.
+     The code carries the service: it is named here only when it is not Sigo's own (rule W3) -->
+<main class="si-dark" aria-label="Scan the code" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{camera}}" hint-placeholder-val="{{ true }}">
+    <div role="img" aria-label="Camera" style="position: absolute; left: 65px; top: 208px; width: 260px; height: 260px">
+      <svg width="260" height="260" viewBox="0 0 260 260" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true" style="position: absolute; inset: 0"><path d="M2 46V30A28 28 0 0 1 30 2h16M214 2h16a28 28 0 0 1 28 28v16M258 214v16a28 28 0 0 1-28 28h-16M46 258H30a28 28 0 0 1-28-28v-16"></path></svg>
+      <sc-if value="{{showQr}}" hint-placeholder-val="{{ true }}"><div class="si-light" style="position: absolute; inset: 44px; padding: 12px; border-radius: 16px; background: var(--surface-canvas); color: var(--fg)"><svg width="148" height="148" viewBox="0 0 21 21" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="{{qr}}"></path></svg></div></sc-if>
     </div>
-  </div>
-
-  <div style="position: absolute; left: 0; right: 0; top: 54px; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
-    <button type="button" aria-label="Close" style="width: 44px; height: 44px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,.2); background: rgba(40,40,44,.55); backdrop-filter: blur(24px); color: #fff; display: grid; place-items: center">
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-    </button>
-    <span style="font-size: 17px; font-weight: 600; color: #fff">Scan to connect</span>
-    <div style="width: 44px; height: 44px">
-      <sc-if value="{{scanning}}" hint-placeholder-val="{{ true }}">
-    <button type="button" aria-label="Turn on flashlight" style="width: 44px; height: 44px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,.2); background: rgba(40,40,44,.55); backdrop-filter: blur(24px); color: #fff; display: grid; place-items: center">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 6H9zM9 9h6v11a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1zM12 13v3"></path></svg>
-    </button>
-      </sc-if>
-    </div>
-  </div>
-  <p style="position: absolute; left: 24px; right: 24px; top: 465px; margin: 0; text-align: center; font-size: 15px; line-height: 21px; color: rgba(255,255,255,.82)">Open “Add phone” in Sigo on your computer</p>
-
-  <sc-if value="{{showSheet}}" hint-placeholder-val="{{ true }}">
-    <section aria-label="Confirm phone connection" style="position: absolute; left: 0; right: 0; bottom: 0; border-radius: 34px 34px 0 0; background: var(--surface-modal); display: flex; flex-direction: column; gap: 12px; padding: 8px 20px 42px; box-sizing: border-box">
-      <div aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-grabber)"></div>
-      <h1 style="margin: 6px 0 0; font-size: 20px; line-height: 25px">{{heading}}</h1>
-      <div style="border-radius: 18px; background: var(--surface-card); padding: 12px 16px; display: flex; align-items: center; gap: 12px">
-        <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-        <span style="flex: 1; display: flex; flex-direction: column; font-size: 15px; line-height: 20px">
-          <strong>MacBook Pro</strong>
-          <span style="color: var(--fg-muted)">alex-chen · api.sigo.sh</span>
-        </span>
-      </div>
-      <sc-if value="{{switching}}" hint-placeholder-val="{{ true }}">
-        <p style="margin: 0; font-size: 15px; color: var(--fg-muted)">Currently signed in as Riley · sigo.example.com</p>
-      </sc-if>
-      <sc-if value="{{waiting}}" hint-placeholder-val="{{ true }}">
-        <p style="margin: 0; font-size: 15px">On MacBook Pro, approve Alex's iPhone with this verification code.</p>
-        <strong aria-label="Verification code 428-531" style="font-size: 20px">428-531</strong>
-      </sc-if>
-      <sc-if value="{{problem}}" hint-placeholder-val="{{ true }}">
-        <p role="alert" style="margin: 0; padding: 12px; border-radius: 14px; background: var(--surface-card); font-size: 15px">{{message}}</p>
-      </sc-if>
-      <button type="button" style="height: 52px; border: 0; border-radius: 999px; background: {{actionBackground}}; color: {{actionForeground}}; font: inherit; font-size: 17px; font-weight: 600">{{action}}</button>
-    </section>
   </sc-if>
-</div>
+  <sc-if value="{{bar}}" hint-placeholder-val="{{ true }}">
+    <header aria-label="Navigation" style="position: absolute; left: 0; right: 0; top: 54px; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px">
+      <button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+      <sc-if value="{{camera}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Turn on light" style="width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8v4l-2 3v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10L8 7zM8 7h8M12 13v2"></path></svg></button></sc-if>
+    </header>
+    <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px 34px">
+      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; text-wrap: balance">{{title}}</h1>
+      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{text}}</p>
+      <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 12px 0 0; font-size: 15px; line-height: 20px; color: var(--danger)">{{problem}}</p></sc-if>
+      <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{filled}}; margin-top: 24px">Open iPhone Settings</button></sc-if>
+      <sc-if value="{{tail}}" hint-placeholder-val="{{ true }}"><div style="{{tail}}"></div></sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div class="{{themeClass}}">
+      <section role="dialog" aria-modal="true" aria-label="{{sheet.title}}" style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: 34px 34px 0 0; background: var(--surface-modal); color: var(--fg)">
+        <span aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
+        <header style="display: flex; align-items: flex-start; gap: 12px; margin-top: 10px"><h1 style="flex: 1; margin: 0; padding-top: 5px; font-size: 28px; line-height: 34px; font-weight: 700; text-wrap: balance">{{sheet.title}}</h1><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; margin: 0 -8px 0 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
+        <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{sheet.text}}</p>
+        <sc-if value="{{sheet.note}}" hint-placeholder-val="{{ true }}"><p style="margin: 14px 0 0; display: flex; gap: 8px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M6 11V8a6 6 0 0 1 12 0v3M5 11h14v9H5z"></path></svg><span>{{sheet.note}}</span></p></sc-if>
+        <button type="button" aria-disabled="{{sheet.busy}}" style="{{filled}}; margin-top: 24px"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="currentColor" opacity=".3"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="currentColor"></path></svg></sc-if>{{sheet.action}}</button>
+      </section>
+    </div>
+  </sc-if>
+</main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["scan","signedOut","reuse","switch","waiting","retry","expired"],"default":"signedOut"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["scan","otherCode","noCamera","reuse","signedOut","switch","connecting","retry","expired"],"default":"scan"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    const state = this.props.state ?? 'signedOut';
-    const actions = {
-      signedOut: 'Sign in and connect',
-      reuse: 'Connect',
-      switch: 'Switch account and connect',
-      waiting: 'Cancel request',
-      retry: 'Try again',
-      expired: 'Scan a new QR code',
-    };
+    const theme = this.props.theme ?? 'dark';
+    // reuse: signed in with the same account, the usual case. switch: the code belongs to another account, so the phone would leave the one it has
+    const state = this.props.state ?? 'scan';
+    // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
+    const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
+    const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
+    const second = big + ' background: var(--fill-strong); color: var(--fg);';
+    const plain = big + ' background: transparent; color: var(--fg); font-weight: 500;';
+    // A drawing of a code, not a real one: three corners and a fixed pattern
+    const N = 21, corner = (r, c) => [[0, 0], [0, N - 7], [N - 7, 0]].map(([a, b]) => [r - a, c - b]).find(([y, x]) => y >= -1 && y <= 7 && x >= -1 && x <= 7);
+    let qr = '';
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const k = corner(r, c), ring = k && Math.max(Math.abs(k[0] - 3), Math.abs(k[1] - 3));
+      if (k ? ring === 3 || ring < 2 : (r * 7 + c * 13 + r * c * 3) % 5 < 2) qr += 'M' + c + ' ' + r + 'h1v1h-1z';
+    }
+    // Encryption is explained once, here where the phone is added (rule W4)
+    const note = 'Only this phone and MacBook Pro can read what they send each other.';
+    const sheet = {
+      reuse: { title: 'Add MacBook Pro?', text: 'It is signed in as zio@example.com, like this phone.', note, action: 'Add computer' },
+      signedOut: { title: 'Add MacBook Pro?', text: 'You sign in as zio@example.com first, the account it uses.', note, action: 'Sign in' },
+      switch: { title: 'Switch to zio@example.com?', text: 'MacBook Pro uses that account. This phone leaves zio@work.example and its computers.', note: '', action: 'Switch account' },
+      connecting: { title: 'Add MacBook Pro?', text: 'It is signed in as zio@example.com, like this phone.', note, action: 'Adding…' },
+      retry: { title: 'MacBook Pro did not answer', text: 'Check that it is awake and online. The code still works.', note: '', action: 'Try again' },
+      expired: { title: 'This code has run out', text: 'A code works once and for five minutes. Press Get a new code on your computer.', note: '', action: 'Scan again' }
+    }[state] ?? null;
+    const noCamera = state === 'noCamera';
     return {
-      themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark',
-      showSheet: state !== 'scan',
-      scanning: state === 'scan',
-      heading: state === 'waiting' ? 'Approve this phone' : 'Connect to computer',
-      switching: state === 'switch',
-      waiting: state === 'waiting',
-      problem: state === 'retry' || state === 'expired',
-      message: state === 'expired'
-        ? 'This QR code was used, expired or cancelled. Open "Add phone" on your computer and scan a new QR code.'
-        : 'Could not reach the computer or service. Try again.',
-      action: actions[state],
-      actionBackground: state === 'waiting' ? 'var(--surface-card)' : 'var(--accent)',
-      actionForeground: state === 'waiting' ? 'var(--fg)' : 'var(--fg-on-accent)',
+      themeClass: theme === 'light' ? 'si-light' : 'si-dark', qr, sheet, busy: state === 'connecting', bar: !sheet,
+      camera: !noCamera, showQr: true, settings: noCamera, tail: noCamera ? '' : 'height: ' + (state === 'otherCode' ? 26 : 58) + 'px;', filled: filled.slice(0, -1),
+      title: noCamera ? 'Sigo can’t use the camera' : 'Scan the code on your computer',
+      text: noCamera ? 'Turn on Camera for Sigo in iPhone Settings, then come back.' : 'In Sigo there, open Settings, then Devices, and press Add phone.',
+      problem: state === 'otherCode' ? 'That code is not from Sigo.' : ''
     };
   }
 }

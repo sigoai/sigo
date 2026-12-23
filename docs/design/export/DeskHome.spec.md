@@ -3,7 +3,7 @@
 # Desktop · Home (DeskHome)
 
 - Source: [DeskHome.dc.html](../DeskHome.dc.html)
-- Source hash: `sha256:994655e649d82f26`
+- Source hash: `sha256:6b21c1895f9ece50`
 - Page title: Desktop · Home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,67 +16,83 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / delivery / terminalOnly / writing / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue / result / update / calm / agents / target / offline / loading / firstUse / noAgent | "needsYou" |
+| `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
-| state=result / update / calm / agents / target / offline / firstUse | desktop | not-started | 0 |
+| state=needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / delivery / terminalOnly / writing / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue, width=wide | desktop | not-started | 0 |
+| state=result / update / calm / agents / target / offline / loading / firstUse / noAgent, width=wide | desktop | not-started | 0 |
+| state=needsYou / calm, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/DeskHome/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=needsYou | dark | `DeskHome/state-needsYou.dark.png` |
-| state=needsYou | light | `DeskHome/state-needsYou.light.png` |
-| state=longOptions | dark | `DeskHome/state-longOptions.dark.png` |
-| state=longOptions | light | `DeskHome/state-longOptions.light.png` |
-| state=guardrail | dark | `DeskHome/state-guardrail.dark.png` |
-| state=guardrail | light | `DeskHome/state-guardrail.light.png` |
-| state=answered | dark | `DeskHome/state-answered.dark.png` |
-| state=answered | light | `DeskHome/state-answered.light.png` |
-| state=delivery | dark | `DeskHome/state-delivery.dark.png` |
-| state=delivery | light | `DeskHome/state-delivery.light.png` |
-| state=writing | dark | `DeskHome/state-writing.dark.png` |
-| state=writing | light | `DeskHome/state-writing.light.png` |
-| state=terminalOnly | dark | `DeskHome/state-terminalOnly.dark.png` |
-| state=terminalOnly | light | `DeskHome/state-terminalOnly.light.png` |
-| state=notSent | dark | `DeskHome/state-notSent.dark.png` |
-| state=notSent | light | `DeskHome/state-notSent.light.png` |
-| state=invitation | dark | `DeskHome/state-invitation.dark.png` |
-| state=invitation | light | `DeskHome/state-invitation.light.png` |
-| state=overQuota | dark | `DeskHome/state-overQuota.dark.png` |
-| state=overQuota | light | `DeskHome/state-overQuota.light.png` |
-| state=accessRequest | dark | `DeskHome/state-accessRequest.dark.png` |
-| state=accessRequest | light | `DeskHome/state-accessRequest.light.png` |
-| state=transfer | dark | `DeskHome/state-transfer.dark.png` |
-| state=transfer | light | `DeskHome/state-transfer.light.png` |
-| state=explainerRequest | dark | `DeskHome/state-explainerRequest.dark.png` |
-| state=explainerRequest | light | `DeskHome/state-explainerRequest.light.png` |
-| state=result | dark | `DeskHome/state-result.dark.png` |
-| state=result | light | `DeskHome/state-result.light.png` |
-| state=update | dark | `DeskHome/state-update.dark.png` |
-| state=update | light | `DeskHome/state-update.light.png` |
-| state=calm | dark | `DeskHome/state-calm.dark.png` |
-| state=calm | light | `DeskHome/state-calm.light.png` |
-| state=agents | dark | `DeskHome/state-agents.dark.png` |
-| state=agents | light | `DeskHome/state-agents.light.png` |
-| state=target | dark | `DeskHome/state-target.dark.png` |
-| state=target | light | `DeskHome/state-target.light.png` |
-| state=offline | dark | `DeskHome/state-offline.dark.png` |
-| state=offline | light | `DeskHome/state-offline.light.png` |
-| state=firstUse | dark | `DeskHome/state-firstUse.dark.png` |
-| state=firstUse | light | `DeskHome/state-firstUse.light.png` |
+| state=needsYou, width=wide | dark | `DeskHome/state-needsYou__width-wide.dark.png` |
+| state=needsYou, width=wide | light | `DeskHome/state-needsYou__width-wide.light.png` |
+| state=longOptions, width=wide | dark | `DeskHome/state-longOptions__width-wide.dark.png` |
+| state=longOptions, width=wide | light | `DeskHome/state-longOptions__width-wide.light.png` |
+| state=guardrail, width=wide | dark | `DeskHome/state-guardrail__width-wide.dark.png` |
+| state=guardrail, width=wide | light | `DeskHome/state-guardrail__width-wide.light.png` |
+| state=answered, width=wide | dark | `DeskHome/state-answered__width-wide.dark.png` |
+| state=answered, width=wide | light | `DeskHome/state-answered__width-wide.light.png` |
+| state=answeredElsewhere, width=wide | dark | `DeskHome/state-answeredElsewhere__width-wide.dark.png` |
+| state=answeredElsewhere, width=wide | light | `DeskHome/state-answeredElsewhere__width-wide.light.png` |
+| state=notSent, width=wide | dark | `DeskHome/state-notSent__width-wide.dark.png` |
+| state=notSent, width=wide | light | `DeskHome/state-notSent__width-wide.light.png` |
+| state=delivery, width=wide | dark | `DeskHome/state-delivery__width-wide.dark.png` |
+| state=delivery, width=wide | light | `DeskHome/state-delivery__width-wide.light.png` |
+| state=terminalOnly, width=wide | dark | `DeskHome/state-terminalOnly__width-wide.dark.png` |
+| state=terminalOnly, width=wide | light | `DeskHome/state-terminalOnly__width-wide.light.png` |
+| state=writing, width=wide | dark | `DeskHome/state-writing__width-wide.dark.png` |
+| state=writing, width=wide | light | `DeskHome/state-writing__width-wide.light.png` |
+| state=many, width=wide | dark | `DeskHome/state-many__width-wide.dark.png` |
+| state=many, width=wide | light | `DeskHome/state-many__width-wide.light.png` |
+| state=invitation, width=wide | dark | `DeskHome/state-invitation__width-wide.dark.png` |
+| state=invitation, width=wide | light | `DeskHome/state-invitation__width-wide.light.png` |
+| state=overQuota, width=wide | dark | `DeskHome/state-overQuota__width-wide.dark.png` |
+| state=overQuota, width=wide | light | `DeskHome/state-overQuota__width-wide.light.png` |
+| state=accessRequest, width=wide | dark | `DeskHome/state-accessRequest__width-wide.dark.png` |
+| state=accessRequest, width=wide | light | `DeskHome/state-accessRequest__width-wide.light.png` |
+| state=transfer, width=wide | dark | `DeskHome/state-transfer__width-wide.dark.png` |
+| state=transfer, width=wide | light | `DeskHome/state-transfer__width-wide.light.png` |
+| state=explainerRequest, width=wide | dark | `DeskHome/state-explainerRequest__width-wide.dark.png` |
+| state=explainerRequest, width=wide | light | `DeskHome/state-explainerRequest__width-wide.light.png` |
+| state=pastDue, width=wide | dark | `DeskHome/state-pastDue__width-wide.dark.png` |
+| state=pastDue, width=wide | light | `DeskHome/state-pastDue__width-wide.light.png` |
+| state=result, width=wide | dark | `DeskHome/state-result__width-wide.dark.png` |
+| state=result, width=wide | light | `DeskHome/state-result__width-wide.light.png` |
+| state=update, width=wide | dark | `DeskHome/state-update__width-wide.dark.png` |
+| state=update, width=wide | light | `DeskHome/state-update__width-wide.light.png` |
+| state=calm, width=wide | dark | `DeskHome/state-calm__width-wide.dark.png` |
+| state=calm, width=wide | light | `DeskHome/state-calm__width-wide.light.png` |
+| state=agents, width=wide | dark | `DeskHome/state-agents__width-wide.dark.png` |
+| state=agents, width=wide | light | `DeskHome/state-agents__width-wide.light.png` |
+| state=target, width=wide | dark | `DeskHome/state-target__width-wide.dark.png` |
+| state=target, width=wide | light | `DeskHome/state-target__width-wide.light.png` |
+| state=offline, width=wide | dark | `DeskHome/state-offline__width-wide.dark.png` |
+| state=offline, width=wide | light | `DeskHome/state-offline__width-wide.light.png` |
+| state=loading, width=wide | dark | `DeskHome/state-loading__width-wide.dark.png` |
+| state=loading, width=wide | light | `DeskHome/state-loading__width-wide.light.png` |
+| state=firstUse, width=wide | dark | `DeskHome/state-firstUse__width-wide.dark.png` |
+| state=firstUse, width=wide | light | `DeskHome/state-firstUse__width-wide.light.png` |
+| state=noAgent, width=wide | dark | `DeskHome/state-noAgent__width-wide.dark.png` |
+| state=noAgent, width=wide | light | `DeskHome/state-noAgent__width-wide.light.png` |
+| state=needsYou, width=narrow | dark | `DeskHome/state-needsYou__width-narrow.dark.png` |
+| state=needsYou, width=narrow | light | `DeskHome/state-needsYou__width-narrow.light.png` |
+| state=calm, width=narrow | dark | `DeskHome/state-calm__width-narrow.dark.png` |
+| state=calm, width=narrow | light | `DeskHome/state-calm__width-narrow.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, home=true, bots={{bots}}, inbox={{inbox}}, offline-machine={{offlineMachine}}, work-empty={{workEmpty}}, toast={{toast}})
+- **DeskShell** (theme={{theme}}, home=true, width={{width}}, bots={{bots}}, inbox={{inbox}}, offline-machine={{offlineMachine}}, work-empty={{workEmpty}}, toast={{toast}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -85,6 +101,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - component **DeskShell**
 - main aria-label=“Home”
   - h1 “{{title}}”
+  - if `{{lead}}`
+    - p “{{lead}}”
   - if `{{card}}`
     - each `{{under}}` as `u`
     - article aria-label=“{{card.name}}”
@@ -115,78 +133,105 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{o.text}}”
       - if `{{card.problem}}`
         - p role=“status” “{{card.problem}}”
-      - footer
-        - span role=“group” aria-label=“{{card.group}}”
-          - each `{{card.buttons}}` as `b`
-            - button type=“button”
-              - “{{b.text}}”
-              - if `{{b.key}}` “{{b.key}}”
-        - if `{{card.role}}`
-          - button aria-label=“Role: {{card.role}}” type=“button”
-            - “{{card.role}}”
-            - svg
-        - if `{{card.diff}}`
-          - button aria-label=“View changes” type=“button”
-            - “{{card.diff.files}}”
-            - “+{{card.diff.added}}”
-            - “−{{card.diff.removed}}”
-        - each `{{card.quiet}}` as `q`
-          - button type=“button” “{{q}}”
-  - label
-    - “What to work on”
-    - if `{{caret}}`
-    - textarea placeholder=“Hand something off, or paste a link” “{{text}}”
-  - button aria-label=“Add image or file” type=“button”
-    - svg
-  - button aria-label=“Runs in {{target}} on {{targetOn}}” aria-expanded=“{{targetOpen}}” type=“button”
-    - if `{{targetIcon}}`
+      - if `{{card.settled}}`
+        - p role=“status”
+          - “{{card.settled}}”
+          - “{{card.settledWith}}”
+      - if `{{card.open}}`
+        - footer
+          - span role=“group” aria-label=“{{card.group}}”
+            - each `{{card.buttons}}` as `b`
+              - button type=“button”
+                - “{{b.text}}”
+                - if `{{b.key}}` “{{b.key}}”
+          - if `{{card.role}}`
+            - button aria-label=“Role: {{card.role}}” type=“button”
+              - “{{card.role}}”
+              - svg
+          - if `{{card.diff}}`
+            - button aria-label=“View changes” type=“button”
+              - “{{card.diff.files}}”
+              - “+{{card.diff.added}}”
+              - “−{{card.diff.removed}}”
+          - each `{{card.quiet}}` as `q`
+            - button type=“button” “{{q}}”
+  - if `{{rest}}`
+    - button aria-label=“Add image or file” type=“button”
       - svg
-    - “{{target}}”
-    - “{{targetOn}}”
-  - span role=“group” aria-label=“Agents”
-    - each `{{agents}}` as `a`
-      - button aria-label=“{{a.name}}” aria-pressed=“{{a.on}}” type=“button” title=“{{a.name}}”
+    - button aria-label=“What to work on” type=“button” “Hand something off, or paste a link”
+    - button aria-label=“Runs in {{target}} on {{targetOn}}” aria-expanded=“{{targetOpen}}” type=“button”
+      - if `{{targetIcon}}`
+        - svg
+      - “{{target}}”
+      - “{{targetOn}}”
+    - img title=“Claude Code”
+    - button aria-label=“Start” type=“button” title=“Start”
+      - svg
+  - if `{{open}}`
+    - label
+      - “What to work on”
+      - if `{{caret}}`
+      - textarea placeholder=“Hand something off, or paste a link” “{{text}}”
+    - button aria-label=“Add image or file” type=“button”
+      - svg
+    - button aria-label=“Runs in {{target}} on {{targetOn}}” aria-expanded=“{{targetOpen}}” type=“button”
+      - if `{{targetIcon}}`
+        - svg
+      - “{{target}}”
+      - “{{targetOn}}”
+    - span role=“group” aria-label=“Agents”
+      - each `{{agents}}` as `a`
+        - button aria-label=“{{a.name}}” aria-pressed=“{{a.on}}” type=“button” title=“{{a.name}}”
+          - img
+    - “{{who}}”
+    - button aria-label=“Start” type=“button” title=“Start”
+      - svg
+    - if `{{targetMenu}}`
+      - div role=“menu” aria-label=“Where it runs”
+        - each `{{targetMenu}}` as `t`
+          - if `{{t.head}}`
+            - svg
+            - “{{t.head}}”
+            - “{{t.note}}”
+          - if `{{t.name}}`
+            - button role=“menuitemradio” aria-checked=“{{t.on}}” type=“button”
+              - “{{t.name}}”
+              - if `{{t.checked}}`
+                - svg
+  - if `{{ideas}}`
+    - each `{{ideas}}` as `i`
+      - button type=“button” “{{i}}”
+  - if `{{installs}}`
+    - div role=“group” aria-label=“Agents”
+      - each `{{installs}}` as `a`
         - img
-  - “{{who}}”
-  - button aria-label=“Start” type=“button” title=“Start”
-    - svg
-  - if `{{targetMenu}}`
-    - div role=“menu” aria-label=“Where it runs”
-      - each `{{targetMenu}}` as `t`
-        - if `{{t.head}}`
-          - svg
-          - “{{t.head}}”
-          - “{{t.note}}”
-        - if `{{t.name}}`
-          - button role=“menuitemradio” aria-checked=“{{t.on}}” type=“button”
-            - “{{t.name}}”
-            - if `{{t.checked}}`
-              - svg
-  - each `{{ideas}}` as `i`
-    - button type=“button” “{{i}}”
-  - section aria-label=“Your computers”
-    - each `{{computers}}` as `c`
-      - section aria-label=“{{c.name}}”
-        - h3
-          - svg
-          - “{{c.name}}”
-          - “{{c.note}}”
-        - each `{{c.runs}}` as `r`
-          - button type=“button”
-            - if `{{r.dots}}`
-              - svg
-            - if `{{r.img}}`
-              - img
-            - if `{{r.icon}}`
-              - svg
-            - if `{{r.letter}}` “{{r.letter}}”
-            - “{{r.name}}”
-            - span role=“img” aria-label=“In progress” “⠹”
-            - “{{r.line}}”
-        - if `{{c.empty}}`
-          - p “{{c.empty}}”
-        - each `{{c.spaces}}` as `p`
-          - button aria-pressed=“{{p.on}}” type=“button” “{{p.name}}”
+        - “{{a.name}}”
+        - “{{a.by}}”
+        - button aria-label=“Install {{a.name}}” type=“button” “Install”
+    - button type=“button” “Open a terminal instead”
+  - if `{{running}}`
+    - section aria-label=“In progress”
+      - h2 “In progress”
+      - each `{{running}}` as `r`
+        - button type=“button”
+          - if `{{r.dots}}`
+            - svg
+          - if `{{r.img}}`
+            - img
+          - if `{{r.icon}}`
+            - svg
+          - if `{{r.bone}}`
+          - “{{r.name}}”
+          - if `{{r.bone}}`
+          - “{{r.line}}”
+          - if `{{r.bone}}`
+          - “{{r.place}}”
+      - if `{{waitingFor}}`
+        - div role=“status”
+          - “{{waitingFor}}”
+          - button type=“button” “Try again”
+      - if `{{more}}`
+        - button type=“button” “{{more}}”
   - if `{{answered}}`
     - div role=“status”
       - “Answered “Mark as unverified””
@@ -207,16 +252,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “View changes”
 - “+{{card.diff.added}}”
 - “−{{card.diff.removed}}”
+- “Add image or file”
 - “What to work on”
 - “Hand something off, or paste a link”
-- “Add image or file”
 - “Runs in {{target}} on {{targetOn}}”
-- “Agents”
+- “Claude Code”
 - “Start”
+- “Agents”
 - “Where it runs”
-- “Your computers”
+- “Install {{a.name}}”
+- “Install”
+- “Open a terminal instead”
 - “In progress”
-- “⠹”
+- “Try again”
 - “Answered “Mark as unverified””
 - “SIGO-13 wrap-up”
 - “Undo”
@@ -244,26 +292,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add an index to the orders table?”
 - “Production writes need your approval.”
 - “psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql”
-- “On cloud-1 · lock under 2 s expected · passed on staging”
+- “Lock under 2 s expected · passed on staging”
 - “Approve”
 - “Decline with note…”
 - “Mark as unverified”
 - “Wait for Android”
+- “Move the workspace sync contract to version 3 and migrate old data”
+- “edgex-web · MacBook Pro”
+- “The old records have no time zone. Read them as UTC, or as the time zone of the computer that wrote them?”
+- “Read them as UTC”
+- “Use the computer’s”
+- “Answered on iPhone”
+- “· Mark as unverified”
 - “The Safari pay click is fixed”
 - “Safari 17, Chrome and Firefox pass. VoiceOver needs your check.”
 - “Review”
 - “Later”
-- “Mark as unverified, advance to done”
-- “Wait for me to finish testing on Android”
+- “Audit terminal shortcuts”
+- “Two shortcuts differ from the keymap. Which one is right?”
+- “Change the app to match the keymap, as the docs say”
+- “Change the keymap to match the app, because people already use it”
 - “Computer slowdown check”
 - “Waiting for an answer in the terminal”
 - “Reading powermetrics needs sudo.”
 - “Open”
-- “Fix only Safari this time, or both?”
-- “Chrome fails now and then on the same page.”
-- “Not sent. The cloud computer did not reply.”
-- “Only Safari”
-- “Both”
+- “Not sent. The Cloud computer did not answer.”
 - “Leen”
 - “Workspace”
 - “Join Payments?”
@@ -272,6 +325,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Decline”
 - “Free includes one shared Workspace, and you are already in Design Crit.”
 - “Upgrade to join”
+- “M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 10h18”
+- “Sigo Pro”
+- “Your plan”
+- “Your card was declined”
+- “Pro stays on until Dec 29. Then two Bots pause.”
+- “Update payment”
 - “Ken”
 - “Design Crit”
 - “Let Ken into Design Crit?”
@@ -281,33 +340,42 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Take over Design Crit?”
 - “Ana wants you to be its Owner.”
 - “Explainer”
-- “Let Leen read “How chat catches up”?”
+- “Let Leen read “How a terminal reaches your phone”?”
 - “It is private. Leen would be able to read it and add comments.”
 - “Allow”
-- “Audit terminal shortcuts”
 - “Two wrong shortcuts are fixed”
 - “Split left, and reopen closed tab. The other 44 already matched the keymap.”
 - “Open a pull request”
 - “Explain it to me”
-- “Leen joined Design Crit”
-- “Leen can see its Tasks, Projects and Documents now.”
+- “Leen is now the Owner of Side project”
+- “It runs on Leen’s plan. You stay a Member and keep your access.”
 - “Got it”
 - “Options”
 - “Actions”
 - “MacBook Pro”
+- “Mac mini”
 - “Review MR 769”
 - “Reading src/routes/orders.ts”
-- “Mac mini”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”
 - “Metrics API”
 - “cargo test --package api”
-- “Offline 12 min”
-- “It will show up here when it is back.”
-- “Nothing running”
+- “vps-tokyo is offline”
+- “Its agents keep running.”
+- “Shorten the release notes and translate them for the store”
+- “Writing docs/releases/0.2.0.md”
+- “Mac Studio”
+- “Nightly regression”
 - “Make the sidebar remember which folders are open”
+- “Which agent do you want to start with?”
 - “What should we work on?”
 - “things need you”
+- “It works in your folders on this computer. You can add the others later.”
+- “Anthropic”
+- “OpenAI”
+- “Google”
+- “Mac mini and vps-tokyo have not answered yet.”
+- “Three try it, you keep one”
 - “Fix the failing check”
 - “Explain this repo to me”
 - “Try it with three agents”

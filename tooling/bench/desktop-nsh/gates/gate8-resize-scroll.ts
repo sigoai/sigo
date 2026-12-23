@@ -247,6 +247,8 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
         capture.kill();
         throw new Error("Screen capture did not start before the divider drag.");
       }
+      // Another app that came forward since the window was set up keeps the drag from reaching it.
+      runDriver(["activate", String(app.pid)]);
       runDriver([
         "drag-divider",
         String(drag.start.x),
@@ -276,14 +278,17 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
       const audit = auditResizeFrames(framesDir, join(dir, "audit.json"), true);
       if (audit.divider_frames_detected < 8 || audit.divider_span_px < 120) {
         throw new Error(
-          `Divider drag tracked ${audit.divider_frames_detected} frames over ${audit.divider_span_px} px.`,
+          `Divider drag tracked ${audit.divider_frames_detected} frames over ${audit.divider_span_px} px. A span of 0 px means the drag did not reach the divider: keep other apps in the background and rerun.`,
         );
       }
       if (audit.divider_reversal_px > 3) {
         throw new Error(`Divider reversed ${audit.divider_reversal_px} px during a leftward drag.`);
       }
-      if (beforeDrag && afterDrag && afterDrag.editWriteCount - beforeDrag.editWriteCount !== 1) {
-        throw new Error("Divider drag must persist exactly one layout edit after release.");
+      const editWrites = (afterDrag?.editWriteCount ?? 0) - (beforeDrag?.editWriteCount ?? 0);
+      if (beforeDrag && afterDrag && editWrites !== 1) {
+        throw new Error(
+          `Divider drag must persist exactly one layout edit after release, got ${editWrites}.`,
+        );
       }
       const p50 = Math.round(percentileRank(presentSamplesMs, 0.5) * 100) / 100;
       const p95 = Math.round(percentileRank(presentSamplesMs, 0.95) * 100) / 100;

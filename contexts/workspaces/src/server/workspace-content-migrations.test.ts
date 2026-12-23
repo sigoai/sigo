@@ -39,7 +39,7 @@ it("upgrades existing Projects to their collection tables without losing data", 
     }
     const originalProjects = store.all("SELECT * FROM project_items ORDER BY id");
 
-    const kernel = new WorkspaceStoreKernel({ store, modules });
+    const kernel = new WorkspaceStoreKernel({ verifyOutgoing: true, store, modules });
     await kernel.applyRosterSnapshot(
       {
         workspaceId: "ws-1",

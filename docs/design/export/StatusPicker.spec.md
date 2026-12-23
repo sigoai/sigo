@@ -3,7 +3,7 @@
 # Component · StatusPicker status picker (StatusPicker)
 
 - Source: [StatusPicker.dc.html](../StatusPicker.dc.html)
-- Source hash: `sha256:1b60f9fd3ec1c5b9`
+- Source hash: `sha256:53fcd7a3f2e61183`
 - Page title: Component · StatusPicker status picker
 - Group: Shared components
 - Preview size: 400 × 720
@@ -59,41 +59,31 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“true”
     - “{{query}}”
     - if `{{noQuery}}` “{{placeholder}}”
-  - if `{{hasKeycap}}`
-    - kbd “S”
   - if `{{hasQuery}}`
     - button aria-label=“Clear search” type=“button”
       - svg
   - div role=“listbox” aria-label=“Statuses”
     - each `{{sections}}` as `g`
       - div role=“group” aria-label=“{{g.name}}”
-        - if `{{g.isTitle}}` “{{g.name}}”
-        - if `{{g.isOption}}`
-          - div role=“option” aria-label=“Any {{g.name}} status, {{g.count}} Tasks” aria-checked=“{{g.checked}}”
-            - if `{{g.isOn}}`
-              - svg
-            - “{{g.name}}”
-            - “{{g.count}}”
+        - if `{{g.hasLine}}`
+          - div role=“separator”
         - each `{{g.rows}}` as `r`
-          - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}” aria-selected=“{{r.selected}}”
+          - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}” aria-selected=“{{r.selected}}” title=“{{r.about}}”
             - if `{{isMulti}}`
               - if `{{r.isOn}}`
                 - svg
-            - svg
+            - if `{{r.s}}`
+              - svg
             - “{{r.pre}}”
             - “{{r.hit}}”
             - “{{r.post}}”
-            - if `{{r.hasMatch}}`
-              - “{{r.matchPre}}”
-              - “{{r.matchHit}}”
-              - “{{r.matchPost}}”
             - if `{{r.hasCount}}` “{{r.count}}”
             - if `{{r.isCurrent}}`
               - svg role=“img” aria-label=“Current”
-  - if `{{hasWhy}}`
-    - p “{{why}}”
-  - “{{outcome}}”
-  - “{{about}}”
+  - if `{{hasNote}}`
+    - p
+      - “{{outcome}}”
+      - “{{why}}”
   - if `{{hasFooter}}`
     - button type=“button”
       - svg
@@ -103,44 +93,37 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “S”
 - “Clear search”
 - “Statuses”
-- “Any {{g.name}} status, {{g.count}} Tasks”
 - “Current”
 - “Manage statuses…”
 
 ### Script (default data and state-switched copy)
 
 - “Backlog”
-- “Worth doing some day. Nobody has planned it yet.”
 - “Planned”
 - “Unstarted”
-- “Agreed to do, but not picked for this week.”
-- “New Tasks”
 - “Next up”
-- “Picked for this week. Start these first.”
 - “In progress”
 - “Started”
-- “Someone or a Bot is working on it.”
-- “Delegated work”
 - “In review”
-- “A delivery waits for its reviewer.”
-- “Review requests”
 - “Changes requested”
-- “The reviewer asked for changes. The owner picks it up again.”
-- “Change requests”
 - “Staging”
-- “Merged after review and on staging. Check it there before the release.”
 - “Accepted”
 - “Completed”
-- “The work is done and accepted, by review or by hand.”
-- “Accepted work”
 - “Canceled”
-- “Canceled Tasks”
 - “Duplicate”
+- “Worth doing some day. Nobody has planned it yet.”
+- “Agreed to do, but not picked for this week.”
+- “Picked for this week. Start these first.”
+- “Someone or a Bot is working on it.”
+- “A delivery waits for its reviewer.”
+- “The reviewer asked for changes. The owner picks it up again.”
+- “Merged after review and on staging. Check it there before the release.”
+- “The work is done and accepted, by review or by hand.”
 - “The same work as another Task. Link to it.”
-- “Duplicates”
+- “Open”
+- “Over”
 - “M”
 - “0Z”
 - “M8 8L8”
@@ -150,16 +133,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
 - “Change status…”
 - “Filter by status”
+- “Any started”
 - “New Tasks start in…”
-- “New Tasks can only start in a Backlog or Unstarted status.”
+- “Only a status for work that has not started.”
 - “Move 4 Tasks to…”
 - “Move 2 Tasks to…”
-- “It holds Review requests, so it can only go to a Started status.”
+- “Review requests go there too.”
+- “Any not started”
+- “Any canceled”
 - “, current”
 - “Tasks”
-- “Tasks in”
-- “will show”
-- “go there too.”
-- “is deleted, and Undo brings it back.”
+- “Whole categories”
+- “Tasks move to”
+- “You can undo it.”
 - “Move”
 - “Tasks to”

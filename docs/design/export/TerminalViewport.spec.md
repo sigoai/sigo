@@ -3,7 +3,7 @@
 # Component · Terminal viewport (TerminalViewport)
 
 - Source: [TerminalViewport.dc.html](../TerminalViewport.dc.html)
-- Source hash: `sha256:0facc9c9dbf0f578`
+- Source hash: `sha256:83b27217a3b49322`
 - Page title: Component · Terminal viewport
 - Group: Shared components
 - Preview size: 720 × 360
@@ -16,14 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | latest / history / fit / original / fullscreen / alternate | "history" |
+| `state` | enum | latest / history / fit / original / fullscreen | "latest" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=latest / history / fit / original / fullscreen | desktop | partial | 1 |
-| state=alternate | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/export/TerminalViewport/`, 2×, not committed):
 
@@ -39,8 +38,6 @@ State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/e
 | state=original | light | `TerminalViewport/state-original.light.png` |
 | state=fullscreen | dark | `TerminalViewport/state-fullscreen.dark.png` |
 | state=fullscreen | light | `TerminalViewport/state-fullscreen.light.png` |
-| state=alternate | dark | `TerminalViewport/state-alternate.dark.png` |
-| state=alternate | light | `TerminalViewport/state-alternate.light.png` |
 
 ## Shared components
 
@@ -48,7 +45,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-rest`, `--fg`, `--fg-subtle`, `--fg-terminal`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--surface-card`, `--surface-float`, `--surface-terminal`
+`--elevation-rest`, `--fg`, `--fg-terminal`, `--fill-scrollbar`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--surface-float`, `--surface-terminal`
 
 ## Structure
 
@@ -57,10 +54,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section aria-label=“Terminal viewport”
   - div role=“region” aria-label=“Terminal screen”
     - pre “{{screen}}”
-  - if `{{reviewing}}`
-    - button type=“button” “Back to latest”
-  - if `{{showMode}}`
-    - button aria-pressed=“{{original}}” type=“button” title=“Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen” “{{modeLabel}}”
+  - if `{{action}}`
+    - button type=“button” “{{action}}”
 
 ## Copy
 
@@ -68,11 +63,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Terminal viewport”
 - “Terminal screen”
-- “Back to latest”
-- “Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen”
 
 ### Script (default data and state-switched copy)
 
-- “HISTORY-”
-- “Full view”
-- “Original size”
+- “➜ sigo git:(feat/sigo-13) pnpm check”
+- “lint passed 2.1 s”
+- “types passed 6.8 s”
+- “boundaries passed 0.4 s”
+- “tests/chords.test.ts 11 passed”
+- “tests/bindings.test.ts 24 passed”
+- “tests/platform.test.ts 8 passed”
+- “tests/conflicts.test.ts 6 passed”
+- “➜ sigo git:(feat/sigo-13)”
+- “➜ sigo git:(feat/sigo-13) git log --oneline”
+- “Merge SIGO-22”
+- “feat(ui): mobile overlays”
+- “Merge SIGO-19 mobile forms”
+- “fix(web): keep the order of Spaces”
+- “feat(web): product and legal pages”
+- “fix(chat): show the last answer once”
+- “feat(files): changes since the last commit”
+- “test(keymap): two keys for one action”
+- “fix(sidebar): scroll to the open agent”
+- “Sidebar.tsx 5,9 All”
+- “Back to latest”
+- “Actual size”
+- “Fit to window”

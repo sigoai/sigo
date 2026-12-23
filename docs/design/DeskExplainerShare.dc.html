@@ -2,131 +2,95 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop / Web - Explainer share panel</title>
+<title>Desktop · Share an Explainer</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-body { margin: 0 }
-/* Shared Explainers kit: the same rules appear in every Explainers board. */
-.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
-.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
-.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
-.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
-.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
-.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
-.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
-.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
-.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
-.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
-.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
-.xs-icon.sm { width: 24px; height: 24px }
-.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
-.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
-.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
-.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
-.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
-.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
-.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
-.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.xs-grow { flex: 1; min-width: 0 }
-.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
-.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
-.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
-.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
-.xs-spin { flex: none; display: block }
-.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-/* Menu row (decision 0166): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
-.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
-.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
-.xs-menu .xs-item.on { background: var(--fill-strong) }
-.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
-.xs-menu .xs-item.danger > svg { color: inherit }
-.xs-menu .xs-small { line-height: 16px }
-.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
-.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
-.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
-.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
-.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
-.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
-.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
-.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
-.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
-.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
-.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
-.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
-.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
-.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
-.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
-.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
-.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
-.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
-.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
-.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-/* One share panel: two independent rows, one for the Workspace and one for the public link. */
-.eh-panel { top: 46px; right: 42px; width: 420px }
-.eh-title { margin: 0; padding: 14px 16px 6px; font-size: 14px; line-height: 20px; font-weight: 600 }
-.eh-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 16px }
-.eh-row b { display: block; font-weight: 500 }
-.eh-more { grid-column: 2 / -1; display: flex; align-items: center; gap: 4px; margin: 8px -8px 2px -10px }
-.eh-divider { height: 1px; background: var(--line-overlay-divider); margin: 4px 16px }
-.eh-notice { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; margin-top: 8px }
-.eh-confirm { grid-column: 1 / -1; margin-top: 12px; padding: 14px; border-radius: var(--radius-card); background: var(--fill-faint) }
-.eh-address { grid-column: 2 / -1; height: 32px; display: flex; align-items: center; margin-top: 10px; padding: 0 4px 0 12px; border-radius: var(--radius-inner); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-input); font: 12px/18px var(--font-mono); color: var(--fg-muted) }
-.eh-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px 14px; color: var(--fg-subtle); font-size: 12px; line-height: 17px }
+body{margin:0}
+/* Explainers kit, the same in every Explainers board. Around a page there is one 44px title row and nothing else (rule M2) */
+.xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.xs button{margin:0;border:0;font:inherit}
+.xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
+.xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
+.xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.xs .xs-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500;white-space:nowrap;text-decoration:none}
+.xs .xs-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.xs .xs-btn.on{background:var(--fill-selected);color:var(--fg)}
+.xs .xs-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.xs .xs-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.xs .xs-btn.big{height:32px;padding:0 14px;gap:8px}
+.xs .xs-btn[disabled]{background:var(--fill-regular);color:var(--fg-disabled)}
+.xs-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.xs .xs-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.xs .xs-icon.on{background:var(--fill-selected);color:var(--fg)}
+.xs-muted{color:var(--fg-muted)} .xs-subtle{color:var(--fg-subtle)} .xs-small{font-size:12px;line-height:16px}
+.xs-cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-grow{flex:1;min-width:0}
+.xs-dot{width:7px;height:7px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)}
+.xs-state{flex:none;display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.xs-pop{position:absolute;z-index:30;box-sizing:border-box;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.xs-menu{padding:4px}
+.xs .xs-item{width:100%;min-height:28px;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:0 8px;border-radius:var(--radius-row);background:transparent;color:inherit;line-height:18px;text-align:left}
+.xs .xs-item.two{padding:6px 8px}
+.xs .xs-item.on{background:var(--fill-strong)} .xs .xs-item.on .xs-subtle{color:var(--fg-muted)}
+.xs-item svg{flex:none;color:var(--fg-muted)}
+.xs-rule{height:1px;margin:4px;background:var(--line-overlay-divider)}
+.xs .xs-switch{width:32px;height:18px;flex:none;box-sizing:border-box;display:flex;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.xs-switch i{width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.xs .xs-switch[aria-checked=true]{justify-content:flex-end;background:var(--fill-switch-on)}
+.xs-tabs{display:flex;gap:2px}
+.xs .xs-tabs button{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500}
+.xs .xs-tabs button[aria-selected=true]{background:var(--fill-selected);color:var(--fg)}
+.xs-tabs small{font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.xs-thumb{position:relative;display:block;flex:none;overflow:hidden;border-radius:var(--radius-row);background:var(--surface-canvas);box-shadow:0 0 0 .5px var(--line)}
+.xs-thumb>div{position:absolute;top:0;left:0;width:1040px;transform-origin:0 0;pointer-events:none}
+.xs-scrim{position:absolute;z-index:40;inset:0;display:grid;place-items:center;background:var(--fill-scrim)}
+/* The one dialog (rules D1 to D4) */
+.xs-dialog{width:400px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.xs-dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.xs-dialog p{margin:6px 0 0;color:var(--fg-muted)}
+.xs-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+/* One notice at the bottom center: a sentence and at most one button (rule M8) */
+.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
+.xs-ask .xs-thumb{width:152px;height:96px}
+/* Who can read the page: one row for a Workspace, one for everyone with the link. Each is on or off by itself */
+.xs-pop.eh{top:56px;right:48px;width:400px;padding:16px 18px 14px;border-radius:var(--radius-panel)}
+.eh h2{margin:0 0 8px;font-size:15px;line-height:22px;font-weight:600}
+.eh-row{min-height:46px;display:flex;align-items:center;gap:12px}
+.eh-more{display:flex;align-items:center;gap:2px;margin:0 0 10px -11px}
+.eh-address{height:36px;display:flex;align-items:center;gap:2px;margin:4px 0 2px;padding:0 4px 0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 </style>
 </helmet>
 <div class="{{themeClass}}">
 <div class="xs">
   <dc-import name="DeskExplainerReader" theme="{{theme}}" view="private" share="{{open}}" audience="{{audience}}" hint-size="100%,900px"></dc-import>
-  <section class="xs-pop eh-panel" role="dialog" aria-labelledby="eh-title">
-    <h2 id="eh-title" class="eh-title">Share</h2>
-
-    <div class="eh-row">
-      <sc-if value="{{inWorkspace}}" hint-placeholder-val="{{ true }}"><span class="xs-tile" aria-hidden="true">P</span></sc-if>
-      <sc-if value="{{notInWorkspace}}" hint-placeholder-val="{{ false }}"><span class="xs-tile plain" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.4"></circle><path d="M1.8 13c.5-2.3 2.1-3.6 4.2-3.6s3.7 1.3 4.2 3.6M10.6 3.3a2.4 2.4 0 0 1 0 4.4M12.2 9.8c1.1.6 1.8 1.7 2.1 3.2"></path></svg></span></sc-if>
-      <span class="xs-grow"><b>{{workspace.name}}</b><span class="xs-small xs-subtle">{{workspace.text}}</span></span>
-      <sc-if value="{{workspace.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="{{workspace.actionClass}}" aria-haspopup="listbox" aria-expanded="{{pickerOpen}}">{{workspace.action}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button></sc-if>
-      <sc-if value="{{inWorkspace}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-switch" role="switch" aria-checked="true" aria-label="Share with Payments"><i></i></button></sc-if>
-      <sc-if value="{{workspaceTools}}" hint-placeholder-val="{{ true }}"><div class="eh-more"><button type="button" class="xs-btn sm ghost"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"></path></svg>Copy link</button><button type="button" class="xs-btn sm ghost"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"></path><path d="M2.7 5.1 8 8.1l5.3-3M8 8.1v6"></path></svg>Add to Project…</button></div></sc-if>
-      <sc-if value="{{stopping}}" hint-placeholder-val="{{ false }}"><div class="eh-confirm" role="alertdialog" aria-label="Stop sharing with Payments"><b>Stop sharing with Payments?</b><span class="xs-muted">Links in its Tasks and Documents will read “No longer shared”. The public link keeps working.</span><div class="xs-actions" style="margin-top: 12px"><button type="button" class="xs-btn sm">Keep sharing</button><button type="button" class="xs-btn sm danger">Stop sharing</button></div></div></sc-if>
-    </div>
-    <div class="eh-divider" role="separator"></div>
-
-    <div class="eh-row" style="padding-bottom: 14px">
-      <span class="xs-tile plain" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M2.2 8h11.6M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"></path></svg></span>
-      <span class="xs-grow"><b>Public link</b><span class="xs-small xs-subtle">{{link.text}}</span></span>
-      <sc-if value="{{link.off}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn">Review and turn on…</button></sc-if>
-      <sc-if value="{{link.on}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-switch" role="switch" aria-checked="true" aria-label="Public link"><i></i></button></sc-if>
-      <sc-if value="{{link.on}}" hint-placeholder-val="{{ true }}">
-        <div class="eh-address"><span class="xs-cut xs-grow">{{link.address}}</span><button type="button" class="xs-btn sm ghost" style="color: var(--fg)">{{link.copy}}</button><button type="button" class="{{link.moreClass}}" aria-label="Public link options" aria-haspopup="menu"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></div>
-        <div class="eh-notice"><span class="xs-small xs-muted xs-grow">{{link.version}}</span><sc-if value="{{link.behind}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn sm primary">Review v5…</button></sc-if></div>
-      </sc-if>
-      <sc-if value="{{turningOff}}" hint-placeholder-val="{{ false }}"><div class="eh-confirm" role="alertdialog" aria-label="Turn off public link"><b>Turn off the public link?</b><span class="xs-muted">It stops working for everyone right away. You can turn the same address on again.</span><div class="xs-actions" style="margin-top: 12px"><button type="button" class="xs-btn sm">Keep it on</button><button type="button" class="xs-btn sm danger">Turn off</button></div></div></sc-if>
-      <sc-if value="{{resetting}}" hint-placeholder-val="{{ false }}"><div class="eh-confirm" role="alertdialog" aria-label="Reset public link"><b>Replace the address?</b><span class="xs-muted">The current link stops working right away. The page gets a new address and keeps showing v3.</span><div class="xs-actions" style="margin-top: 12px"><button type="button" class="xs-btn sm">Cancel</button><button type="button" class="xs-btn sm danger">Reset link</button></div></div></sc-if>
-      <sc-if value="{{takenDown}}" hint-placeholder-val="{{ false }}"><div class="eh-notice" role="status"><span class="xs-grow xs-muted">It was reported. Your page and Payments are not affected.</span><button type="button" class="xs-btn sm">Contact us</button></div></sc-if>
-    </div>
-  </section>
-
-  <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
-    <div class="xs-pop xs-menu" role="listbox" aria-label="Workspaces" style="z-index: 31; top: 128px; right: 58px; width: 280px">
-      <button type="button" class="xs-item" role="option" aria-selected="true" style="padding: 5px 8px"><span class="xs-tile" aria-hidden="true">P</span><span class="xs-grow">Payments<span class="xs-small xs-subtle" style="display: block">5 people can read and comment</span></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg></button>
-      <button type="button" class="xs-item" role="option" aria-selected="false" style="padding: 5px 8px"><span class="xs-tile" aria-hidden="true" style="background: var(--tile-2); color: var(--fg-on-tile-2)">M</span><span class="xs-grow">Mobile<span class="xs-small xs-subtle" style="display: block">3 people can read and comment</span></span></button>
-      <div class="xs-item" role="option" aria-disabled="true" style="padding: 5px 8px; color: var(--fg-disabled)"><span class="xs-tile plain" aria-hidden="true">A</span><span class="xs-grow">Acme<span class="xs-small xs-subtle" style="display: block">You are a Guest there</span></span></div>
-    </div>
-  </sc-if>
-  <sc-if value="{{linkMenu}}" hint-placeholder-val="{{ false }}">
-    <div class="xs-pop xs-menu" role="menu" aria-label="Public link options" style="z-index: 31; top: 284px; right: 58px; width: 220px">
-      <button type="button" class="xs-item on" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M2.2 8h11.6M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"></path></svg>Open public page</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.6h-2.6"></path></svg>Reset link…</button>
-    </div>
-  </sc-if>
+  <sc-if value="{{panel}}" hint-placeholder-val="{{ true }}"><section class="xs-pop eh" role="dialog" aria-labelledby="eh-title">
+    <h2 id="eh-title">Who can read this</h2>
+    <div class="eh-row"><span class="xs-grow">{{workspace.name}}<span class="xs-small xs-subtle" style="display: block">{{workspace.text}}</span></span><sc-if value="{{workspace.choose}}" hint-placeholder-val="{{ false }}"><button type="button" class="{{workspace.cls}}" aria-haspopup="menu">Choose<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if><sc-if value="{{inWorkspace}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-switch" role="switch" aria-checked="true" aria-label="Payments can read this"><i></i></button></sc-if></div>
+    <sc-if value="{{inWorkspace}}" hint-placeholder-val="{{ true }}"><div class="eh-more"><button type="button" class="xs-btn">Copy link</button><button type="button" class="xs-btn">Add to a Project…</button></div></sc-if>
+    <div class="eh-row"><span class="xs-grow">Everyone with the link<span class="xs-small xs-subtle" style="display: block">{{link.text}}</span></span><sc-if value="{{link.off}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn soft">Turn on…</button></sc-if><sc-if value="{{takenDown}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn soft">Contact us</button></sc-if><sc-if value="{{link.on}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-switch" role="switch" aria-checked="true" aria-label="Everyone with the link can read this"><i></i></button></sc-if></div>
+    <sc-if value="{{link.on}}" hint-placeholder-val="{{ true }}"><div class="eh-address"><span class="xs-cut xs-grow xs-muted" data-content>pages.sigo.sh/e/7Kq2fVx9RmTb</span><button type="button" class="xs-btn" style="color: var(--fg)">{{link.copy}}</button><button type="button" class="{{link.moreCls}}" aria-label="More for the public link" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div></sc-if>
+    <sc-if value="{{link.behind}}" hint-placeholder-val="{{ false }}"><div class="eh-row"><span class="xs-grow xs-muted">They see v3. You have v5.</span><button type="button" class="xs-btn main">Review v5…</button></div></sc-if>
+  </section></sc-if>
+  <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}"><div class="xs-pop xs-menu" role="menu" aria-label="Workspace" style="z-index: 31; top: 139px; right: 66px; width: 224px"><sc-for list="{{spaces}}" as="w" hint-placeholder-count="2"><button type="button" class="{{w.cls}}" role="menuitem"><span class="xs-grow">{{w.name}}<span class="xs-small xs-subtle" style="display: block">{{w.text}}</span></span></button></sc-for></div></sc-if>
+  <sc-if value="{{linkMenu}}" hint-placeholder-val="{{ false }}"><div class="xs-pop xs-menu" role="menu" aria-label="Public link" style="z-index: 31; top: 276px; right: 66px; width: 208px"><button type="button" class="xs-item on" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"></path></svg><span class="xs-grow">Open the public page</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.400-5.700M20 4v5h-5"></path></svg><span class="xs-grow">Replace the link…</span></button></div></sc-if>
+  <!-- Turning off can be undone, so it happens at once. A replaced address never comes back, so that asks (rule D10) -->
+  <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"><div class="xs-toast" role="status">{{toast}}<button type="button" class="xs-btn soft" aria-keyshortcuts="Meta+Z">Undo<kbd>⌘Z</kbd></button></div></sc-if>
+  <sc-if value="{{replacing}}" hint-placeholder-val="{{ false }}"><div class="xs-scrim"><section class="xs-dialog" role="alertdialog" aria-modal="true" aria-labelledby="eh-new" aria-describedby="eh-new-body"><h2 id="eh-new">Replace the public link?</h2><p id="eh-new-body">The old one stops working now and cannot come back. The new one shows the same page.</p><div class="xs-actions"><button type="button" class="xs-btn big" style="color: var(--fg)">Cancel</button><button type="button" class="xs-btn big danger">Replace link<kbd aria-hidden="true">⌘⏎</kbd></button></div></section></div></sc-if>
 </div>
 </div>
 </x-dc>
@@ -136,22 +100,16 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'both';
     const is = (...names) => names.includes(view);
-    const inWorkspace = !is('private', 'choose-workspace', 'no-workspace', 'public');
-    const on = !is('private', 'choose-workspace', 'no-workspace', 'workspace', 'taken-down');
-    const old = is('public-behind', 'link-menu', 'turn-off', 'reset');
-    const version = old ? 'v3' : 'v5';
+    const inWorkspace = !is('private', 'choose-workspace', 'no-workspace', 'public', 'stop-sharing');
+    const on = !is('private', 'choose-workspace', 'no-workspace', 'workspace', 'taken-down', 'turn-off');
     const picker = is('choose-workspace');
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', open: true,
-      audience: inWorkspace ? (on ? 'Payments, public ' + version : 'Payments') : on ? 'Public ' + version : 'Only you',
-      inWorkspace, notInWorkspace: !inWorkspace, picker, pickerOpen: String(picker), workspaceTools: inWorkspace && !is('stop-sharing'),
-      workspace: inWorkspace ? { name: 'Payments', text: '5 people can read and comment', action: '' } : { name: 'Workspace', text: is('no-workspace') ? 'You need to be an Owner or Member of one' : 'Members can read and comment', action: is('no-workspace') ? '' : 'Choose', actionClass: 'xs-btn' + (picker ? ' on' : '') },
-      link: {
-        on, off: !on && !is('taken-down'), text: is('taken-down') ? 'Turned off by Sigo on Dec 15' : on ? 'Anyone with the link can read and forward it' : 'For people outside Sigo',
-        address: 'pages.sigo.sh/e/7Kq2fVx9RmTb', copy: is('copied') ? 'Copied' : 'Copy link', moreClass: 'xs-icon sm' + (is('link-menu') ? ' on' : ''),
-        version: old ? 'Shows v3 from Dec 12. v5 is newer.' : 'Shows v5, the latest. New versions wait for your review.', behind: old && !is('turn-off', 'reset')
-      },
-      stopping: is('stop-sharing'), turningOff: is('turn-off'), resetting: is('reset'), takenDown: is('taken-down'), linkMenu: is('link-menu')
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', open: true, panel: !is('reset'), audience: [inWorkspace && 'Payments', on && (inWorkspace ? 'public' : 'Public')].filter(Boolean).join(', ') || 'Only you',
+      inWorkspace, picker, takenDown: is('taken-down'), linkMenu: is('link-menu'), replacing: is('reset'),
+      workspace: inWorkspace ? { name: 'Payments', text: 'Its 6 people can read and comment', choose: false } : { name: 'A Workspace', text: is('no-workspace') ? 'You are not a Member of one yet' : 'Its people can read and comment', choose: !is('no-workspace'), cls: 'xs-btn soft' + (picker ? ' on' : '') },
+      spaces: [['Payments', '6 people'], ['Design Crit', '3 people']].map(([name, text], i) => ({ name, text, cls: 'xs-item two' + (i ? '' : ' on') })),
+      link: { on, off: !on && !is('taken-down'), text: is('taken-down') ? 'Sigo turned it off on Dec 22 after a report' : on ? 'They can read it and pass it on' : 'Also people who do not use Sigo', copy: is('copied') ? 'Copied' : 'Copy link', moreCls: 'xs-icon' + (is('link-menu') ? ' on' : ''), behind: is('public-behind') },
+      toast: is('stop-sharing') ? 'Payments can no longer read this page' : is('turn-off') ? 'The public link is off' : ''
     };
   }
 }

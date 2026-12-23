@@ -46,7 +46,11 @@ describe("server FTS5 document_search (migration v5 + documents.search)", () => 
         legacyId,
       );
 
-      const kernel = new WorkspaceStoreKernel({ store, modules: [documentsModule] });
+      const kernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
+        store,
+        modules: [documentsModule],
+      });
       await kernel.applyRosterSnapshot(
         {
           workspaceId: "ws-1",
@@ -87,6 +91,7 @@ describe("server FTS5 document_search (migration v5 + documents.search)", () => 
     const store = openNodeSqliteStore(":memory:");
     let now = 1_765_700_000_000;
     const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
       store,
       now: () => now,
       modules: [createWorkspaceDocumentsModule()],

@@ -3,10 +3,10 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:69595754746cf5e4`
+- Source hash: `sha256:7c1e909ac46588d4`
 - Page title: This computer
 - Group: Desktop / Web
-- Preview size: 540 × 320
+- Preview size: 540 × 240
 - Theme: dark / light
 
 ## State table
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | running / degraded / offline / starting / updating / attention / startFailed / updateDesktop / updateComputer / removed | "running" |
+| `state` | enum | running / starting / offline / attention / degraded / startFailed / updateDesktop | "running" |
 | `login` | enum | chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | "chosen" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=running / degraded / offline / starting / updating / attention / startFailed / updateDesktop / updateComputer / removed, login=chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | desktop | partial | 0 |
+| state=running / degraded / offline / starting / attention / startFailed / updateDesktop, login=chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerService` into `docs/design/export/DeskComputerService/`, 2×, not committed):
 
@@ -69,16 +69,6 @@ State screenshots (run `pnpm design:render DeskComputerService` into `docs/desig
 | state=starting, login=turnOffFailed | light | `DeskComputerService/state-starting__login-turnOffFailed.light.png` |
 | state=starting, login=legacyItemKept | dark | `DeskComputerService/state-starting__login-legacyItemKept.dark.png` |
 | state=starting, login=legacyItemKept | light | `DeskComputerService/state-starting__login-legacyItemKept.light.png` |
-| state=updating, login=chosen | dark | `DeskComputerService/state-updating__login-chosen.dark.png` |
-| state=updating, login=chosen | light | `DeskComputerService/state-updating__login-chosen.light.png` |
-| state=updating, login=needsApproval | dark | `DeskComputerService/state-updating__login-needsApproval.dark.png` |
-| state=updating, login=needsApproval | light | `DeskComputerService/state-updating__login-needsApproval.light.png` |
-| state=updating, login=turnOnFailed | dark | `DeskComputerService/state-updating__login-turnOnFailed.dark.png` |
-| state=updating, login=turnOnFailed | light | `DeskComputerService/state-updating__login-turnOnFailed.light.png` |
-| state=updating, login=turnOffFailed | dark | `DeskComputerService/state-updating__login-turnOffFailed.dark.png` |
-| state=updating, login=turnOffFailed | light | `DeskComputerService/state-updating__login-turnOffFailed.light.png` |
-| state=updating, login=legacyItemKept | dark | `DeskComputerService/state-updating__login-legacyItemKept.dark.png` |
-| state=updating, login=legacyItemKept | light | `DeskComputerService/state-updating__login-legacyItemKept.light.png` |
 | state=attention, login=chosen | dark | `DeskComputerService/state-attention__login-chosen.dark.png` |
 | state=attention, login=chosen | light | `DeskComputerService/state-attention__login-chosen.light.png` |
 | state=attention, login=needsApproval | dark | `DeskComputerService/state-attention__login-needsApproval.dark.png` |
@@ -109,26 +99,6 @@ State screenshots (run `pnpm design:render DeskComputerService` into `docs/desig
 | state=updateDesktop, login=turnOffFailed | light | `DeskComputerService/state-updateDesktop__login-turnOffFailed.light.png` |
 | state=updateDesktop, login=legacyItemKept | dark | `DeskComputerService/state-updateDesktop__login-legacyItemKept.dark.png` |
 | state=updateDesktop, login=legacyItemKept | light | `DeskComputerService/state-updateDesktop__login-legacyItemKept.light.png` |
-| state=updateComputer, login=chosen | dark | `DeskComputerService/state-updateComputer__login-chosen.dark.png` |
-| state=updateComputer, login=chosen | light | `DeskComputerService/state-updateComputer__login-chosen.light.png` |
-| state=updateComputer, login=needsApproval | dark | `DeskComputerService/state-updateComputer__login-needsApproval.dark.png` |
-| state=updateComputer, login=needsApproval | light | `DeskComputerService/state-updateComputer__login-needsApproval.light.png` |
-| state=updateComputer, login=turnOnFailed | dark | `DeskComputerService/state-updateComputer__login-turnOnFailed.dark.png` |
-| state=updateComputer, login=turnOnFailed | light | `DeskComputerService/state-updateComputer__login-turnOnFailed.light.png` |
-| state=updateComputer, login=turnOffFailed | dark | `DeskComputerService/state-updateComputer__login-turnOffFailed.dark.png` |
-| state=updateComputer, login=turnOffFailed | light | `DeskComputerService/state-updateComputer__login-turnOffFailed.light.png` |
-| state=updateComputer, login=legacyItemKept | dark | `DeskComputerService/state-updateComputer__login-legacyItemKept.dark.png` |
-| state=updateComputer, login=legacyItemKept | light | `DeskComputerService/state-updateComputer__login-legacyItemKept.light.png` |
-| state=removed, login=chosen | dark | `DeskComputerService/state-removed__login-chosen.dark.png` |
-| state=removed, login=chosen | light | `DeskComputerService/state-removed__login-chosen.light.png` |
-| state=removed, login=needsApproval | dark | `DeskComputerService/state-removed__login-needsApproval.dark.png` |
-| state=removed, login=needsApproval | light | `DeskComputerService/state-removed__login-needsApproval.light.png` |
-| state=removed, login=turnOnFailed | dark | `DeskComputerService/state-removed__login-turnOnFailed.dark.png` |
-| state=removed, login=turnOnFailed | light | `DeskComputerService/state-removed__login-turnOnFailed.light.png` |
-| state=removed, login=turnOffFailed | dark | `DeskComputerService/state-removed__login-turnOffFailed.dark.png` |
-| state=removed, login=turnOffFailed | light | `DeskComputerService/state-removed__login-turnOffFailed.light.png` |
-| state=removed, login=legacyItemKept | dark | `DeskComputerService/state-removed__login-legacyItemKept.dark.png` |
-| state=removed, login=legacyItemKept | light | `DeskComputerService/state-removed__login-legacyItemKept.light.png` |
 
 ## Shared components
 
@@ -136,7 +106,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -146,23 +116,16 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{problem}}`
     - div role=“status”
       - “{{problem}}”
-      - if `{{why}}` “{{why}}”
-      - if `{{hasCopy}}`
-        - button type=“button” “Copy details”
+      - “{{why}}”
+      - if `{{second}}`
+        - button type=“button” “{{second}}”
       - button type=“button” “{{action}}”
-  - if `{{isDegraded}}`
+  - if `{{parts}}`
     - div role=“status”
-      - p “Two things need attention. The rest keeps working”
-      - each `{{modules}}` as `m`
+      - each `{{parts}}` as `m`
         - “{{m.name}}”
-        - “{{m.message}}”
-        - “{{m.code}}”
-        - if `{{m.command}}`
-          - button type=“button”
-            - “Copy”
-            - “{{m.command}}”
-        - if `{{m.link}}`
-          - button type=“button” “{{m.link}}”
+        - “{{m.text}}”
+        - button type=“button” “{{m.action}}”
   - label “Available to your other devices”
   - “{{reachSub}}”
   - button role=“switch” aria-checked=“{{reachOn}}” type=“button”
@@ -177,36 +140,34 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “This computer”
-- “Copy details”
-- “Two things need attention. The rest keeps working”
-- “Copy”
 - “Available to your other devices”
 - “Start at login”
 - “Open Login Items”
 
 ### Script (default data and state-switched copy)
 
-- “Your other devices can't reach this computer”
-- “Go online”
-- “Sigo couldn't start on this computer”
-- “Another process is using the database. Failed 4 times, last at 2:02 PM”
-- “Try again”
-- “Update Sigo to reach this computer”
-- “It runs 0.5.0, newer than this app”
-- “Update”
-- “This computer needs an update”
-- “It runs 0.1.0, too old for this app”
-- “Bots”
-- “file is not a database”
-- “sigo doctor”
-- “Linear”
-- “Sign in again to keep using it”
+- “Allow Sigo in System Settings to use this.”
+- “macOS did not turn this on. Try again, or add Sigo in Login Items.”
+- “macOS did not turn this off. Remove Sigo in Login Items.”
+- “An older version of Sigo still starts at login. Remove it in Login Items.”
+- “Your other devices cannot reach this computer”
+- “The connection was lost 12 minutes ago. Your terminals here are not affected.”
 - “Reconnect”
+- “Sigo could not start on this computer”
+- “It tried four times. Your files are not affected.”
+- “Try again”
+- “Copy details”
+- “Update Sigo to open your terminals”
+- “The app is older than what runs your terminals. Your agents keep running.”
+- “Update Sigo”
+- “Bots cannot open their saved work”
+- “Sigo can repair it. Your agents are not affected.”
+- “Repair”
+- “set-btn main”
+- “Linear asks you to sign in again”
+- “Until then Bots cannot read your issues.”
+- “Sign in”
+- “set-btn soft”
 - “set-row two”
-- “Allow Sigo in System Settings to use this”
-- “macOS couldn't turn this on. Try again, or add Sigo in Login Items”
-- “macOS couldn't turn this off. Remove Sigo in Login Items”
-- “An older version of Sigo still starts at login. Remove it in Login Items”
-- “Going online…”
-- “Updating…”
+- “Starting…”
 - “Even after you quit Sigo”

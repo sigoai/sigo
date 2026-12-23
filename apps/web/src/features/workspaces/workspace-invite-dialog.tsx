@@ -316,7 +316,7 @@ export function WorkspaceInviteDialog({
                 <button
                   type="button"
                   onClick={() => setRole("guest")}
-                  className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent hover:underline"
+                  className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent underline underline-offset-2"
                 >
                   Invite as Guest instead
                 </button>

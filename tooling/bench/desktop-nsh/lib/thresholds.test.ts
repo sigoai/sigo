@@ -99,6 +99,7 @@ describe("ADR-0087 gate threshold evaluators", () => {
             processSpawnToHealthMs: 300,
             processSpawnToConnectedMs: 600,
             processSpawnToFirstRenderMs: 900,
+            processSpawnToPromptTextMs: 700,
             processSpawnToPromptMs: 1200,
           },
         ],
