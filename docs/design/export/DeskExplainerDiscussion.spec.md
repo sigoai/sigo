@@ -3,8 +3,8 @@
 # Desktop · Explainer discussion (DeskExplainerDiscussion)
 
 - Source: [DeskExplainerDiscussion.dc.html](../DeskExplainerDiscussion.dc.html)
-- Source hash: `sha256:6d92be1666ef8012`
-- Page title: Desktop / Web - Explainer follow-ups and comments
+- Source hash: `sha256:cb0579181ab5bfb3`
+- Page title: Desktop · Explainer discussion
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -70,11 +70,12 @@ State screenshots (run `pnpm design:render DeskExplainerDiscussion` into `docs/d
 
 ## Shared components
 
-- **DeskExplainerReader** (theme={{theme}}, view={{readerView}}, mark={{mark}}, scroll={{scroll}}, rail={{rail}}, count={{count}}, audience={{audience}})
+- **DeskExplainerReader** (theme={{theme}}, view={{readerView}}, mark={{mark}}, scroll={{scroll}}, rail={{rail}}, count={{count}}, audience={{audience}}, asking={{asking}}, away={{away}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, letter={{m.letter}}, size=20)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -85,85 +86,70 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“toolbar” aria-label=“Selection”
     - if `{{canAsk}}`
       - button type=“button” “Ask”
-    - if `{{canComment}}`
-      - button type=“button” “Comment”
+    - button type=“button” “Comment”
     - button type=“button” “Copy”
 - if `{{composer}}`
   - section role=“dialog” aria-label=“{{composer.label}}”
     - div role=“textbox” aria-label=“{{composer.label}}” “{{composer.text}}”
     - if `{{composer.note}}`
       - p “{{composer.note}}”
-    - button type=“button”
-      - “{{composer.to}}”
-      - svg
+    - if `{{composer.to}}`
+      - button type=“button”
+        - “{{composer.to}}”
+        - svg
     - “{{composer.audience}}”
     - button aria-label=“Send” type=“button”
       - svg
 - if `{{rail}}`
   - aside aria-label=“Discussion”
     - header
-      - if `{{showTabs}}`
-        - div role=“tablist” aria-label=“Discussion”
-          - button role=“tab” aria-selected=“{{followUpsOn}}” type=“button”
-            - “Follow-ups”
-            - “{{followUpCount}}”
+      - div role=“tablist” aria-label=“Discussion”
+        - button role=“tab” aria-selected=“{{followUpsOn}}” type=“button”
+          - “Your questions”
+          - “{{followUpCount}}”
+        - if `{{shared}}`
           - button role=“tab” aria-selected=“{{commentsOn}}” type=“button”
             - “Comments”
             - “{{commentCount}}”
-      - if `{{onlyFollowUps}}`
-        - h2 “Follow-ups”
-      - button aria-label=“Close discussion” type=“button”
+      - button aria-label=“Close discussion” type=“button” title=“Close discussion”
         - svg
     - p “{{railHint}}”
     - each `{{threads}}` as `t`
       - section aria-label=“{{t.label}}”
-        - svg
+        - if `{{t.choices}}`
+          - span role=“img” aria-label=“Needs you”
         - “{{t.quote}}”
         - if `{{t.from}}` “{{t.from}}”
         - if `{{t.canResolve}}`
-          - button aria-label=“Resolve” type=“button”
+          - button aria-label=“Resolve” type=“button” title=“Resolve”
             - svg
         - each `{{t.messages}}` as `m`
-          - if `{{m.agent}}`
-            - img
-          - if `{{m.letter}}` “{{m.letter}}”
+          - component **MarkIcon**
           - “{{m.name}}”
           - “{{m.time}}”
           - “{{m.text}}”
         - if `{{t.working}}`
           - svg
-          - “In progress”
           - “{{t.working}}”
-          - button type=“button”
-            - svg
-            - “Open”
+          - button type=“button” “Open”
         - if `{{t.waiting}}`
-          - svg
           - “{{t.waiting}}”
-          - button type=“button” “Withdraw”
-          - button aria-label=“Send from another computer” type=“button”
-            - svg
+          - button type=“button” “Take back”
         - if `{{t.error}}`
           - “{{t.error}}”
           - button type=“button” “Try again”
         - if `{{t.choices}}`
-          - “Needs you”
           - each `{{t.choices}}` as `c`
             - button type=“button” “{{c}}”
-        - if `{{t.result}}`
-          - button type=“button” “{{t.result}}”
-          - if `{{t.post}}`
-            - button type=“button” “{{t.post}}”
-        - if `{{t.askAgent}}`
-          - button type=“button” “Ask agent”
-          - “You can edit it before sending”
+        - if `{{t.actions}}`
+          - each `{{t.actions}}` as `a`
+            - button type=“button” “{{a}}”
         - if `{{t.reply}}` “{{t.reply}}”
     - if `{{railEmpty}}`
       - “Ask about any part”
-      - “Select text or a part of a diagram. The agent that wrote this page answers.”
+      - p “Select text or a part of a diagram. The agent that wrote the page answers.”
     - if `{{resolved}}`
       - button type=“button”
-        - svg
         - “{{resolved}}”
         - svg
 
@@ -177,43 +163,38 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy”
 - “Send”
 - “Discussion”
-- “Follow-ups”
+- “Your questions”
 - “Comments”
 - “Close discussion”
-- “Resolve”
-- “In progress”
-- “Open”
-- “Withdraw”
-- “Send from another computer”
-- “Try again”
 - “Needs you”
-- “Ask agent”
-- “You can edit it before sending”
+- “Resolve”
+- “Open”
+- “Take back”
+- “Try again”
 - “Ask about any part”
-- “Select text or a part of a diagram. The agent that wrote this page answers.”
+- “Select text or a part of a diagram. The agent that wrote the page answers.”
 
 ### Script (default data and state-switched copy)
 
 - “You”
-- “L”
-- “Claude”
-- “Original conversation”
+- “Z”
+- “Claude Code”
 - “What happens if I type on both at once?”
-- “Claude, original conversation”
-- “Only you”
-- “New agent on MacBook Pro”
-- “The original conversation is gone. A new Claude starts with this page, its source note, and your question.”
-- “Claude on Mac mini”
-- “Mac mini is offline. It gets your question when it is back, or you can pick another computer.”
-- “This browser is not trusted by MacBook Pro yet. Approve it there to send questions.”
 - “Does this resize my window too when you pick up your phone?”
+- “New agent on MacBook Pro”
+- “The conversation that made this page is gone. A new agent starts with the page, its notes and your question.”
+- “Claude Code on vps-tokyo”
+- “vps-tokyo is offline. It gets your question when it is back, or you choose another computer.”
+- “MacBook Pro does not know this browser yet. Approve it there, then send.”
+- “Everyone in Payments can read this”
+- “Mei asks: “”
+- “” Answer it, and add it to the page if the page does not say.”
+- “Only you see this”
 - “Comment”
-- “Payments can read this”
-- “Mei asks: “Does this resize my window too when you pick up your phone?” Answer it, and add it to the page if the page does not say.”
-- “Comment to Payments”
 - “Ask about the selection”
-- “Thread on”
+- “About”
 - “Only one device controls the terminal at a time”
+- “Taking control from a phone resizes the terminal”
 - “The last key wins. Each key takes control, so the width flips between your Mac and your phone until one of you stops. Nothing you typed is lost.”
 - “Mac goes to sleep”
 - “Can it wake the Mac?”
@@ -221,40 +202,36 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add a short section”
 - “Just a sentence”
 - “Relay: Cannot read it”
-- “Just now”
 - “How do you know it cannot?”
 - “Reading relay/src/frame.rs”
-- “See it in v5”
-- “Reply…”
-- “New agent”
+- “Show on the page”
+- “Reply”
 - “So my Mac stays narrow until I touch it?”
 - “Yes. It takes its width back on the first key you press there. I added that to the page.”
-- “Waiting for Mac mini”
-- “Claude stopped before answering”
-- “Taking control from a phone resizes the terminal”
+- “Waits until vps-tokyo is back”
+- “The agent stopped before it answered”
 - “Mei asks whether this resizes their window too.”
 - “Only if they are looking at the same terminal. Their other windows keep their size.”
-- “Post to Mei’s comment”
+- “Post as your reply”
 - “Taking control always resizes the terminal.”
-- “From v3”
-- “Dec 12”
+- “Only in v3”
 - “Always? Even from an iPad?”
 - “No. An iPad in landscape is wide enough to keep the size. I rewrote this part.”
 - “Open v3”
 - “Mei”
-- “Reply to Mei…”
+- “Ask the agent…”
+- “Reply to Mei”
 - “About 40 ms round trip”
 - “Ken”
-- “Dec 13”
 - “Is this on hotel Wi-Fi or in the office?”
 - “Office. I will add a range.”
-- “Addressed in v5”
+- “Changed in v5”
 - “Only if you are looking at the same terminal. Your other windows keep their size.”
-- “You, with Claude’s answer”
+- “You and Claude Code”
 - “Sam”
 - “Good to know, I saw this yesterday.”
-- “Payments, public v3”
+- “Payments, public”
+- “Only you”
 - “xs-pop ed-tools”
-- “xs-pop ed-compose ed-at-passage”
-- “Everyone in Payments can read and reply.”
-- “Only you can see these.”
+- “Everyone in Payments can read and reply”
+- “Only you see these”

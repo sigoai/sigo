@@ -20,7 +20,7 @@ Detached floating terminal peek covering the panes with no scrim (`Decision 0083
 
 ## States
 
-- `peek`: observing / fitted / control / exited / loading / nested / menu
+- `peek`: observing / fitted / control / exited / loading / failed
 - In `observing`, `Esc` closes and `Up/Down` browse Inbox rows; in `control`, `Esc` and `Up/Down` belong to the terminal and the footer switches to `Click outside` `Close`.
 
 ## Props mapping

@@ -9,44 +9,38 @@ The inline notice that appears where a plan limit blocks an action: creating a W
 
 ## Structure
 
-- Root: one row with `role="status"`, `fill-regular` background, `radius-card`, and a 0.5px `line-hair` inset ring (`py-3 pr-3 pl-3.5`, `gap-3`). A 18px gauge icon in `status-attention` sits on the left; the informational `guests` note uses a neutral info icon in `fg-muted` instead. Next to it are a semibold title (what is full, with counts such as `You own 1 of 1 Workspaces`) and one line of `label` body copy in `fg-muted`.
-- Actions on the right depend on who is looking:
-  - A limit on the viewer's own account (owning, joining, Bots, storage, history) gets a quiet `Compare plans` link/button (`fg-muted`) and an `Upgrade to Pro|Max` primary capsule (`fill-primary`, `fg-on-primary`).
-  - A member of someone else's Workspace (`tasksMember`) gets only an `Ask <Owner>` secondary capsule (`fill-strong`, `fg`).
-  - An informational note (`guests`) has no action.
+- It stands in place of the button of the form that was stopped, and the form keeps what was typed.
+- Root: `role="status"`, no surface, no icon and no tint. One semibold sentence says what is blocked, one line in `fg-muted` says why and what else can be done, then the buttons, 12px below, the filled one first (main window rule M7).
+- Actions depend on who is looking:
+  - A limit on the viewer's own account gets a filled `Upgrade to Pro|Max` capsule and a quiet second button: `Compare plans`, or `Swap Workspaces` in a Workspace that can only be read.
+  - A member of someone else's Workspace gets only `Ask <Owner>`, a `fill-regular` capsule.
 
 ## Variants
 
-- `workspaces`, `bots`, `storage`, `history`: Free limits; the CTA is `Upgrade to Pro`. Free owns 1 Workspace.
-- `join`: Free joins at most 1 other Workspace as a Member, whatever the Owner's plan. The CTA is `Upgrade to Pro`; the body points to joining as a Guest, which is always free. It never mentions the Owner's plan.
-- `needsMax`: a Pro limit; the CTA is `Upgrade to Max`. Routines and custom MCP servers use the same copy pattern.
-- `guests`: an informational note that guests can view, comment, and review but can't edit, and are free on every plan. No upgrade.
+- `workspaces`, `bots`, `storage`, `history`: Free limits. Free owns 1 Workspace.
+- `join`: Free joins at most 1 other Workspace as a Member, whatever the Owner's plan. The line also points to joining as a guest, which is always free. It never mentions the Owner's plan.
+- `needsMax`: a Pro limit. Routines and custom MCP servers use the same copy pattern.
 - `tasksMember`: the active Task limit, seen by a member of someone else's Workspace.
+- `readOnlyOwner`, `readOnlyJoined`, `readOnlyMember`: at the bottom of a Workspace page that can only be read, seen by its Owner, by someone with no room for it on Free, and by its members. Not implemented yet.
 
 ## States
 
-- `kind`: all / workspaces / join / bots / needsMax / guests / storage / history / tasksMember
-
-`all` is a board-only gallery that shows every variant with captions; in code, callers render one `LimitNotice` per variant `kind`.
+- `kind`: workspaces / join / bots / needsMax / storage / history / tasksMember / readOnlyOwner / readOnlyJoined / readOnlyMember
 
 ## Props mapping
 
-| Board  | Code   | Notes                                                                                                        |
-| ------ | ------ | ------------------------------------------------------------------------------------------------------------ |
-| `kind` | `kind` | Same variant names (`workspaces`, `join`, `bots`, `needsMax`, `guests`, `storage`, `history`, `tasksMember`) |
+| Board  | Code   | Notes                                                                                                                                                             |
+| ------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind` | `kind` | Same variant names. The `readOnly*` kinds are not in the code yet, and the code's `guests` kind is no longer on the board: what is free needs no notice (rule W3) |
 
 ## Tokens
 
-- `fill-regular`: notice surface
-- `line-hair`: inset ring
-- `status-attention`: gauge icon
-- `fg`: title text and `Ask <Owner>` button text
-- `fg-muted`: body copy, info icon, `Compare plans` action
-- `fill-primary`: Upgrade capsule fill
-- `fg-on-primary`: Upgrade capsule text
-- `fill-strong`: `Ask <Owner>` capsule fill
-- `radius-card`: notice corner radius
-- `radius-capsule`: action capsule corner radius
+- `fg`: title and `Ask <Owner>` text
+- `fg-muted`: line under the title, quiet second button
+- `fill-primary` / `fg-on-primary`: Upgrade capsule
+- `fill-regular`: `Ask <Owner>` capsule
+- `fill-hover`: quiet button under the pointer
+- `radius-capsule`: button corner radius
 
 ## Accessibility
 
@@ -62,3 +56,4 @@ The inline notice that appears where a plan limit blocks an action: creating a W
 ## Deviations
 
 - `Compare plans` and `Upgrade` render as buttons when wired to in-app modal navigation (`onComparePlans` / `onUpgrade` without an external `href`), avoiding dead `#` anchors while preserving link semantics whenever a URL is provided (SIGO-590).
+- The code still draws the earlier look, a tinted row with a gauge icon and the buttons at the right, and the `guests` note.

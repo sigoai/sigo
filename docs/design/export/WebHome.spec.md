@@ -3,7 +3,7 @@
 # Web · Home page (WebHome)
 
 - Source: [WebHome.dc.html](../WebHome.dc.html)
-- Source hash: `sha256:d94a8eee7810a994`
+- Source hash: `sha256:f3ab0cb573009cf3`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
 - Preview size: 1440 × 4760
@@ -39,8 +39,8 @@ State screenshots (run `pnpm design:render WebHome` into `docs/design/export/Web
 
 - **BrandField** (shape=galaxy, w={{fieldW}}, h={{fieldH}}, band={{band}}, frame=none)
 - **BrandMark** (paint=mono, size=24, frame=none)
-- **MainOverview** (theme=dark, mode=auto)
-- **IOSLockScreen** (scene=terminal)
+- **MainCards** (theme=dark, mode=auto)
+- **IOSLockScreen** (state=needsYou)
 - **DeskHome** (theme=dark, state=needsYou)
 - **RequestCard** (platform=desk, theme={{theme}}, request-mode=options)
 - **BrandField** (shape=mark, w={{fieldW}}, h={{markH}}, cx={{markCx}}, frame=none)
@@ -84,7 +84,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “{{ctaNote}}”
     - div role=“img” aria-label=“{{stageLabel}}”
       - if `{{isWide}}`
-        - component **MainOverview**
+        - component **MainCards**
       - component **IOSLockScreen**
   - ul aria-label=“Agents”
     - li “Unmodified, in real terminals”
@@ -105,7 +105,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “Sigo turns around the one thing that waits for you. Everything else keeps running.”
     - ul aria-label=“Across your computers right now”
       - li
-        - “2”
+        - “3”
         - “Needs you”
       - li
         - “3”
@@ -147,7 +147,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“img” aria-label=“An agent asks a question with three short answers”
       - “SIGO-13 wrap-up”
       - “sigo · MacBook Pro”
-      - “Needs you · 4 min”
+      - “Needs you · 12 min”
       - component **RequestCard**
   - article
     - p “04”
@@ -247,9 +247,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Answer when called.”
 - “Sigo turns around the one thing that waits for you. Everything else keeps running.”
 - “Across your computers right now”
-- “2”
-- “Needs you”
 - “3”
+- “Needs you”
 - “In progress”
 - “4”
 - “Done today”
@@ -273,7 +272,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “An agent asks a question with three short answers”
 - “SIGO-13 wrap-up”
 - “sigo · MacBook Pro”
-- “Needs you · 4 min”
+- “Needs you · 12 min”
 - “04”
 - “Look at the result”
 - “Keep it, ask for more, or have it explained. Then on to the next one, until nothing waits.”
@@ -328,8 +327,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The Sigo workbench with seven terminals, and a phone lock screen where one of the agents asks a question”
 - “MacBook Pro”
 - “SIGO-13 wrap-up”
-- “? Mark them as "unverified items" and advance to done?”
-- “Needs you · 4 min”
+- “? Mark the Android items as unverified and move on to done?”
+- “Needs you · 12 min”
 - “Mac mini”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”

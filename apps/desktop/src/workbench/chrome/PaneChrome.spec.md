@@ -79,6 +79,7 @@ An exited or offline pane has a quiet name (`fg-muted`), also with focus.
 | `dragLabel`     | `PaneDragGhost`                                             | Icon and name                                                             |
 | `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`                | Also gives `sigo.pane` the keyboard                                       |
 | `onView`        | `SigoChat.setViewMode(...)`                                 | One button for both ways                                                  |
+| `rowFocus`      | None                                                        | Focus outline in the list of changed files                                |
 
 ## Tokens
 

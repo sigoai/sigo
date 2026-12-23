@@ -21,29 +21,24 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 ## States
 
-- `requestMode`: options / question / terminal
-- `status`: open / sent / loading / notStarted / unavailable / error
-- `loadingOlder`: true / false
-- `jumpToLatest`: true / false
-- `activity`: none / agents / collapsed
-- `plan`: none / open / folded / done
-- `next`: none / next / home
+- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error
+- `textSize`: 12 / 14 / 18
+
+The board has one `state` axis. The code keeps separate values; the Props mapping says which one draws a state. `notSent`, `answeredElsewhere`, `queued` and `loadingLong` are not implemented.
 
 A question with at most three short answers shows them as buttons with their number keys. Longer answers are rows, so no word is cut. Both are in `ChatRequestCard`.
 
 ## Props mapping
 
-| Board          | Code                                                         | Notes                                                                                                   |
-| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | `ConversationSnapshotVm.activePermission` / `activeApproval` | Rendered inside `ChatComposer` via `ChatRequestCard`                                                    |
-| `status`       | `ConversationSnapshotVm.status`                              | Drives `ChatStatusNotice` vs virtualized `<List>`                                                       |
-| `loadingOlder` | `ConversationSnapshotVm.loadingOlder`                        | Renders top `<List>` status header                                                                      |
-| `jumpToLatest` | `awayFromBottom` / `initialJumpToLatest`                     | Centered floating capsule pill over list bottom                                                         |
-| `activity`     | `ConversationSnapshotVm.liveActivity` / `backgroundItems`    | Drives `ChatLiveActivityRow` and `ChatBackgroundStrip`                                                  |
-| `plan`         | `ConversationSnapshotVm.activePlan`                          | Drives `ChatTaskBoard` (auto-folds on open request)                                                     |
-| `onTerminal`   | `ChatPaneProps.onSwitchToTerminal`                           | Visibility-only switch back to `sigo.pane`                                                              |
-| `bare`         | Embedded inside `PaneChrome`                                 | Native pane surface provides the card frame                                                             |
-| `next`         | `resolveNextStep` and `ChatNextStep`                         | Above the message field: two things to say about a finished turn, else `Next: <name>` or `Back to Home` |
+| Board         | Code                                                                                                | Notes                                                                                                                                                                                                                              |
+| ------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`       | `ConversationSnapshotVm.status`, `liveActivity`, `activePlan`, `activePermission`, `awayFromBottom` | Waiting states come from the request; `working`, `plan` and `agents` from the live activity, plan and background items; `older` from `loadingOlder`; `newMessages` from `awayFromBottom`; `next` and `home` from `resolveNextStep` |
+| `textSize`    | None                                                                                                | Text size of Chat is not in code                                                                                                                                                                                                   |
+| `requestMode` | `activePermission` / `activeApproval`                                                               | Rendered inside `ChatComposer` via `ChatRequestCard`                                                                                                                                                                               |
+| `plan`        | `activePlan`                                                                                        | `ChatTaskBoard`, folded while a request is open                                                                                                                                                                                    |
+| `onTerminal`  | `ChatPaneProps.onSwitchToTerminal`                                                                  | Visibility-only switch back to `sigo.pane`                                                                                                                                                                                         |
+| `bare`        | Embedded inside `PaneChrome`                                                                        | Native pane surface provides the card frame                                                                                                                                                                                        |
+| `next`        | `resolveNextStep` and `ChatNextStep`                                                                | Above the message field: two things to say about a finished turn, else `Next: <name>` or `Back to Home`                                                                                                                            |
 
 ## Tokens
 

@@ -75,6 +75,7 @@ Moving a pane by its name: what follows the pointer, the wash over the source an
 | `lead`          | Delegated to `PaneTitleRow`                                         | Not affected by a drag                                                          |
 | `tail`          | None                                                                | Windows only                                                                    |
 | `chat`          | Delegated to `ChatPane`                                             | Not affected by a drag                                                          |
+| `rowFocus`      | None                                                                | Focus outline in the list of changed files                                      |
 
 ## Tokens
 

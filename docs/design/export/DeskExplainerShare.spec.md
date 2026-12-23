@@ -3,8 +3,8 @@
 # Desktop · Explainer share panel (DeskExplainerShare)
 
 - Source: [DeskExplainerShare.dc.html](../DeskExplainerShare.dc.html)
-- Source hash: `sha256:60294133a051429f`
-- Page title: Desktop / Web - Explainer share panel
+- Source hash: `sha256:8e8d5da7ff2e5243`
+- Page title: Desktop · Share an Explainer
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -62,153 +62,117 @@ State screenshots (run `pnpm design:render DeskExplainerShare` into `docs/design
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-popover`, `--tile-1`, `--tile-2`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskExplainerReader**
-- section role=“dialog”
-  - h2 “Share”
-  - if `{{inWorkspace}}` “P”
-  - if `{{notInWorkspace}}`
-    - svg
-  - “{{workspace.name}}”
-  - “{{workspace.text}}”
-  - if `{{workspace.action}}`
-    - button aria-expanded=“{{pickerOpen}}” type=“button”
-      - “{{workspace.action}}”
-      - svg
-  - if `{{inWorkspace}}`
-    - button role=“switch” aria-label=“Share with Payments” aria-checked=“true” type=“button”
-  - if `{{workspaceTools}}`
-    - button type=“button”
-      - svg
-      - “Copy link”
-    - button type=“button”
-      - svg
-      - “Add to Project…”
-  - if `{{stopping}}`
-    - div role=“alertdialog” aria-label=“Stop sharing with Payments”
-      - “Stop sharing with Payments?”
-      - “Links in its Tasks and Documents will read “No longer shared”. The public link keeps working.”
-      - button type=“button” “Keep sharing”
-      - button type=“button” “Stop sharing”
-  - div role=“separator”
-  - svg
-  - “Public link”
-  - “{{link.text}}”
-  - if `{{link.off}}`
-    - button type=“button” “Review and turn on…”
-  - if `{{link.on}}`
-    - button role=“switch” aria-label=“Public link” aria-checked=“true” type=“button”
-  - if `{{link.on}}`
-    - “{{link.address}}”
-    - button type=“button” “{{link.copy}}”
-    - button aria-label=“Public link options” type=“button”
-      - svg
-    - “{{link.version}}”
-    - if `{{link.behind}}`
-      - button type=“button” “Review v5…”
-  - if `{{turningOff}}`
-    - div role=“alertdialog” aria-label=“Turn off public link”
-      - “Turn off the public link?”
-      - “It stops working for everyone right away. You can turn the same address on again.”
-      - button type=“button” “Keep it on”
-      - button type=“button” “Turn off”
-  - if `{{resetting}}`
-    - div role=“alertdialog” aria-label=“Reset public link”
-      - “Replace the address?”
-      - “The current link stops working right away. The page gets a new address and keeps showing v3.”
-      - button type=“button” “Cancel”
-      - button type=“button” “Reset link”
-  - if `{{takenDown}}`
-    - div role=“status”
-      - “It was reported. Your page and Payments are not affected.”
+- if `{{panel}}`
+  - section role=“dialog”
+    - h2 “Who can read this”
+    - “{{workspace.name}}”
+    - “{{workspace.text}}”
+    - if `{{workspace.choose}}`
+      - button type=“button”
+        - “Choose”
+        - svg
+    - if `{{inWorkspace}}`
+      - button role=“switch” aria-label=“Payments can read this” aria-checked=“true” type=“button”
+    - if `{{inWorkspace}}`
+      - button type=“button” “Copy link”
+      - button type=“button” “Add to a Project…”
+    - “Everyone with the link”
+    - “{{link.text}}”
+    - if `{{link.off}}`
+      - button type=“button” “Turn on…”
+    - if `{{takenDown}}`
       - button type=“button” “Contact us”
+    - if `{{link.on}}`
+      - button role=“switch” aria-label=“Everyone with the link can read this” aria-checked=“true” type=“button”
+    - if `{{link.on}}`
+      - “pages.sigo.sh/e/7Kq2fVx9RmTb”
+      - button type=“button” “{{link.copy}}”
+      - button aria-label=“More for the public link” type=“button”
+        - svg
+    - if `{{link.behind}}`
+      - “They see v3. You have v5.”
+      - button type=“button” “Review v5…”
 - if `{{picker}}`
-  - div role=“listbox” aria-label=“Workspaces”
-    - button role=“option” aria-selected=“true” type=“button”
-      - “P”
-      - “Payments”
-      - “5 people can read and comment”
-      - svg
-    - button role=“option” aria-selected=“false” type=“button”
-      - “M”
-      - “Mobile”
-      - “3 people can read and comment”
-    - div role=“option”
-      - “A”
-      - “Acme”
-      - “You are a Guest there”
+  - div role=“menu” aria-label=“Workspace”
+    - each `{{spaces}}` as `w`
+      - button role=“menuitem” type=“button”
+        - “{{w.name}}”
+        - “{{w.text}}”
 - if `{{linkMenu}}`
-  - div role=“menu” aria-label=“Public link options”
+  - div role=“menu” aria-label=“Public link”
     - button role=“menuitem” type=“button”
       - svg
-      - “Open public page”
+      - “Open the public page”
     - button role=“menuitem” type=“button”
       - svg
-      - “Reset link…”
+      - “Replace the link…”
+- if `{{toast}}`
+  - div role=“status”
+    - “{{toast}}”
+    - button type=“button”
+      - “Undo”
+      - kbd “⌘Z”
+- if `{{replacing}}`
+  - section role=“alertdialog” aria-modal=“true”
+    - h2 “Replace the public link?”
+    - p “The old one stops working now and cannot come back. The new one shows the same page.”
+    - button type=“button” “Cancel”
+    - button type=“button”
+      - “Replace link”
+      - kbd “⌘⏎”
 
 ## Copy
 
 ### Template
 
-- “Share”
-- “P”
-- “Share with Payments”
+- “Who can read this”
+- “Choose”
+- “Payments can read this”
 - “Copy link”
-- “Add to Project…”
-- “Stop sharing with Payments”
-- “Stop sharing with Payments?”
-- “Links in its Tasks and Documents will read “No longer shared”. The public link keeps working.”
-- “Keep sharing”
-- “Stop sharing”
-- “Public link”
-- “Review and turn on…”
-- “Public link options”
-- “Review v5…”
-- “Turn off public link”
-- “Turn off the public link?”
-- “It stops working for everyone right away. You can turn the same address on again.”
-- “Keep it on”
-- “Turn off”
-- “Reset public link”
-- “Replace the address?”
-- “The current link stops working right away. The page gets a new address and keeps showing v3.”
-- “Cancel”
-- “Reset link”
-- “It was reported. Your page and Payments are not affected.”
+- “Add to a Project…”
+- “Everyone with the link”
+- “Turn on…”
 - “Contact us”
-- “Workspaces”
-- “Payments”
-- “5 people can read and comment”
-- “M”
-- “Mobile”
-- “3 people can read and comment”
-- “A”
-- “Acme”
-- “You are a Guest there”
-- “Open public page”
-- “Reset link…”
+- “Everyone with the link can read this”
+- “pages.sigo.sh/e/7Kq2fVx9RmTb”
+- “More for the public link”
+- “They see v3. You have v5.”
+- “Review v5…”
+- “Workspace”
+- “Public link”
+- “Open the public page”
+- “Replace the link…”
+- “Undo”
+- “⌘Z”
+- “Replace the public link?”
+- “The old one stops working now and cannot come back. The new one shows the same page.”
+- “Cancel”
+- “Replace link”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
-- “Payments, public”
 - “Payments”
 - “Public”
 - “Only you”
-- “Workspace”
-- “You need to be an Owner or Member of one”
-- “Members can read and comment”
-- “Choose”
-- “Turned off by Sigo on Dec 15”
-- “Anyone with the link can read and forward it”
-- “For people outside Sigo”
-- “pages.sigo.sh/e/7Kq2fVx9RmTb”
+- “Its 6 people can read and comment”
+- “A Workspace”
+- “You are not a Member of one yet”
+- “Its people can read and comment”
+- “xs-btn soft”
+- “Design Crit”
+- “xs-item two”
+- “Sigo turned it off on Dec 22 after a report”
+- “They can read it and pass it on”
+- “Also people who do not use Sigo”
 - “Copied”
 - “Copy link”
-- “xs-icon sm”
-- “Shows v3 from Dec 12. v5 is newer.”
-- “Shows v5, the latest. New versions wait for your review.”
+- “Payments can no longer read this page”
+- “The public link is off”

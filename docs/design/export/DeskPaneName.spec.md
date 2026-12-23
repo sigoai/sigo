@@ -3,7 +3,7 @@
 # Desktop · Pane name and terminal ID (DeskPaneName)
 
 - Source: [DeskPaneName.dc.html](../DeskPaneName.dc.html)
-- Source hash: `sha256:4406a2937992ed9b`
+- Source hash: `sha256:fc7e1034a570b502`
 - Page title: Sigo · Pane name and terminal ID
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -64,7 +64,14 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
+- “Metrics API”
 - “Database migration”
+- “git:(main) ./scripts/migrate --dry-run”
+- “0311_orders_note applied”
+- “0312_orders_idx waiting”
+- “git:(main)”
 - “zsh · service-api · vps-tokyo”
+- “service-api · vps-tokyo”
+- “SIGO-13 wrap-up”
 - “Release checklist”
-- “Terminal ID copied”
+- “Terminal ID t7 is copied”

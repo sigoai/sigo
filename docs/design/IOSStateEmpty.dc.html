@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS First launch</title>
+<title>iOS · Welcome</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
@@ -10,74 +10,65 @@
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--accent:var(--fg);--fill-apple:#FFF;--fg-on-apple:#000}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.07);--accent:var(--fg);--fill-apple:#000;--fg-on-apple:#FFF}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 96px 28px 0; text-align: center">
-    <svg width="60" height="60" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.5l1.5-4 2 7 1.5-3H15" fill="none" stroke="var(--surface-canvas)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-    <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700">Away from your computer,<br>keep working</h1>
-    <p style="margin: 0; font-size: 15px; line-height: 21px; color: var(--fg-muted)">See which agent needs you and reply in its real terminal.</p>
+<!-- First run, step 1 of 4: welcome, then IOSStateNoMachine, IOSPair and IOSStateApproval, then Home. The example shows the whole product in one glance: an agent asks, you answer, it goes on.
+     There is no server to choose here: the code on a computer carries the service it belongs to, so someone with their own server scans it -->
+<main class="{{themeClass}}" aria-label="Welcome" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; left: 0; right: 0; top: 62px; display: flex; justify-content: center; color: var(--fg)"><svg width="68" height="68" viewBox="0 0 24 24" role="img" aria-label="Sigo"><path d="M3.6 8.67a0.07 0.07 0 1 0 0.14 0a0.07 0.07 0 1 0 -0.14 0zM3.56 10.33a0.11 0.11 0 1 0 0.21 0a0.11 0.11 0 1 0 -0.21 0zM3.55 12a0.11 0.11 0 1 0 0.23 0a0.11 0.11 0 1 0 -0.23 0zM3.57 13.67a0.09 0.09 0 1 0 0.19 0a0.09 0.09 0 1 0 -0.19 0zM3.61 15.33a0.06 0.06 0 1 0 0.12 0a0.06 0.06 0 1 0 -0.12 0zM5.19 7a0.14 0.14 0 1 0 0.29 0a0.14 0.14 0 1 0 -0.29 0zM5.13 8.67a0.2 0.2 0 1 0 0.4 0a0.2 0.2 0 1 0 -0.4 0zM5.14 10.33a0.19 0.19 0 1 0 0.38 0a0.19 0.19 0 1 0 -0.38 0zM5.13 12a0.2 0.2 0 1 0 0.4 0a0.2 0.2 0 1 0 -0.4 0zM5.14 13.67a0.19 0.19 0 1 0 0.38 0a0.19 0.19 0 1 0 -0.38 0zM5.18 15.33a0.15 0.15 0 1 0 0.31 0a0.15 0.15 0 1 0 -0.31 0zM5.23 17a0.1 0.1 0 1 0 0.21 0a0.1 0.1 0 1 0 -0.21 0zM6.78 5.33a0.22 0.22 0 1 0 0.43 0a0.22 0.22 0 1 0 -0.43 0zM6.59 7a0.41 0.41 0 1 0 0.81 0a0.41 0.41 0 1 0 -0.81 0zM6.57 8.67a0.43 0.43 0 1 0 0.87 0a0.43 0.43 0 1 0 -0.87 0zM6.67 10.33a0.33 0.33 0 1 0 0.66 0a0.33 0.33 0 1 0 -0.66 0zM6.82 12a0.18 0.18 0 1 0 0.36 0a0.18 0.18 0 1 0 -0.36 0zM6.82 13.67a0.18 0.18 0 1 0 0.35 0a0.18 0.18 0 1 0 -0.35 0zM6.59 15.33a0.41 0.41 0 1 0 0.82 0a0.41 0.41 0 1 0 -0.82 0zM6.59 17a0.41 0.41 0 1 0 0.81 0a0.41 0.41 0 1 0 -0.81 0zM6.78 18.67a0.22 0.22 0 1 0 0.43 0a0.22 0.22 0 1 0 -0.43 0zM8.5 3.67a0.17 0.17 0 1 0 0.34 0a0.17 0.17 0 1 0 -0.34 0zM8.05 5.33a0.61 0.61 0 1 0 1.22 0a0.61 0.61 0 1 0 -1.22 0zM8.03 7a0.64 0.64 0 1 0 1.28 0a0.64 0.64 0 1 0 -1.28 0zM8.06 8.67a0.61 0.61 0 1 0 1.22 0a0.61 0.61 0 1 0 -1.22 0zM7.93 10.33a0.74 0.74 0 1 0 1.47 0a0.74 0.74 0 1 0 -1.47 0zM8.25 12a0.42 0.42 0 1 0 0.84 0a0.42 0.42 0 1 0 -0.84 0zM8.46 13.67a0.2 0.2 0 1 0 0.41 0a0.2 0.2 0 1 0 -0.41 0zM8.14 15.33a0.53 0.53 0 1 0 1.06 0a0.53 0.53 0 1 0 -1.06 0zM8.03 17a0.64 0.64 0 1 0 1.27 0a0.64 0.64 0 1 0 -1.27 0zM8.05 18.67a0.61 0.61 0 1 0 1.23 0a0.61 0.61 0 1 0 -1.23 0zM8.5 20.33a0.17 0.17 0 1 0 0.34 0a0.17 0.17 0 1 0 -0.34 0zM9.94 3.67a0.4 0.4 0 1 0 0.79 0a0.4 0.4 0 1 0 -0.79 0zM9.78 5.33a0.55 0.55 0 1 0 1.11 0a0.55 0.55 0 1 0 -1.11 0zM10.07 7a0.27 0.27 0 1 0 0.53 0a0.27 0.27 0 1 0 -0.53 0zM10.1 8.67a0.23 0.23 0 1 0 0.46 0a0.23 0.23 0 1 0 -0.46 0zM9.88 10.33a0.46 0.46 0 1 0 0.91 0a0.46 0.46 0 1 0 -0.91 0zM9.65 12a0.69 0.69 0 1 0 1.37 0a0.69 0.69 0 1 0 -1.37 0zM10.06 13.67a0.27 0.27 0 1 0 0.55 0a0.27 0.27 0 1 0 -0.55 0zM10.13 15.33a0.2 0.2 0 1 0 0.41 0a0.2 0.2 0 1 0 -0.41 0zM10.07 17a0.27 0.27 0 1 0 0.53 0a0.27 0.27 0 1 0 -0.53 0zM9.78 18.67a0.55 0.55 0 1 0 1.1 0a0.55 0.55 0 1 0 -1.1 0zM9.94 20.33a0.4 0.4 0 1 0 0.79 0a0.4 0.4 0 1 0 -0.79 0zM11.5 3.67a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0zM11.57 5.33a0.43 0.43 0 1 0 0.86 0a0.43 0.43 0 1 0 -0.86 0zM11.85 7a0.15 0.15 0 1 0 0.29 0a0.15 0.15 0 1 0 -0.29 0zM11.86 8.67a0.14 0.14 0 1 0 0.28 0a0.14 0.14 0 1 0 -0.28 0zM11.67 10.33a0.33 0.33 0 1 0 0.65 0a0.33 0.33 0 1 0 -0.65 0zM11.19 12a0.81 0.81 0 1 0 1.63 0a0.81 0.81 0 1 0 -1.63 0zM11.67 13.67a0.33 0.33 0 1 0 0.65 0a0.33 0.33 0 1 0 -0.65 0zM11.86 15.33a0.14 0.14 0 1 0 0.28 0a0.14 0.14 0 1 0 -0.28 0zM11.85 17a0.15 0.15 0 1 0 0.29 0a0.15 0.15 0 1 0 -0.29 0zM11.57 18.67a0.43 0.43 0 1 0 0.86 0a0.43 0.43 0 1 0 -0.86 0zM11.5 20.33a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0zM13.27 3.67a0.4 0.4 0 1 0 0.79 0a0.4 0.4 0 1 0 -0.79 0zM13.12 5.33a0.55 0.55 0 1 0 1.1 0a0.55 0.55 0 1 0 -1.1 0zM13.4 7a0.27 0.27 0 1 0 0.53 0a0.27 0.27 0 1 0 -0.53 0zM13.46 8.67a0.2 0.2 0 1 0 0.41 0a0.2 0.2 0 1 0 -0.41 0zM13.39 10.33a0.27 0.27 0 1 0 0.55 0a0.27 0.27 0 1 0 -0.55 0zM12.98 12a0.69 0.69 0 1 0 1.37 0a0.69 0.69 0 1 0 -1.37 0zM13.21 13.67a0.46 0.46 0 1 0 0.91 0a0.46 0.46 0 1 0 -0.91 0zM13.44 15.33a0.23 0.23 0 1 0 0.46 0a0.23 0.23 0 1 0 -0.46 0zM13.4 17a0.27 0.27 0 1 0 0.53 0a0.27 0.27 0 1 0 -0.53 0zM13.11 18.67a0.55 0.55 0 1 0 1.11 0a0.55 0.55 0 1 0 -1.11 0zM13.27 20.33a0.4 0.4 0 1 0 0.79 0a0.4 0.4 0 1 0 -0.79 0zM15.16 3.67a0.17 0.17 0 1 0 0.34 0a0.17 0.17 0 1 0 -0.34 0zM14.72 5.33a0.61 0.61 0 1 0 1.23 0a0.61 0.61 0 1 0 -1.23 0zM14.7 7a0.64 0.64 0 1 0 1.27 0a0.64 0.64 0 1 0 -1.27 0zM14.8 8.67a0.53 0.53 0 1 0 1.06 0a0.53 0.53 0 1 0 -1.06 0zM15.13 10.33a0.2 0.2 0 1 0 0.41 0a0.2 0.2 0 1 0 -0.41 0zM14.91 12a0.42 0.42 0 1 0 0.84 0a0.42 0.42 0 1 0 -0.84 0zM14.6 13.67a0.74 0.74 0 1 0 1.47 0a0.74 0.74 0 1 0 -1.47 0zM14.72 15.33a0.61 0.61 0 1 0 1.22 0a0.61 0.61 0 1 0 -1.22 0zM14.69 17a0.64 0.64 0 1 0 1.28 0a0.64 0.64 0 1 0 -1.28 0zM14.72 18.67a0.61 0.61 0 1 0 1.22 0a0.61 0.61 0 1 0 -1.22 0zM15.16 20.33a0.17 0.17 0 1 0 0.34 0a0.17 0.17 0 1 0 -0.34 0zM16.78 5.33a0.22 0.22 0 1 0 0.43 0a0.22 0.22 0 1 0 -0.43 0zM16.59 7a0.41 0.41 0 1 0 0.81 0a0.41 0.41 0 1 0 -0.81 0zM16.59 8.67a0.41 0.41 0 1 0 0.82 0a0.41 0.41 0 1 0 -0.82 0zM16.82 10.33a0.18 0.18 0 1 0 0.35 0a0.18 0.18 0 1 0 -0.35 0zM16.82 12a0.18 0.18 0 1 0 0.36 0a0.18 0.18 0 1 0 -0.36 0zM16.67 13.67a0.33 0.33 0 1 0 0.66 0a0.33 0.33 0 1 0 -0.66 0zM16.57 15.33a0.43 0.43 0 1 0 0.87 0a0.43 0.43 0 1 0 -0.87 0zM16.59 17a0.41 0.41 0 1 0 0.81 0a0.41 0.41 0 1 0 -0.81 0zM16.78 18.67a0.22 0.22 0 1 0 0.43 0a0.22 0.22 0 1 0 -0.43 0zM18.56 7a0.1 0.1 0 1 0 0.21 0a0.1 0.1 0 1 0 -0.21 0zM18.51 8.67a0.15 0.15 0 1 0 0.31 0a0.15 0.15 0 1 0 -0.31 0zM18.48 10.33a0.19 0.19 0 1 0 0.38 0a0.19 0.19 0 1 0 -0.38 0zM18.46 12a0.2 0.2 0 1 0 0.4 0a0.2 0.2 0 1 0 -0.4 0zM18.47 13.67a0.19 0.19 0 1 0 0.38 0a0.19 0.19 0 1 0 -0.38 0zM18.47 15.33a0.2 0.2 0 1 0 0.4 0a0.2 0.2 0 1 0 -0.4 0zM18.52 17a0.14 0.14 0 1 0 0.29 0a0.14 0.14 0 1 0 -0.29 0zM20.27 8.67a0.06 0.06 0 1 0 0.12 0a0.06 0.06 0 1 0 -0.12 0zM20.24 10.33a0.09 0.09 0 1 0 0.19 0a0.09 0.09 0 1 0 -0.19 0zM20.22 12a0.11 0.11 0 1 0 0.23 0a0.11 0.11 0 1 0 -0.23 0zM20.23 13.67a0.11 0.11 0 1 0 0.21 0a0.11 0.11 0 1 0 -0.21 0zM20.26 15.33a0.07 0.07 0 1 0 0.14 0a0.07 0.07 0 1 0 -0.14 0z" fill="currentColor"></path></svg></div>
+
+  <div aria-hidden="true" style="position: absolute; left: 20px; right: 20px; top: 158px; display: flex; flex-direction: column; gap: 12px">
+    <div style="box-sizing: border-box; width: 318px; padding: 14px 18px 16px; border-radius: 26px 26px 26px 8px; background: var(--surface-card)">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" size="26" hint-size="26px,26px"></dc-import>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 15px; line-height: 20px; font-weight: 600">SIGO-13 wrap-up</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">MacBook Pro</span></span>
+      </div>
+      <p style="margin: 12px 0 0; font-size: 17px; line-height: 23px; font-weight: 600; text-wrap: pretty">Mark the Android items as unverified and move on to done?</p>
+    </div>
+    <div style="align-self: flex-end; padding: 12px 18px; border-radius: 24px 24px 8px 24px; background: var(--accent-dim); font-weight: 500">Wait for Android</div>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg>Working again</div>
   </div>
 
-  <div style="margin: 28px 24px 0; display: flex; flex-direction: column; gap: 8px">
-    <p style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">Example · Your agents will appear here after signing in</p>
-    <div aria-hidden="true" style="border-radius: 22px; background: var(--surface-card); padding: 6px 0">
-      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
-        <span style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-attention)"></span>
-        <span style="flex: 1; display: flex; flex-direction: column; text-align: left">
-          <span style="font-size: 15px; font-weight: 600">claude · sigo</span>
-          <span style="font-size: 13px; color: var(--fg-muted)">Move to done?</span>
-        </span>
-        <span style="font-size: 13px; color: var(--fg-subtle)">MacBook Pro</span>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px 30px">
+      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; text-wrap: balance">{{title}}</h1>
+      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{text}}</p>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 12px 0 0; font-size: 15px; line-height: 20px; color: var(--danger); text-wrap: pretty">{{problem}}</p></sc-if>
+    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 22px">
+      <button type="button" aria-disabled="{{waits}}" style="{{apple}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="currentColor" opacity=".3"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="currentColor"></path></svg>Signing in…</sc-if><sc-if value="{{idle}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.97-3.46-1.07-1.57-2.74-1.78-3.33-1.8-1.42-.14-2.77.83-3.49.83-.72 0-1.83-.81-3.01-.79-1.55.02-2.98.9-3.78 2.29-1.61 2.8-.41 6.94 1.16 9.21.77 1.11 1.68 2.36 2.88 2.31 1.16-.05 1.59-.75 2.99-.75 1.4 0 1.79.75 3.01.72 1.24-.02 2.03-1.13 2.79-2.25.88-1.29 1.24-2.53 1.26-2.6-.03-.01-2.42-.93-2.45-3.71zM14.08 5.85c.64-.77 1.07-1.85.95-2.92-.92.04-2.03.61-2.69 1.38-.59.68-1.11 1.77-.97 2.82 1.03.08 2.07-.52 2.71-1.28z"></path></svg>Continue with Apple</sc-if></button>
+      <div role="group" aria-label="Other ways to sign in" style="display: flex; gap: 8px">
+        <button type="button" aria-disabled="{{waits}}" style="{{other}}"><svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>GitHub</button>
+        <button type="button" aria-disabled="{{waits}}" style="{{other}}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"></path><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"></path><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>Google</button>
       </div>
-      <div style="height: 0.5px; margin-left: 36px; background: var(--line-hair)"></div>
-      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
-        <span style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-active)"></span>
-        <span style="flex: 1; display: flex; flex-direction: column; text-align: left">
-          <span style="font-size: 15px; font-weight: 600">codex · edgex-web</span>
-          <span style="font-size: 13px; color: var(--fg-muted)">running tests · 3 min</span>
-        </span>
-        <span style="font-size: 13px; color: var(--fg-subtle)">vps-tokyo</span>
-      </div>
+      <button type="button" aria-disabled="{{waits}}" style="{{scan}}">Scan code on computer</button>
     </div>
   </div>
-
-  <div style="position: absolute; left: 16px; right: 16px; bottom: 30px; display: flex; flex-direction: column; gap: 10px">
-    <button type="button" style="height: 52px; border: 0; border-radius: 999px; background: var(--fill-apple); color: var(--fg-on-apple); display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 17px; font-weight: 600">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.97-3.46-1.07-1.57-2.74-1.78-3.33-1.8-1.42-.14-2.77.83-3.49.83-.72 0-1.83-.81-3.01-.79-1.55.02-2.98.9-3.78 2.29-1.61 2.8-.41 6.94 1.16 9.21.77 1.11 1.68 2.36 2.88 2.31 1.16-.05 1.59-.75 2.99-.75 1.4 0 1.79.75 3.01.72 1.24-.02 2.03-1.13 2.79-2.25.88-1.29 1.24-2.53 1.26-2.6-.03-.01-2.42-.93-2.45-3.71zM14.08 5.85c.64-.77 1.07-1.85.95-2.92-.92.04-2.03.61-2.69 1.38-.59.68-1.11 1.77-.97 2.82 1.03.08 2.07-.52 2.71-1.28z"></path></svg>
-      Sign in with Apple
-    </button>
-    <div style="display: flex; gap: 10px">
-      <button type="button" style="flex: 1; height: 50px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 15px; font-weight: 600">
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
-        GitHub
-      </button>
-      <button type="button" style="flex: 1; height: 50px; border: 0; border-radius: 999px; background: var(--fill-key); color: var(--fg); display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 15px; font-weight: 600">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"></path><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"></path><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
-        Google
-      </button>
-    </div>
-    <a href="IOSPair.dc.html" style="height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-size: 15px; font-weight: 600">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"></path></svg>
-      Scan the QR code on your computer
-    </a>
-    <div style="display: flex; justify-content: center; gap: 16px; font-size: 13px; color: var(--fg-subtle)">
-      <!-- No demo mode (decision 0061); the server switch stays -->
-      <span>Server · official</span>
-    </div>
-  </div>
-</div>
+</main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;dark&quot;,&quot;light&quot;],&quot;default&quot;:&quot;light&quot;},&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["welcome","signingIn","failed","offline"],"default":"welcome"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light si-light' : 't-dark si-dark' };
+    const theme = this.props.theme ?? 'light';
+    // failed: GitHub sent the person back without signing them in. offline: known before a button is pressed
+    const state = this.props.state ?? 'welcome';
+    // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
+    const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
+    const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
+    const second = big + ' background: var(--fill-strong); color: var(--fg);';
+    const plain = big + ' background: transparent; color: var(--fg); font-weight: 500;';
+    const busy = state === 'signingIn', waits = busy || state === 'offline';
+    const dim = waits ? ' opacity: .45;' : '';
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', busy, idle: !busy, waits: String(waits),
+      title: 'Your agents work while you are out',
+      text: 'Sigo runs AI coding agents on your own computers and asks you here when one needs a decision.',
+      problem: { failed: 'GitHub did not sign you in. Try again, or use Apple or Google.', offline: 'No internet connection. Sigo needs one to sign you in.' }[state] ?? '',
+      // Apple asks for its button in black or white, so it takes the place of the filled button here
+      apple: big + ' background: var(--fg); color: var(--surface-canvas);' + (state === 'offline' ? dim : ''),
+      other: second + ' flex: 1; width: auto;' + dim, scan: plain + dim
+    };
   }
 }
 </script>

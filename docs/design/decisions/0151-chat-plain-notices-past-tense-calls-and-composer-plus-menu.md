@@ -63,5 +63,5 @@ The Claude app (`Claude.app` 19.9903, the renderer of its Code tab) handles thes
   - `block=subagent` shows the nested command after `Ran`.
   - `block=detailed` shows each output flush under its call.
 - [ChatToolRow](../ChatToolRow.dc.html): every kind in the past tense or the -ing form, and a failed call's outcome alone in `danger`.
-- [ChatToolGroup](../ChatToolGroup.dc.html): `(1 failed)`, with the open rows in the past tense.
+- ChatToolGroup: `(1 failed)`, with the open rows in the past tense.
 - [ChatComposer](../ChatComposer.dc.html): `state=plus` shows the open menu.

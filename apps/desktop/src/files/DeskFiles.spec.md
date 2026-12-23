@@ -24,8 +24,9 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 
 ## States
 
-- `files`: ready / changed / filter / loading / drag / menu / offline
+- `files`: ready / changed / clean / filter / loading / drag / menu / offline
 - `titlebar`: mac / windows
+- `width`: wide / narrow
 
 ## Props mapping
 
@@ -33,6 +34,7 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 | ----------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline` |
 | `titlebar`  | None: the card starts at the top of the window                       | `mac` implemented; `windows` out of scope for SIGO-1101                 |
+| `width`     | `resolveNarrowWindowLayout`                                          | Over the panes under 1080px; the board starts it below the title row    |
 | `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                 | Beside the panes, or over them in a narrow window                       |
 | `selected`  | `FilesRailSliceVm.selectedPath`                                      | Highlights selected tree or change row                                  |
 | `focus`     | `PaneChromeSliceVm.focused`                                          | Underlying workbench focus managed by `SplitTree`                       |

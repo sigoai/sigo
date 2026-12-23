@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:f85e7c625a33910e`
+- Source hash: `sha256:d53da3cf2e6cd996`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -52,7 +52,7 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -78,7 +78,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - label “Finishes”
         - button role=“switch” aria-checked=“true” type=“button”
       - if `{{noNotify}}`
-        - “Notifications are off in macOS”
+        - “macOS keeps Sigo quiet”
+        - “Allow notifications for Sigo to hear when an agent needs you.”
         - button type=“button” “Open System Settings”
     - section
       - if `{{upToDate}}`
@@ -86,7 +87,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button” “Check for updates”
       - if `{{updateReady}}`
         - “Sigo 0.3.0 is ready”
-        - “Your terminals keep running”
+        - “Your terminals keep running.”
         - button type=“button” “Release notes”
         - button type=“button” “Restart”
       - button aria-expanded=“{{advancedOpen}}” type=“button”
@@ -96,21 +97,25 @@ Only semantic elements, control flow (if / each) and component references are ke
         - label “Download updates automatically”
         - button role=“switch” aria-checked=“true” type=“button”
         - if `{{coreOk}}`
-          - “Local core”
+          - “What runs your terminals”
+          - “Built in”
           - button type=“button” “Change…”
         - if `{{coreDown}}`
-          - “Local core”
-          - “Not responding”
-          - button type=“button” “Choose…”
-          - button type=“button” “Find again”
+          - “What runs your terminals”
+          - “It does not answer.”
+          - “Your agents may still be running.”
+          - button type=“button” “Change…”
+          - button type=“button” “Reconnect”
         - “Remove Sigo from this computer”
         - button type=“button” “Remove…”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Remove Sigo from this computer?”
-      - p “It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.”
+      - p “It stops running in the background, and your other devices can't reach this computer any more. Your projects stay. You can then delete the app.”
       - button type=“button” “Cancel”
-      - button type=“button” “Remove Sigo”
+      - button type=“button”
+        - “Remove Sigo”
+        - “⌘⏎”
 
 ## Copy
 
@@ -125,27 +130,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Notify me when an agent”
 - “Needs you”
 - “Finishes”
-- “Notifications are off in macOS”
+- “macOS keeps Sigo quiet”
+- “Allow notifications for Sigo to hear when an agent needs you.”
 - “Open System Settings”
 - “Sigo 0.2.0”
 - “Check for updates”
 - “Sigo 0.3.0 is ready”
-- “Your terminals keep running”
+- “Your terminals keep running.”
 - “Release notes”
 - “Restart”
 - “Advanced”
 - “Download updates automatically”
-- “Local core”
+- “What runs your terminals”
+- “Built in”
 - “Change…”
-- “Not responding”
-- “Choose…”
-- “Find again”
+- “It does not answer.”
+- “Your agents may still be running.”
+- “Reconnect”
 - “Remove Sigo from this computer”
 - “Remove…”
 - “Remove Sigo from this computer?”
-- “It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.”
+- “It stops running in the background, and your other devices can't reach this computer any more. Your projects stay. You can then delete the app.”
 - “Cancel”
 - “Remove Sigo”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 

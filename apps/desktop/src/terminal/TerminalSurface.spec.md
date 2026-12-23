@@ -20,7 +20,7 @@ The terminal inside a pane, the Scratch sheet and the terminal peek ([TerminalVi
 
 ## States
 
-- `state`: latest / history / fit / original / fullscreen / alternate
+- `state`: latest / history / fit / original / fullscreen
 
 `fit` and `original` belong to a window that observes a terminal of another size.
 

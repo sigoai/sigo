@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>Sigo Foundations</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
@@ -12,376 +14,175 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:inherit;text-decoration:underline}a:hover{opacity:.7}
+.fd h2{margin:0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.fd h3{margin:0;font-size:12px;line-height:16px;font-weight:500;color:var(--fg-subtle)}
+.fd .lead{margin:4px 0 0;max-width:62ch;font-size:15px;line-height:24px;color:var(--fg-muted)}
+.fd .two{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:24px;margin-top:20px}
+.fd .stage{box-sizing:border-box;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.fd .phone{box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;gap:20px;padding:20px 16px;border-radius:26px;background:var(--surface-grouped);color:var(--fg);font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+.fd .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fd .token{font-family:'JetBrains Mono',monospace;font-size:12px;line-height:18px}
+.fd .btn{height:32px;display:inline-flex;align-items:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);font:inherit;font-size:13px;line-height:18px;font-weight:500;white-space:nowrap}
+.fd .tap{min-height:50px;flex:1;padding:0 16px;border:0;border-radius:999px;font:inherit;font-size:17px;font-weight:600}
 </style>
 </helmet>
-<div style="width: 100%; min-height: 3000px; background: #F4F4F6; color: #18181B; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-<div style="max-width: 1280px; margin: 0 auto; padding: 64px 48px 96px; display: flex; flex-direction: column; gap: 56px">
+<!-- Foundations: everything here is drawn with the tokens themselves, so this board cannot drift from them. Values are in docs/design-system/tokens.md -->
+<div class="{{desk}} fd" style="box-sizing: border-box; min-height: 100%; padding: 72px 80px 88px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+<div style="display: flex; flex-direction: column; gap: 64px">
 
-  <header style="display: flex; flex-direction: column; gap: 12px">
-    <span style="font-size: 12px; font-weight: 600; letter-spacing: .06em; color: #5F5F69">SIGO · FOUNDATIONS</span>
-    <h1 style="margin: 0; font-size: 36px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em">Foundations</h1>
-    <p style="margin: 0; max-width: 760px; font-size: 15px; line-height: 24px; color: #52525B">All boards and code share one set of rules, sourced from <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px">packages/design-tokens</code>(<code style="font-family: 'JetBrains Mono', monospace; font-size: 13px">rules.ts</code>, <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px">primitives.ts</code>). Items with a status come from the 2026-11-27 pane-card plan. The code has not landed yet, so this board is the token change list. Any value on a board that is not listed here counts as drift.</p>
-    <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px">
-      <span style="{{chip.now}}">Existing</span>
-      <span style="{{chip.add}}">New</span>
-      <span style="{{chip.change}}">Changed</span>
-      <span style="{{chip.drop}}">Removed</span>
-    </div>
+  <header>
+    <h1 style="margin: 0; font-size: 36px; line-height: 44px; font-weight: 600; letter-spacing: -.02em">Foundations</h1>
+    <p class="lead">Few surfaces, one type family, one color that calls. What you see here is all a board may use; anything else is a mistake or a new token.</p>
   </header>
 
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">1 · Color · Desktop / Web</h2>
-      <p style="margin: 0; color: #52525B">Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).</p>
-    </div>
-    <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
-      <div style="{{tableHead}}">
-        <span style="width: 170px">Token</span><span style="width: 170px">Dark</span><span style="width: 170px">Light</span><span style="flex: 1">Usage</span><span style="width: 64px">Status</span>
+  <section>
+    <h2>Surfaces</h2>
+    <p class="lead">The window is the ground, a page is a card on it, and what floats is lighter than the page. Three steps, no more.</p>
+    <div class="two">
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; height: 220px">
+        <sc-for list="{{surfaces}}" as="s" hint-placeholder-count="4"><div style="{{s.style}}"><span class="token">{{s.name}}</span><span style="color: var(--fg-muted)">{{s.use}}</span></div></sc-for>
       </div>
-      <sc-for list="{{webColors}}" as="c" hint-placeholder-count="8">
-        <div style="{{tableRow}}">
-          <span style="width: 170px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{c.name}}</span>
-          <span style="width: 170px; display: flex; align-items: center; gap: 10px"><span style="{{c.darkSw}}"></span><span style="{{hexStyle}}">{{c.dark}}</span></span>
-          <span style="width: 170px; display: flex; align-items: center; gap: 10px"><span style="{{c.lightSw}}"></span><span style="{{hexStyle}}">{{c.light}}</span></span>
-          <span style="flex: 1; color: #52525B">{{c.usage}}</span>
-          <span style="width: 64px"><span style="{{c.chip}}">{{c.status}}</span></span>
-        </div>
-      </sc-for>
+      <div class="{{phone}} phone">
+        <div style="padding: 18px; border-radius: 26px; background: var(--surface-card); display: flex; flex-direction: column; gap: 4px"><span class="token">surface-card</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Cards and lists, no outline, no shadow</span></div>
+        <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px"><span class="token">surface-grouped</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">The page behind them</span></div>
+      </div>
     </div>
   </section>
 
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">2 · Color · iOS</h2>
-      <p style="margin: 0; color: #52525B">Semantics match desktop. Values come from iOS system colors, so amber, green and blue differ slightly from desktop. This is a deliberate platform mapping, not drift. Glass is only used on controls floating above content.</p>
-    </div>
-    <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
-      <div style="{{tableHead}}">
-        <span style="width: 170px">Token</span><span style="width: 210px">Dark</span><span style="width: 210px">Light</span><span style="flex: 1">Usage</span>
-      </div>
-      <sc-for list="{{iosColors}}" as="c" hint-placeholder-count="8">
-        <div style="{{tableRow}}">
-          <span style="width: 170px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{c.name}}</span>
-          <span style="width: 210px; display: flex; align-items: center; gap: 10px"><span style="{{c.darkSw}}"></span><span style="{{hexStyle}}">{{c.dark}}</span></span>
-          <span style="width: 210px; display: flex; align-items: center; gap: 10px"><span style="{{c.lightSw}}"></span><span style="{{hexStyle}}">{{c.light}}</span></span>
-          <span style="flex: 1; color: #52525B">{{c.usage}}</span>
-        </div>
-      </sc-for>
+  <section>
+    <h2>Color</h2>
+    <p class="lead">Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.</p>
+    <div class="stage" style="margin-top: 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 40px">
+      <sc-for list="{{colors}}" as="c" hint-placeholder-count="12"><div style="display: flex; align-items: center; gap: 14px"><span aria-hidden="true" style="{{c.swatch}}"></span><span style="min-width: 0; display: flex; flex-direction: column"><span class="token">{{c.name}}</span><span style="color: var(--fg-muted)">{{c.use}}</span></span></div></sc-for>
     </div>
   </section>
 
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">3 · Type scale</h2>
-      <p style="margin: 0; color: #52525B">Desktop minimum is 11px; 10px no longer appears. iOS values follow Dynamic Type text styles: 10pt only for tab bar labels, 14pt only for terminal keycaps (monospace).</p>
+  <section>
+    <h2>Type</h2>
+    <p class="lead">Size and weight carry the order of things, never color alone. Regular reads, medium names, semibold is the one title.</p>
+    <div class="two">
+      <div class="stage" style="gap: 14px">
+        <sc-for list="{{deskType}}" as="t" hint-placeholder-count="7"><div style="display: flex; align-items: baseline; gap: 24px"><span class="token" style="width: 64px; flex: none; color: var(--fg-subtle)">{{t.size}}</span><span style="{{t.style}}">{{t.text}}</span></div></sc-for>
+      </div>
+      <div class="{{phone}} phone" style="gap: 12px">
+        <sc-for list="{{phoneType}}" as="t" hint-placeholder-count="6"><div style="display: flex; align-items: baseline; gap: 16px"><span class="token" style="width: 46px; flex: none; color: var(--fg-muted)">{{t.size}}</span><span style="{{t.style}}">{{t.text}}</span></div></sc-for>
+      </div>
     </div>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); padding: 8px 0">
-        <div style="padding: 8px 20px 12px; font-size: 12px; font-weight: 600; color: #5F5F69">Desktop / Web · Inter</div>
-        <sc-for list="{{webType}}" as="t" hint-placeholder-count="6">
-          <div style="display: flex; align-items: baseline; gap: 16px; padding: 8px 20px; border-top: 1px solid rgba(0,0,0,.05)">
-            <span style="width: 92px; flex: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #52525B">{{t.name}}</span>
-            <span style="width: 56px; flex: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F5F69">{{t.spec}}</span>
-            <span style="{{t.sample}}">Terminal keeps running on the computer</span>
+  </section>
+
+  <section>
+    <h2>Shape, depth and space</h2>
+    <p class="lead">A corner is the outer corner minus the padding. A control that is pressed is a capsule. Only what floats has a shadow.</p>
+    <div class="stage" style="margin-top: 20px; gap: 32px">
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px">
+        <sc-for list="{{radii}}" as="r" hint-placeholder-count="5"><div style="display: flex; flex-direction: column; gap: 10px"><span aria-hidden="true" style="{{r.style}}"></span><span style="display: flex; flex-direction: column"><span class="token">{{r.name}}</span><span style="color: var(--fg-muted)">{{r.use}}</span></span></div></sc-for>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px">
+        <sc-for list="{{shadows}}" as="r" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; gap: 16px"><span aria-hidden="true" style="{{r.style}}"></span><span style="display: flex; flex-direction: column"><span class="token">{{r.name}}</span><span style="color: var(--fg-muted)">{{r.use}}</span></span></div></sc-for>
+      </div>
+      <div style="display: flex; align-items: flex-end; gap: 28px">
+        <sc-for list="{{spaces}}" as="s" hint-placeholder-count="7"><div style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px"><span aria-hidden="true" style="{{s.style}}"></span><span class="token">{{s.name}}</span></div></sc-for>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Parts</h2>
+    <p class="lead">Every screen is made of these. One filled button, options that are all alike, and a mark for whoever does the work.</p>
+    <div class="two">
+      <div class="stage" style="gap: 28px">
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px 40px">
+          <div style="display: flex; flex-direction: column; gap: 12px"><h3>Buttons</h3>
+            <div class="row"><button type="button" class="btn" style="background: var(--fill-primary); color: var(--fg-on-primary)">Create worktree</button><button type="button" class="btn" style="background: var(--fill-regular); color: var(--fg)">Wait for Android</button><button type="button" class="btn" style="background: transparent; color: var(--fg-muted); padding: 0 10px">Later</button></div>
+            <div class="row"><button type="button" class="btn" style="background: var(--danger); color: var(--fg-on-danger)">Remove</button><button type="button" disabled class="btn" style="background: var(--fill-regular); color: var(--fg-disabled)">Create</button></div>
           </div>
-        </sc-for>
-      </div>
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); padding: 8px 0">
-        <div style="padding: 8px 20px 12px; font-size: 12px; font-weight: 600; color: #5F5F69">iOS · SF Pro (text styles)</div>
-        <sc-for list="{{iosType}}" as="t" hint-placeholder-count="6">
-          <div style="display: flex; align-items: baseline; gap: 16px; padding: 8px 20px; border-top: 1px solid rgba(0,0,0,.05)">
-            <span style="width: 92px; flex: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #52525B">{{t.name}}</span>
-            <span style="width: 56px; flex: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F5F69">{{t.spec}}</span>
-            <span style="{{t.sample}}">Terminal keeps running on the computer</span>
+          <div style="display: flex; flex-direction: column; gap: 12px"><h3>State marks</h3>
+            <sc-for list="{{marks}}" as="m" hint-placeholder-count="4"><div style="display: flex; align-items: center; gap: 10px; max-width: 260px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{m.who}}" quiet="{{m.off}}" size="16" hint-size="16px,16px"></dc-import><span style="{{m.name}}">{{m.text}}</span><sc-if value="{{m.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if><sc-if value="{{m.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="color: var(--fg-subtle); font-family: var(--font-mono); line-height: 12px">&#x2839;</span></sc-if><span style="font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span></div></sc-for>
           </div>
-        </sc-for>
-      </div>
-    </div>
-  </section>
-
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">4 · Corner radius</h2>
-      <p style="margin: 0; color: #52525B">Use only the steps below. Boards and code always reference tokens (Desktop / Web use var(--radius-*)), never literals. Fixed-height controls use capsules; nested inner radius = outer radius − padding (concentric).</p>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <span style="font-size: 12px; font-weight: 600; color: #5F5F69">Desktop / Web</span>
-        <div style="display: flex; gap: 16px; flex-wrap: wrap">
-          <sc-for list="{{webRadius}}" as="r" hint-placeholder-count="7">
-            <div style="width: 104px; display: flex; flex-direction: column; gap: 8px">
-              <span style="{{r.tile}}"></span>
-              <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{r.name}} · {{r.value}}</span>
-              <span style="font-size: 12px; line-height: 16px; color: #52525B">{{r.usage}}</span>
+          <div style="display: flex; flex-direction: column; gap: 12px"><h3>Fields</h3>
+            <sc-for list="{{fields}}" as="f" hint-placeholder-count="3"><label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">{{f.label}}<span style="{{f.box}}">{{f.text}}</span><sc-if value="{{f.error}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 400; color: var(--danger)">{{f.error}}</span></sc-if></label></sc-for>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 12px"><h3>Menu</h3>
+            <div role="menu" aria-label="Agent" style="width: 224px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay)">
+              <sc-for list="{{menu}}" as="m" hint-placeholder-count="4"><button type="button" role="menuitem" style="{{m.style}}"><span style="flex: 1">{{m.text}}</span><span style="font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span></button></sc-for>
             </div>
-          </sc-for>
-        </div>
-      </div>
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); padding: 20px; display: flex; flex-direction: column; gap: 16px">
-        <span style="font-size: 12px; font-weight: 600; color: #5F5F69">iOS</span>
-        <div style="display: flex; gap: 16px; flex-wrap: wrap">
-          <sc-for list="{{iosRadius}}" as="r" hint-placeholder-count="5">
-            <div style="width: 104px; display: flex; flex-direction: column; gap: 8px">
-              <span style="{{r.tile}}"></span>
-              <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{r.name}} · {{r.value}}</span>
-              <span style="font-size: 12px; line-height: 16px; color: #52525B">{{r.usage}}</span>
-            </div>
-          </sc-for>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">5 · Elevation</h2>
-      <p style="margin: 0; color: #52525B">On desktop, focus comes from surface lightness and shadow, not strokes. Strokes come in only two kinds: neutral hairline (all cards) and amber (needs you). Shadows barely show in dark mode, so rely on the lightness ladder ground → card-dim → card.</p>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
-      <sc-for list="{{elevDemos}}" as="d" hint-placeholder-count="2">
-        <div style="{{d.frame}}">
-          <span style="{{d.label}}">{{d.title}}</span>
-          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; height: 150px">
-            <div style="{{d.rest}}"><span style="{{d.cap}}">elevation-rest</span><span style="{{d.sub}}">Unfocused card</span></div>
-            <div style="{{d.focus}}"><span style="{{d.cap}}">surface-card</span><span style="{{d.sub}}">Focused card</span></div>
-            <div style="{{d.needs}}"><span style="{{d.cap}}">status-attention-ring</span><span style="{{d.sub}}">Needs you</span></div>
           </div>
         </div>
-      </sc-for>
-    </div>
-    <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
-      <div style="{{tableHead}}">
-        <span style="width: 170px">Token</span><span style="flex: 1">Value (dark / light)</span><span style="width: 260px">Usage</span><span style="width: 64px">Status</span>
-      </div>
-      <sc-for list="{{elevations}}" as="e" hint-placeholder-count="5">
-        <div style="{{tableRow}}">
-          <span style="width: 170px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{e.name}}</span>
-          <span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: #52525B; white-space: pre-wrap">{{e.value}}</span>
-          <span style="width: 260px; color: #52525B">{{e.usage}}</span>
-          <span style="width: 64px"><span style="{{e.chip}}">{{e.status}}</span></span>
+        <div style="display: flex; flex-direction: column; gap: 12px"><h3>A card that asks</h3>
+          <article aria-label="SIGO-13 wrap-up" style="box-sizing: border-box; max-width: 680px; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
+            <header style="display: flex; align-items: center; gap: 9px; color: var(--fg-subtle)"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="claude" size="18" hint-size="18px,18px"></dc-import><span style="font-weight: 500; color: var(--fg)">SIGO-13 wrap-up</span><span style="flex: 1">sigo · MacBook Pro</span><time style="font-size: 12px">12m</time></header>
+            <p style="margin: 14px 0 4px; font-size: 18px; line-height: 26px; font-weight: 600">Mark the Android items as unverified and move on to done?</p>
+            <p style="margin: 0; font-size: 14px; line-height: 21px; color: var(--fg-muted)">All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.</p>
+            <div role="group" aria-label="Options" style="display: flex; gap: 8px; margin-top: 18px"><button type="button" class="btn" style="background: var(--fill-regular); color: var(--fg)">Mark as unverified</button><button type="button" class="btn" style="background: var(--fill-regular); color: var(--fg)">Wait for Android</button></div>
+          </article>
         </div>
-      </sc-for>
-    </div>
-  </section>
-
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">6 · Spacing and sizing</h2>
-      <p style="margin: 0; color: #52525B">4px grid. Below are the layout values and control sizes used directly by boards.</p>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
-        <div style="{{tableHead}}"><span style="width: 150px">Desktop / Web</span><span style="width: 70px">Value</span><span style="flex: 1">Usage</span><span style="width: 64px">Status</span></div>
-        <sc-for list="{{webLayout}}" as="l" hint-placeholder-count="6">
-          <div style="{{tableRow}}">
-            <span style="width: 150px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{l.name}}</span>
-            <span style="width: 70px; font-family: 'JetBrains Mono', monospace; font-size: 12px">{{l.value}}</span>
-            <span style="flex: 1; color: #52525B">{{l.usage}}</span>
-            <span style="width: 64px"><span style="{{l.chip}}">{{l.status}}</span></span>
-          </div>
-        </sc-for>
       </div>
-      <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); overflow: hidden">
-        <div style="{{tableHead}}"><span style="width: 150px">iOS</span><span style="width: 70px">Value</span><span style="flex: 1">Usage</span></div>
-        <sc-for list="{{iosLayout}}" as="l" hint-placeholder-count="6">
-          <div style="{{tableRow}}">
-            <span style="width: 150px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{l.name}}</span>
-            <span style="width: 70px; font-family: 'JetBrains Mono', monospace; font-size: 12px">{{l.value}}</span>
-            <span style="flex: 1; color: #52525B">{{l.usage}}</span>
-          </div>
-        </sc-for>
-      </div>
-    </div>
-  </section>
-
-  <section style="display: flex; flex-direction: column; gap: 16px">
-    <h2 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">7 · Usage rules</h2>
-    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
-      <sc-for list="{{rules}}" as="g" hint-placeholder-count="2">
-        <div style="border-radius: 12px; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,.06); padding: 20px; display: flex; flex-direction: column; gap: 10px">
-          <span style="font-size: 15px; font-weight: 600">{{g.title}}</span>
-          <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: #3F3F46">
-            <sc-for list="{{g.items}}" as="i" hint-placeholder-count="4">
-              <li>{{i}}</li>
-            </sc-for>
-          </ul>
+      <div class="{{phone}} phone" style="gap: 16px; justify-content: space-between">
+        <article aria-label="Audit terminal shortcuts" style="display: flex; flex-direction: column; padding: 16px 18px 18px; border-radius: 26px; background: var(--surface-card)">
+          <header style="display: flex; align-items: center; gap: 10px"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" size="26" hint-size="26px,26px"></dc-import><span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 15px; line-height: 20px; font-weight: 600">Audit terminal shortcuts</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">sigo · MacBook Pro</span></span><time style="font-size: 13px; color: var(--fg-muted)">1h</time></header>
+          <p style="margin: 14px 0 0; font-size: 20px; line-height: 26px; font-weight: 600">Two wrong shortcuts are fixed</p>
+          <p style="margin: 6px 0 0; font-size: 16px; line-height: 22px; color: var(--fg-muted)">Split left, and reopen closed tab. The other 44 already matched the keymap.</p>
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px"><button type="button" class="tap" style="background: var(--fill-primary); color: var(--fg-on-primary)">Open a pull request</button><button type="button" class="tap" style="background: var(--fill-strong); color: var(--fg)">Explain it to me</button></div>
+        </article>
+        <div style="overflow: hidden; border-radius: 26px; background: var(--surface-card)">
+          <sc-for list="{{phoneRows}}" as="r" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 14px; padding: 0 16px"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import><span style="{{r.body}}"><span style="display: flex; align-items: center; gap: 8px"><span style="{{r.name}}">{{r.text}}</span><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; line-height: 16px">&#x2839;</span></sc-if><sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="font-size: 13px; color: var(--fg-muted)">{{r.time}}</time></sc-if></span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{r.line}}</span></span></div></sc-for>
         </div>
-      </sc-for>
+        <div style="margin: 0 -21px -20px"><dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" tab="home" badge="3" hint-size="100%,170px"></dc-import></div>
+      </div>
     </div>
   </section>
-
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"$preview":{"width":1440,"height":3024}}'>
 class Component extends DCLogic {
   renderVals() {
-    const chipBase = 'display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600;';
-    const CHIP = {
-      Existing: chipBase + ' background: rgba(0,0,0,.05); color: #52525B;',
-      New: chipBase + ' background: rgba(21,128,61,.1); color: #166534;',
-      Changed: chipBase + ' box-shadow: inset 0 0 0 1px currentColor;',
-      Removed: chipBase + ' background: rgba(185,28,28,.08); color: #991B1B; text-decoration: line-through;'
-    };
-    const chip = { now: CHIP['Existing'], add: CHIP['New'], change: CHIP['Changed'], drop: CHIP['Removed'] };
-    const sw = (v) => 'width: 28px; height: 28px; flex: none; border-radius: 6px; background: ' + v + '; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), 0 0 0 1px rgba(255,255,255,.6);';
-    const color = (name, dark, light, usage, status) => ({
-      name, dark, light, usage, status: status || 'Existing', chip: CHIP[status || 'Existing'],
-      darkSw: sw(dark === '—' ? 'transparent' : dark), lightSw: sw(light === '—' ? 'transparent' : light)
-    });
-
-    const webColors = [
-      color('surface-ground', '#0A0A0C', '#EDEDF0', 'Window base: sidebar, tab bar, bottom bar and gaps between cards sit directly on it.', 'New'),
-      color('surface-card-dim', '#16161B', '#F6F6F8', 'Unfocused card surface.', 'New'),
-      color('surface-card', '#1D1D23', '#FFFFFF', 'Focused card, dialog and overlay surface (dark was #141418).', 'Changed'),
-      color('surface-canvas', '#0B0B0D', '#FFFFFF', 'Merged into surface-ground; pages no longer have their own base color.', 'Removed'),
-      color('surface-sidebar', '#0F0F12', '#F7F7F8', 'Sidebar no longer has its own base color; it uses surface-ground directly.', 'Removed'),
-      color('fg', '#EDEDEF', '#18181B', 'Primary text. Also the value of accent (links, text actions, selected controls, focus), which has no hue of its own (decision 0176).', 'Changed'),
-      color('fg-muted', '#A1A1AA', '#52525B', 'Secondary text and captions.'),
-      color('fg-subtle', '#92929C', '#5F5F69', 'Tertiary text and metadata; keep 4.5:1 on surface-card and surface-ground (was #83838D / #6B6B75).', 'Changed'),
-      color('line-hair', 'rgba(255,255,255,.07)', 'rgba(0,0,0,.07)', 'Dividers inside cards (bottom edge of the card header).'),
-      color('line', 'rgba(255,255,255,.11)', 'rgba(0,0,0,.10)', 'Control strokes and keycaps.'),
-      color('status-attention', '#F2A33A', '#B45309', 'Needs you: status icons and the “Waiting for reply” bar.'),
-      color('status-attention-ring', 'rgba(242,163,58,.45)', 'rgba(180,83,9,.32)', 'Stroke for needs-you cards; focused cards get it too.', 'New'),
-      color('status-active', '#6EA0FF', '#2563EB', 'In progress. The active hue only ever means this.'),
-      color('status-done', '#45C07F', '#15803D', 'Done.'),
-      color('danger', '#F87171', '#DC2626', 'Delete and error.')
-    ];
-
-    const iosColors = [
-      color('surface-canvas', '#000000', '#FFFFFF', 'Page base, terminal page and chat view base.'),
-      color('surface-grouped', '#000000', '#F2F2F7', 'Base for inset grouped lists and card groups.'),
-      color('surface-card', '#1C1C1E', '#FFFFFF', 'Cards, grouped rows, chat bubbles (user messages).'),
-      color('fg', '#FFFFFF', '#000000', 'Primary text. Also the value of accent, as on desktop (decision 0176).', 'Changed'),
-      color('fg-muted', 'rgba(235,235,245,.62)', 'rgba(60,60,67,.72)', 'Secondary text.'),
-      color('fg-subtle', 'rgba(235,235,245,.48)', 'rgba(60,60,67,.62)', 'Tertiary text.'),
-      color('line-hair', 'rgba(84,84,88,.55)', 'rgba(60,60,67,.22)', '0.5pt divider, used only inside grouped cards.'),
-      color('status-attention', '#FF9F0A', '#C2410C', 'Needs you (iOS system amber).'),
-      color('status-active', '#0A84FF', '#007AFF', 'In progress (iOS system tint).'),
-      color('status-done', '#30D158', '#248A3D', 'Done (iOS system success hue).'),
-      color('surface-glass', 'rgba(38,38,42,.66)', 'rgba(250,250,252,.78)', 'Controls floating above content: nav bar buttons, tab bar, inputs, segmented controls.'),
-      color('line-glass', 'rgba(255,255,255,.16)', 'rgba(0,0,0,.08)', '0.5pt glass edge.')
-    ];
-
-    const sample = (size, lh, weight, family) => 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ' + size + 'px; line-height: ' + lh + 'px; font-weight: ' + (weight || 400) + ';' + (family ? ' font-family: ' + family + ';' : '');
-    const type = (name, size, lh, weight, family) => ({ name, spec: size + '/' + lh, sample: sample(size, lh, weight, family) });
-    const webType = [
-      type('caption', 11, 16), type('label', 12, 16, 500), type('body-sm', 12, 18), type('body', 13, 18),
-      type('body-lg', 14, 20), type('title', 16, 22, 600), type('title-lg', 18, 24, 600), type('headline', 22, 28, 600),
-      type('display-sm', 24, 32, 600), type('display', 30, 36, 700)
-    ];
-    const SF = "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif";
-    const iosType = [
-      type('caption-sm', 10, 12, 500, SF), type('caption', 12, 16, 400, SF), type('label', 13, 18, 400, SF),
-      type('keycap', 14, 18, 400, "'JetBrains Mono', monospace"), type('body', 15, 20, 400, SF), type('callout', 16, 21, 400, SF),
-      type('title', 17, 22, 600, SF), type('title-lg', 20, 25, 600, SF), type('headline', 22, 28, 700, SF),
-      type('display-sm', 28, 34, 700, SF), type('display', 34, 41, 700, SF)
-    ];
-
-    const tile = (r, w, h) => 'display: block; width: ' + (w || 88) + 'px; height: ' + (h || 64) + 'px; border-radius: ' + (typeof r === 'number' ? r + 'px' : r) + '; background: transparent; box-shadow: inset 0 0 0 1.5px currentColor;';
-    // Decision 0056: outer to inner always minus 6 (concentric); sibling surfaces share one step; fixed-height controls are always capsules.
-    const webRadius = [
-      { name: 'panel', value: '16', usage: 'Surfaces floating in the window: sidebar, main panel, terminal card, popups, command palette.', tile: tile(16) },
-      { name: 'card', value: '12', usage: 'Cards and groups inside surfaces: content cards, inset grouped, menus, overlays, toasts.', tile: tile(12) },
-      { name: 'row', value: '10', usage: 'panel − 6: sidebar and list rows, selected light-gray fill.', tile: tile(10, 88, 34) },
-      { name: 'inner', value: '6', usage: 'card − 6: menu rows, code blocks inside cards, thumbnails, keycaps, inline code.', tile: tile(6, 88, 34) },
-      { name: 'bubble', value: '24', usage: 'Message bubbles and message input: a single line is a capsule; stays 24 when wrapping.', tile: tile(24, 88, 64) },
-      { name: 'tile', value: '22.5%', usage: 'Square marks: Space tiles, icon backgrounds, checkboxes; proportional to side length.', tile: tile('22.5%', 40, 40) },
-      { name: 'capsule', value: 'h/2', usage: 'Buttons, segmented controls, inputs, dropdowns, badges, avatars, status dots.', tile: tile(17, 88, 34) }
-    ];
-    const iosRadius = [
-      { name: 'capsule', value: 'h/2', usage: 'Buttons, segmented controls, glass controls.', tile: tile(22, 88, 44) },
-      { name: 'card', value: '14', usage: 'Small cards inside cards, input shells.', tile: tile(14) },
-      { name: 'grouped', value: '22', usage: 'Inset grouped, status cards, request cards.', tile: tile(22) },
-      { name: 'sheet', value: '38', usage: 'Sheet top corner radius.', tile: tile(38, 88, 76) },
-      { name: 'concentric', value: 'outer−inner', usage: 'Control inside a card = 22 − padding.', tile: tile(12) }
-    ];
-
-    const demo = (dark) => {
-      const g = dark ? '#0A0A0C' : '#EDEDF0';
-      const dim = dark ? '#16161B' : '#F6F6F8';
-      const card = dark ? '#1D1D23' : '#FFFFFF';
-      const rest = dark ? '0 0 0 1px rgba(255,255,255,.06)' : '0 0 0 1px rgba(0,0,0,.06)';
-      const lift = dark ? 'inset 0 1px 0 rgba(255,255,255,.05), 0 0 0 1px rgba(255,255,255,.10), 0 10px 28px rgba(0,0,0,.55)' : '0 0 0 1px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.08)';
-      const ring = dark ? 'rgba(242,163,58,.45)' : 'rgba(180,83,9,.32)';
-      const fg = dark ? '#EDEDEF' : '#18181B';
-      const fg3 = dark ? '#92929C' : '#5F5F69';
-      const box = (bg, sh) => 'border-radius: 10px; background: ' + bg + '; box-shadow: ' + sh + '; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px;';
-      return {
-        title: dark ? 'Dark (elevation medium)' : 'Light',
-        frame: 'border-radius: 12px; background: ' + g + '; padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 12px;',
-        label: 'font-size: 12px; font-weight: 600; color: ' + fg3 + ';',
-        cap: 'font-family: \'JetBrains Mono\', monospace; font-size: 12px; font-weight: 500; color: ' + fg + ';',
-        sub: 'font-size: 12px; color: ' + fg3 + ';',
-        rest: box(dim, rest), focus: box(card, rest), needs: box(dim, rest + ', 0 0 0 1px ' + ring)
-      };
-    };
-    const elevDemos = [demo(true), demo(false)];
-    const elev = (name, value, usage, status) => ({ name, value, usage, status: status || 'Existing', chip: CHIP[status || 'Existing'] });
-    const elevations = [
-      elev('elevation-rest', '0 0 0 1px rgba(255,255,255,.06)\n0 0 0 1px rgba(0,0,0,.06)', 'Unfocused card: neutral hairline only.', 'New'),
-      elev('elevation-lift', 'inset 0 1px 0 rgba(255,255,255,.05), 0 0 0 1px rgba(255,255,255,.10), 0 10px 28px rgba(0,0,0,.55)\n0 0 0 1px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.08)', 'Floating surfaces only: notices, toasts, popovers.', 'New'),
-      elev('elevation-overlay', '0 10px 30px -6px rgba(0,0,0,.6), 0 4px 10px -2px rgba(0,0,0,.45)\n0 8px 24px -6px rgba(0,0,0,.14), 0 2px 6px -2px rgba(0,0,0,.1)', 'Menus, dropdowns, tooltips, toasts.'),
-      elev('elevation-modal', '0 24px 70px -12px rgba(0,0,0,.55), 0 8px 22px -8px rgba(0,0,0,.4)\n0 24px 70px -18px rgba(0,0,0,.22)', 'Dialogs, command palette.'),
-      elev('elevation-floating(iOS)', '0 8px 30px rgba(0,0,0,.25)', 'Floating glass piece: tab bar.')
-    ];
-
-    const lay = (name, value, usage, status) => ({ name, value, usage, status: status || 'Existing', chip: CHIP[status || 'Existing'] });
-    const webLayout = [
-      lay('pane-gap', '6 / 4', 'Gap between cards; drops to 4 when there are more than 4 panes.', 'New'),
-      lay('shell-gap', '8', 'Gap between the workbench and the window edge, and the sidebar (this used to also govern pane gap).', 'Changed'),
-      lay('page-x', '24', 'Left and right padding of page content.'),
-      lay('panel-p', '16', 'Padding of grouped cards.'),
-      lay('row', '36', 'Minimum height of list and menu rows.'),
-      lay('row-comfy', '44', 'Settings rows with descriptions.'),
-      lay('pane-head', '34', 'Card header height.', 'New'),
-      lay('control', '26 / 34 / 40 / 48', 'Button heights sm / default / lg / xl.')
-    ];
-    const iosLayout = [
-      lay('hit-target', '44', 'Minimum tap area.'),
-      lay('gutter', '16', 'Screen margin for lists and sections.'),
-      lay('bar-height', '54', 'Nav bar height (inline title).'),
-      lay('bar-button', '44', 'Diameter of round glass nav bar buttons.'),
-      lay('segmented', '32 / 28', 'Segmented control track / thumb height.'),
-      lay('grouped-radius', '22', 'Grouped card corner radius.'),
-      lay('tab-bar', '62', 'Floating tab bar height.'),
-      lay('sheet-radius', '38', 'Sheet top corner radius.')
-    ];
-
-    const rules = [
-      { title: 'Desktop / Web', items: [
-        'Sidebar and main panel float inside the window (panel radius 16, 8 margin on all sides), with a semi-transparent material and a thin stroke. Main content sits directly on the canvas (decision 0055).',
-        'Panes are cards: panel radius 16 (same level as the sidebar), pane-gap 6; a single pane is also a card.',
-        'Focused = surface-card; unfocused = surface-card-dim; both use elevation-rest (no lift on focus); content does not lose opacity.',
-        'Dialogs and command palette = surface-card + panel radius 16 + elevation-modal, with fill-scrim behind.',
-        'Settings groups are inset grouped: fill-regular base, card radius 12, 0.5px hairlines between rows (decision 0055).'
-      ]},
-      { title: 'iOS', items: [
-        'Glass is only used on controls floating above content; content itself uses opaque cards.',
-        'Lists use inset grouped (grouped 22); items that need you get their own card.',
-        'Terminal page fills the screen, no card; chat view body uses callout 16 or larger.',
-        'All tappable elements are at least 44pt; keys and option buttons are also sized at 44.',
-        'Font sizes come only from the section 3 text styles; check layout at accessibility large sizes.'
-      ]},
-      { title: 'Color meaning (all platforms)', items: [
-        'Amber = needs you; active hue = in progress; success hue = done; neutral = idle.',
-        'The brand accent is only for brand and interaction, never status.',
-        'Unread uses bold titles, not colored dots.',
-        'Strokes come in only two kinds: neutral hairline and amber.'
-      ]},
-      { title: 'Process', items: [
-        'Boards use only values from this page; change design-tokens first for new values, then the board.',
-        'Tokens marked New / Changed / Removed need a ticket to land in packages/design-tokens.',
-        'Platform differences (e.g. amber #F2A33A vs #FF9F0A) appear only in the mapping table.'
-      ]}
-    ];
-
+    const theme = this.props.theme ?? 'light';
+    const suffix = theme === 'light' ? 'light' : 'dark';
+    const col = 'box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 18px; border-radius: var(--radius-panel); ';
+    const swatch = (value) => 'width: 40px; height: 40px; flex: none; border-radius: var(--radius-row); box-shadow: inset 0 0 0 .5px var(--line); background: ' + value + ';';
+    const type = (size, line, weight, text, more) => ({ size: size + '/' + line, text, style: 'min-width: 0; font-size: ' + size + 'px; line-height: ' + line + 'px; font-weight: ' + weight + ';' + (more ?? '') });
+    const field = 'height: 36px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 400; color: var(--fg); box-shadow: ';
+    const item = (text, note, on) => ({ text, note, style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: ' + (on ? 'var(--fill-strong)' : 'transparent') + '; color: var(--fg-on-popover); font: inherit; line-height: 18px; text-align: left;' });
+    const mark = (who, text, o) => ({ who, text, note: '', needs: false, runs: false, off: false, ...o, name: 'flex: 1; font-weight: ' + (o.bold ? 500 : 400) + '; color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';' });
+    const row = (who, text, line, o, last) => ({ who, text, line, needs: false, runs: false, time: '', ...o, body: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 11px 0;' + (last ? '' : ' box-shadow: inset 0 -.5px 0 var(--line-hair);'), name: 'flex: 1; font-size: 17px; line-height: 22px; font-weight: ' + (o.runs ? 400 : 600) + ';' });
     return {
-      chip, webColors, iosColors, webType, iosType, webRadius, iosRadius, elevDemos, elevations, webLayout, iosLayout, rules,
-      hexStyle: 'font-family: \'JetBrains Mono\', monospace; font-size: 11px; color: #52525B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      tableHead: 'display: flex; align-items: center; gap: 16px; padding: 10px 20px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #5F5F69; background: #FAFAFB; border-bottom: 1px solid rgba(0,0,0,.06);',
-      tableRow: 'display: flex; align-items: center; gap: 16px; padding: 10px 20px; border-top: 1px solid rgba(0,0,0,.05);'
+      theme, desk: 'sd-' + suffix, phone: 'si-' + suffix,
+      surfaces: [
+        { name: 'surface-ground', use: 'The window and the sidebar', style: col + 'background: var(--surface-ground); box-shadow: inset 0 0 0 .5px var(--line);' },
+        { name: 'surface-pane', use: 'The page or pane in use', style: col + 'background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' },
+        { name: 'surface-pane-dim', use: 'The other panes, and trays', style: col + 'background: var(--surface-pane-dim); box-shadow: 0 0 0 .5px var(--line);' },
+        { name: 'surface-float', use: 'Cards that ask, dialogs', style: col + 'background: var(--surface-float); box-shadow: var(--elevation-composer);' }
+      ],
+      colors: [
+        ['fg', 'What matters', 'var(--fg)'], ['fg-muted', 'What explains it', 'var(--fg-muted)'], ['fg-subtle', 'What can be ignored', 'var(--fg-subtle)'],
+        ['status-attention', 'Needs you', 'var(--status-attention)'], ['danger', 'An error, or it destroys something', 'var(--danger)'], ['accent', 'The focus, ticks, a phone button', 'var(--accent)'],
+        ['fill-primary', 'The one filled button', 'var(--fill-primary)'], ['fill-regular', 'Other buttons and options', 'var(--fill-regular)'], ['fill-selected', 'The selected row', 'var(--fill-selected)'],
+        ['line', 'The edge of a card', 'var(--line)'], ['fg-diff-added', 'Lines added', 'var(--fg-diff-added)'], ['fg-diff-removed', 'Lines removed', 'var(--fg-diff-removed)']
+      ].map(([name, use, value]) => ({ name, use, swatch: swatch(value) })),
+      deskType: [
+        type(24, 32, 600, '3 things need you', ' letter-spacing: -.01em;'), type(18, 26, 600, 'Add an index to the orders table?'), type(17, 24, 600, 'New terminal'),
+        type(15, 24, 400, 'All four sub-tickets are done, and check passes.'), type(13, 20, 500, 'SIGO-13 wrap-up'), type(13, 20, 400, 'sigo on MacBook Pro', ' color: var(--fg-muted);'),
+        type(12, 16, 400, '12 minutes ago', ' color: var(--fg-subtle);'), type(12, 18, 400, 'pnpm test --run', ' font-family: var(--font-mono);')
+      ],
+      phoneType: [
+        type(34, 41, 700, '3 need you'), type(20, 26, 600, 'Add an index?'), type(17, 22, 600, 'SIGO-13 wrap-up'), type(17, 25, 400, 'All four are done.'), type(15, 20, 400, 'Reading src/routes', ' color: var(--fg-muted);'), type(13, 18, 400, '12m', ' color: var(--fg-muted);')
+      ],
+      radii: [
+        ['radius-panel', 'Dialogs, cards that ask', 'var(--radius-panel)'], ['radius-card', 'Pages, panes, menus', 'var(--radius-card)'], ['radius-row', 'Rows and fields', 'var(--radius-row)'], ['radius-inner', 'Menu rows, keys, code', 'var(--radius-inner)'], ['radius-capsule', 'Buttons', 'var(--radius-capsule)']
+      ].map(([name, use, value]) => ({ name, use, style: 'height: 56px; background: var(--fill-regular); border-radius: ' + value + ';' })),
+      shadows: [
+        ['0.5px line', 'On the ground', '0 0 0 .5px var(--line)'], ['elevation-composer', 'What you act on', 'var(--elevation-composer)'], ['elevation-overlay', 'Menus and notices', 'var(--elevation-overlay), 0 0 0 1px var(--line-overlay)'], ['elevation-modal', 'Dialogs', 'var(--elevation-modal), 0 0 0 .5px var(--line)']
+      ].map(([name, use, value]) => ({ name, use, style: 'height: 56px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: ' + value + ';' })),
+      spaces: [4, 8, 12, 16, 24, 36, 64].map((n) => ({ name: String(n), style: 'width: ' + n + 'px; height: ' + n + 'px; background: var(--fill-strong); border-radius: 2px;' })),
+      marks: [mark('claude', 'SIGO-13 wrap-up', { needs: true, bold: true }), mark('codex', 'Review MR 769', { runs: true }), mark('claude', 'Audit terminal shortcuts', { bold: true }), mark('acceptance', 'PR acceptance', { off: true, note: 'Offline' })],
+      fields: [
+        { label: 'Name', text: 'Checkout redesign', error: '', box: field + 'inset 0 0 0 1px var(--line-well);' },
+        { label: 'Name, with the focus', text: 'Checkout redesign', error: '', box: field + 'inset 0 0 0 2px var(--line-focus);' },
+        { label: 'Branch', text: 'feat/sigo-13', error: 'This branch exists already. Choose another name.', box: field + 'inset 0 0 0 1px var(--danger);' }
+      ],
+      menu: [item('Pin', ''), item('Mark as unread', '', true), item('Remind in 1 hour', ''), item('Mute', 'Push only')],
+      phoneRows: [row('iris', 'Iris', 'Add an index to the orders table?', { needs: true }), row('sentry', 'Sentry on-call', 'Tracing checkout error 8F21', { runs: true }), row('claude', 'Audit terminal shortcuts', 'Two wrong shortcuts are fixed', { time: '1h' }, true)]
     };
   }
 }

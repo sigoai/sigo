@@ -9,26 +9,25 @@ The one status picker behind the status menu of a Task (`S`, the Status property
 
 ## Structure
 
-- Root: `dialog`, 300px wide, `radius-card`, `surface-popover` with `elevation-overlay` and a 0.5px `line-overlay` ring. The host places it.
-- Field: 44px high, 14px text, no search icon. Empty: the placeholder of the use (`Change status…`, `Filter by status`, `New Tasks start in…`, `Move 4 Tasks to…`), plus an `S` keycap in the status menu. With text: a clear button in the same place.
-- List: 4px padding. Statuses are grouped by category in category order (Backlog, Unstarted, Started, Completed, Canceled) and, inside a category, in settings order. Each group has a quiet 12px semibold heading.
-- Row: at least 32px high and it grows with the line height of its text, so CJK names are never clipped. From the left: an optional 16px mark, the 14px status glyph, the name (one line, ellipsis), an optional matched description, and trailing text.
-- Why line (optional): 12px, under the list, only when a role or a category limits the choice.
-- Description: 48px, two lines, always reserved.
+- Root: `dialog`, 248px wide, `radius-card`, `surface-popover` with `elevation-overlay` and a 1px `line-overlay` ring. The host places it.
+- Field: 36px high, 13px text, no search icon. Empty: the placeholder of the use (`Change status…`, `Filter by status`, `New Tasks start in…`, `Move 4 Tasks to…`). With text: a clear button at the end. The shortcut that opened the picker is not shown in it, because it does not work there (rule M12).
+- List: 4px padding, statuses in settings order, without headings: the circle says how far a status is. A line parts the statuses of work that is over (Completed and Canceled) from the open ones.
+- Row: the one menu row, 28px, which grows with the line height of its text so CJK names are never clipped. From the left: an optional 16px mark, the 14px status circle, the name (one line, ellipsis), and trailing text. What a status is for is the tooltip of its row.
+- Note (optional): 12px, at least 48px high, under the list, only where a choice moves Tasks or is limited.
 - Footer: `Manage statuses…`, in the status menu only.
 
 ## Variants
 
 - The status menu marks the current status with a check at the end of its row and has no marks in front.
-- The `Status` filter has square marks. Category headings become options with a mark and a count; a picked category gives its statuses faint marks. Each row ends with its Task count.
-- A role picker lists only the categories that may hold the role and says so in the why line: "New Tasks can only start in a Backlog or Unstarted status."
-- The delete picker lists only the statuses the deleted one may go to, without marks or footer. When a role limits the choice the why line says so: "It holds Review requests, so it can only go to a Started status." The description line starts with the result: "4 Tasks in Staging will show In review."
+- The `Status` filter has square marks and ends each row with its Task count. Its first rows are whole categories, one for each category with several statuses: `Any not started`, `Any started`, `Any canceled`. A picked category gives its statuses faint marks and also holds a status added to it later.
+- A role picker lists only the categories that may hold the role and says so in the note: "Only a status for work that has not started."
+- The delete picker lists only the statuses the deleted one may go to, without marks or footer. The note says what the press does: "4 Tasks move to In review. You can undo it." When the deleted status holds a role, it adds: "Review requests go there too."
 
 ## States
 
 - `state`: menu / search / filter / role / delete / delete-role
 
-`menu` is PAY-41 in `In review`, with `Staging` highlighted after two Down presses. `search` matches names and descriptions and keeps the headings of categories that still have a match. `filter` holds any Started status and `Next up`. `role` is `New Tasks start in`. `delete` is `Staging` with 4 Tasks; `delete-role` is `In review`, which holds `Review requests`.
+`menu` is PAY-41 in `In review`, with `Staging` highlighted after two Down presses. `search` matches names. `filter` holds any started status and `Next up`. `role` is `New Tasks start in`. `delete` is `Staging` with 4 Tasks; `delete-role` is `In review`, which holds `Review requests`.
 
 ## Props mapping
 
@@ -40,28 +39,27 @@ The one status picker behind the status menu of a Task (`S`, the Status property
 ## Tokens
 
 - `surface-popover`: root
-- `fg-on-popover`: names, the result in the description line
-- `fg-muted`: description, why line, footer, current check
-- `fg-subtle`: headings, placeholder, matched description, counts
-- `fill-selected`: highlighted row
-- `fill-primary`: filter marks; neutral, so the glyphs are the only status color
+- `fg-on-popover`: names, the result in the note
+- `fg-muted`: footer icon, current check, clear button
+- `fg-subtle`: placeholder, counts, the reason in the note
+- `fill-strong`: highlighted row
+- `fill-primary`: filter marks; neutral, so the circles are the only color
 - `fg-on-primary`: check in a mark
 - `line-control`: marks that are off
-- `label-gray`, `label-red`, `label-orange`, `label-yellow`, `label-green`, `label-teal`, `label-blue`, `label-violet`: status glyphs
+- `label-gray`, `label-red`, `label-orange`, `label-yellow`, `label-green`, `label-teal`, `label-blue`, `label-violet`: status circles
 - `accent`: caret, matched text (weight 600, decision 0176)
-- `fill-regular`: keycap and clear button
+- `fill-regular`: clear button
 - `line-overlay`: ring
-- `line-overlay-divider`: field, description, and footer dividers
+- `line-overlay-divider`: dividers under the field, between open and over, above the note and the footer
 - `elevation-overlay`: root shadow
 - `radius-card`: root
-- `radius-row`: rows
-- `radius-inner`: marks and keycap
+- `radius-inner`: rows and marks
 - `radius-capsule`: clear button
 
 ## Accessibility
 
 - The field is a `combobox` that keeps focus and points at the highlighted option with `aria-activedescendant`; the list is a `listbox`, multiselectable only in the filter.
-- In the status menu and role pickers each option has `aria-selected` for the current status. In the filter each option, including a category heading, has `aria-checked`. The highlighted option is described by the line under the list, through `aria-describedby`.
+- In the status menu and role pickers each option has `aria-selected` for the current status. In the filter each option, including a whole category, has `aria-checked`. Where there is a note, the highlighted option is described by it, through `aria-describedby`.
 - The glyph shape comes from the category and the name always sits beside it, so color never carries meaning alone.
 - Up and Down move the highlight, `Enter` picks, `Esc` closes and returns focus to the trigger. An `Enter` that ends IME composition does nothing else.
 

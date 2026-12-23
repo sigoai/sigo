@@ -22,8 +22,8 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 
 ## States
 
-- `platform`: desk / ios
-- `requestMode`: options / question / terminal / approval / approval-expired / approval-unavailable
+- `platform`: desk / ios / android
+- `requestMode`: options / longOptions / question / terminal / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 ## Props mapping
@@ -35,7 +35,7 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 | `settled`     | `PermissionPromptVm.settled` / approval `state`    | Switches to neutral answered/approved summary                       |
 | `waited`      | `PermissionPromptVm.waitedLabel` / `header`        | Wait duration and optional question header                          |
 | `question`    | `PermissionPromptVm.question` / `approval.action`  | Primary prompt headline                                             |
-| `more`        | Omitted on desktop (Decision 0116)                 | The sidebar and Home show how many wait                             |
+| `textScale`   | None                                               | Phones only                                                         |
 | `options`     | `PermissionPromptVm.options`                       | 32px rows with mono keycaps, or capsule buttons when they are short |
 | `onTerminal`  | `ChatRequestCardProps.onOpenTerminal`              | Switches same pane back to Terminal view                            |
 

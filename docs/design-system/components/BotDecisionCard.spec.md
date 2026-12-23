@@ -4,81 +4,71 @@ board: BotDecisionCard
 
 # BotDecisionCard (Pending Implementation)
 
-The card inside a bot conversation that asks the user for a decision or configuration: four decision variants (`question`, `guardrail`, `delivery`, `failed`) plus a `setting` card. The same card is reused in bot conversations, queue triage, and full-screen mobile card views. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), design decision [0050](../../design/decisions/0050-bot-chat-and-cards.md); move next to the component and add `component:` once implemented.
+What a Bot asks for, in its conversation on the desk and on the phone. Only the owner sees that conversation; what a delivery looks like to others is in the Task (DeskTaskDetail). It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0067](../../design/decisions/0067-delivery-and-review.md) and [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md).
 
 ## Structure
 
-- Root: `section` with `aria-label` formatted as `<kind> <id> <title>`, exposing `data-kind` and `data-state`. Desktop uses radius 12 (`radius-card`), padding 14, `elevation-rest` with a 0.5px `line-hair` border; buttons, quick options, and `Open terminal` are capsules (secondary actions and options use `surface-float`), while block content (preview row, code block, thumbnails) uses radius 6 (`radius-inner`, decisions 0055 and 0056). iOS uses radius 22, padding 16, and 44pt buttons.
-- Header: kind label (icon + text; `status-attention` for Needs you variants, `danger` for Error/failed, `fg-muted` for setting), monospace task ID, title, and elapsed time on the right; delivery cards also show `+N −M` and desktop `Open terminal`.
-- Body by kind: `question` shows the prompt plus 1–3 quick options; `guardrail` shows a tinted amber rule block, a terminal command block (`Will run`), and one environment line; `delivery` shows a 3–5 bullet summary, acceptance criteria checklist, check pills, QA screenshot/recording thumbnails, live preview row, and changed files list (opening the read-only diff from decision 0038); `failed` shows the reason, what was tried, and log location; `setting` shows a single configuration item (bind repository or connect service).
-- Footer: `Reply` on the left (sends a quoted reply to the task's execution), action buttons on the right. Desktop arranges actions horizontally with the primary action on the far right carrying `⌘⏎`; iOS stacks full-width buttons vertically with the primary action on top.
+- One surface, nothing boxed inside it but the action or the program's own words: Desktop `surface-float`, `radius-panel`, `elevation-composer`, padding 18 / 22 / 16, at most 680px; iOS `surface-card`, radius 26, padding 16 / 18 / 18.
+- Header, 12 / 16: `Guardrail` or `Error`, or what it belongs to, and since when. Who asks and where are already on the screen (rule A1).
+- Title: the question or the result, 18 / 26 (iOS 20 / 26) 600. One sentence under it, `fg-muted`.
+- Guardrail: the command word for word on `surface-terminal`, then the known facts.
+- Delivery, in the order it is judged: what was asked, each line with its proof, and first what nobody has checked with the button that checks it; the pictures; the changes as one row; what `Accept` does.
+- Buttons at the left, the filled one first; `Open terminal` or `Later` as plain text at the right. iOS: full-width 50pt capsules in the same order.
+- `Decline with note…` and `Request changes…` open a field in the card, and the buttons become `Decline` or `Request changes`, and `Cancel`.
+- Settled: one line in the conversation with the answer, the question, and where and when. It opens the card again without buttons.
 
 ## Variants
 
-- `platform=desk`: Desktop / Web.
-- `platform=ios`: iOS with larger type and touch targets; `Open terminal` joins the button group.
+`platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
 ## States
 
-- `platform`: desk / ios
+- `platform`: desk / ios / android
 - `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / resolved / resolvedElsewhere / stale
-- `preview`: ready / unavailable / asleep
-- `viewer`: owner / reviewer / teammate
-- `cause`: task / model / interrupted (only on `failed` cards; decision 0122)
-- `focused`: true / false (decision 0173)
+- `state`: open / longOptions / note / notSent / resolved / resolvedElsewhere / stale
+- `preview`: ready / unavailable
+- `cause`: task / model / interrupted
+- `focused`: true / false
 
-`resolved` collapses to one line (`You approved merge · 2m ago`); `resolvedElsewhere` uses a phone icon (`Approved merge on iPhone`); `stale` keeps the full card dimmed to `surface-card-dim`, drops amber styling, shows the stale reason at top, and disables all buttons. `preview` applies only to delivery cards: `ready` offers `Open preview`, `unavailable` states why without a button, and `asleep` offers `Wake & preview`.
+`longOptions` belongs to a question; `note` and `notSent` to a guardrail or a delivery. `preview` matters on a delivery only, `cause` on a failure only.
 
 ## Props mapping
 
-| Board      | Code            | Notes                                                                                                                                                                                                                                                                                                                 |
-| ---------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —               | Pending: separate Web and Mobile components                                                                                                                                                                                                                                                                           |
-| `kind`     | —               | Pending: card kind                                                                                                                                                                                                                                                                                                    |
-| `state`    | —               | Pending: card lifecycle state                                                                                                                                                                                                                                                                                         |
-| `preview`  | —               | Pending: live preview state for delivery cards                                                                                                                                                                                                                                                                        |
-| `viewer`   | —               | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                                                                   |
-| `cause`    | `payload.cause` | `error` cards (decision 0122): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Host daemon resends the same message |
-| `focused`  | —               | Pending: the card with the keyboard focus has the `line-focus` ring and is the only one that shows `⌘⏎` (decision 0173). Web already limits the keys to the focused card, but shows them on every card                                                                                                                |
-| `taskId`   | —               | Pending: Task id shown on delivery and question cards, with the Space key (`PAY-41` default; ADR-0033)                                                                                                                                                                                                                |
-| `item`     | —               | Pending: setting card item (`repo` or `connect`)                                                                                                                                                                                                                                                                      |
+| Board      | Code                        | Notes                                                                                                                                                              |
+| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `platform` | —                           | Separate Web and Mobile components                                                                                                                                 |
+| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                        |
+| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longOptions`, `note` and `notSent` have no code yet |
+| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                        |
+| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                               |
+| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                              |
+| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                               |
+| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                        |
 
 ## Tokens
 
-- `surface-card`: card surface
-- `surface-card-dim`: stale card surface, preview row, thumbnail background
-- `status-attention`: Needs you kind label
-- `status-attention-ring`: guardrail card border
-- `status-attention-dim`: guardrail rule block background
-- `danger`: failed label, `Cancel task`
-- `accent`: primary button, selected setting ring, links
-- `fg-on-accent`: primary button label
-- `status-done`: satisfied acceptance criteria, passed checks
-- `fg-diff-added`: diff `+N`
-- `fg-diff-removed`: diff `−M`
-- `surface-terminal`: guardrail command block background
-- `fg-terminal`: command block text
-- `fill-chip`: check pills
-- `fill-faint`: stale reason bar, disabled primary button
-- `fg-disabled`: disabled button label
-- `elevation-rest`: desktop card shadow, secondary button and option shadow
-- `line-hair`: desktop card hairline border
-- `surface-float`: desktop secondary buttons, quick options, `Open terminal` background
-- `radius-card`: desktop card corner radius
-- `radius-inner`: desktop block content corner radius
+- `surface-float`, `surface-card`: the card on Desktop and iOS
+- `elevation-composer`: Desktop card
+- `line-focus`: the card or field with the keyboard focus
+- `surface-terminal`, `fg-terminal`: the command and a program's output
+- `fill-primary`, `fg-on-primary`: the one filled button
+- `fill-regular`, `fill-strong`: other buttons, on iOS also options
+- `fill-faint`, `fill-regular`: the note field, pictures
+- `status-attention`: `Guardrail`
+- `status-done`: the check of a proven line
+- `danger`: `Error`, `Not sent`
+- `fg-diff-added`, `fg-diff-removed`: counts of the changes
+- `fg`, `fg-muted`, `fg-subtle`: text
 
 ## Accessibility
 
-Root is a `section` with a complete `aria-label`; acceptance criterion icons carry `role="img"` with `Satisfied` / `Unverified`; approval buttons declare `aria-keyshortcuts="Meta+Enter"`. Stale card buttons are `disabled` and screen readers announce the stale reason.
+- The `section` is named by its kind and question. Marks say `Checked` or `Not checked`.
+- `Approve` and `Accept` take a click or `⌘⏎`, never a bare `⏎`; only the card with the focus shows the keys (rules A6 to A8).
+- Options are a group named `Options`; all look the same (rule A5).
 
 ## Do not
 
-- Guardrail and delivery approvals must never trigger on bare `⏎` (desktop requires `⌘⏎`; mobile forbids swipe approval per decision 0014).
-- Amber is reserved for `Needs you`; use `danger` for failed cards and neutral styling for settings.
-- Do not use emoji or cartoon illustrations; icons must be inline stroke SVGs (decision 0019).
-- Never expose the internal word `Run` in card copy or button labels.
-
-## Deviations
-
-None (not yet implemented).
+- Do not give the card a colored outline or put boxes inside it.
+- Do not cut the command, an option or the question.
+- Do not repeat that a preview is encrypted.
+- Do not send anything again without a press.

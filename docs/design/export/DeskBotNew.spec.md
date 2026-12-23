@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:e6df847e1097fdf1`
+- Source hash: `sha256:ed455fc5976aa964`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,181 +17,171 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `step` | enum | dialog / firstMessage | "dialog" |
-| `env` | enum | local / cloudTrial / cloudExhausted | "local" |
-| `model` | enum | autoPicked / noModel | "autoPicked" |
+| `state` | enum | ready / cloud / models / noModel / freePlan / offline / creating / failed / first / firstNoModel | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=dialog, env=local / cloudTrial / cloudExhausted | desktop | implemented | 0 |
-| platform=desktop, step=firstMessage, env=local / cloudTrial | desktop | implemented | 0 |
-| platform=web, step=dialog, env=local | web | implemented | 0 |
-| platform=desktop, step=dialog, env=local, model=autoPicked / noModel | desktop | implemented | 1 |
-| platform=desktop, step=firstMessage, env=local, model=noModel | desktop | implemented | 0 |
+| platform=desktop, state=ready / cloud / freePlan / offline | desktop | implemented | 0 |
+| platform=desktop, state=models / noModel | desktop | implemented | 1 |
+| platform=desktop, state=first | desktop | implemented | 0 |
+| platform=desktop, state=firstNoModel | desktop | implemented | 0 |
+| platform=web, state=ready | web | implemented | 0 |
+| platform=desktop, state=creating / failed | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, step=dialog, env=local | dark | `DeskBotNew/platform-desktop__step-dialog__env-local.dark.png` |
-| platform=desktop, step=dialog, env=local | light | `DeskBotNew/platform-desktop__step-dialog__env-local.light.png` |
-| platform=desktop, step=dialog, env=cloudTrial | dark | `DeskBotNew/platform-desktop__step-dialog__env-cloudTrial.dark.png` |
-| platform=desktop, step=dialog, env=cloudTrial | light | `DeskBotNew/platform-desktop__step-dialog__env-cloudTrial.light.png` |
-| platform=desktop, step=dialog, env=cloudExhausted | dark | `DeskBotNew/platform-desktop__step-dialog__env-cloudExhausted.dark.png` |
-| platform=desktop, step=dialog, env=cloudExhausted | light | `DeskBotNew/platform-desktop__step-dialog__env-cloudExhausted.light.png` |
-| platform=desktop, step=firstMessage, env=local | dark | `DeskBotNew/platform-desktop__step-firstMessage__env-local.dark.png` |
-| platform=desktop, step=firstMessage, env=local | light | `DeskBotNew/platform-desktop__step-firstMessage__env-local.light.png` |
-| platform=desktop, step=firstMessage, env=cloudTrial | dark | `DeskBotNew/platform-desktop__step-firstMessage__env-cloudTrial.dark.png` |
-| platform=desktop, step=firstMessage, env=cloudTrial | light | `DeskBotNew/platform-desktop__step-firstMessage__env-cloudTrial.light.png` |
-| platform=web, step=dialog, env=local | dark | `DeskBotNew/platform-web__step-dialog__env-local.dark.png` |
-| platform=web, step=dialog, env=local | light | `DeskBotNew/platform-web__step-dialog__env-local.light.png` |
-| platform=desktop, step=dialog, env=local, model=autoPicked | dark | `DeskBotNew/platform-desktop__step-dialog__env-local__model-autoPicked.dark.png` |
-| platform=desktop, step=dialog, env=local, model=autoPicked | light | `DeskBotNew/platform-desktop__step-dialog__env-local__model-autoPicked.light.png` |
-| platform=desktop, step=dialog, env=local, model=noModel | dark | `DeskBotNew/platform-desktop__step-dialog__env-local__model-noModel.dark.png` |
-| platform=desktop, step=dialog, env=local, model=noModel | light | `DeskBotNew/platform-desktop__step-dialog__env-local__model-noModel.light.png` |
-| platform=desktop, step=firstMessage, env=local, model=noModel | dark | `DeskBotNew/platform-desktop__step-firstMessage__env-local__model-noModel.dark.png` |
-| platform=desktop, step=firstMessage, env=local, model=noModel | light | `DeskBotNew/platform-desktop__step-firstMessage__env-local__model-noModel.light.png` |
+| platform=desktop, state=ready | dark | `DeskBotNew/platform-desktop__state-ready.dark.png` |
+| platform=desktop, state=ready | light | `DeskBotNew/platform-desktop__state-ready.light.png` |
+| platform=desktop, state=cloud | dark | `DeskBotNew/platform-desktop__state-cloud.dark.png` |
+| platform=desktop, state=cloud | light | `DeskBotNew/platform-desktop__state-cloud.light.png` |
+| platform=desktop, state=freePlan | dark | `DeskBotNew/platform-desktop__state-freePlan.dark.png` |
+| platform=desktop, state=freePlan | light | `DeskBotNew/platform-desktop__state-freePlan.light.png` |
+| platform=desktop, state=offline | dark | `DeskBotNew/platform-desktop__state-offline.dark.png` |
+| platform=desktop, state=offline | light | `DeskBotNew/platform-desktop__state-offline.light.png` |
+| platform=desktop, state=models | dark | `DeskBotNew/platform-desktop__state-models.dark.png` |
+| platform=desktop, state=models | light | `DeskBotNew/platform-desktop__state-models.light.png` |
+| platform=desktop, state=noModel | dark | `DeskBotNew/platform-desktop__state-noModel.dark.png` |
+| platform=desktop, state=noModel | light | `DeskBotNew/platform-desktop__state-noModel.light.png` |
+| platform=desktop, state=first | dark | `DeskBotNew/platform-desktop__state-first.dark.png` |
+| platform=desktop, state=first | light | `DeskBotNew/platform-desktop__state-first.light.png` |
+| platform=desktop, state=firstNoModel | dark | `DeskBotNew/platform-desktop__state-firstNoModel.dark.png` |
+| platform=desktop, state=firstNoModel | light | `DeskBotNew/platform-desktop__state-firstNoModel.light.png` |
+| platform=web, state=ready | dark | `DeskBotNew/platform-web__state-ready.dark.png` |
+| platform=web, state=ready | light | `DeskBotNew/platform-web__state-ready.light.png` |
+| platform=desktop, state=creating | dark | `DeskBotNew/platform-desktop__state-creating.dark.png` |
+| platform=desktop, state=creating | light | `DeskBotNew/platform-desktop__state-creating.light.png` |
+| platform=desktop, state=failed | dark | `DeskBotNew/platform-desktop__state-failed.dark.png` |
+| platform=desktop, state=failed | light | `DeskBotNew/platform-desktop__state-failed.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}}, offline-for={{offlineFor}})
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}})
+- **ModelNeededCard** (theme={{theme}}, kind=noModel, bot=Nova)
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, who=Nova, state=idle, off={{needsModel}})
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- if `{{isDialog}}`
+- if `{{dialog}}`
   - section role=“dialog” aria-modal=“true”
+    - h2 “New Bot”
+    - p “It works on its own and asks you when it needs a decision.”
+    - label “Name”
+    - svg
+    - input
+    - “Where it works”
+    - div role=“radiogroup”
+      - each `{{places}}` as `p`
+        - button role=“{{p.role}}” aria-checked=“{{p.on}}” type=“button”
+          - svg
+          - “{{p.name}}”
+          - “{{p.what}}”
+          - if `{{p.checked}}`
+            - svg
+          - if `{{p.more}}`
+            - svg
+          - if `{{p.plans}}` “See plans”
+    - “Thinks with”
+    - button aria-expanded=“{{modelOpen}}” type=“button”
+      - “{{model.name}}”
+      - “{{model.what}}”
+      - svg
+    - if `{{modelHint}}`
+      - p “{{modelHint}}”
+    - if `{{menu}}`
+      - div role=“menu” aria-label=“Thinks with”
+        - each `{{menu}}` as `m`
+          - if `{{m.sep}}`
+            - div role=“separator”
+          - if `{{m.name}}`
+            - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
+              - “{{m.name}}”
+              - “{{m.note}}”
+    - if `{{problem}}`
+      - p role=“alert” “{{problem}}”
+    - footer
+      - button type=“button” “Cancel”
+      - button type=“button”
+        - if `{{busy}}`
+          - svg
+        - “{{go}}”
+        - if `{{key}}` “{{key}}”
+- if `{{first}}`
+  - main aria-label=“Nova”
     - header
-      - h2 “New Bot”
-      - button aria-label=“Close” type=“button”
+      - svg
+      - h1 “Nova”
+      - “{{place}}”
+      - button aria-label=“Show Bot home” aria-pressed=“false” type=“button” title=“Show Bot home ⌥⌘B”
         - svg
     - svg
-    - button aria-label=“Change avatar” type=“button” title=“Change avatar”
-      - svg
-    - label
-      - “Name”
-      - input
-    - “Runs on”
-    - div role=“radiogroup” aria-label=“Runs on”
-      - each `{{envs}}` as `e`
-        - button role=“radio” aria-checked=“{{e.on}}” type=“button”
-          - if `{{e.isLocal}}`
-            - svg
-          - if `{{e.isCloud}}`
-            - svg
-          - “{{e.name}}”
-          - if `{{e.hasUpgrade}}`
-            - a → DeskPlans “Upgrade to Pro”
-          - “{{e.desc}}”
-          - “{{e.note}}”
-    - “Bot model”
-    - “{{modelName}}”
-    - “{{modelNote}}”
-    - button type=“button” “{{modelAction}}”
-    - footer
-      - button type=“button”
-        - “Create”
-        - kbd “⌘⏎”
-- if `{{isFirst}}`
-  - main aria-label=“Nova session”
-    - header
-      - button aria-expanded=“false” type=“button”
-        - svg
-        - “Nova”
-        - “{{pillNote}}”
-        - if `{{noModel}}`
-          - span role=“status” “No model”
-        - svg
-    - div role=“separator” aria-label=“New” “{{createdNote}}”
-    - p “I am Nova. What should I take on? Pick a starter, or just tell me in your own words.”
-    - div role=“group” aria-label=“Starters”
-      - each `{{starters}}` as `t`
-        - button type=“button” “{{t}}”
-    - p
-      - svg
-      - “Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.”
-      - a “View”
-    - if `{{noModel}}`
-      - section role=“status” aria-label=“Nova has no model yet”
-        - svg
-        - “Nova has no model yet”
-        - “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
-        - button type=“button” “Open model settings”
-    - button aria-label=“Message actions” type=“button”
-      - svg
-    - label
-      - “Message Nova”
-      - textarea placeholder=“Message Nova”
-    - button aria-label=“Hold to talk” type=“button”
-      - svg
-    - button aria-label=“Send” type=“button”
-      - svg
+    - h2 “What should Nova do?”
+    - p “{{promise}}”
+    - div role=“group” aria-label=“Ideas”
+      - each `{{ideas}}` as `i`
+        - button type=“button” “{{i}}”
+    - if `{{needsModel}}`
+      - component **ModelNeededCard**
+    - component **ChatComposer**
 
 ## Copy
 
 ### Template
 
 - “New Bot”
-- “Close”
-- “Change avatar”
+- “It works on its own and asks you when it needs a decision.”
 - “Name”
-- “Runs on”
-- “Upgrade to Pro”
-- “Bot model”
-- “Create”
-- “⌘⏎”
-- “Nova session”
+- “Where it works”
+- “See plans”
+- “Thinks with”
+- “Cancel”
 - “Nova”
-- “No model”
-- “New”
-- “I am Nova. What should I take on? Pick a starter, or just tell me in your own words.”
-- “Starters”
-- “Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.”
-- “View”
-- “Nova has no model yet”
-- “No coding plan is ready on MacBook Pro. Sign in to one, or add an API key, and Nova can answer.”
-- “Open model settings”
-- “Message actions”
-- “Message Nova”
-- “Hold to talk”
-- “Send”
+- “Show Bot home”
+- “Show Bot home ⌥⌘B”
+- “What should Nova do?”
+- “Ideas”
 
 ### Script (default data and state-switched copy)
 
 - “M”
-- “Local”
-- “Pauses when the computer sleeps”
-- “MacBook Pro offline”
-- “MacBook Pro online”
-- “Cloud computer”
-- “Keeps working while the computer sleeps”
-- “Keeps working while the computer sleeps · 1 h a day”
-- “Not on Free”
-- “Pro · 48 min left today”
-- “the cloud computer”
-- “MacBook Pro”
-- “No model ready”
+- “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
+- “M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9z”
+- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “Codex”
+- “Your ChatGPT plan”
+- “item on”
+- “Anthropic”
+- “API key”
 - “Claude Code”
-- “Nothing is signed in on”
-- “. You can connect one after Create.”
-- “Coding plan · Ready · picked automatically”
-- “Choose…”
-- “Change”
+- “Sign in…”
+- “Add provider…”
 - “Nova”
-- “Two things left before starting”
-- “just now”
-- “offline 2 h”
-- “Take issues assigned to me and open PRs with evidence”
-- “Watch Sentry and fix new errors on a branch”
-- “Review PRs against their checklist”
-- “Just created · running on the cloud computer”
-- “Just created · running on MacBook Pro”
-- “· Claude Code”
+- “MacBook Pro”
+- “Offline”
+- “Works while that Mac is awake”
+- “Works while this Mac is awake”
+- “Cloud computer”
+- “Always on. Part of Pro.”
+- “Always on, even when your Mac sleeps. 36 minutes left today.”
+- “Another computer”
+- “Mac mini or vps-tokyo”
+- “Nothing yet”
+- “DeepSeek”
+- “Nova cannot answer before it has one. You can choose it later.”
+- “Nova was not created. The Cloud computer did not reply. Try again.”
+- “Creating…”
+- “Create Bot”
+- “It works on its own while this Mac is awake, and asks you here when it needs a decision.”
+- “Take my Linear issues and open pull requests”
+- “Watch Sentry and fix new errors”
+- “Check pull requests against their issues”

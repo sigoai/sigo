@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:d96f428290697f35`
+- Source hash: `sha256:8290b3f08b2d7faf`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,97 +16,105 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | question / longOptions / terminalOnly / running | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | implemented | 0 |
+| platform=ios, state=question / terminalOnly | ios | partial | 0 |
+| platform=ios, state=longOptions / running | ios | not-started | 0 |
+| platform=android, state=question | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSQuickReply` into `docs/design/export/IOSQuickReply/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSQuickReply/default.dark.png` |
-| default | light | `IOSQuickReply/default.light.png` |
+| platform=ios, state=question | dark | `IOSQuickReply/platform-ios__state-question.dark.png` |
+| platform=ios, state=question | light | `IOSQuickReply/platform-ios__state-question.light.png` |
+| platform=ios, state=terminalOnly | dark | `IOSQuickReply/platform-ios__state-terminalOnly.dark.png` |
+| platform=ios, state=terminalOnly | light | `IOSQuickReply/platform-ios__state-terminalOnly.light.png` |
+| platform=ios, state=longOptions | dark | `IOSQuickReply/platform-ios__state-longOptions.dark.png` |
+| platform=ios, state=longOptions | light | `IOSQuickReply/platform-ios__state-longOptions.light.png` |
+| platform=ios, state=running | dark | `IOSQuickReply/platform-ios__state-running.dark.png` |
+| platform=ios, state=running | light | `IOSQuickReply/platform-ios__state-running.light.png` |
+| platform=android, state=question | dark | `IOSQuickReply/platform-android__state-question.dark.png` |
+| platform=android, state=question | light | `IOSQuickReply/platform-android__state-question.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **PhoneHome** (theme={{theme}}, platform={{platform}}, state=needsYou)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
 
 ## Token
 
-`--accent`, `--fg`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-menu`, `--surface-terminal`
-
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-menu`, `--surface-terminal`
+`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-scrim`, `--line`, `--line-hair`, `--surface-grouped`, `--surface-modal`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- “Inbox”
-- section aria-label=“Quick reply SIGO-13 wrap-up”
-  - header
-    - “SIGO-13 wrap-up”
-    - “MacBook Pro · waited 4 min”
-    - a → IOSTerminal “Full terminal”
-  - pre
-    - “Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device.”
-    - “?”
-    - “Mark them as unverified and move to done?”
-    - “❯ 1 Mark as unverified, move to done”
-    - “2 Wait for me to finish Android testing”
-    - “3 Other reply…”
-  - div role=“toolbar” aria-label=“Send keys”
-    - each `{{keys}}` as `k`
-      - button aria-label=“{{k.label}}” type=“button” “{{k.glyph}}”
-  - label “Reply”
-  - input type=“text” placeholder=“Or type a reply…”
-  - button aria-label=“Send” type=“button”
+- component **PhoneHome**
+- a aria-label=“Open {{name}}” → IOSTerminal
+  - component **MarkIcon**
+  - “{{name}}”
+  - “{{place}}”
+  - if `{{time}}` “{{time}}”
+  - if `{{runs}}`
     - svg
-  - p “Sent from this iPhone on tap. MacBook Pro shows who replied.”
-- nav aria-label=“More actions”
-  - each `{{menu}}` as `m`
-    - button type=“button”
-      - “{{m.label}}”
+  - pre aria-label=“End of the terminal”
+    - each `{{end}}` as `l` “{{l.text}}”
+- div role=“menu” aria-label=“Actions”
+  - if `{{options}}`
+    - div role=“group” aria-label=“Options”
+      - each `{{options}}` as `o`
+        - button role=“menuitem” type=“button” “{{o}}”
+    - div role=“separator”
+  - each `{{actions}}` as `m`
+    - button role=“menuitem” type=“button”
       - svg
+      - “{{m.label}}”
 
 ## Copy
 
 ### Template
 
-- “Inbox”
-- “Quick reply SIGO-13 wrap-up”
-- “SIGO-13 wrap-up”
-- “MacBook Pro · waited 4 min”
-- “Full terminal”
-- “Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device.”
-- “?”
-- “Mark them as unverified and move to done?”
-- “❯ 1 Mark as unverified, move to done”
-- “2 Wait for me to finish Android testing”
-- “3 Other reply…”
-- “Send keys”
-- “Reply”
-- “Or type a reply…”
-- “Send”
-- “Sent from this iPhone on tap. MacBook Pro shows who replied.”
-- “More actions”
+- “Open {{name}}”
+- “End of the terminal”
+- “Actions”
+- “Options”
 
 ### Script (default data and state-switched copy)
 
-- “Press 1”
-- “Press 2”
-- “Press 3”
-- “Enter”
-- “Esc”
-- “Mark as read”
-- “M4 12.5l5 5L20 6.5”
+- “SIGO-13 wrap-up”
+- “sigo · MacBook Pro”
+- “Mark as unverified”
+- “Wait for Android”
+- “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
+- “? Mark the Android items as unverified and move on to done?”
+- “❯ 1 Mark as unverified”
+- “Audit terminal shortcuts”
+- “Change the app to match the keymap, as the docs say”
+- “Change the keymap to match the app, because people already use it”
+- “? Two shortcuts differ from the keymap. Which one is right?”
+- “Computer slowdown check”
+- “The next command measures power per process. macOS asks for your password before it runs.”
+- “● sudo powermetrics -n 1”
+- “Password: ▮”
+- “Review MR 769”
+- “edgex-web · MacBook Pro”
+- “> Review MR 769 and write what must change.”
+- “The new order list asks the server once per row. I look for the place that should ask once for all.”
+- “● Read src/routes/orders.ts”
+- “● Read src/api/orders.ts”
+- “M3 5h18v14H3zM7 10l3 2-3 2M12.500 14.500h4”
+- “M7 7h10v10H7z”
+- “M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
+- “M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2”
+- “M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20”
+- “Pin”
 - “Remind in 1 hour”
-- “M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z”
-- “Show in Space”
-- “M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5”
-- “Mute this terminal”
-- “M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16”
-- “t-light si-light”
-- “t-dark si-dark”
+- “Mute”
+- “Open terminal”
+- “Stop”

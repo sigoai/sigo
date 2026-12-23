@@ -19,17 +19,15 @@ Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([Desk
 
 ## States
 
-- `platform`: desktop / web
-- `phase`: connected / grace / reconnecting / warning
+- `phase`: reconnecting / warning
 
-`connected` and `grace` render nothing; `reconnecting` renders the compact status pill; `warning` renders the full recovery card with `Retry` and `Use another socket`.
+The board shows one notice at the bottom center in both phases: `reconnecting` has a spinner and no button, `warning` one sentence, one line and `Reconnect`. In code `connected` and `grace` render nothing, `reconnecting` renders the compact status pill, and `warning` still renders the older recovery card with `Retry` and `Use another socket`.
 
 ## Props mapping
 
-| Board      | Code                               | Notes                                                                    |
-| ---------- | ---------------------------------- | ------------------------------------------------------------------------ |
-| `platform` | Native macOS NSH target            | Always `desktop` in `apps/desktop`                                       |
-| `phase`    | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible` |
+| Board   | Code                               | Notes                                                                    |
+| ------- | ---------------------------------- | ------------------------------------------------------------------------ |
+| `phase` | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible` |
 
 ## Tokens
 

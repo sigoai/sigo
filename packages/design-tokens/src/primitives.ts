@@ -193,7 +193,7 @@ export const IOS: Schemes<
     card: "#FFFFFF",
     modal: "#FFFFFF",
     foreground: "#000000",
-    muted: "rgba(60,60,67,0.72)",
+    muted: "rgba(60,60,67,0.75)",
     text3: "rgba(60,60,67,0.62)",
     hair: "rgba(60,60,67,0.22)",
     border: "rgba(60,60,67,0.22)",

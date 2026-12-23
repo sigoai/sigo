@@ -3,17 +3,19 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:318a61307d298c0b`
+- Source hash: `sha256:062db0d55999d79d`
 - Page title: Sigo Foundations
 - Group: Foundations
-- Preview size: 1440 × 3000
-- Theme: fixed appearance (the board has no theme attribute)
+- Preview size: 1440 × 3024
+- Theme: dark / light
 
 ## State table
 
 Board attributes (`data-props` in the canvas attribute editor):
 
-The board has no attributes.
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "light" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,261 +30,225 @@ State screenshots (run `pnpm design:render Foundations` into `docs/design/export
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | fixed | `Foundations/default.fixed.png` |
+| default | dark | `Foundations/default.dark.png` |
+| default | light | `Foundations/default.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, quiet={{m.off}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=claude, size=18)
+- **MarkIcon** (theme={{theme}}, platform=ios, who=claude, size=26)
+- **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
+- **PhoneTabs** (theme={{theme}}, platform=ios, tab=home, badge=3)
 
 ## Token
 
-`--radius-`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-grouped`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header
-  - “SIGO · FOUNDATIONS”
   - h1 “Foundations”
-  - p
-    - “All boards and code share one set of rules, sourced from”
-    - code “packages/design-tokens”
-    - “(”
-    - code “rules.ts”
-    - “,”
-    - code “primitives.ts”
-    - “). Items with a status come from the 2026-11-27 pane-card plan. The code has not landed yet, so this board is the token change list. Any value on a board that is not listed here counts as drift.”
-  - “Existing”
-  - “New”
-  - “Changed”
-  - “Removed”
+  - p “Few surfaces, one type family, one color that calls. What you see here is all a board may use; anything else is a mistake or a new token.”
 - section
-  - h2 “1 · Color · Desktop / Web”
-  - p “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).”
-  - “Token”
-  - “Dark”
-  - “Light”
-  - “Usage”
-  - “Status”
-  - each `{{webColors}}` as `c`
+  - h2 “Surfaces”
+  - p “The window is the ground, a page is a card on it, and what floats is lighter than the page. Three steps, no more.”
+  - each `{{surfaces}}` as `s`
+    - “{{s.name}}”
+    - “{{s.use}}”
+  - “surface-card”
+  - “Cards and lists, no outline, no shadow”
+  - “surface-grouped”
+  - “The page behind them”
+- section
+  - h2 “Color”
+  - p “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.”
+  - each `{{colors}}` as `c`
     - “{{c.name}}”
-    - “{{c.dark}}”
-    - “{{c.light}}”
-    - “{{c.usage}}”
-    - “{{c.status}}”
+    - “{{c.use}}”
 - section
-  - h2 “2 · Color · iOS”
-  - p “Semantics match desktop. Values come from iOS system colors, so amber, green and blue differ slightly from desktop. This is a deliberate platform mapping, not drift. Glass is only used on controls floating above content.”
-  - “Token”
-  - “Dark”
-  - “Light”
-  - “Usage”
-  - each `{{iosColors}}` as `c`
-    - “{{c.name}}”
-    - “{{c.dark}}”
-    - “{{c.light}}”
-    - “{{c.usage}}”
+  - h2 “Type”
+  - p “Size and weight carry the order of things, never color alone. Regular reads, medium names, semibold is the one title.”
+  - each `{{deskType}}` as `t`
+    - “{{t.size}}”
+    - “{{t.text}}”
+  - each `{{phoneType}}` as `t`
+    - “{{t.size}}”
+    - “{{t.text}}”
 - section
-  - h2 “3 · Type scale”
-  - p “Desktop minimum is 11px; 10px no longer appears. iOS values follow Dynamic Type text styles: 10pt only for tab bar labels, 14pt only for terminal keycaps (monospace).”
-  - “Desktop / Web · Inter”
-  - each `{{webType}}` as `t`
-    - “{{t.name}}”
-    - “{{t.spec}}”
-    - “Terminal keeps running on the computer”
-  - “iOS · SF Pro (text styles)”
-  - each `{{iosType}}` as `t`
-    - “{{t.name}}”
-    - “{{t.spec}}”
-    - “Terminal keeps running on the computer”
+  - h2 “Shape, depth and space”
+  - p “A corner is the outer corner minus the padding. A control that is pressed is a capsule. Only what floats has a shadow.”
+  - each `{{radii}}` as `r`
+    - “{{r.name}}”
+    - “{{r.use}}”
+  - each `{{shadows}}` as `r`
+    - “{{r.name}}”
+    - “{{r.use}}”
+  - each `{{spaces}}` as `s` “{{s.name}}”
 - section
-  - h2 “4 · Corner radius”
-  - p “Use only the steps below. Boards and code always reference tokens (Desktop / Web use var(--radius-*)), never literals. Fixed-height controls use capsules; nested inner radius = outer radius − padding (concentric).”
-  - “Desktop / Web”
-  - each `{{webRadius}}` as `r`
-    - “{{r.name}} · {{r.value}}”
-    - “{{r.usage}}”
-  - “iOS”
-  - each `{{iosRadius}}` as `r`
-    - “{{r.name}} · {{r.value}}”
-    - “{{r.usage}}”
-- section
-  - h2 “5 · Elevation”
-  - p “On desktop, focus comes from surface lightness and shadow, not strokes. Strokes come in only two kinds: neutral hairline (all cards) and amber (needs you). Shadows barely show in dark mode, so rely on the lightness ladder ground → card-dim → card.”
-  - each `{{elevDemos}}` as `d`
-    - “{{d.title}}”
-    - “elevation-rest”
-    - “Unfocused card”
-    - “surface-card”
-    - “Focused card”
-    - “status-attention-ring”
-    - “Needs you”
-  - “Token”
-  - “Value (dark / light)”
-  - “Usage”
-  - “Status”
-  - each `{{elevations}}` as `e`
-    - “{{e.name}}”
-    - “{{e.value}}”
-    - “{{e.usage}}”
-    - “{{e.status}}”
-- section
-  - h2 “6 · Spacing and sizing”
-  - p “4px grid. Below are the layout values and control sizes used directly by boards.”
-  - “Desktop / Web”
-  - “Value”
-  - “Usage”
-  - “Status”
-  - each `{{webLayout}}` as `l`
-    - “{{l.name}}”
-    - “{{l.value}}”
-    - “{{l.usage}}”
-    - “{{l.status}}”
-  - “iOS”
-  - “Value”
-  - “Usage”
-  - each `{{iosLayout}}` as `l`
-    - “{{l.name}}”
-    - “{{l.value}}”
-    - “{{l.usage}}”
-- section
-  - h2 “7 · Usage rules”
-  - each `{{rules}}` as `g`
-    - “{{g.title}}”
-    - ul
-      - each `{{g.items}}` as `i`
-        - li “{{i}}”
+  - h2 “Parts”
+  - p “Every screen is made of these. One filled button, options that are all alike, and a mark for whoever does the work.”
+  - h3 “Buttons”
+  - button type=“button” “Create worktree”
+  - button type=“button” “Wait for Android”
+  - button type=“button” “Later”
+  - button type=“button” “Remove”
+  - button type=“button” “Create”
+  - h3 “State marks”
+  - each `{{marks}}` as `m`
+    - component **MarkIcon**
+    - “{{m.text}}”
+    - if `{{m.needs}}`
+      - span role=“img” aria-label=“Needs you”
+    - if `{{m.runs}}`
+      - span role=“img” aria-label=“In progress” “⠹”
+    - “{{m.note}}”
+  - h3 “Fields”
+  - each `{{fields}}` as `f`
+    - label
+      - “{{f.label}}”
+      - “{{f.text}}”
+      - if `{{f.error}}` “{{f.error}}”
+  - h3 “Menu”
+  - div role=“menu” aria-label=“Agent”
+    - each `{{menu}}` as `m`
+      - button role=“menuitem” type=“button”
+        - “{{m.text}}”
+        - “{{m.note}}”
+  - h3 “A card that asks”
+  - article aria-label=“SIGO-13 wrap-up”
+    - header
+      - component **MarkIcon**
+      - “SIGO-13 wrap-up”
+      - “sigo · MacBook Pro”
+      - “12m”
+    - p “Mark the Android items as unverified and move on to done?”
+    - p “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
+    - div role=“group” aria-label=“Options”
+      - button type=“button” “Mark as unverified”
+      - button type=“button” “Wait for Android”
+  - article aria-label=“Audit terminal shortcuts”
+    - header
+      - component **MarkIcon**
+      - “Audit terminal shortcuts”
+      - “sigo · MacBook Pro”
+      - “1h”
+    - p “Two wrong shortcuts are fixed”
+    - p “Split left, and reopen closed tab. The other 44 already matched the keymap.”
+    - button type=“button” “Open a pull request”
+    - button type=“button” “Explain it to me”
+  - each `{{phoneRows}}` as `r`
+    - component **MarkIcon**
+    - “{{r.text}}”
+    - if `{{r.needs}}`
+      - span role=“img” aria-label=“Needs you”
+    - if `{{r.runs}}`
+      - span role=“img” aria-label=“In progress” “⠹”
+    - if `{{r.time}}` “{{r.time}}”
+    - “{{r.line}}”
+  - component **PhoneTabs**
 
 ## Copy
 
 ### Template
 
-- “SIGO · FOUNDATIONS”
 - “Foundations”
-- “All boards and code share one set of rules, sourced from”
-- “packages/design-tokens”
-- “(”
-- “rules.ts”
-- “,”
-- “primitives.ts”
-- “). Items with a status come from the 2026-11-27 pane-card plan. The code has not landed yet, so this board is the token change list. Any value on a board that is not listed here counts as drift.”
-- “Existing”
-- “New”
-- “Changed”
-- “Removed”
-- “1 · Color · Desktop / Web”
-- “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).”
-- “Token”
-- “Dark”
-- “Light”
-- “Usage”
-- “Status”
-- “2 · Color · iOS”
-- “Semantics match desktop. Values come from iOS system colors, so amber, green and blue differ slightly from desktop. This is a deliberate platform mapping, not drift. Glass is only used on controls floating above content.”
-- “3 · Type scale”
-- “Desktop minimum is 11px; 10px no longer appears. iOS values follow Dynamic Type text styles: 10pt only for tab bar labels, 14pt only for terminal keycaps (monospace).”
-- “Desktop / Web · Inter”
-- “Terminal keeps running on the computer”
-- “iOS · SF Pro (text styles)”
-- “4 · Corner radius”
-- “Use only the steps below. Boards and code always reference tokens (Desktop / Web use var(--radius-*)), never literals. Fixed-height controls use capsules; nested inner radius = outer radius − padding (concentric).”
-- “Desktop / Web”
-- “{{r.name}} · {{r.value}}”
-- “iOS”
-- “5 · Elevation”
-- “On desktop, focus comes from surface lightness and shadow, not strokes. Strokes come in only two kinds: neutral hairline (all cards) and amber (needs you). Shadows barely show in dark mode, so rely on the lightness ladder ground → card-dim → card.”
-- “elevation-rest”
-- “Unfocused card”
+- “Few surfaces, one type family, one color that calls. What you see here is all a board may use; anything else is a mistake or a new token.”
+- “Surfaces”
+- “The window is the ground, a page is a card on it, and what floats is lighter than the page. Three steps, no more.”
 - “surface-card”
-- “Focused card”
-- “status-attention-ring”
+- “Cards and lists, no outline, no shadow”
+- “surface-grouped”
+- “The page behind them”
+- “Color”
+- “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.”
+- “Type”
+- “Size and weight carry the order of things, never color alone. Regular reads, medium names, semibold is the one title.”
+- “Shape, depth and space”
+- “A corner is the outer corner minus the padding. A control that is pressed is a capsule. Only what floats has a shadow.”
+- “Parts”
+- “Every screen is made of these. One filled button, options that are all alike, and a mark for whoever does the work.”
+- “Buttons”
+- “Create worktree”
+- “Wait for Android”
+- “Later”
+- “Remove”
+- “Create”
+- “State marks”
 - “Needs you”
-- “Value (dark / light)”
-- “6 · Spacing and sizing”
-- “4px grid. Below are the layout values and control sizes used directly by boards.”
-- “Value”
-- “7 · Usage rules”
+- “In progress”
+- “⠹”
+- “Fields”
+- “Menu”
+- “Agent”
+- “A card that asks”
+- “SIGO-13 wrap-up”
+- “sigo · MacBook Pro”
+- “12m”
+- “Mark the Android items as unverified and move on to done?”
+- “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
+- “Options”
+- “Mark as unverified”
+- “Audit terminal shortcuts”
+- “1h”
+- “Two wrong shortcuts are fixed”
+- “Split left, and reopen closed tab. The other 44 already matched the keymap.”
+- “Open a pull request”
+- “Explain it to me”
 
 ### Script (default data and state-switched copy)
 
-- “Existing”
-- “New”
-- “Changed”
-- “Removed”
-- “Window base: sidebar, tab bar, bottom bar and gaps between cards sit directly on it.”
-- “Unfocused card surface.”
-- “Merged into surface-ground; pages no longer have their own base color.”
-- “Sidebar no longer has its own base color; it uses surface-ground directly.”
-- “Primary text. Also the value of accent (links, text actions, selected controls, focus), which has no hue of its own (decision 0176).”
-- “Secondary text and captions.”
-- “Dividers inside cards (bottom edge of the card header).”
-- “Control strokes and keycaps.”
-- “Needs you: status icons and the “Waiting for reply” bar.”
-- “Stroke for needs-you cards; focused cards get it too.”
-- “In progress. The active hue only ever means this.”
-- “Done.”
-- “Delete and error.”
-- “Page base, terminal page and chat view base.”
-- “Base for inset grouped lists and card groups.”
-- “Cards, grouped rows, chat bubbles (user messages).”
-- “Primary text. Also the value of accent, as on desktop (decision 0176).”
-- “Secondary text.”
-- “Tertiary text.”
-- “Needs you (iOS system amber).”
-- “In progress (iOS system tint).”
-- “Done (iOS system success hue).”
-- “Controls floating above content: nav bar buttons, tab bar, inputs, segmented controls.”
-- “Surfaces floating in the window: sidebar, main panel, terminal card, popups, command palette.”
-- “Cards and groups inside surfaces: content cards, inset grouped, menus, overlays, toasts.”
-- “panel − 6: sidebar and list rows, selected light-gray fill.”
-- “card − 6: menu rows, code blocks inside cards, thumbnails, keycaps, inline code.”
-- “Message bubbles and message input: a single line is a capsule; stays 24 when wrapping.”
-- “Square marks: Space tiles, icon backgrounds, checkboxes; proportional to side length.”
-- “Buttons, segmented controls, inputs, dropdowns, badges, avatars, status dots.”
-- “Buttons, segmented controls, glass controls.”
-- “Small cards inside cards, input shells.”
-- “Inset grouped, status cards, request cards.”
-- “Sheet top corner radius.”
-- “outer−inner”
-- “Control inside a card = 22 − padding.”
-- “Dark (elevation medium)”
-- “Light”
-- “Unfocused card: neutral hairline only.”
-- “Floating surfaces only: notices, toasts, popovers.”
-- “Menus, dropdowns, tooltips, toasts.”
-- “Dialogs, command palette.”
-- “elevation-floating(iOS)”
-- “Floating glass piece: tab bar.”
-- “Gap between cards; drops to 4 when there are more than 4 panes.”
-- “Gap between the workbench and the window edge, and the sidebar (this used to also govern pane gap).”
-- “Left and right padding of page content.”
-- “Padding of grouped cards.”
-- “Minimum height of list and menu rows.”
-- “Settings rows with descriptions.”
-- “Card header height.”
-- “Button heights sm / default / lg / xl.”
-- “Minimum tap area.”
-- “Screen margin for lists and sections.”
-- “Nav bar height (inline title).”
-- “Diameter of round glass nav bar buttons.”
-- “Segmented control track / thumb height.”
-- “Grouped card corner radius.”
-- “Floating tab bar height.”
-- “Desktop / Web”
-- “Sidebar and main panel float inside the window (panel radius 16, 8 margin on all sides), with a semi-transparent material and a thin stroke. Main content sits directly on the canvas (decision 0055).”
-- “Panes are cards: panel radius 16 (same level as the sidebar), pane-gap 6; a single pane is also a card.”
-- “Focused = surface-card; unfocused = surface-card-dim; both use elevation-rest (no lift on focus); content does not lose opacity.”
-- “Dialogs and command palette = surface-card + panel radius 16 + elevation-modal, with fill-scrim behind.”
-- “Glass is only used on controls floating above content; content itself uses opaque cards.”
-- “Lists use inset grouped (grouped 22); items that need you get their own card.”
-- “Terminal page fills the screen, no card; chat view body uses callout 16 or larger.”
-- “Font sizes come only from the section 3 text styles; check layout at accessibility large sizes.”
-- “Color meaning (all platforms)”
-- “Amber = needs you; active hue = in progress; success hue = done; neutral = idle.”
-- “The brand accent is only for brand and interaction, never status.”
-- “Unread uses bold titles, not colored dots.”
-- “Strokes come in only two kinds: neutral hairline and amber.”
-- “Process”
-- “Boards use only values from this page; change design-tokens first for new values, then the board.”
-- “Tokens marked New / Changed / Removed need a ticket to land in packages/design-tokens.”
+- “The window and the sidebar”
+- “The page or pane in use”
+- “The other panes, and trays”
+- “Cards that ask, dialogs”
+- “What matters”
+- “What explains it”
+- “What can be ignored”
+- “Needs you”
+- “An error, or it destroys something”
+- “The focus, ticks, a phone button”
+- “The one filled button”
+- “Other buttons and options”
+- “The selected row”
+- “The edge of a card”
+- “Lines added”
+- “Lines removed”
+- “Add an index to the orders table?”
+- “New terminal”
+- “All four sub-tickets are done, and check passes.”
+- “SIGO-13 wrap-up”
+- “sigo on MacBook Pro”
+- “pnpm test --run”
+- “Add an index?”
+- “All four are done.”
+- “Reading src/routes”
+- “Dialogs, cards that ask”
+- “Pages, panes, menus”
+- “Rows and fields”
+- “Menu rows, keys, code”
+- “Buttons”
+- “On the ground”
+- “What you act on”
+- “Menus and notices”
+- “Dialogs”
+- “Review MR 769”
+- “Audit terminal shortcuts”
+- “PR acceptance”
+- “Offline”
+- “Name”
+- “Checkout redesign”
+- “Name, with the focus”
+- “Branch”
+- “This branch exists already. Choose another name.”
+- “Pin”
+- “Mark as unread”
+- “Remind in 1 hour”
+- “Mute”
+- “Push only”
+- “Iris”
+- “Sentry on-call”
+- “Tracing checkout error 8F21”
+- “Two wrong shortcuts are fixed”

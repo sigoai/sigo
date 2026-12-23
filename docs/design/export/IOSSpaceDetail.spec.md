@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# iOS · Space detail (IOSSpaceDetail)
+# iOS · Space (IOSSpaceDetail)
 
 - Source: [IOSSpaceDetail.dc.html](../IOSSpaceDetail.dc.html)
-- Source hash: `sha256:0a04e9bba98d0d34`
-- Page title: Sigo iOS Space detail
+- Source hash: `sha256:eada911344890d13`
+- Page title: Phone · Space
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -16,99 +16,151 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `tab` | enum | split / single | "split" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | open / nothingRuns / offline / menu / long | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| tab=split / single | ios | implemented | 2 |
+| platform=android, state=open / menu / offline | android | not-started | 0 |
+| platform=ios, state=open / nothingRuns / offline / menu / long | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaceDetail` into `docs/design/export/IOSSpaceDetail/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| tab=split | dark | `IOSSpaceDetail/tab-split.dark.png` |
-| tab=split | light | `IOSSpaceDetail/tab-split.light.png` |
-| tab=single | dark | `IOSSpaceDetail/tab-single.dark.png` |
-| tab=single | light | `IOSSpaceDetail/tab-single.light.png` |
+| platform=android, state=open | dark | `IOSSpaceDetail/platform-android__state-open.dark.png` |
+| platform=android, state=open | light | `IOSSpaceDetail/platform-android__state-open.light.png` |
+| platform=android, state=menu | dark | `IOSSpaceDetail/platform-android__state-menu.dark.png` |
+| platform=android, state=menu | light | `IOSSpaceDetail/platform-android__state-menu.light.png` |
+| platform=android, state=offline | dark | `IOSSpaceDetail/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSSpaceDetail/platform-android__state-offline.light.png` |
+| platform=ios, state=open | dark | `IOSSpaceDetail/platform-ios__state-open.dark.png` |
+| platform=ios, state=open | light | `IOSSpaceDetail/platform-ios__state-open.light.png` |
+| platform=ios, state=nothingRuns | dark | `IOSSpaceDetail/platform-ios__state-nothingRuns.dark.png` |
+| platform=ios, state=nothingRuns | light | `IOSSpaceDetail/platform-ios__state-nothingRuns.light.png` |
+| platform=ios, state=offline | dark | `IOSSpaceDetail/platform-ios__state-offline.dark.png` |
+| platform=ios, state=offline | light | `IOSSpaceDetail/platform-ios__state-offline.light.png` |
+| platform=ios, state=menu | dark | `IOSSpaceDetail/platform-ios__state-menu.dark.png` |
+| platform=ios, state=menu | light | `IOSSpaceDetail/platform-ios__state-menu.light.png` |
+| platform=ios, state=long | dark | `IOSSpaceDetail/platform-ios__state-long.dark.png` |
+| platform=ios, state=long | light | `IOSSpaceDetail/platform-ios__state-long.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
 
 ## Token
 
-`--accent`, `--elevation-floating`, `--fg`, `--fg-on-danger`, `--fg-subtle`, `--fg-terminal`, `--fill-badge`, `--fill-key`, `--fill-selected`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-subtle`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- a aria-label=“Back to Spaces” → IOSSpaces
-  - svg
-- h1 “sigo-13”
-- “feat/sigo-13-component-library · MacBook Pro”
-- button aria-label=“More” type=“button”
-  - svg
-- div role=“tablist” aria-label=“Tabs in sigo-13”
-  - each `{{tabs}}` as `t`
-    - button role=“tab” aria-selected=“{{t.selected}}” type=“button”
-      - “{{t.name}}”
-      - “{{t.count}}”
-- div role=“group” aria-label=“{{mapLabel}}”
-  - each `{{panes}}` as `p`
-    - a aria-label=“{{p.label}}” → IOSTerminal
-      - “{{p.name}}”
-      - “{{p.body}}”
-      - if `{{p.hasFoot}}` “{{p.foot}}”
-- button type=“button”
-  - svg
-  - “Terminal”
-- p “Adds a pane to this tab on every device. Thumbnails update while this page is open.”
-- nav aria-label=“Main navigation”
-  - a → IOSInbox
+- main aria-label=“{{name}}”
+  - if `{{note}}`
+    - p role=“status” “{{note}}”
+  - if `{{rows}}`
+    - div role=“group” aria-label=“Agents and terminals”
+      - each `{{rows}}` as `r`
+        - button aria-label=“{{r.label}}” type=“button”
+          - if `{{r.who}}`
+            - component **MarkIcon**
+          - if `{{r.icon}}`
+            - svg
+          - “{{r.name}}”
+          - if `{{r.needs}}`
+            - span role=“img” aria-label=“Needs you”
+          - if `{{r.runs}}`
+            - span role=“img” aria-label=“In progress” “⠹”
+          - if `{{r.time}}` “{{r.time}}”
+          - “{{r.line}}”
+    - if `{{changes}}`
+      - h2 “Changes”
+      - button aria-label=“View changes, 5 files, 46 lines added, 12 removed” type=“button”
+        - svg
+        - “5 files, not committed yet”
+        - “feat/sigo-13”
+        - “+46”
+        - “−12”
+- if `{{empty}}`
+  - h2 “Nothing runs here”
+  - p “What you hand off here starts in acme-app.”
+- header aria-label=“Space bar”
+  - button aria-label=“Back to Computers” type=“button”
+    - if `{{ios}}`
+      - svg
+    - if `{{android}}`
+      - svg
+  - h1 “{{name}}”
+  - “{{place}}”
+  - button aria-label=“More for {{name}}” aria-expanded=“{{menuOpen}}” type=“button”
     - svg
-    - “Inbox”
-    - span aria-label=“2 items need you” “2”
-  - a aria-current=“page” → IOSSpaces
+- if `{{menu}}`
+  - div role=“menu” aria-label=“More for sigo”
+    - each `{{menu}}` as `m`
+      - button role=“menuitem” type=“button”
+        - svg
+        - “{{m.label}}”
+- if `{{canStart}}`
+  - button type=“button”
     - svg
-    - “Spaces”
-  - button aria-label=“Go to terminal” type=“button”
-    - svg
+    - “Hand something off in {{name}}”
 
 ## Copy
 
 ### Template
 
-- “Back to Spaces”
-- “sigo-13”
-- “feat/sigo-13-component-library · MacBook Pro”
-- “More”
-- “Tabs in sigo-13”
-- “Terminal”
-- “Adds a pane to this tab on every device. Thumbnails update while this page is open.”
-- “Main navigation”
-- “Inbox”
-- “2 items need you”
-- “2”
-- “Spaces”
-- “Go to terminal”
+- “Agents and terminals”
+- “Needs you”
+- “In progress”
+- “⠹”
+- “Changes”
+- “View changes, 5 files, 46 lines added, 12 removed”
+- “5 files, not committed yet”
+- “feat/sigo-13”
+- “+46”
+- “−12”
+- “Nothing runs here”
+- “What you hand off here starts in acme-app.”
+- “Space bar”
+- “Back to Computers”
+- “More for {{name}}”
+- “More for sigo”
+- “Hand something off in {{name}}”
 
 ### Script (default data and state-switched copy)
 
+- “Needs you”
+- “In progress”
+- “Done”
 - “SIGO-13 wrap-up”
-- “Review MR 769”
-- “claude, waiting for reply”
-- “Waiting for reply · 4m”
-- “● pnpm check lint ✓ types ✓ boundaries ✓ tests 412 passed · 0 failed ● Sub-ticket status SIGO-19 mobile forms done SIGO-20 mobile overlays done SIGO-21 mobile display done SIGO-22 completeness done Ready to tick SIGO-13 acceptance. ? Mark them as “unverified” and move to done? ❯ 1 Mark as unverified 2 Wait for Android testing”
-- “zsh, idle”
-- “➜ sigo git:(feat/sigo-13) gst nothing to commit, working tree clean ➜ sigo git:(feat/sigo-13) █”
-- “dev:web”
-- “dev:web, in progress”
-- “VITE v7.1.3 ready in 412 ms ➜ Local: http://127.0.0.1:5173/ 10:42:30 hmr update /src/terminal-reply”
-- “codex, in progress”
-- “In progress · 6m”
-- “• Reading src/auth/session.ts • Reading src/auth/refresh.ts Reviewing expiry checks: 1. refreshAt compares with < not <= 2. clock skew not applied on resume • Running pnpm test auth ✓ 38 passed”
-- “Review MR 769, 1 pane”
-- “SIGO-13 wrap-up, 3 panes”
+- “Mark the Android items as unverified and move on to done?”
+- “Computer slowdown check”
+- “Reading powermetrics needs sudo.”
+- “Audit terminal shortcuts”
+- “Two wrong shortcuts are fixed · +38 −12”
+- “pnpm dev:web”
+- “Local: http://localhost:5173”
+- “Translate every checkout error and check that no language wraps badly”
+- “Update the English text at the same time?”
+- “Move the pairing page to the new design system without changing the protocol”
+- “Writing the second half of the tests”
+- “Remove unused icons”
+- “~/repos/sigo”
+- “Metrics API”
+- “Was running cargo test 12 minutes ago”
+- “MacBook Pro”
+- “vps-tokyo is offline. Its agents keep running.”
+- “M5 12h.01M12 12h.01M19 12h.01”
+- “M12 5h.01M12 12h.01M12 19h.01”
+- “New terminal”
+- “m5 7 5 5-5 5M12.500 18H19”
+- “Files”
+- “M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z”
+- “Rename…”
+- “M12 20h9M16.500 3.500a2.120 2.120 0 0 1 3 3L7 19l-4 1 1-4z”
+- “Close Space…”
+- “M6 6l12 12M18 6 6 18”

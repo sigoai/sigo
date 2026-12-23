@@ -66,11 +66,13 @@ export function pageHtml(
       }),
     )
     .join("\n");
+  // A component board has no page behind it, so it lies on the page color of its theme; a page board covers it.
+  const themeClass = /\bs[dia]-(?:dark|light)\b/.exec(rendered.body)?.[0] ?? "";
   // The canvas mounts child boards directly into the parent board's React tree, with no host box; display: contents reproduces this.
   return `<!doctype html><html lang="${rendered.lang}"><head><meta charset="utf-8">
-<style>dc-import{display:contents}html,body{margin:0}</style>
+<style>dc-import{display:contents}html,body{margin:0}body[class^="s"]{min-height:100vh;background:var(--surface-grouped,var(--surface-pane))}</style>
 <style data-render-fonts>${bundledFontCss(FONT_PATH)}</style>
-${head}</head><body>${rendered.body}</body></html>`;
+${head}</head><body class="${themeClass}">${rendered.body}</body></html>`;
 }
 
 export type RenderTarget = { board: Board; shot: Shot };

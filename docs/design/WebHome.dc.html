@@ -196,9 +196,9 @@ body{margin:0}
       </div>
       <div class="wh-stage" role="img" aria-label="{{stageLabel}}">
         <sc-if value="{{isWide}}" hint-placeholder-val="{{ true }}">
-          <div class="wh-window"><div><dc-import name="MainOverview" theme="dark" mode="auto" hint-size="1440px,900px"></dc-import></div></div>
+          <div class="wh-window"><div><dc-import name="MainCards" theme="dark" mode="auto" hint-size="1440px,900px"></dc-import></div></div>
         </sc-if>
-        <div class="wh-device"><div class="wh-screen"><div><dc-import name="IOSLockScreen" scene="terminal" hint-size="390px,844px"></dc-import></div></div></div>
+        <div class="wh-device"><div class="wh-screen"><div><dc-import name="IOSLockScreen" state="needsYou" hint-size="390px,844px"></dc-import></div></div></div>
       </div>
     </section>
 
@@ -221,7 +221,7 @@ body{margin:0}
         <h2 id="wh-how" class="wh-h2">Hand it off. <span>Answer when called.</span></h2>
         <p class="wh-sub">Sigo turns around the one thing that waits for you. Everything else keeps running.</p>
         <ul class="wh-counts" aria-label="Across your computers right now">
-          <li><strong class="wh-attention">2</strong>Needs you</li>
+          <li><strong class="wh-attention">3</strong>Needs you</li>
           <li><strong class="wh-active">3</strong>In progress</li>
           <li><strong class="wh-done">4</strong>Done today</li>
         </ul>
@@ -280,7 +280,7 @@ body{margin:0}
         <div class="wh-pane" role="img" aria-label="An agent asks a question with three short answers">
           <div class="wh-pane-head">
             <span><strong>SIGO-13 wrap-up</strong> <span class="wh-dim wh-where">sigo · MacBook Pro</span></span>
-            <span class="wh-status wh-attention"><i></i>Needs you · 4 min</span>
+            <span class="wh-status wh-attention"><i></i>Needs you · 12 min</span>
           </div>
           <div class="wh-req"><div><dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="options" hint-size="560px,70px"></dc-import></div></div>
         </div>
@@ -432,7 +432,7 @@ class Component extends DCLogic {
         : 'The Sigo workbench with seven terminals, and a phone lock screen where one of the agents asks a question',
       ...cta,
       trays: [
-        { computer: 'MacBook Pro', icon: laptop, title: 'SIGO-13 wrap-up', line: '? Mark them as "unverified items" and advance to done?', status: 'Needs you · 4 min', tone: 'wh-attention' },
+        { computer: 'MacBook Pro', icon: laptop, title: 'SIGO-13 wrap-up', line: '? Mark the Android items as unverified and move on to done?', status: 'Needs you · 12 min', tone: 'wh-attention' },
         { computer: 'Mac mini', icon: desktop, title: 'Sentry on-call', line: 'Tracing checkout error 8F21', status: 'In progress · 6 min', tone: 'wh-active' },
         { computer: 'vps-tokyo', icon: server, title: 'Metrics API', line: 'cargo test --package api', status: 'In progress · 23 min', tone: 'wh-active' }
       ],

@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:2e667a8d00e6e0f4`
+- Source hash: `sha256:42aba0db5f3d5a41`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | "open" |
+| `state` | enum | open / groups / search / search-group / create / create-new / restore / empty / full / selection / filter / merge | "open" |
 | `labels` | data | — | — |
 | `toggled` | data | — | — |
 | `suggested` | data | — | — |
@@ -37,6 +37,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=selection | web | partial | 0 |
 | state=open / search / create / create-new / full | desktop | partial | 0 |
 | state=selection | desktop | partial | 0 |
+| state=filter | desktop | not-started | 0 |
+| state=filter | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
@@ -64,6 +66,8 @@ State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export
 | state=full | light | `LabelPicker/state-full.light.png` |
 | state=selection | dark | `LabelPicker/state-selection.dark.png` |
 | state=selection | light | `LabelPicker/state-selection.light.png` |
+| state=filter | dark | `LabelPicker/state-filter.dark.png` |
+| state=filter | light | `LabelPicker/state-filter.light.png` |
 
 ## Shared components
 
@@ -71,7 +75,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
 
 ## Structure
 
@@ -81,20 +85,22 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“{{expanded}}”
     - “{{query}}”
     - if `{{noQuery}}` “{{placeholder}}”
-  - if `{{hasKeycap}}`
-    - kbd “L”
   - if `{{hasQuery}}`
     - button aria-label=“Clear search” type=“button”
       - svg
+  - if `{{matches}}`
+    - div role=“radiogroup” aria-label=“Match”
+      - each `{{matches}}` as `m`
+        - button role=“radio” aria-checked=“{{m.on}}” type=“button”
+          - “{{m.name}}”
+          - “{{m.count}}”
   - if `{{hasList}}`
     - div role=“listbox” aria-label=“Labels”
       - each `{{sections}}` as `g`
         - div role=“group” aria-label=“{{g.label}}”
-          - if `{{g.hasTitle}}`
-            - “{{g.title}}”
-            - if `{{g.single}}` “One per Task”
+          - if `{{g.hasTitle}}` “{{g.title}}”
           - each `{{g.rows}}` as `r`
-            - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}”
+            - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}” title=“{{r.about}}”
               - if `{{hasMarks}}`
                 - if `{{r.hasIcon}}`
                   - svg
@@ -112,19 +118,18 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“option”
           - svg
           - if `{{action.hasDot}}`
-          - “{{action.verb}} "{{query}}"”
+          - “{{action.verb}} “{{query}}””
           - if `{{action.hasTrail}}` “{{action.trail}}”
         - if `{{isFull}}`
-          - p “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
+          - p “500 labels is the most a Workspace can have. Delete or merge some first.”
     - if `{{scrolled}}`
   - if `{{isEmpty}}`
     - “No labels yet”
-    - “Type a name to create one, or start with a Type group. A Task can have one of these.”
+    - “Type a name to create one, or start with these three.”
     - each `{{starters}}` as `l` “{{l.name}}”
-    - button type=“button” “Add starter labels”
+    - button type=“button” “Add these labels”
   - if `{{hasAbout}}`
-    - “{{outcome}}”
-    - “{{about}}”
+    - p “{{outcome}}”
   - if `{{hasFooter}}`
     - button type=“button”
       - svg
@@ -134,15 +139,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “L”
 - “Clear search”
+- “Match”
 - “Labels”
-- “One per Task”
-- “{{action.verb}} "{{query}}"”
-- “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
+- “{{action.verb}} “{{query}}””
+- “500 labels is the most a Workspace can have. Delete or merge some first.”
 - “No labels yet”
-- “Type a name to create one, or start with a Type group. A Task can have one of these.”
-- “Add starter labels”
+- “Type a name to create one, or start with these three.”
+- “Add these labels”
 - “Manage labels…”
 
 ### Script (default data and state-switched copy)
@@ -164,17 +168,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tech debt”
 - “Nothing visible changes, but later work gets easier.”
 - “Nobody has looked at this yet. Remove it once someone has.”
-- “Safari”
-- “Bug”
-- “Payouts”
-- “Copy”
 - “Bugs”
 - “Bug:4,Checkout:3,Safari:3,Feature:2,Payouts:2,Needs reproduction on a physical iPhone or iPad:1,Refund:1”
+- “Bug:4,Checkout:3,Copy:1,Feature:2,Improvement:1,Infra:2,Needs reproduction on a physical iPhone or iPad:1,Payouts:3,Refund:1,Safari:3”
 - “Bug,Safari”
+- “Bug,Checkout”
+- “Safari”
+- “Bug”
 - “Checkout,Accessibility”
 - “Replaces”
 - “Adds to”
 - “Removes from”
+- “None of”
 - “Similar name”
 - “M4 8h8”
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
@@ -184,14 +189,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Refunds”
 - “Subscriptions”
 - “Feature”
+- “Payouts”
 - “Improvement”
 - “Refund”
 - “Checkout”
+- “Labels”
 - “On these Tasks”
 - “On this Task”
+- “open Tasks”
+- “No labels”
+- “Any Area”
+- “Any Type”
 - “Suggested”
-- “Recent”
-- “Other labels”
+- “All labels”
 - “… including the Apple Pay sheet.”
 - “Matching labels”
 - “Restore”
@@ -201,10 +211,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M8 3v10M3 8h10”
 - “Tasks with”
 - “will show”
-- “Adds a new label to this Workspace and puts it on the Task.”
-- “No description”
+- “is deleted.”
+- “Filter by label”
 - “Merge”
 - “into…”
 - “Search or create a label”
 - “Labels on”
-- “Labels”
+- “Any of”
+- “All of”

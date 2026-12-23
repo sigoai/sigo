@@ -3,8 +3,8 @@
 # State · No computer yet (IOSStateNoMachine)
 
 - Source: [IOSStateNoMachine.dc.html](../IOSStateNoMachine.dc.html)
-- Source hash: `sha256:fa095d2ea452f4ae`
-- Page title: Sigo iOS No computer yet
+- Source hash: `sha256:a4920fb1a1838565`
+- Page title: iOS · Add your computer
 - Group: iOS states
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -16,19 +16,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `state` | enum | first / waiting / notSeen / server / serverWrong | "first" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | implemented | 0 |
+| state=first | ios | partial | 0 |
+| state=waiting / notSeen / server / serverWrong | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSStateNoMachine` into `docs/design/export/IOSStateNoMachine/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSStateNoMachine/default.dark.png` |
-| default | light | `IOSStateNoMachine/default.light.png` |
+| state=first | dark | `IOSStateNoMachine/state-first.dark.png` |
+| state=first | light | `IOSStateNoMachine/state-first.light.png` |
+| state=waiting | dark | `IOSStateNoMachine/state-waiting.dark.png` |
+| state=waiting | light | `IOSStateNoMachine/state-waiting.light.png` |
+| state=notSeen | dark | `IOSStateNoMachine/state-notSeen.dark.png` |
+| state=notSeen | light | `IOSStateNoMachine/state-notSeen.light.png` |
+| state=server | dark | `IOSStateNoMachine/state-server.dark.png` |
+| state=server | light | `IOSStateNoMachine/state-server.light.png` |
+| state=serverWrong | dark | `IOSStateNoMachine/state-serverWrong.dark.png` |
+| state=serverWrong | light | `IOSStateNoMachine/state-serverWrong.light.png` |
 
 ## Shared components
 
@@ -36,56 +46,71 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-key`, `--line-hair`, `--surface-canvas`, `--surface-card`
-
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-key`, `--line-hair`, `--surface-canvas`, `--surface-card`
+`--accent`, `--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-focus`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button aria-label=“Settings” type=“button”
-  - svg
-- svg
-- h1 “No computer yet”
-- p
-  - “Install Sigo on a computer and sign in as alex-chen.”
-  - “It appears here automatically once the computer is online.”
-- a
-  - svg
-  - “Send the download link to your computer”
-  - “macOS · Windows · Linux desktop”
-- svg
-- “Server has no GUI”
-- “sigo computer link --device-code”
-- button aria-label=“Copy command” type=“button”
-  - svg
-- button type=“button”
-  - svg
-  - “Enter device code from computer”
-  - svg
-- p “CLI sign-in shows a device code. Confirm it on this iPhone.”
-- div role=“status”
-  - svg
-  - “Waiting for computer to come online…”
+- main aria-label=“Add your computer”
+  - header aria-label=“Navigation”
+    - button aria-label=“Settings” type=“button”
+      - svg
+  - div role=“status”
+    - svg
+    - “Your computer”
+    - “Shows up here by itself”
+    - svg
+  - h1 “{{title}}”
+  - p “{{text}}”
+  - button type=“button” “{{primary}}”
+  - button type=“button” “{{quiet}}”
+  - if `{{server}}`
+    - section role=“dialog” aria-label=“Set up a server” aria-modal=“true”
+      - header
+        - h2 “Set up a server”
+        - button aria-label=“Close” type=“button”
+          - svg
+      - p “Install Sigo on it from sigo.sh, then run this there. It answers with a code.”
+      - code “sigo computer link --device-code”
+      - button aria-label=“Copy command” type=“button”
+        - svg
+      - label
+        - “Code”
+        - “{{code}}”
+        - if `{{caret}}`
+      - if `{{wrong}}`
+        - p role=“alert” “This code is no longer valid. Run the command again for a new one.”
+      - button type=“button” “Add server”
 
 ## Copy
 
 ### Template
 
+- “Add your computer”
+- “Navigation”
 - “Settings”
-- “No computer yet”
-- “Install Sigo on a computer and sign in as alex-chen.”
-- “It appears here automatically once the computer is online.”
-- “Send the download link to your computer”
-- “macOS · Windows · Linux desktop”
-- “Server has no GUI”
+- “Your computer”
+- “Shows up here by itself”
+- “Set up a server”
+- “Close”
+- “Install Sigo on it from sigo.sh, then run this there. It answers with a code.”
 - “sigo computer link --device-code”
 - “Copy command”
-- “Enter device code from computer”
-- “CLI sign-in shows a device code. Confirm it on this iPhone.”
-- “Waiting for computer to come online…”
+- “Code”
+- “This code is no longer valid. Run the command again for a new one.”
+- “Add server”
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “Set it up on your computer”
+- “Open the link there, install Sigo and sign in as zio@example.com. In a hurry? Scan the code it shows.”
+- “Scan the code”
+- “Send link again”
+- “Still no computer”
+- “Check that Sigo is open there and signed in as zio@example.com, or scan its code.”
+- “Now add your computer”
+- “Your agents work there. Get Sigo from sigo.sh and sign in as zio@example.com.”
+- “Send download link”
+- “Use a server instead”
+- “K7QM-2XFD”

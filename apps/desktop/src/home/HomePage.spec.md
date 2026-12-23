@@ -24,15 +24,17 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 
 ## States
 
-- `state`: needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse
+- `state`: needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / delivery / terminalOnly / writing / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue / result / update / calm / agents / target / offline / loading / firstUse / noAgent
+- `width`: wide / narrow
 
-`invitation`, `overQuota`, `accessRequest`, `transfer`, `explainerRequest` and `update` are not implemented: Desktop has no list of what waits in a Workspace. `delivery` is not implemented either: a delivery is a result like any other. Code only: a new device that asks to be let in.
+`invitation`, `overQuota`, `accessRequest`, `transfer`, `explainerRequest`, `pastDue` and `update` are not implemented: Desktop has no list of what waits in a Workspace. `delivery` is not implemented either: a delivery is a result like any other. `many`, `loading`, `noAgent` and the narrow window came with a later board and are not implemented yet. Code only: a new device that asks to be let in.
 
 ## Props mapping
 
 | Board   | Code                                               | Notes                                                 |
 | ------- | -------------------------------------------------- | ----------------------------------------------------- |
 | `state` | `HomeStore.cards`, `HomeStore.notice`, `HomeDraft` | The first card, the held answer and the message field |
+| `width` | None                                               | The page wraps, but does not follow the narrow board  |
 
 ## Tokens
 

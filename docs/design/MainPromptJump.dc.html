@@ -23,7 +23,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // Prompt jump (SIGO-279 candidate): ⌘↑ / ⌘↓ jump to the previous / next command; thin ticks beside the scrollbar mark each command's position,
-    // the jumped-to line briefly highlights. Data comes from command positions reported by the shell (OSC 133); first confirm they survive core, history and reconnect
+    // the jumped-to line briefly highlights.
     // unavailable: when the shell reports no command positions, ⌘↑ only shows a hint and does not scroll
     const marks = this.props.marks ?? 'jump';
     const lines = [
@@ -37,14 +37,14 @@ class Component extends DCLogic {
       [['    Received: ""', 'dim']],
       [['  17 passed · 1 failed', 'dim']],
       [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) git log --oneline -3']],
-      [['5a993123', 'attention'], [' Merge SIGO-22 into integration']],
-      [['5d1375e7', 'attention'], [' feat(design-system): audit']],
+      [['5a993123', 'active'], [' Merge SIGO-22']],
+      [['5d1375e7', 'active'], [' feat(ui): mobile overlays']],
       [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) '], ['', 'cursor']]
     ];
-    const zsh = { lines, title: 'zsh', meta: 'sigo-13' };
+    const zsh = { lines, title: 'zsh', meta: 'zsh · sigo-13' };
     zsh.marks = marks === 'jump'
-      ? { ticks: [0.08, 0.22, 0.31, 0.55, 0.74, 0.96], currentTick: 3, current: 3, hint: 'Command 4 / 6', hintKbd: '⌘↑ ⌘↓' }
-      : { ticks: [], hint: 'This shell reports no command positions', hintKbd: '' };
+      ? { ticks: [0.08, 0.22, 0.31, 0.55, 0.74, 0.96], currentTick: 3, current: 3, hint: 'Command 4 of 6', hintKbd: '⌘↑ ⌘↓' }
+      : { ticks: [], hint: 'Sigo can’t find the commands in this terminal', hintKbd: '' };
     return {
       theme: this.props.theme ?? 'dark',
       // zsh pane enlarged to the main cell so ticks and highlight are easy to see

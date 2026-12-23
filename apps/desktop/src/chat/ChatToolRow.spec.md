@@ -5,7 +5,7 @@ component: apps/desktop/src/chat/ChatToolRow.tsx#ChatToolRow
 
 # ChatToolRow & ChatToolGroup (Native macOS NSH)
 
-Signal-free virtualized tool call row and consecutive tool group summary components ([ChatToolRow.dc.html](../../../../docs/design/ChatToolRow.dc.html), [ChatToolGroup.dc.html](../../../../docs/design/ChatToolGroup.dc.html), decisions 0101, 0148, 0150, 0151, `SIGO-1108`).
+Signal-free virtualized tool call row and consecutive tool group summary components ([ChatToolRow.dc.html](../../../../docs/design/ChatToolRow.dc.html), decisions 0101, 0148, 0150, 0151, `SIGO-1108`).
 
 ## Structure
 
@@ -21,17 +21,20 @@ Signal-free virtualized tool call row and consecutive tool group summary compone
 
 ## States
 
-- `kind`: command / file / edit / search / thinking / other
+- `kind`: group / command / file / edit / search / thinking / other
 - `status`: running / done / failed / interrupted
 - `expanded`: true / false
 
 ## Props mapping
 
-| Board      | Code                                        | Notes                                               |
-| ---------- | ------------------------------------------- | --------------------------------------------------- |
-| `kind`     | `ChatRowVm.toolKind` / `ChatRowVm.kind`     | Selects past/active verb and output/diff layout     |
-| `status`   | `ChatRowVm.status` / `ChatRowVm.streaming`  | Controls spinner, `danger` fail label, Interrupted  |
-| `expanded` | `expandedIds` / `detailMode === "detailed"` | Parent-owned expansion state (zero per-row signals) |
+| Board      | Code                                        | Notes                                                                     |
+| ---------- | ------------------------------------------- | ------------------------------------------------------------------------- |
+| `kind`     | `ChatRowVm.toolKind` / `ChatRowVm.kind`     | Selects the verb and the layout of the result; `group` is `ChatToolGroup` |
+| `status`   | `ChatRowVm.status` / `ChatRowVm.streaming`  | Spinner, the outcome in `danger`, or `stopped`                            |
+| `expanded` | `expandedIds` / `detailMode === "detailed"` | Parent-owned expansion state (zero per-row signals)                       |
+| `words`    | —                                           | Board only: the counts of a group                                         |
+| `bare`     | —                                           | Mounted in a conversation: no ground, no padding                          |
+| `textSize` | —                                           | Pending: the pane font size                                               |
 
 ## Tokens
 

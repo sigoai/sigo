@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# iOS · Spaces (IOSSpaces)
+# iOS · Computers (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:fcb6f93c881fb364`
-- Page title: Sigo iOS Spaces
+- Source hash: `sha256:e604aeb8bc6f0be1`
+- Page title: Phone · Computers
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -16,100 +16,156 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `scroll` | enum | top / scrolled | "top" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| scroll=top | ios | implemented | 3 |
-| scroll=scrolled | ios | implemented | 0 |
+| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | ios | not-started | 0 |
+| platform=android, state=open | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| scroll=top | dark | `IOSSpaces/scroll-top.dark.png` |
-| scroll=top | light | `IOSSpaces/scroll-top.light.png` |
-| scroll=scrolled | dark | `IOSSpaces/scroll-scrolled.dark.png` |
-| scroll=scrolled | light | `IOSSpaces/scroll-scrolled.light.png` |
+| platform=ios, state=open | dark | `IOSSpaces/platform-ios__state-open.dark.png` |
+| platform=ios, state=open | light | `IOSSpaces/platform-ios__state-open.light.png` |
+| platform=ios, state=scrolled | dark | `IOSSpaces/platform-ios__state-scrolled.dark.png` |
+| platform=ios, state=scrolled | light | `IOSSpaces/platform-ios__state-scrolled.light.png` |
+| platform=ios, state=offline | dark | `IOSSpaces/platform-ios__state-offline.dark.png` |
+| platform=ios, state=offline | light | `IOSSpaces/platform-ios__state-offline.light.png` |
+| platform=ios, state=noConnection | dark | `IOSSpaces/platform-ios__state-noConnection.dark.png` |
+| platform=ios, state=noConnection | light | `IOSSpaces/platform-ios__state-noConnection.light.png` |
+| platform=ios, state=nothingRuns | dark | `IOSSpaces/platform-ios__state-nothingRuns.dark.png` |
+| platform=ios, state=nothingRuns | light | `IOSSpaces/platform-ios__state-nothingRuns.light.png` |
+| platform=ios, state=loading | dark | `IOSSpaces/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSSpaces/platform-ios__state-loading.light.png` |
+| platform=ios, state=waitingLong | dark | `IOSSpaces/platform-ios__state-waitingLong.dark.png` |
+| platform=ios, state=waitingLong | light | `IOSSpaces/platform-ios__state-waitingLong.light.png` |
+| platform=ios, state=long | dark | `IOSSpaces/platform-ios__state-long.dark.png` |
+| platform=ios, state=long | light | `IOSSpaces/platform-ios__state-long.light.png` |
+| platform=android, state=open | dark | `IOSSpaces/platform-android__state-open.dark.png` |
+| platform=android, state=open | light | `IOSSpaces/platform-android__state-open.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
+- **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=computers, badge={{badge}})
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-map-cell`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-`
-
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-on-tile-3`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-badge`, `--fill-map-cell`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-2`, `--tile-3`, `--tile-4`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- h1 “Spaces”
-- div role=“search”
-  - label
-    - svg
-    - “Search”
-- each `{{machines}}` as `m`
-  - section
-    - svg
-    - “{{m.name}}”
-    - “{{m.via}}”
-    - each `{{m.spaces}}` as `s`
-      - a
-        - “{{s.letter}}”
-        - “{{s.name}}”
-        - “{{s.branch}}”
-        - if `{{s.hasSync}}` “{{s.sync}}”
-      - each `{{s.worktrees}}` as `w`
-        - a
+- main aria-label=“Computers”
+  - h1 “Computers”
+  - if `{{note}}`
+    - p role=“status” “{{note}}”
+  - if `{{retry}}`
+    - button type=“button” “Try again”
+  - if `{{loading}}`
+    - each `{{shapes}}` as `b`
+      - each `{{b.rows}}` as `w`
+  - each `{{computers}}` as `c`
+    - section aria-label=“{{c.name}}”
+      - h2
+        - svg
+        - “{{c.name}}”
+        - “{{c.note}}”
+      - if `{{c.foot}}`
+        - p “{{c.foot}}”
+      - if `{{c.empty}}`
+        - “Nothing runs here yet”
+        - “Hand something off and it starts on this computer. You can also open a terminal yourself.”
+        - button type=“button” “New terminal”
+      - each `{{c.spaces}}` as `p`
+        - if `{{p.fold}}`
+          - button aria-label=“{{p.foldLabel}}” aria-expanded=“{{p.open}}” type=“button”
+            - svg
+        - if `{{p.bare}}`
           - svg
-          - “{{w.name}}”
-          - “{{w.branch}}”
-          - span role=“img” aria-label=“{{w.tabsLabel}}”
-            - each `{{w.tabs}}` as `t`
-              - each `{{t.cells}}` as `c`
+        - button aria-label=“{{p.label}}” type=“button”
+          - “{{p.name}}”
+          - if `{{p.needs}}`
+            - span role=“img” aria-label=“Needs you”
+          - if `{{p.runs}}`
+            - span role=“img” aria-label=“In progress” “⠹”
+        - each `{{p.rows}}` as `r`
+          - button aria-label=“{{r.label}}” type=“button”
+            - if `{{r.who}}`
+              - component **MarkIcon**
+            - if `{{r.icon}}`
+              - svg
+            - “{{r.name}}”
+            - if `{{r.needs}}`
+              - span role=“img” aria-label=“Needs you”
+            - if `{{r.runs}}`
+              - span role=“img” aria-label=“In progress” “⠹”
+            - if `{{r.time}}` “{{r.time}}”
+            - “{{r.line}}”
+- header aria-label=“Computers bar”
+  - “{{inline}}”
+  - if `{{android}}`
+    - button aria-label=“Search” type=“button”
+      - svg
+  - if `{{canAdd}}`
+    - button aria-label=“Add computer” type=“button”
+      - svg
 - if `{{scrolled}}`
-- header aria-label=“Spaces navigation bar”
-  - if `{{scrolled}}` “Spaces”
-  - button aria-label=“Settings” type=“button”
-    - svg
-- nav aria-label=“Main navigation”
-  - a → IOSInbox
-    - svg
-    - “Inbox”
-    - span aria-label=“2 needs you” “2”
-  - a aria-current=“page”
-    - svg
-    - “Spaces”
-  - button aria-label=“Jump to terminal” type=“button”
-    - svg
+- component **PhoneTabs**
 
 ## Copy
 
 ### Template
 
-- “Spaces”
+- “Computers”
+- “Try again”
+- “Nothing runs here yet”
+- “Hand something off and it starts on this computer. You can also open a terminal yourself.”
+- “New terminal”
+- “Needs you”
+- “In progress”
+- “⠹”
+- “Computers bar”
 - “Search”
-- “Spaces navigation bar”
-- “Settings”
-- “Main navigation”
-- “Inbox”
-- “2 needs you”
-- “2”
-- “Jump to terminal”
+- “Add computer”
 
 ### Script (default data and state-switched copy)
 
+- “Needs you”
+- “In progress”
+- “Done”
+- “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
+- “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
+- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “SIGO-13 wrap-up”
+- “Mark the Android items as unverified and move on to done?”
+- “Computer slowdown check”
+- “Reading powermetrics needs sudo.”
+- “Audit terminal shortcuts”
+- “Two wrong shortcuts are fixed”
+- “pnpm dev:web”
+- “Local: http://localhost:5173”
+- “Review MR 769”
+- “Reading src/routes/orders.ts”
+- “Metrics API”
+- “Running cargo test --package api”
+- “Translate every checkout error and check that no language wraps badly”
+- “Update the English text at the same time?”
+- “Move the pairing page to the new design system without changing the protocol”
+- “Writing the second half of the tests”
 - “MacBook Pro”
-- “local direct”
-- “H”
-- “1fr 1fr”
-- “E”
-- “cross-network relay”
-- “S”
-- “t-light si-light”
-- “t-dark si-dark”
+- “Mac mini”
+- “Offline 12 min”
+- “Its agents keep running. What they do shows up here when it is back.”
+- “Was running cargo test 12 minutes ago”
+- “Fold”
+- “Show agents in”
+- “Computers”
+- “No connection. This is from 2 minutes ago.”
+- “Your computers have not answered yet. Sigo keeps trying.”

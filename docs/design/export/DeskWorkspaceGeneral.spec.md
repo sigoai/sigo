@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · General (DeskWorkspaceGeneral)
 
 - Source: [DeskWorkspaceGeneral.dc.html](../DeskWorkspaceGeneral.dc.html)
-- Source hash: `sha256:9484783a9fa0057a`
+- Source hash: `sha256:cea00e568491a4c2`
 - Page title: Desktop · Workspace settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | owner / member / keyTaken / delete | "owner" |
+| `state` | enum | owner / member / keyTaken / waiting / delete / leave / offline | "owner" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=owner / member / keyTaken / delete, platform=desktop | desktop | partial | 0 |
 | state=owner / member / keyTaken / delete, platform=web | web | partial | 0 |
+| platform=desktop, state=waiting / leave / offline | desktop | not-started | 0 |
+| platform=web, state=waiting / leave / offline | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceGeneral` into `docs/design/export/DeskWorkspaceGeneral/`, 2×, not committed):
 
@@ -46,127 +48,161 @@ State screenshots (run `pnpm design:render DeskWorkspaceGeneral` into `docs/desi
 | platform=web, state=keyTaken | light | `DeskWorkspaceGeneral/platform-web__state-keyTaken.light.png` |
 | platform=web, state=delete | dark | `DeskWorkspaceGeneral/platform-web__state-delete.dark.png` |
 | platform=web, state=delete | light | `DeskWorkspaceGeneral/platform-web__state-delete.light.png` |
+| platform=desktop, state=waiting | dark | `DeskWorkspaceGeneral/platform-desktop__state-waiting.dark.png` |
+| platform=desktop, state=waiting | light | `DeskWorkspaceGeneral/platform-desktop__state-waiting.light.png` |
+| platform=desktop, state=leave | dark | `DeskWorkspaceGeneral/platform-desktop__state-leave.dark.png` |
+| platform=desktop, state=leave | light | `DeskWorkspaceGeneral/platform-desktop__state-leave.light.png` |
+| platform=desktop, state=offline | dark | `DeskWorkspaceGeneral/platform-desktop__state-offline.dark.png` |
+| platform=desktop, state=offline | light | `DeskWorkspaceGeneral/platform-desktop__state-offline.light.png` |
+| platform=web, state=waiting | dark | `DeskWorkspaceGeneral/platform-web__state-waiting.dark.png` |
+| platform=web, state=waiting | light | `DeskWorkspaceGeneral/platform-web__state-waiting.light.png` |
+| platform=web, state=leave | dark | `DeskWorkspaceGeneral/platform-web__state-leave.dark.png` |
+| platform=web, state=leave | light | `DeskWorkspaceGeneral/platform-web__state-leave.light.png` |
+| platform=web, state=offline | dark | `DeskWorkspaceGeneral/platform-web__state-offline.dark.png` |
+| platform=web, state=offline | light | `DeskWorkspaceGeneral/platform-web__state-offline.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state=all)
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **DeskShell**
-- section role=“dialog” aria-label=“Workspace settings: Payments” aria-modal=“true”
+- component **DeskTaskList**
+- section role=“dialog” aria-label=“Payments settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Payments”
-    - “Workspace settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Workspace settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Workspace”
+    - “P”
+    - “Payments”
     - nav aria-label=“Workspace settings”
-      - each `{{nav}}` as `n`
-        - a aria-current=“{{n.current}}” “{{n.name}}”
-  - header
-    - h3 “General”
-    - button aria-label=“Close Workspace settings” type=“button”
-      - svg
-  - main
-    - if `{{isMember}}`
-      - p
+      - a aria-current=“page” → DeskWorkspaceGeneral
         - svg
-        - “Only Workspace Owners can change the name, key, and color, or delete the Workspace.”
+        - “General”
+      - a → DeskWorkspaceMembers
+        - svg
+        - “Members”
+      - a → DeskWorkspaceStatuses
+        - svg
+        - “Statuses”
+      - a → DeskWorkspaceLabels
+        - svg
+        - “Labels”
+  - header
+    - h1 “General”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Workspace settings” type=“button”
+        - svg
+  - main
+    - if `{{note}}`
+      - p role=“status” “{{note}}”
     - section aria-label=“Workspace”
-      - h2 “Workspace”
       - “Name”
       - if `{{canEdit}}`
-        - span role=“textbox” aria-label=“Workspace name” “Payments”
-      - if `{{isMember}}` “Payments”
-      - “Workspace key”
-      - “2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
+        - button aria-label=“Name: Payments. Change” type=“button” “Payments”
+      - if `{{locked}}` “Payments”
+      - “Key”
+      - “Starts every Task number, like {{key}}-41”
+      - if `{{showKey}}`
+        - button aria-label=“Key: PAY. Change” type=“button” “PAY”
+      - if `{{locked}}` “PAY”
       - if `{{keyTaken}}`
-        - span role=“alert” “You already use PLT for another Workspace or as a former key.”
-      - if `{{canEdit}}`
-        - span role=“textbox” aria-label=“Workspace key” “{{keyValue}}”
-      - if `{{isMember}}` “PAY”
+        - input aria-label=“Key”
+      - if `{{keyTaken}}`
+        - p role=“alert” “Design Crit has this key. Use 2 to 5 other letters.”
       - “Color”
-      - div role=“radiogroup” aria-label=“Workspace color”
-        - each `{{tiles}}` as `t`
-          - button role=“radio” aria-label=“{{t.name}}” aria-checked=“{{t.checked}}” type=“button”
-    - section aria-label=“Visibility”
-      - h2 “Visibility”
-      - svg
-      - “Shared with 3 members”
-      - “Every member sees every Task and its published evidence. A Workspace whose only member is you is private.”
-      - button type=“button” “{{membersLink}}”
-    - section aria-label=“Membership”
-      - h2 “Membership”
-      - “{{leaveTitle}}”
-      - “{{leaveHint}}”
-      - button type=“button” “{{leaveLabel}}”
-    - if `{{canEdit}}`
-      - section aria-label=“Danger zone”
-        - h2 “Danger zone”
-        - “Delete Workspace”
-        - “Hides Payments from every member at once. You can restore it for 7 days.”
-        - button type=“button” “Delete Workspace…”
+      - if `{{canEdit}}`
+        - div role=“radiogroup”
+          - each `{{colors}}` as `c`
+            - button role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}” type=“button”
+      - if `{{locked}}`
+    - section aria-label=“Owner”
+      - “Owner”
+      - if `{{waiting}}` “Mei was asked to take over. Nothing changes until then”
+      - “{{owner}}”
+      - if `{{ownerAction}}`
+        - button type=“button” “{{ownerAction}}”
+      - if `{{endAction}}`
+        - “{{endTitle}}”
+        - if `{{endHint}}` “{{endHint}}”
+        - button type=“button” “{{endAction}}”
   - if `{{deleting}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Delete Payments?”
-      - p “Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Workspace stop their in-progress work.”
-      - p “You can restore it from Recently deleted in the Workspace switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.”
+      - p “All 6 people lose it now, and their Bots stop working in it. You can bring it back until Dec 30.”
       - button type=“button” “Cancel”
-      - button type=“button” “Delete Workspace”
+      - button type=“button”
+        - “Delete”
+        - kbd “⌘⏎”
+  - if `{{leaving}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Leave Payments?”
+      - p “You lose its Tasks and Documents, and Iris and PR acceptance stop working in it. What you wrote stays.”
+      - button type=“button” “Cancel”
+      - button type=“button”
+        - “Leave”
+        - kbd “⌘⏎”
 
 ## Copy
 
 ### Template
 
-- “Workspace settings: Payments”
+- “Payments settings”
+- “Window controls”
+- “Close Workspace settings”
+- “Minimize”
+- “Zoom”
+- “Workspace”
+- “P”
 - “Payments”
 - “Workspace settings”
-- “General”
-- “Close Workspace settings”
-- “Only Workspace Owners can change the name, key, and color, or delete the Workspace.”
-- “Workspace”
-- “Name”
-- “Workspace name”
-- “Workspace key”
-- “2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.”
-- “You already use PLT for another Workspace or as a former key.”
-- “PAY”
-- “Color”
-- “Workspace color”
-- “Visibility”
-- “Shared with 3 members”
-- “Every member sees every Task and its published evidence. A Workspace whose only member is you is private.”
-- “Membership”
-- “Danger zone”
-- “Delete Workspace”
-- “Hides Payments from every member at once. You can restore it for 7 days.”
-- “Delete Workspace…”
-- “Delete Payments?”
-- “Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Workspace stop their in-progress work.”
-- “You can restore it from Recently deleted in the Workspace switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.”
-- “Cancel”
-
-### Script (default data and state-switched copy)
-
 - “General”
 - “Members”
 - “Statuses”
 - “Labels”
+- “Name”
+- “Name: Payments. Change”
+- “Key”
+- “Starts every Task number, like {{key}}-41”
+- “Key: PAY. Change”
+- “PAY”
+- “Design Crit has this key. Use 2 to 5 other letters.”
+- “Color”
+- “Owner”
+- “Mei was asked to take over. Nothing changes until then”
+- “Delete Payments?”
+- “All 6 people lose it now, and their Bots stop working in it. You can bring it back until Dec 30.”
+- “Cancel”
+- “Delete”
+- “⌘⏎”
+- “Leave Payments?”
+- “You lose its Tasks and Documents, and Iris and PR acceptance stop working in it. What you wrote stays.”
+- “Leave”
+
+### Script (default data and state-switched copy)
+
+- “PAY”
+- “Only Leen, the Owner, can change these.”
+- “You are offline. You can change these when you are back.”
 - “Color 1”
 - “Color 2”
 - “Color 3”
 - “Color 4”
-- “Manage members”
-- “View members”
-- “PLT”
-- “PAY”
-- “Transfer ownership”
-- “Leave Workspace”
-- “To leave, make someone else the Owner first.”
-- “You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Workspace stops.”
-- “Transfer ownership…”
-- “Leave Workspace…”
+- “You”
+- “Leen”
+- “Take back”
+- “Transfer…”
+- “Delete Payments”
+- “Leave Payments”
+- “You can bring it back for 7 days”
+- “Delete…”
+- “Leave…”

@@ -3,8 +3,8 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:8a30be9c4ba7bd40`
-- Page title: Desktop · Workspace · No access
+- Source hash: `sha256:b2453d051b6107b6`
+- Page title: Desktop · No access to a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | request / pending / removed | "request" |
+| `state` | enum | request / pending / notSent / removed | "request" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, state=request / pending | desktop | implemented | 0 |
 | platform=web, state=removed | web | implemented | 0 |
 | platform=web, state=request / pending | web | implemented | 0 |
+| platform=desktop, state=notSent | desktop | not-started | 0 |
+| platform=web, state=notSent | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/design/export/DeskWorkspaceNoAccess/`, 2×, not committed):
 
@@ -44,63 +46,57 @@ State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/des
 | platform=web, state=request | light | `DeskWorkspaceNoAccess/platform-web__state-request.light.png` |
 | platform=web, state=pending | dark | `DeskWorkspaceNoAccess/platform-web__state-pending.dark.png` |
 | platform=web, state=pending | light | `DeskWorkspaceNoAccess/platform-web__state-pending.light.png` |
+| platform=desktop, state=notSent | dark | `DeskWorkspaceNoAccess/platform-desktop__state-notSent.dark.png` |
+| platform=desktop, state=notSent | light | `DeskWorkspaceNoAccess/platform-desktop__state-notSent.light.png` |
+| platform=web, state=notSent | dark | `DeskWorkspaceNoAccess/platform-web__state-notSent.dark.png` |
+| platform=web, state=notSent | light | `DeskWorkspaceNoAccess/platform-web__state-notSent.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskShell** (theme={{theme}}, platform={{platform}}, workspaces=shared, workspaces-active=true)
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--line-input`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- main aria-label=“{{mainLabel}}”
+- main aria-label=“{{place}}”
+  - header
+    - svg
+    - “{{place}}”
   - section
-    - if `{{lockGlyph}}`
-      - svg
-    - if `{{pending}}`
-      - svg
     - h1 “{{title}}”
-    - if `{{hasHint}}`
-      - p “{{hint}}”
-    - if `{{request}}`
-      - form aria-label=“Request access”
-        - label
-          - “Message (optional)”
-          - span role=“textbox” “Add a note for the people who can invite”
-        - button type=“submit” “Request access”
+    - p “{{body}}”
+    - if `{{problem}}`
+      - p role=“alert” “{{problem}}”
+    - button type=“button” “{{action}}”
+    - if `{{account}}`
       - p
-        - “Signed in as raj@example.com ·”
-        - button type=“button” “Switch account”
-    - if `{{pending}}`
-      - button type=“button” “Withdraw request”
-      - p “Signed in as raj@example.com”
-    - if `{{removed}}`
-      - button type=“button” “Go to Inbox”
+        - “You are zio@example.com.”
+        - button type=“button” “Use another account”
 
 ## Copy
 
 ### Template
 
-- “Request access”
-- “Message (optional)”
-- “Add a note for the people who can invite”
-- “Signed in as raj@example.com ·”
-- “Switch account”
-- “Withdraw request”
-- “Signed in as raj@example.com”
-- “Go to Inbox”
+- “You are zio@example.com.”
+- “Use another account”
 
 ### Script (default data and state-switched copy)
 
-- “You need access”
-- “Ask to join the Workspace this belongs to. Your request goes to the people who can invite.”
-- “Request sent”
-- “You'll get access as soon as someone approves it.”
-- “You no longer have access to Payments”
-- “No access to Payments”
-- “No access”
+- “Workspace”
+- “You cannot open this yet”
+- “It belongs to a Workspace you are not in. Ask to join, and someone there will answer.”
+- “Ask to join”
+- “Not sent. You are offline.”
+- “You asked to join”
+- “This opens as soon as someone lets you in. You see it on Home too.”
+- “Take it back”
+- “Payments”
+- “You are no longer in Payments”
+- “What you wrote there stays. Ask its Owner if you think this is a mistake.”
+- “Go to Home”

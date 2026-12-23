@@ -5,6 +5,7 @@
 <title>Sigo iOS Quick reply</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
@@ -13,86 +14,73 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--surface-menu:rgba(44,44,48,.86);--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--fill-key-active:rgba(255,255,255,.2);--accent:var(--fg);--fg-on-accent:var(--surface-canvas);--line-glass:rgba(255,255,255,.14)}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--surface-menu:rgba(250,250,252,.92);--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.06);--fill-key-active:rgba(0,0,0,.1);--accent:var(--fg);--fg-on-accent:#FFF;--line-glass:rgba(0,0,0,.08)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-
-  <div aria-hidden="true" style="position: absolute; inset: 0; padding: 106px 20px 0; filter: blur(14px); opacity: .55">
-    <div style="font-size: 34px; line-height: 41px; font-weight: 700">Inbox</div>
-    <div style="margin-top: 16px; height: 60px; border-radius: 20px; background: var(--surface-card)"></div>
-    <div style="margin-top: 24px; height: 18px; width: 90px; border-radius: 6px; background: var(--surface-card)"></div>
-    <div style="margin-top: 16px; height: 80px; border-radius: 12px; background: var(--surface-card)"></div>
-    <div style="margin-top: 12px; height: 80px; border-radius: 12px; background: var(--surface-card)"></div>
-  </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0,0,0,.25)"></div>
-
-  <section aria-label="Quick reply SIGO-13 wrap-up" style="position: absolute; left: 12px; right: 12px; top: 92px; border-radius: 24px; background: var(--surface-card); border: 0.5px solid var(--line-glass); box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden">
-    <header style="display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px">
-      <span style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span>
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <span style="font-size: 17px; line-height: 22px; font-weight: 600">SIGO-13 wrap-up</span>
-        <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">MacBook Pro · waited 4 min</span>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
+  <!-- Long press on an agent on Home, in Computers or in Search: the context menu, on Android with Material's menu. The preview is the end of its terminal and opens it; under it is what can be done, the answers first -->
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{home}}px; filter: blur(12px)"><dc-import name="PhoneHome" theme="{{theme}}" platform="{{platform}}" state="needsYou" hint-size="100%,1100px"></dc-import></div>
+  <div style="position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 40px 16px 34px; background: var(--fill-scrim)">
+    <a href="IOSTerminal.dc.html" aria-label="Open {{name}}" style="{{s.preview}}">
+      <span style="display: flex; align-items: center; gap: 10px; padding: 14px 18px 12px">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who}}" size="24" hint-size="24px,24px"></dc-import>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{name}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{place}}</span></span>
+        <sc-if value="{{time}}" hint-placeholder-val="{{ true }}"><time style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{time}}</time></sc-if>
+        <sc-if value="{{runs}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></sc-if>
       </span>
-      <a href="IOSTerminal.dc.html" style="height: 32px; display: flex; align-items: center; padding: 0 12px; border-radius: 999px; background: var(--fill-key); color: var(--fg); text-decoration: none; font-size: 13px; font-weight: 600">Full terminal</a>
-    </header>
-
-    <pre style="margin: 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-terminal); font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: var(--fg-terminal); white-space: pre-wrap">Ready to tick SIGO-13 in the issue tracker for acceptance. Android only verified to the pairing page, observing / take control / input untested on device.
-
-<span style="color: var(--status-attention)">?</span> Mark them as unverified and move to done?
-
-  <span style="color: var(--fg)">❯ 1  Mark as unverified, move to done</span>
-    <span style="color: var(--fg-terminal-dim)">2  Wait for me to finish Android testing</span>
-    <span style="color: var(--fg-terminal-dim)">3  Other reply…</span></pre>
-
-    <div role="toolbar" aria-label="Send keys" style="display: flex; gap: 8px; padding: 12px 12px 0">
-      <sc-for list="{{keys}}" as="k" hint-placeholder-count="5">
-        <button type="button" aria-label="{{k.label}}" style="{{k.style}}">{{k.glyph}}</button>
-      </sc-for>
+      <pre aria-label="End of the terminal" style="{{s.end}}"><sc-for list="{{end}}" as="l" hint-placeholder-count="8"><span style="{{l.style}}">{{l.text}}</span></sc-for></pre>
+    </a>
+    <div role="menu" aria-label="Actions" style="{{s.menu}}">
+      <!-- The answers in whole words, all alike, in the agent's order. A tap answers as on Home: it leaves five seconds later and can be taken back (rules A2, A5, A12) -->
+      <sc-if value="{{options}}" hint-placeholder-val="{{ true }}">
+        <div role="group" aria-label="Options"><sc-for list="{{options}}" as="o" hint-placeholder-count="2"><button type="button" role="menuitem" style="{{s.option}}">{{o}}</button></sc-for></div>
+        <div role="separator" style="height: .5px; margin: 6px 18px; background: var(--line-hair)"></div>
+      </sc-if>
+      <sc-for list="{{actions}}" as="m" hint-placeholder-count="3"><button type="button" role="menuitem" style="{{s.row}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>{{m.label}}</button></sc-for>
     </div>
-
-    <div style="display: flex; align-items: center; gap: 4px; margin: 10px 12px 0; min-height: 46px; padding: 0 4px 0 14px; border-radius: 23px; background: var(--fill-key)">
-      <label for="qr" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply</label>
-      <input id="qr" type="text" placeholder="Or type a reply…" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; outline: none">
-      <button type="button" aria-label="Send" style="width: 38px; height: 38px; border: 0; border-radius: 999px; background: var(--accent); color: var(--fg-on-accent); display: grid; place-items: center">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
-      </button>
-    </div>
-    <p style="margin: 8px 16px 14px; font-size: 12px; line-height: 17px; color: var(--fg-subtle)">Sent from this iPhone on tap. MacBook Pro shows who replied.</p>
-  </section>
-
-  <nav aria-label="More actions" style="position: absolute; left: 12px; width: 250px; top: 572px; border-radius: 16px; background: var(--surface-menu); backdrop-filter: blur(30px) saturate(180%); border: 0.5px solid var(--line-glass); box-shadow: 0 16px 40px rgba(0,0,0,.35); overflow: hidden">
-    <sc-for list="{{menu}}" as="m" hint-placeholder-count="4">
-      <button type="button" style="{{m.style}}">
-        <span style="flex: 1; text-align: left">{{m.label}}</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>
-      </button>
-    </sc-for>
-  </nav>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","terminalOnly","running"],"default":"question"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const keyStyle = (primary) => 'flex: 1; height: 44px; border: 0; border-radius: 12px; font-family: \'JetBrains Mono\', monospace; font-size: 15px; font-weight: 500; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-key); color: var(--fg);');
-    const keys = [
-      { glyph: '1', label: 'Press 1', style: keyStyle(false) },
-      { glyph: '2', label: 'Press 2', style: keyStyle(false) },
-      { glyph: '3', label: 'Press 3', style: keyStyle(false) },
-      { glyph: '⏎', label: 'Enter', style: keyStyle(false) },
-      { glyph: 'esc', label: 'Esc', style: keyStyle(false) }
-    ];
-    const row = (label, icon, last) => ({ label, icon, style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: transparent; font: inherit; font-size: 17px; color: var(--fg);' + (last ? '' : ' border-bottom: 0.5px solid var(--line-hair);') });
-    const menu = [
-      row('Mark as read', 'M4 12.5l5 5L20 6.5'),
-      row('Remind in 1 hour', 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'),
-      row('Show in Space', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5'),
-      row('Mute this terminal', 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16', true)
-    ];
-    return { themeClass: theme === 'light' ? 't-light si-light' : 't-dark si-dark', keys, menu };
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16;
+    // terminalOnly: Sigo cannot read what it waits for, so the only answer is to open it (rule A4). A finished agent's menu is on IOSInbox, state menu
+    const state = this.props.state ?? 'question';
+    const d = (text) => ({ text, style: 'display: block; color: var(--fg-terminal-dim);' }), f = (text) => ({ text, style: 'display: block;' }), gap = d(' ');
+    const views = {
+      question: { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', options: ['Mark as unverified', 'Wait for Android'],
+        end: [f('All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.'), gap, f('? Mark the Android items as unverified and move on to done?'), gap, f('❯ 1  Mark as unverified'), d('  2  Wait for Android'), d('  3  Other reply…')] },
+      longOptions: { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro', time: '14m', options: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'],
+        end: [f('44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.'), gap, f('? Two shortcuts differ from the keymap. Which one is right?')] },
+      terminalOnly: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m',
+        end: [f('The next command measures power per process. macOS asks for your password before it runs.'), gap, d('● sudo powermetrics -n 1'), f('  Password: ▮')] },
+      running: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro', runs: true,
+        end: [d('> Review MR 769 and write what must change.'), gap, f('The new order list asks the server once per row. I look for the place that should ask once for all.'), gap, d('● Read src/routes/orders.ts'), d('● Read src/api/orders.ts')] }
+    };
+    const view = { options: null, time: '', runs: false, ...views[state] };
+    const icons = {
+      open: 'M3 5h18v14H3zM7 10l3 2-3 2M12.500 14.500h4', stop: 'M7 7h10v10H7z',
+      pin: 'M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z',
+      remind: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2',
+      mute: 'M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20'
+    };
+    const item = (label, icon) => ({ label, icon: icons[icon] });
+    const rest = [item('Pin', 'pin'), item('Remind in 1 hour', 'remind'), item('Mute', 'mute')];
+    return {
+      theme, platform, font, radius, strong, body, home: ios ? 108 : 100, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...view,
+      actions: { terminalOnly: [item('Open terminal', 'open'), ...rest], running: [item('Pin', 'pin'), item('Mute', 'mute'), item('Stop', 'stop')] }[state] ?? rest,
+      s: {
+        preview: 'flex: none; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); text-decoration: none;',
+        end: "margin: 0 8px 8px; padding: 12px; border-radius: 18px; background: var(--surface-terminal); color: var(--fg-terminal); font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 19px; white-space: pre-wrap; box-shadow: var(--elevation-rest);",
+        menu: 'flex: none; align-self: flex-start; box-sizing: border-box; width: ' + (state === 'longOptions' ? '100%' : '272px') + '; ' + (ios ? 'padding: 6px 0; border-radius: 26px;' : 'padding: 8px 0; border-radius: 16px;') + ' background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+        option: 'width: 100%; min-height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; padding: 12px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + strong + '; text-align: left; overflow-wrap: anywhere;',
+        row: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; text-align: left;'
+      }
+    };
   }
 }
 </script>

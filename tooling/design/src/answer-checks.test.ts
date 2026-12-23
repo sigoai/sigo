@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { checkDesign } from "./check.ts";
-import { ANSWER_CHECKS, ANSWER_RULES_PATH } from "./check/answer-checks.ts";
+import { ANSWER_RULES_PATH } from "./check/answer-checks.ts";
+import { ANSWER_CHECKS } from "./check/state-checks.ts";
 
 // Each case is one board in a temp directory, expanded by the real renderer.
 const roots: string[] = [];

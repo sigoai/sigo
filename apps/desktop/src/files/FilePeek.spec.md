@@ -21,7 +21,7 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 
 ## States
 
-- `peek`: file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane
+- `peek`: file / diff / markdown / selection / loading / gone / failed / image / binary / oversized / fromTerminal / pane
 
 ## Props mapping
 

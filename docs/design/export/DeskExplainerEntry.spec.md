@@ -3,8 +3,8 @@
 # Desktop · Explainer entry (DeskExplainerEntry)
 
 - Source: [DeskExplainerEntry.dc.html](../DeskExplainerEntry.dc.html)
-- Source hash: `sha256:f508ed1feb57c4d5`
-- Page title: Desktop / Web - Explainer requests and search
+- Source hash: `sha256:e536c89b659d346e`
+- Page title: Desktop · Explainer requests
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `view` | enum | first-publish / share-request / public-request / delete-request / search | "first-publish" |
+| `view` | enum | first-publish / share-request / public-request / delete-request / not-sent / search | "first-publish" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=first-publish | desktop | partial | 1 |
 | view=share-request / public-request / delete-request | desktop | partial | 0 |
 | view=search | desktop | partial | 0 |
+| view=not-sent | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerEntry` into `docs/design/export/DeskExplainerEntry/`, 2×, not committed):
 
@@ -40,16 +41,18 @@ State screenshots (run `pnpm design:render DeskExplainerEntry` into `docs/design
 | view=delete-request | light | `DeskExplainerEntry/view-delete-request.light.png` |
 | view=search | dark | `DeskExplainerEntry/view-search.dark.png` |
 | view=search | light | `DeskExplainerEntry/view-search.light.png` |
+| view=not-sent | dark | `DeskExplainerEntry/view-not-sent.dark.png` |
+| view=not-sent | light | `DeskExplainerEntry/view-not-sent.light.png` |
 
 ## Shared components
 
 - **DeskPalette** (theme={{theme}}, explainer-results=true)
-- **DeskExplainerReader** (theme={{theme}}, view=ready, card={{noCard}}, inbox={{inbox}}, publish-line={{publishLine}})
-- **ExplainerPage** (theme={{theme}})
+- **DeskExplainerReader** (theme={{theme}}, view=ready, card={{noCard}}, asking={{asking}}, publish-line={{publishLine}})
+- **ExplainerPage** (theme={{theme}}, sample=terminal)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -60,33 +63,35 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{card}}`
   - component **DeskExplainerReader**
   - section role=“region”
-    - component **ExplainerPage**
-    - “Needs you”
     - h2 “{{card.title}}”
     - p “{{card.text}}”
-    - button type=“button” “{{card.no}}”
+    - if `{{card.problem}}`
+      - p role=“alert” “{{card.problem}}”
     - button type=“button” “{{card.yes}}”
+    - button type=“button” “{{card.no}}”
+    - component **ExplainerPage**
 
 ## Copy
 
 ### Template
 
-- “Needs you”
+The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Keep Explainers on Sigo?”
-- “Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.”
-- “Keep on this Mac”
+- “Keep this page on Sigo?”
+- “Then you can open it on every device. Sigo can read what is stored there, unlike your terminals.”
 - “Keep on Sigo”
-- “Claude wants to share this with Payments”
-- “Its 5 people could read v5 and comment. Your follow-ups stay private.”
-- “Decline”
+- “Only here”
+- “Share this page with Payments?”
+- “Its 6 people could read it and comment. What you asked about it stays private.”
 - “Share”
-- “Claude wants to make v5 public”
-- “You see exactly what readers get before anything goes out.”
-- “Review…”
-- “Claude wants to delete this Explainer”
-- “You can restore it for 30 days.”
+- “Decline”
+- “Make this page public?”
+- “You see it as everyone will, before anything goes out.”
+- “Review”
+- “Delete this page?”
+- “You can bring it back for 30 days.”
 - “Delete”
-- “Waiting for you to confirm the first Explainer from this Mac”
+- “Not sent. You are offline.”
+- “Waiting for your answer in Sigo”

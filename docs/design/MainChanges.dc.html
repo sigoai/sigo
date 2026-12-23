@@ -23,25 +23,25 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // Read-only changes view (decision 0038): the claude card switches to "Changes"; left column lists changed files, right side shows the unified diff of the selected file;
-    // Cards with changes keep +N −M in the header. Data prerequisite: revise ADR-0009 first (compute on demand only for visible cards)
-    // changes: ready = has changes / empty = no changes / noRepo = not in a repo / unpreviewable = selected binary or oversized file / failed = read timed out (SIGO-277)
+    // changes: ready = has changes / empty = no changes / noRepo = not in a repo / unpreviewable = the selected file is not text, or is larger than 512 KB (it keeps its line counts) / failed = read timed out (SIGO-277)
     const state = this.props.changes ?? 'ready';
     const stat = { ready: { added: 46, removed: 12 }, unpreviewable: { added: 46, removed: 12 } }[state] ?? null;
     const claude = { changesState: state };
     if (state === 'unpreviewable') claude.changes = {
-      path: 'docs/design/export/MainCards/default.dark.png',
+      path: 'apps/web/public/sidebar.png',
       files: [
         ['apps/web/src/features/workbench/workbench-layout.tsx', 18, 4],
-        ['apps/web/src/ui/pane-frame.tsx', 21, 6],
-        ['docs/design/export/MainCards/default.dark.png', null, null, true, 'binary'],
-        ['tooling/fixtures/core-history.log', 7, 2, false, 'oversized']
+        ['apps/web/src/features/workbench/pane-drop.ts', 11, 0, false, 'New'],
+        ['apps/web/src/ui/pane-frame.tsx', 12, 3],
+        ['apps/web/public/sidebar.png', null, null, true, 'Image'],
+        ['tooling/fixtures/history.log', 5, 5, false, 'Large']
       ],
       lines: [],
-      unreadable: { title: 'Binary file, no preview', detail: 'git gives no line counts for binary files, only lists them as changed; oversized text files (over 512 KB) keep their line counts, no preview' }
+      unreadable: { title: 'No preview for this file', detail: 'It is not text. Open it in an editor to see it.' }
     };
     return {
       theme: this.props.theme ?? 'dark',
-      diffStats: { claude: stat, dev: { added: 3, removed: 1 } },
+      diffStats: { claude: stat },
       paneProps: { claude }
     };
   }

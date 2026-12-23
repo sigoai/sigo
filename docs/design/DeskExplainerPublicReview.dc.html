@@ -2,122 +2,107 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop / Web - Explainer public review</title>
+<title>Desktop · Make an Explainer public</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-body { margin: 0 }
-/* Shared Explainers kit: the same rules appear in every Explainers board. */
-.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
-.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
-.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
-.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
-.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
-.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
-.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
-.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
-.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
-.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
-.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
-.xs-icon.sm { width: 24px; height: 24px }
-.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
-.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
-.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
-.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
-.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
-.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
-.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
-.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.xs-grow { flex: 1; min-width: 0 }
-.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
-.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
-.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
-.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
-.xs-spin { flex: none; display: block }
-.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-/* Menu row (decision 0166): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
-.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
-.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
-.xs-menu .xs-item.on { background: var(--fill-strong) }
-.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
-.xs-menu .xs-item.danger > svg { color: inherit }
-.xs-menu .xs-small { line-height: 16px }
-.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
-.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
-.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
-.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
-.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
-.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
-.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
-.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
-.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
-.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
-.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
-.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
-.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
-.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
-.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
-.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
-.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
-.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
-.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
-.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-/* Review: the public page on the left exactly as outsiders get it, the decision on the right. */
-.ev { width: 1240px; height: 804px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 372px; overflow: hidden; position: relative }
-.ev-stage { display: flex; flex-direction: column; min-width: 0; padding: 0 20px 20px; background: var(--surface-ground) }
-.ev-top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px }
-.ev-page { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
-.ev-public { position: absolute; inset: auto 0 0; height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 16px; background: var(--surface-card); box-shadow: 0 -1px 0 var(--line-hair); color: var(--fg-subtle); font-size: 12px }
-.ev-side { display: flex; flex-direction: column; min-height: 0; padding: 24px 24px 20px }
-.ev-side h2 { font-size: 18px; line-height: 24px }
-.ev-who { display: flex; gap: 12px; margin: 14px 0 0; font-size: 14px; line-height: 21px }
-.ev-who svg { flex: none; margin-top: 2px; color: var(--fg-muted) }
-.ev-part { padding: 18px 0 0; margin-top: 18px; box-shadow: 0 -1px 0 var(--line-hair) }
-.ev-line { display: flex; align-items: flex-start; gap: 10px } .ev-line > svg { flex: none; margin-top: 2px }
-.ev-num { width: 18px; height: 18px; flex: none; display: grid; place-items: center; margin-top: 1px; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--surface-canvas); font: 600 11px/1 var(--font-sans) }
-.ev-num.note { background: var(--fg-muted) } .ev-num.ok { background: var(--status-done) }
-.ev-pin { position: absolute; z-index: 45; position-anchor: --xp-finding; left: calc(anchor(right) + 40px); top: calc(anchor(center) - 9px); margin: 0 }
-.ev-tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: var(--radius-inner); background: var(--fill-regular); font: 12px/18px var(--font-mono) }
+body{margin:0}
+/* Explainers kit, the same in every Explainers board. Around a page there is one 44px title row and nothing else (rule M2) */
+.xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.xs button{margin:0;border:0;font:inherit}
+.xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
+.xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
+.xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.xs .xs-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500;white-space:nowrap;text-decoration:none}
+.xs .xs-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.xs .xs-btn.on{background:var(--fill-selected);color:var(--fg)}
+.xs .xs-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.xs .xs-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.xs .xs-btn.big{height:32px;padding:0 14px;gap:8px}
+.xs .xs-btn[disabled]{background:var(--fill-regular);color:var(--fg-disabled)}
+.xs-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.xs .xs-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.xs .xs-icon.on{background:var(--fill-selected);color:var(--fg)}
+.xs-muted{color:var(--fg-muted)} .xs-subtle{color:var(--fg-subtle)} .xs-small{font-size:12px;line-height:16px}
+.xs-cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-grow{flex:1;min-width:0}
+.xs-dot{width:7px;height:7px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)}
+.xs-state{flex:none;display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.xs-pop{position:absolute;z-index:30;box-sizing:border-box;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.xs-menu{padding:4px}
+.xs .xs-item{width:100%;min-height:28px;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:0 8px;border-radius:var(--radius-row);background:transparent;color:inherit;line-height:18px;text-align:left}
+.xs .xs-item.two{padding:6px 8px}
+.xs .xs-item.on{background:var(--fill-strong)}
+.xs-item svg{flex:none;color:var(--fg-muted)}
+.xs-rule{height:1px;margin:4px;background:var(--line-overlay-divider)}
+.xs .xs-switch{width:32px;height:18px;flex:none;box-sizing:border-box;display:flex;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.xs-switch i{width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.xs .xs-switch[aria-checked=true]{justify-content:flex-end;background:var(--fill-switch-on)}
+.xs-tabs{display:flex;gap:2px}
+.xs .xs-tabs button{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500}
+.xs .xs-tabs button[aria-selected=true]{background:var(--fill-selected);color:var(--fg)}
+.xs-tabs small{font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.xs-thumb{position:relative;display:block;flex:none;overflow:hidden;border-radius:var(--radius-row);background:var(--surface-canvas);box-shadow:0 0 0 .5px var(--line)}
+.xs-thumb>div{position:absolute;top:0;left:0;width:1040px;transform-origin:0 0;pointer-events:none}
+.xs-scrim{position:absolute;z-index:40;inset:0;display:grid;place-items:center;background:var(--fill-scrim)}
+/* The one dialog (rules D1 to D4) */
+.xs-dialog{width:400px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.xs-dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.xs-dialog p{margin:6px 0 0;color:var(--fg-muted)}
+.xs-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+/* One notice at the bottom center: a sentence and at most one button (rule M8) */
+.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
+.xs-ask .xs-thumb{width:152px;height:96px}
+/* The last look before a page is public: on the left the page as everyone will get it, on the right what to know and the decision */
+.xs-dialog.ev{position:relative;width:1240px;height:804px;padding:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr) 368px;overflow:hidden}
+.ev-stage{display:flex;flex-direction:column;min-width:0;padding:12px 0 12px 12px}
+.ev-page{position:relative;flex:1;min-height:0;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-canvas);box-shadow:0 0 0 .5px var(--line)}
+.ev-public{position:absolute;inset:auto 0 0;height:44px;display:flex;align-items:center;gap:14px;padding:0 18px;background:var(--surface-canvas);box-shadow:0 -.5px 0 var(--line);color:var(--fg-subtle);font-size:12px}
+.ev-side{display:flex;flex-direction:column;min-height:0;padding:24px}
+.ev-part{margin-top:26px}
+.ev-part h3{margin:0 0 2px;font-size:13px;line-height:20px;font-weight:600}
+.ev-num{width:18px;height:18px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fg-muted);color:var(--surface-canvas);font:600 11px/1 var(--font-sans)}
+.ev-num.bad{background:var(--danger);color:var(--fg-on-danger)}
+.ev-pin{position:absolute;z-index:45;position-anchor:--xp-finding;left:calc(anchor(right) + 40px);top:calc(anchor(center) - 9px)}
+.ev-tag{display:inline-block;margin:8px 0 12px;padding:3px 8px;border-radius:var(--radius-inner);background:var(--fill-regular);font:12px/18px var(--font-mono)}
 </style>
 </helmet>
 <div class="{{themeClass}}">
 <div class="xs">
-  <dc-import name="DeskExplainerReader" theme="{{theme}}" view="private" share="true" audience="{{audience}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskExplainerReader" theme="{{theme}}" view="private" audience="{{audience}}" hint-size="100%,900px"></dc-import>
   <div class="xs-scrim">
-    <section class="xs-dialog ev" role="dialog" aria-modal="true" aria-labelledby="ev-title">
-      <div class="ev-stage">
-        <div class="ev-top"><strong style="font-weight: 600">What readers will see</strong><span class="xs-grow"></span><sc-if value="{{diff}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn sm on"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="5" height="10" rx="1.2"></rect><rect x="9" y="3" width="5" height="10" rx="1.2"></rect></svg>Changes since v3</button></sc-if><div class="xs-seg" role="tablist" aria-label="Preview size" style="height: 28px"><button type="button" role="tab" aria-selected="true" style="font-size: 12px">Desktop</button><button type="button" role="tab" aria-selected="false" style="font-size: 12px">Phone</button></div></div>
-        <div class="ev-page" role="document" aria-label="Public preview">
-          <div style="{{scrollStyle}}"><dc-import name="ExplainerPage" theme="{{theme}}" revised="true" diff="{{diff}}" finding="{{finding}}" hint-size="100%,1600px"></dc-import></div>
-          <footer class="ev-public">Made with Sigo<sc-if value="{{named}}" hint-placeholder-val="{{ false }}"><span>· By Leen</span></sc-if><span>· Dec 15, 2026</span><span class="xs-grow"></span>Content is not verified by Sigo<span>· Report</span></footer>
-        </div>
-      </div>
+    <section class="xs-dialog ev" role="dialog" aria-modal="true" aria-labelledby="ev-title" aria-describedby="ev-body">
+      <div class="ev-stage"><div class="ev-page" role="document" aria-label="The page as readers get it">
+        <div style="{{scrollStyle}}"><dc-import name="ExplainerPage" theme="{{theme}}" revised="true" diff="{{diff}}" finding="{{finding}}" hint-size="100%,1600px"></dc-import></div>
+        <footer class="ev-public"><span style="font-weight: 600; color: var(--fg-muted)">Made with Sigo</span><span>{{byline}}</span><span class="xs-grow"></span><span>Sigo does not check what pages say</span><span>Report</span></footer>
+      </div></div>
       <div class="ev-side">
         <h2 id="ev-title">{{title}}</h2>
-        <p class="ev-who" style="color: var(--fg)"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M2.2 8h11.6M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"></path></svg><span>Anyone with the link can read this page and forward it. They keep seeing v5 until you review a newer version.</span></p>
-
-        <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}"><div class="ev-part" style="display: grid; gap: 12px"><strong style="font-weight: 600">2 changes since v3</strong><sc-for list="{{changes}}" as="c" hint-placeholder-count="2"><div class="ev-line"><span class="{{c.cls}}" aria-hidden="true">{{c.sign}}</span><span>{{c.text}}</span></div></sc-for></div></sc-if>
-
-        <div class="ev-part">
-          <sc-if value="{{clean}}" hint-placeholder-val="{{ true }}"><div class="ev-line"><span style="display: grid; margin-top: 2px; color: var(--status-done)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg></span><span>No secrets found by automatic check<span class="xs-small xs-subtle" style="display: block">It cannot tell whether something is a business secret.</span></span></div></sc-if>
-          <sc-if value="{{found}}" hint-placeholder-val="{{ false }}"><div class="ev-line"><span class="{{found.num}}" aria-hidden="true">1</span><div class="xs-grow"><strong style="font-weight: 600">{{found.title}}</strong><div class="xs-muted">{{found.text}}</div><span class="ev-tag">{{found.value}}</span><div style="display: flex; gap: 8px; margin-top: 12px"><button type="button" class="{{found.fixClass}}">Ask agent to remove</button><button type="button" class="xs-btn">Show on page</button></div></div></div></sc-if>
-        </div>
-
-        <div class="ev-part"><div class="ev-line"><span class="xs-grow">Show my name<span class="xs-small xs-subtle" style="display: block">{{nameHint}}</span></span><button type="button" class="xs-switch" role="switch" aria-checked="{{nameOn}}" aria-label="Show my name"><i></i></button></div></div>
+        <p id="ev-body">{{body}}</p>
+        <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}"><div class="ev-part"><h3>New since v3</h3><sc-for list="{{changes}}" as="c" hint-placeholder-count="2"><p style="margin-top: 6px" data-content>{{c}}</p></sc-for></div></sc-if>
+        <sc-if value="{{found}}" hint-placeholder-val="{{ false }}"><div class="ev-part"><div style="display: flex; align-items: center; gap: 8px"><span class="{{found.num}}" aria-hidden="true">1</span><h3 style="margin: 0">{{found.title}}</h3></div><p>{{found.text}}</p><span class="ev-tag">{{found.value}}</span><div style="display: flex; gap: 6px"><button type="button" class="{{found.fix}}">Have it removed</button><button type="button" class="xs-btn">Show on the page</button></div></div></sc-if>
+        <sc-if value="{{clean}}" hint-placeholder-val="{{ true }}"><div class="ev-part"><h3>Read it once more</h3><p style="margin-top: 0">Sigo found no passwords or keys. Only you can tell whether something is private to your team.</p></div></sc-if>
+        <div class="ev-part" style="display: flex; align-items: center; gap: 12px"><span class="xs-grow"><label for="ev-name">Show my name</label></span><button type="button" id="ev-name" class="xs-switch" role="switch" aria-checked="{{nameOn}}"><i></i></button></div>
         <span class="xs-grow"></span>
-        <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}"><p id="ev-blocked" class="xs-small" style="margin: 0 0 10px; color: var(--fg-muted)">Remove the access token to continue.</p></sc-if>
-        <div style="display: flex; gap: 8px"><button type="button" class="xs-btn" style="height: 36px; padding: 0 18px">Not now</button><button type="button" class="xs-btn primary" style="height: 36px; flex: 1" disabled="{{blocked}}" aria-describedby="{{blockedBy}}">Make v5 public</button></div>
+        <div class="xs-actions"><button type="button" class="xs-btn big" style="color: var(--fg)">Cancel</button><button type="button" class="{{actionCls}}" disabled="{{blocked}}">{{action}}<kbd aria-hidden="true">⌘⏎</kbd></button></div>
       </div>
     </section>
   </div>
-  <sc-if value="{{found}}" hint-placeholder-val="{{ false }}"><span class="{{pinClass}}" aria-hidden="true">1</span></sc-if>
+  <sc-if value="{{found}}" hint-placeholder-val="{{ false }}"><span class="{{pinCls}}" aria-hidden="true">1</span></sc-if>
 </div>
 </div>
 </x-dc>
@@ -126,19 +111,16 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'clean';
-    const secret = view === 'secret';
-    const host = view === 'suspicious';
-    const diff = view === 'update';
-    const named = view === 'named';
-    const found = secret
-      ? { num: 'ev-num', title: 'Access token', text: 'In the code sample under “In the code”. Anyone who reads it could use it.', value: 'rly_live_••••••••4f2a', fixClass: 'xs-btn primary' }
-      : host ? { num: 'ev-num note', title: 'Internal host name', text: 'In the code sample under “In the code”. Keep it if readers may know it.', value: 'relay-02.corp.internal', fixClass: 'xs-btn' } : null;
+    const is = (...names) => names.includes(view);
+    const secret = is('secret'), host = is('suspicious'), diff = is('update'), named = is('named');
+    // A key blocks the page, so having it removed is the one filled button then. A name is only pointed out
+    const found = secret ? { num: 'ev-num bad', title: 'There is a key on this page', text: 'It is under “In the code”. Anyone who reads the page could use it, so it has to go first.', value: 'rly_live_••••••••4f2a', fix: 'xs-btn main' }
+      : host ? { num: 'ev-num', title: 'The name of an internal computer', text: 'It is under “In the code”. Keep it if readers may know it.', value: 'relay-02.corp.internal', fix: 'xs-btn soft' } : null;
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', audience: diff ? 'Payments, public v3' : 'Payments',
-      title: diff ? 'Update the public page' : 'Make this page public', diff, named, nameOn: String(named), nameHint: named ? 'Readers see “By Leen”' : 'Readers see no author',
-      clean: !found, found, finding: secret ? 'secret' : host ? 'host' : '', blocked: secret, blockedBy: secret ? 'ev-blocked' : null, pinClass: 'ev-num ev-pin' + (host ? ' note' : ''),
-      changes: diff ? [{ cls: 'ev-num ok', sign: '+', text: 'What happens to your Mac when you take control from a phone' }, { cls: 'ev-num', sign: '−', text: '“Taking control always resizes the terminal.”' }] : null,
-      scrollStyle: 'margin-top: -' + (found ? 1220 : diff ? 660 : 0) + 'px'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', audience: diff ? 'Payments, public' : 'Payments', title: diff ? 'Update the public page?' : 'Make this page public?', action: diff ? 'Update page' : 'Make public', actionCls: 'xs-btn big main',
+      body: 'Everyone with the link can read it and pass it on. New versions stay with you until you update it here.', diff, named, nameOn: String(named), byline: (named ? 'By zio-314, ' : '') + 'Dec 23, 2026',
+      clean: !found, found, finding: secret ? 'secret' : host ? 'host' : '', blocked: secret, pinCls: 'ev-pin ' + (found ? found.num : ''),
+      changes: diff ? ['Added: what happens to your Mac when you take control from a phone', 'Removed: “Taking control always resizes the terminal.”'] : null, scrollStyle: 'margin-top: -' + (found ? 1220 : diff ? 660 : 0) + 'px'
     };
   }
 }

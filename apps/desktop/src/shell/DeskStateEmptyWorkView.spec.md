@@ -19,9 +19,9 @@ Empty workbench Main Stage surface inside persistent `DeskShell` ([DeskStateEmpt
 
 ## States
 
-- `kind`: loading / noTerminals / noCore
+- `kind`: loading / loadingLong / noCore
 
-`noTerminals` is Home (decision 0169): the shell shows `src/home/HomePage.tsx` there, and this view has no such state. The state selects the heading, the line under it and the buttons.
+Without terminals the shell shows Home (`src/home/HomePage.tsx`, decision 0169). `loadingLong` (after 10 seconds) is not implemented. The state selects the heading, the line under it and the buttons.
 
 ## Props mapping
 
