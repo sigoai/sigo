@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_conversation_client::{
-    AnswerPermissionOutcome, ConversationSession, ConversationSessionOptions, ConversationSnapshot,
-    ConversationTarget, ConversationTransportPort, EnvironmentConversationTransport,
-    LoadOlderOutcome, SendMessageOutcome, SetConfigOutcome, StopTurnOutcome,
+    AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind, ConversationSession,
+    ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
+    ConversationTransportPort, EnvironmentConversationTransport, LoadOlderOutcome, SendFailureKind,
+    SendMessageOutcome, SetConfigOutcome, StopFailureKind, StopTurnOutcome,
 };
 use sigo_environment_client::{
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
@@ -408,12 +409,11 @@ impl ChatController {
         session_or_pane: &str,
         text: String,
         replace_draft: bool,
-    ) -> Result<SendMessageOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .send_message(text, replace_draft)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    ) -> SendMessageOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return SendMessageOutcome::Failed(SendFailureKind::NotOpen.into());
+        };
+        rec.session.send_message(text, replace_draft).await
     }
 
     /// Answers an active permission or question prompt (hybrid Inbox/Conversation routing).
@@ -423,12 +423,11 @@ impl ChatController {
         entry_id: String,
         keys: Vec<String>,
         label: Option<String>,
-    ) -> Result<AnswerPermissionOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .answer_permission(entry_id, keys, label)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    ) -> AnswerPermissionOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return AnswerPermissionOutcome::Failed(AnswerFailureKind::NotOpen.into());
+        };
+        rec.session.answer_permission(entry_id, keys, label).await
     }
 
     /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
@@ -456,12 +455,11 @@ impl ChatController {
     }
 
     /// Requests stopping the agent's active turn.
-    pub async fn stop_turn(&self, session_or_pane: &str) -> Result<StopTurnOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .stop_turn()
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    pub async fn stop_turn(&self, session_or_pane: &str) -> StopTurnOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return StopTurnOutcome::Failed(StopFailureKind::NotOpen.into());
+        };
+        rec.session.stop_turn().await
     }
 
     /// Loads an older page of transcript entries.
@@ -479,12 +477,11 @@ impl ChatController {
         session_or_pane: &str,
         config_id: String,
         value: String,
-    ) -> Result<SetConfigOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .set_config(config_id, value)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    ) -> SetConfigOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into());
+        };
+        rec.session.set_config(config_id, value).await
     }
 
     /// Clears a `HasDraft` conflict banner without sending.
@@ -829,10 +826,7 @@ pub async fn handle_automation_method(
                 .get("replaceDraft")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            let outcome = chat
-                .send_message(&key, text, replace_draft)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.send_message(&key, text, replace_draft).await;
             Ok(json!({ "outcome": outcome }))
         }
         "chat.answerPermission" => {
@@ -849,10 +843,7 @@ pub async fn handle_automation_method(
                 })
                 .unwrap_or_default();
             let label = opt_str("label");
-            let outcome = chat
-                .answer_permission(&key, entry_id, keys, label)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.answer_permission(&key, entry_id, keys, label).await;
             Ok(json!(outcome))
         }
         "chat.decideOperationApproval" => {
@@ -868,10 +859,7 @@ pub async fn handle_automation_method(
         }
         "chat.stopTurn" => {
             let key = target_key()?;
-            let outcome = chat
-                .stop_turn(&key)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.stop_turn(&key).await;
             Ok(json!(outcome))
         }
         "chat.loadOlder" => {
@@ -887,10 +875,7 @@ pub async fn handle_automation_method(
             let config_id =
                 opt_str("configId").ok_or_else(|| (-32602, String::from("missing configId")))?;
             let value = opt_str("value").ok_or_else(|| (-32602, String::from("missing value")))?;
-            let outcome = chat
-                .set_config(&key, config_id, value)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.set_config(&key, config_id, value).await;
             Ok(json!(outcome))
         }
         "chat.clearDraftConflict" => {

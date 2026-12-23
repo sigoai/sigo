@@ -1,8 +1,10 @@
 import { type Accessor, computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
-import { Button, Icon, Popover } from "../ui/index.ts";
+import { Icon, Popover } from "../ui/index.ts";
+import { ChatComposerBanners } from "./ChatComposerBanners.tsx";
 import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
+import type { ChatNoticeVm } from "./ChatNotice.tsx";
 import { ChatRequestCard } from "./ChatRequestCard.tsx";
 import { ChatBackgroundStrip, ChatTaskBoard } from "./ChatTurnBlocks.tsx";
 import {
@@ -31,6 +33,7 @@ export interface ChatComposerProps {
   readonly draft: Accessor<string>;
   readonly draftConflict: Accessor<string | null>;
   readonly needsTerminalMessage: Accessor<string | null>;
+  readonly notice: Accessor<ChatNoticeVm | null>;
   readonly activePermission: Accessor<PermissionPromptVm | null>;
   readonly activeApproval?: Accessor<OperationApprovalVm | null>;
   readonly activePlan: Accessor<readonly PlanTaskVm[]>;
@@ -44,6 +47,7 @@ export interface ChatComposerProps {
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (replaceDraft: boolean) => void;
   readonly onDismissDraftConflict: () => void;
+  readonly onDismissNotice: () => void;
   readonly onStop: () => void;
   readonly onAnswerPermission: (entryId: string, keys: readonly string[], label: string) => void;
   readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
@@ -133,70 +137,15 @@ export function ChatComposer(props: ChatComposerProps) {
         })}
       />
 
-      {() => {
-        const message = props.needsTerminalMessage();
-        if (!message) return null;
-        return (
-          <View
-            testID="chat-needs-terminal-banner"
-            class="mx-3 mb-1.5 flex-row items-center justify-between gap-2 rounded-(--radius-row) corner-squircle border border-status-attention bg-surface-card px-3 py-2"
-          >
-            <Text class="flex-1 text-(--text-body) text-status-attention">
-              {`Needs the terminal: ${message}`}
-            </Text>
-            <Button
-              testID="chat-needs-terminal-open"
-              variant="primary"
-              size="sm"
-              label="Open in terminal"
-              accessibilityLabel="Open in terminal"
-              onPress={props.onOpenTerminal}
-            />
-          </View>
-        );
-      }}
-
-      {() => {
-        const conflict = props.draftConflict();
-        if (conflict === null) return null;
-        return (
-          <View
-            testID="chat-draft-conflict-banner"
-            class="mx-3 mb-1.5 flex-row items-center justify-between gap-2 rounded-(--radius-row) corner-squircle border border-status-attention bg-surface-card px-3 py-2"
-          >
-            <Text class="flex-1 text-(--text-body) text-fg">
-              {conflict.length > 0
-                ? `Terminal input already has unsent text ("${conflict}").`
-                : "Terminal input already has unsent text."}
-            </Text>
-            <View class="flex-row items-center gap-1.5">
-              <Button
-                testID="chat-replace-and-send"
-                variant="primary"
-                size="sm"
-                label="Replace and send"
-                accessibilityLabel="Replace terminal draft and send"
-                onPress={() => props.onSend(true)}
-              />
-              <Button
-                testID="chat-draft-open-terminal"
-                variant="secondary"
-                size="sm"
-                label="Open terminal"
-                accessibilityLabel="Open in terminal"
-                onPress={props.onOpenTerminal}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                label="Dismiss"
-                accessibilityLabel="Dismiss draft conflict"
-                onPress={props.onDismissDraftConflict}
-              />
-            </View>
-          </View>
-        );
-      }}
+      <ChatComposerBanners
+        needsTerminalMessage={props.needsTerminalMessage}
+        draftConflict={props.draftConflict}
+        notice={props.notice}
+        onReplaceAndSend={() => props.onSend(true)}
+        onDismissDraftConflict={props.onDismissDraftConflict}
+        onDismissNotice={props.onDismissNotice}
+        onOpenTerminal={props.onOpenTerminal}
+      />
 
       <ChatCompletionMenu
         trigger={activeTrigger}

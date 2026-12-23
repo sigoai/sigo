@@ -11,8 +11,8 @@ use sigo_protocol::conversations::v1::{
     ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ListCommands, LoadOlder,
     MessageKind, NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
     OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus,
-    SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopTurn,
-    ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
+    SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopFailureReason,
+    StopTurn, ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
     UnavailableReason as ProtoUnavailableReason, channel_request, channel_response,
     conversation_entry,
 };
@@ -36,8 +36,8 @@ use crate::types::{
     ConversationEntryDomain, ConversationTarget, InboxAgentState, InboxPermissionDetail,
     InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
     InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone, PermissionOption,
-    PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, ToolHunkDomain, ToolInputPair,
-    ToolKind, ToolStatus, UnavailableReason,
+    PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, StopFailureKind, ToolHunkDomain,
+    ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
 };
 
 /// Formats domain diff hunks into a valid unified diff patch accepted by NSH `<DiffView patch={...} />`.
@@ -556,7 +556,7 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
         channel_response::Payload::Stopped(ev) => ConversationChannelEvent::Stopped { seq: ev.seq },
         channel_response::Payload::StopFailed(ev) => ConversationChannelEvent::StopFailed {
             seq: ev.seq,
-            reason: format!("StopFailed({})", ev.reason),
+            reason: map_stop_failure(ev.reason),
         },
         channel_response::Payload::ConfigSet(ev) => {
             ConversationChannelEvent::ConfigSet { seq: ev.seq }
@@ -860,6 +860,16 @@ fn map_answer_failure(raw: i32) -> AnswerFailureKind {
     }
 }
 
+fn map_stop_failure(raw: i32) -> StopFailureKind {
+    match StopFailureReason::try_from(raw).unwrap_or(StopFailureReason::Unspecified) {
+        StopFailureReason::NotStopped => StopFailureKind::NotStopped,
+        StopFailureReason::Forbidden => StopFailureKind::Forbidden,
+        StopFailureReason::Unavailable => StopFailureKind::Unavailable,
+        StopFailureReason::NotOpen => StopFailureKind::NotOpen,
+        StopFailureReason::Unknown | StopFailureReason::Unspecified => StopFailureKind::Unknown,
+    }
+}
+
 fn map_config_failure(raw: i32) -> ConfigFailureKind {
     match ConfigFailureReason::try_from(raw).unwrap_or(ConfigFailureReason::Unspecified) {
         ConfigFailureReason::Forbidden => ConfigFailureKind::Forbidden,
@@ -868,6 +878,39 @@ fn map_config_failure(raw: i32) -> ConfigFailureKind {
         ConfigFailureReason::Failed => ConfigFailureKind::Failed,
         ConfigFailureReason::Unknown | ConfigFailureReason::Unspecified => {
             ConfigFailureKind::Unknown
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_protocol::conversations::v1::StopFailedEvent;
+
+    use super::*;
+
+    #[test]
+    fn stop_failures_keep_their_reason_across_the_protocol_edge() {
+        // Wire numbers from `StopFailureReason` in conversations.proto; 99 is a future value.
+        for (raw, expected) in [
+            (0, StopFailureKind::Unknown),
+            (1, StopFailureKind::NotStopped),
+            (2, StopFailureKind::Forbidden),
+            (3, StopFailureKind::Unavailable),
+            (4, StopFailureKind::NotOpen),
+            (5, StopFailureKind::Unknown),
+            (99, StopFailureKind::Unknown),
+        ] {
+            let event = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::StopFailed(StopFailedEvent {
+                    seq: 7,
+                    reason: raw,
+                })),
+            });
+            let Some(ConversationChannelEvent::StopFailed { seq: 7, reason }) = event else {
+                panic!("expected StopFailed for {raw}, got {event:?}");
+            };
+            assert_eq!(reason, expected, "wire reason {raw}");
         }
     }
 }
