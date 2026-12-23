@@ -13,7 +13,8 @@ use sigo_environment_client::{
     ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
 };
 use sigo_layout_client::{
-    LayoutSceneView, PaneContent, PaneNode, SpaceModel, group_spaces_by_worktree,
+    CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
+    group_spaces_by_worktree,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use tokio_util::sync::CancellationToken;
@@ -193,13 +194,55 @@ fn parse_iso8601_utc_ms(raw: &str) -> Option<i64> {
     secs.checked_mul(1_000)?.checked_add(millis)
 }
 
+/// The part of a layout that lists Spaces, for one core.
+#[derive(Debug, Clone, PartialEq)]
+struct TargetLayout {
+    core_id: String,
+    spaces: Vec<SpaceModel>,
+    places: BTreeMap<String, String>,
+    home: Option<String>,
+    repositories: BTreeMap<String, SpaceRepositoryInfo>,
+}
+
+impl From<&CoreLayout> for TargetLayout {
+    fn from(layout: &CoreLayout) -> Self {
+        Self {
+            core_id: layout.core_id.clone(),
+            spaces: layout.document.model.spaces.clone(),
+            places: layout.places.clone(),
+            home: layout.home.clone(),
+            repositories: layout.repositories.clone(),
+        }
+    }
+}
+
+impl From<&LayoutSceneView> for TargetLayout {
+    fn from(scene: &LayoutSceneView) -> Self {
+        Self {
+            core_id: scene.core_id.clone(),
+            spaces: scene.model.spaces.clone(),
+            places: scene.places.clone(),
+            home: scene.home.clone(),
+            repositories: scene.repositories.clone(),
+        }
+    }
+}
+
+/// The layout in front. It can be ahead of the watched layout of the same core.
+#[derive(Debug)]
+struct ActiveScene {
+    environment_id: String,
+    scene: LayoutSceneView,
+}
+
 #[derive(Debug)]
 struct ComputerRecord {
     meta: ComputerMetadataInput,
     directory: Option<EnvironmentDirectoryInfo>,
     machines: BTreeMap<String, ProjectedMachineTargetInfo>,
     freshness: DirectoryFreshnessKind,
-    layout: Option<LayoutSceneView>,
+    /// Last known layout of each core, kept while the core or the Computer is offline.
+    layouts: BTreeMap<String, TargetLayout>,
     inbox: InboxSnapshotInfo,
     inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
@@ -213,7 +256,7 @@ impl ComputerRecord {
             directory: None,
             machines: BTreeMap::new(),
             freshness: DirectoryFreshnessKind::Fresh,
-            layout: None,
+            layouts: BTreeMap::new(),
             inbox: InboxSnapshotInfo::default(),
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
@@ -375,19 +418,51 @@ impl ComputerRecord {
         }
     }
 
-    /// Terminals by id. Terminal ids repeat across cores, so those of `scene_core_id` win.
-    /// Whether `core_id` is a Remote machine. One that went offline is known by its machine alone,
+    /// The Remote machine that runs `core_id`. One that went offline is known by its machine alone,
     /// whose ID is also the ID of its core.
-    fn is_remote_machine(&self, core_id: &str) -> bool {
-        self.machines.contains_key(core_id)
-            || self.directory.as_ref().is_some_and(|directory| {
-                directory
-                    .cores
-                    .iter()
-                    .any(|core| core.core_id == core_id && core.machine.is_some())
-            })
+    fn machine_of_core(&self, core_id: &str) -> Option<&ProjectedMachineTargetInfo> {
+        let listed = self
+            .directory
+            .iter()
+            .flat_map(|directory| &directory.cores)
+            .find(|core| core.core_id == core_id)
+            .and_then(|core| core.machine.as_ref());
+        listed
+            .map(|machine| self.machines.get(&machine.id).unwrap_or(machine))
+            .or_else(|| self.machines.get(core_id))
     }
 
+    fn lists_core(&self, core_id: &str) -> bool {
+        self.directory.as_ref().is_none_or(|directory| {
+            directory.cores.iter().any(|core| core.core_id == core_id)
+                || self.machines.contains_key(core_id)
+        })
+    }
+
+    /// The layouts to list: the Computer's own, then each Remote machine's by name.
+    fn target_layouts(&self, active: Option<&ActiveScene>) -> Vec<TargetLayout> {
+        let front = active
+            .filter(|active| active.environment_id == self.meta.environment_id)
+            .map(|active| TargetLayout::from(&active.scene));
+        let front_core = front.as_ref().map(|layout| layout.core_id.clone());
+        let mut layouts: Vec<TargetLayout> = self
+            .layouts
+            .iter()
+            .filter(|(core_id, _)| front_core.as_ref() != Some(core_id) && self.lists_core(core_id))
+            .map(|(_, layout)| layout.clone())
+            .chain(front)
+            .collect();
+        layouts.sort_by_cached_key(|layout| {
+            (
+                self.machine_of_core(&layout.core_id)
+                    .map(|machine| machine.name.clone()),
+                layout.core_id.clone(),
+            )
+        });
+        layouts
+    }
+
+    /// Terminals by id. Terminal ids repeat across cores, so those of `scene_core_id` win.
     fn terminal_lookup(
         &self,
         scene_core_id: &str,
@@ -417,6 +492,7 @@ struct ProjectionState {
     active_space_id: String,
     active_tab_id: String,
     active_pane_id: String,
+    active_scene: Option<ActiveScene>,
     connection_state: String,
     reduced_motion: bool,
     signed_in: bool,
@@ -445,6 +521,7 @@ impl Default for ProjectionState {
             active_space_id: String::new(),
             active_tab_id: String::new(),
             active_pane_id: String::new(),
+            active_scene: None,
             connection_state: String::from("disconnected"),
             reduced_motion: false,
             signed_in: false,
@@ -874,28 +951,56 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Applies the latest `LayoutSceneView` for `environment_id`.
-    pub fn set_layout(&self, environment_id: &str, layout: LayoutSceneView) {
+    /// Puts `scene` of `environment_id` in front. Spaces of every other target stay listed.
+    pub fn set_active_scene(&self, environment_id: &str, scene: LayoutSceneView) {
         {
             let mut state = self.lock_state();
-            let is_active = state.active_environment_id.is_empty()
-                || state.active_environment_id == environment_id;
-            if is_active {
-                environment_id.clone_into(&mut state.active_environment_id);
-                if let Some(space_id) = &layout.active_space_id {
-                    state.active_space_id.clone_from(space_id);
-                }
-                if let Some(tab_id) = &layout.active_tab_id {
-                    state.active_tab_id.clone_from(tab_id);
-                }
-                if let Some(pane_id) = &layout.focused_pane_id {
-                    state.active_pane_id.clone_from(pane_id);
-                }
-            }
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
-            record.layout = Some(layout);
+            environment_id.clone_into(&mut state.active_environment_id);
+            state.active_space_id = scene.active_space_id.clone().unwrap_or_default();
+            state.active_tab_id = scene.active_tab_id.clone().unwrap_or_default();
+            state.active_pane_id = scene.focused_pane_id.clone().unwrap_or_default();
+            ensure_computer_record(&mut state, environment_id, environment_id)
+                .layouts
+                .entry(scene.core_id.clone())
+                .or_insert_with(|| TargetLayout::from(&scene));
+            state.active_scene = Some(ActiveScene {
+                environment_id: environment_id.to_owned(),
+                scene,
+            });
         }
         self.recompute_all();
+    }
+
+    /// Records the layout of one core of `environment_id`, whichever target is in front.
+    pub fn set_core_layout(&self, environment_id: &str, layout: &CoreLayout) {
+        let next = TargetLayout::from(layout);
+        {
+            let mut state = self.lock_state();
+            let layouts =
+                &mut ensure_computer_record(&mut state, environment_id, environment_id).layouts;
+            if layouts.get(&next.core_id) == Some(&next) {
+                return;
+            }
+            layouts.insert(next.core_id.clone(), next);
+        }
+        self.recompute_all();
+    }
+
+    /// The cores of `environment_id` that a layout stream can reach now.
+    #[must_use]
+    pub fn reachable_cores(&self, environment_id: &str) -> BTreeSet<String> {
+        let state = self.lock_state();
+        let Some(record) = state.computers.get(environment_id) else {
+            return BTreeSet::new();
+        };
+        record
+            .directory
+            .iter()
+            .flat_map(|directory| &directory.cores)
+            .map(|core| core.core_id.as_str())
+            .filter(|core_id| record.machine_of_core(core_id).is_none_or(machine_online))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Applies a full `InboxSnapshotInfo` for `environment_id`.
@@ -1046,8 +1151,7 @@ impl WorkbenchProjection {
         let state = self.lock_state();
 
         // 1. Build per-computer Space display names, terminal -> space maps, and SidebarSpacesSlice.
-        let mut space_names_by_env: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-        let mut terminal_space_by_env: BTreeMap<String, BTreeMap<String, (String, String)>> =
+        let mut space_name_maps: BTreeMap<String, BTreeMap<(String, String), String>> =
             BTreeMap::new();
         let mut computer_groups: Vec<ComputerGroupSlice> = Vec::new();
         let mut palette_computers: Vec<PaletteComputerItem> = Vec::new();
@@ -1059,13 +1163,15 @@ impl WorkbenchProjection {
             let Some(record) = state.computers.get(env_id) else {
                 continue;
             };
-            let grouped = project_computer_spaces(
-                record,
-                &state.active_environment_id,
-                &state.active_space_id,
+            let grouped = project_computer_spaces(record, &state);
+            space_name_maps.insert(
+                env_id.clone(),
+                grouped
+                    .places
+                    .iter()
+                    .map(|(terminal, place)| (terminal.clone(), place.space_name.clone()))
+                    .collect(),
             );
-            space_names_by_env.insert(env_id.clone(), grouped.space_name_by_id.clone());
-            terminal_space_by_env.insert(env_id.clone(), grouped.terminal_space_by_id.clone());
 
             palette_computers.push(PaletteComputerItem {
                 environment_id: record.meta.environment_id.clone(),
@@ -1080,7 +1186,9 @@ impl WorkbenchProjection {
             for space in &grouped.spaces {
                 palette_spaces.push(PaletteSpaceItem {
                     environment_id: env_id.clone(),
+                    core_id: space.core_id.clone(),
                     computer_name: record.meta.name.clone(),
+                    machine_name: space.machine_name.clone(),
                     space_id: space.space_id.clone(),
                     display_name: space.display_name.clone(),
                     branch: space.branch.clone(),
@@ -1091,7 +1199,6 @@ impl WorkbenchProjection {
             }
 
             // Index terminals from directory + layout for Command palette.
-            let pane_by_terminal = pane_id_by_terminal(record.layout.as_ref());
             if let Some(dir) = &record.directory {
                 for core in &dir.cores {
                     let is_remote = core.machine.is_some();
@@ -1102,7 +1209,9 @@ impl WorkbenchProjection {
                         if term.scratch.is_some() {
                             continue;
                         }
-                        let space_info = grouped.terminal_space_by_id.get(&term.terminal_id);
+                        let place = grouped
+                            .places
+                            .get(&(core.core_id.clone(), term.terminal_id.clone()));
                         let agent_state = agent_state_for_terminal(
                             &record.inbox_entries,
                             &core.core_id,
@@ -1113,9 +1222,9 @@ impl WorkbenchProjection {
                             computer_name: record.meta.name.clone(),
                             core_id: core.core_id.clone(),
                             terminal_id: term.terminal_id.clone(),
-                            pane_id: pane_by_terminal.get(&term.terminal_id).cloned(),
-                            space_id: space_info.map(|(sid, _)| sid.clone()),
-                            space_name: space_info.map(|(_, sname)| sname.clone()),
+                            pane_id: place.map(|place| place.pane_id.clone()),
+                            space_id: place.map(|place| place.space_id.clone()),
+                            space_name: place.map(|place| place.space_name.clone()),
                             title: non_empty_title(
                                 &term.title,
                                 term.name.as_deref(),
@@ -1132,7 +1241,7 @@ impl WorkbenchProjection {
                 }
             }
 
-            let remote_machines = project_remote_machines(record);
+            let remote_machines = project_remote_machines(record, &grouped.spaces);
             computer_groups.push(ComputerGroupSlice {
                 environment_id: record.meta.environment_id.clone(),
                 name: record.meta.name.clone(),
@@ -1154,22 +1263,16 @@ impl WorkbenchProjection {
         let sidebar_spaces_slice = SidebarSpacesSlice {
             signed_in: state.signed_in,
             active_environment_id: state.active_environment_id.clone(),
+            active_core_id: state
+                .active_scene
+                .as_ref()
+                .map(|active| active.scene.core_id.clone())
+                .unwrap_or_default(),
             active_space_id: state.active_space_id.clone(),
             computers: computer_groups,
         };
 
         // 2. Build the unified SidebarInboxSlice across all Computers (online + offline preserved).
-        let space_name_maps: BTreeMap<String, BTreeMap<String, String>> = terminal_space_by_env
-            .iter()
-            .map(|(env_id, m)| {
-                (
-                    env_id.clone(),
-                    m.iter()
-                        .map(|(tid, (_, sname))| (tid.clone(), sname.clone()))
-                        .collect(),
-                )
-            })
-            .collect();
         let empty_map = BTreeMap::new();
         let inbox_sources: Vec<ComputerInboxSource<'_>> = ordered_all_ids
             .iter()
@@ -1228,10 +1331,12 @@ impl WorkbenchProjection {
             .unwrap_or_default();
         let active_freshness =
             active_record.map_or_else(|| String::from("fresh"), |r| r.freshness.label().to_owned());
-        let active_space_name = space_names_by_env
-            .get(&state.active_environment_id)
-            .and_then(|m| m.get(&state.active_space_id))
-            .cloned()
+        let active_space_name = sidebar_spaces_slice
+            .computers
+            .iter()
+            .flat_map(|computer| &computer.spaces)
+            .find(|space| space.active)
+            .map(|space| space.display_name.clone())
             .unwrap_or_default();
 
         let (active_tab_id, pane_slices, active_viewer_presence) =
@@ -1333,46 +1438,50 @@ fn ordered_computer_ids(state: &ProjectionState) -> Vec<String> {
     ids
 }
 
-struct ProjectedSpacesResult {
-    spaces: Vec<SidebarSpaceSlice>,
-    space_name_by_id: BTreeMap<String, String>,
-    terminal_space_by_id: BTreeMap<String, (String, String)>,
+/// Where a terminal is in the layout of its target.
+struct TerminalPlace {
+    space_id: String,
+    space_name: String,
+    pane_id: String,
 }
 
-fn project_computer_spaces(
-    record: &ComputerRecord,
-    active_env_id: &str,
-    active_space_id: &str,
-) -> ProjectedSpacesResult {
-    let Some(layout) = &record.layout else {
-        return ProjectedSpacesResult {
-            spaces: Vec::new(),
-            space_name_by_id: BTreeMap::new(),
-            terminal_space_by_id: BTreeMap::new(),
-        };
-    };
+#[derive(Default)]
+struct ProjectedSpaces {
+    spaces: Vec<SidebarSpaceSlice>,
+    /// By `(core_id, terminal_id)`.
+    places: BTreeMap<(String, String), TerminalPlace>,
+}
 
+fn project_computer_spaces(record: &ComputerRecord, state: &ProjectionState) -> ProjectedSpaces {
+    let mut projected = ProjectedSpaces::default();
+    for layout in record.target_layouts(state.active_scene.as_ref()) {
+        project_target_spaces(record, &layout, state, &mut projected);
+    }
+    projected
+}
+
+fn project_target_spaces(
+    record: &ComputerRecord,
+    layout: &TargetLayout,
+    state: &ProjectionState,
+    projected: &mut ProjectedSpaces,
+) {
     let grouped = group_spaces_by_worktree(
-        &layout.model.spaces,
+        &layout.spaces,
         &layout.repositories,
         &layout.places,
         layout.home.as_deref(),
     );
-    let space_by_id: BTreeMap<&str, &SpaceModel> = layout
-        .model
-        .spaces
-        .iter()
-        .map(|s| (s.id.as_str(), s))
-        .collect();
+    let space_by_id: BTreeMap<&str, &SpaceModel> =
+        layout.spaces.iter().map(|s| (s.id.as_str(), s)).collect();
     let terminal_lookup = record.terminal_lookup(&layout.core_id);
-    let is_remote_machine = record.is_remote_machine(&layout.core_id);
-
-    let mut space_name_by_id = BTreeMap::new();
-    let mut terminal_space_by_id = BTreeMap::new();
-    let mut spaces = Vec::with_capacity(grouped.len());
+    let machine = record.machine_of_core(&layout.core_id);
+    let in_front = state.active_scene.as_ref().is_some_and(|active| {
+        active.environment_id == record.meta.environment_id
+            && active.scene.core_id == layout.core_id
+    });
 
     for entry in grouped {
-        space_name_by_id.insert(entry.space_id.clone(), entry.display_name.clone());
         let space_model = space_by_id.get(entry.space_id.as_str()).copied();
         let tab_count = space_model.map_or(0, |s| u32::try_from(s.tabs.len()).unwrap_or(u32::MAX));
         let folder = space_model
@@ -1385,13 +1494,20 @@ fn project_computer_spaces(
             for tab in &space.tabs {
                 for pane in tab.panes() {
                     if let Some(tid) = pane.terminal_id() {
-                        terminal_space_by_id.insert(
-                            tid.to_owned(),
-                            (entry.space_id.clone(), entry.display_name.clone()),
+                        let listed = terminal_lookup.get(tid);
+                        let core_id = listed
+                            .map_or(layout.core_id.as_str(), |(core, _)| core.core_id.as_str());
+                        projected.places.insert(
+                            (core_id.to_owned(), tid.to_owned()),
+                            TerminalPlace {
+                                space_id: entry.space_id.clone(),
+                                space_name: entry.display_name.clone(),
+                                pane_id: pane.id.clone(),
+                            },
                         );
                         let state_from_inbox =
                             agent_state_for_terminal(&record.inbox_entries, &layout.core_id, tid);
-                        terminals.extend(terminal_lookup.get(tid).and_then(|(core, term)| {
+                        terminals.extend(listed.and_then(|(core, term)| {
                             sidebar_terminal(
                                 core,
                                 term,
@@ -1417,8 +1533,9 @@ fn project_computer_spaces(
             None => (None, false, None, false, None),
         };
 
-        spaces.push(SidebarSpaceSlice {
+        projected.spaces.push(SidebarSpaceSlice {
             environment_id: record.meta.environment_id.clone(),
+            core_id: layout.core_id.clone(),
             space_id: entry.space_id.clone(),
             display_name: entry.display_name,
             nested: entry.nested,
@@ -1429,20 +1546,22 @@ fn project_computer_spaces(
             linked,
             highest_agent_state: highest_agent,
             tab_count,
-            active: record.meta.environment_id == active_env_id
-                && entry.space_id == active_space_id,
+            active: in_front && entry.space_id == state.active_space_id,
             folder,
             checkout_path,
-            is_remote_machine,
+            is_remote_machine: machine.is_some(),
+            machine_name: machine.map(|machine| machine.name.clone()),
+            online: record.meta.online && machine.is_none_or(machine_online),
             terminals,
         });
     }
+}
 
-    ProjectedSpacesResult {
-        spaces,
-        space_name_by_id,
-        terminal_space_by_id,
-    }
+fn machine_online(machine: &ProjectedMachineTargetInfo) -> bool {
+    matches!(
+        machine.state.as_str(),
+        "connected" | "online" | "ready" | "live"
+    )
 }
 
 /// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
@@ -1475,7 +1594,16 @@ fn sidebar_terminal(
     })
 }
 
-fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSlice> {
+fn project_remote_machines(
+    record: &ComputerRecord,
+    spaces: &[SidebarSpaceSlice],
+) -> Vec<RemoteMachineGroupSlice> {
+    let mut space_counts: BTreeMap<&str, u32> = BTreeMap::new();
+    for space in spaces {
+        if let Some(machine) = record.machine_of_core(&space.core_id) {
+            *space_counts.entry(&machine.id).or_insert(0) += 1;
+        }
+    }
     let mut terminal_counts: BTreeMap<String, u32> = BTreeMap::new();
     if let Some(dir) = &record.directory {
         for core in &dir.cores {
@@ -1490,10 +1618,6 @@ fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSli
         .machines
         .values()
         .map(|machine| {
-            let online = matches!(
-                machine.state.as_str(),
-                "connected" | "online" | "ready" | "live"
-            );
             let freshness = machine
                 .freshness
                 .unwrap_or(record.freshness)
@@ -1506,30 +1630,15 @@ fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSli
                 state: machine.state.clone(),
                 why: machine.why.clone(),
                 host: machine.host.clone(),
-                online,
+                online: machine_online(machine),
                 freshness,
                 terminal_count: terminal_counts.get(&machine.id).copied().unwrap_or(0),
+                space_count: space_counts.get(machine.id.as_str()).copied().unwrap_or(0),
             }
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
     out
-}
-
-fn pane_id_by_terminal(layout: Option<&LayoutSceneView>) -> BTreeMap<String, String> {
-    let mut map = BTreeMap::new();
-    if let Some(scene) = layout {
-        for space in &scene.model.spaces {
-            for tab in &space.tabs {
-                for pane in tab.panes() {
-                    if let Some(tid) = pane.terminal_id() {
-                        map.insert(tid.to_owned(), pane.id.clone());
-                    }
-                }
-            }
-        }
-    }
-    map
 }
 
 fn non_empty_title(title: &str, name: Option<&str>, fallback: &str) -> String {
@@ -1551,7 +1660,12 @@ fn project_active_tab_and_panes(
     let Some(record) = active_record else {
         return (String::new(), BTreeMap::new(), String::new());
     };
-    let Some(layout) = &record.layout else {
+    let Some(layout) = state
+        .active_scene
+        .as_ref()
+        .filter(|active| active.environment_id == record.meta.environment_id)
+        .map(|active| &active.scene)
+    else {
         return (state.active_tab_id.clone(), BTreeMap::new(), String::new());
     };
 

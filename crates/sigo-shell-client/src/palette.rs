@@ -158,6 +158,8 @@ pub struct PaletteResultRow {
     /// What an `"inbox"` row opens. `None` on every other kind.
     pub inbox_target: Option<InboxTarget>,
     pub environment_id: String,
+    /// The core of a `"space"` row. `None` on every other kind.
+    pub core_id: Option<String>,
     pub space_id: Option<String>,
     pub space_name: Option<String>,
 }
@@ -328,6 +330,9 @@ fn canonical_space_subtitle(space: &PaletteSpaceItem) -> String {
     if !space.computer_name.is_empty() {
         parts.push(&space.computer_name);
     }
+    if let Some(machine) = &space.machine_name {
+        parts.push(machine);
+    }
     if let Some(branch) = &space.branch
         && !branch.is_empty()
     {
@@ -367,10 +372,12 @@ fn space_candidate(
         space.folder.clone(),
         space.space_id.clone(),
     ];
-    if let Some(branch) = &space.branch {
-        search_fields.push(branch.clone());
-    }
-    let id = format!("space:{}", space.space_id);
+    search_fields.extend(space.branch.clone());
+    search_fields.extend(space.machine_name.clone());
+    let id = format!(
+        "space:{}:{}:{}",
+        space.environment_id, space.core_id, space.space_id
+    );
     Candidate {
         row: PaletteResultRow {
             id,
@@ -395,6 +402,7 @@ fn space_candidate(
             target_route: String::new(),
             inbox_target: None,
             environment_id: space.environment_id.clone(),
+            core_id: Some(space.core_id.clone()),
             space_id: Some(space.space_id.clone()),
             space_name: Some(display_name),
         },
@@ -489,6 +497,7 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
             target_route: String::new(),
             inbox_target: None,
             environment_id: terminal.environment_id.clone(),
+            core_id: None,
             space_id: terminal.space_id.clone(),
             space_name: terminal.space_name.clone(),
         },
@@ -550,6 +559,7 @@ fn computer_candidate(computer: &PaletteComputerItem) -> Candidate {
             target_route: String::new(),
             inbox_target: None,
             environment_id: computer.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -632,6 +642,7 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
             target_route: String::new(),
             inbox_target: Some(entry.target.clone()),
             environment_id: entry.target.environment_id().to_owned(),
+            core_id: None,
             space_id: None,
             space_name: if entry.space_name.is_empty() {
                 None
@@ -694,6 +705,7 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
             target_route: bot.route.clone(),
             inbox_target: None,
             environment_id: bot.environment_id.clone(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -742,6 +754,7 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
             target_route: ws.route.clone(),
             inbox_target: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -828,6 +841,7 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
             target_route: item.route.clone(),
             inbox_target: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -883,6 +897,7 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             target_route: String::new(),
             inbox_target: None,
             environment_id: String::new(),
+            core_id: None,
             space_id: None,
             space_name: None,
         },
@@ -1351,6 +1366,7 @@ fn project_inside_space(
                         target_route: String::new(),
                         inbox_target: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1394,6 +1410,7 @@ fn project_inside_space(
                         target_route: String::new(),
                         inbox_target: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
+                        core_id: None,
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
                     });
@@ -1692,6 +1709,8 @@ mod tests {
             ],
             spaces: vec![
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-sigo"),
@@ -1702,6 +1721,8 @@ mod tests {
                     folder: String::from("~/repos/sigo"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mini"),
                     computer_name: String::from("Mac mini"),
                     space_id: String::from("sp-edgex"),
@@ -1712,6 +1733,8 @@ mod tests {
                     folder: String::from("~/repos/edgex-web"),
                 },
                 PaletteSpaceItem {
+                    core_id: String::from("core"),
+                    machine_name: None,
                     environment_id: String::from("env-mac"),
                     computer_name: String::from("MacBook Pro"),
                     space_id: String::from("sp-berth"),
@@ -1798,8 +1821,11 @@ mod tests {
         let res = query_palette(
             &index,
             &PaletteQueryRequest {
-                recent_ids: vec![String::from("space:sp-sigo"), String::from("bot:bot-rev")],
-                favorite_ids: vec![String::from("space:sp-berth")],
+                recent_ids: vec![
+                    String::from("space:env-mac:core:sp-sigo"),
+                    String::from("bot:bot-rev"),
+                ],
+                favorite_ids: vec![String::from("space:env-mac:core:sp-berth")],
                 commands: sample_commands(),
                 ..Default::default()
             },

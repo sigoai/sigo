@@ -28,6 +28,7 @@ function row(
     targetRoute: opts?.targetRoute ?? "",
     inboxTarget: opts?.inboxTarget ?? null,
     environmentId: opts?.environmentId ?? "local",
+    coreId: opts?.coreId ?? null,
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
   };

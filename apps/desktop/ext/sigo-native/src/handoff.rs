@@ -269,12 +269,14 @@ impl HandoffController {
     }
 
     async fn sync_from_layout_snapshot(&self, snap: &LayoutShellSnapshot) {
+        let front = self.inner.workbench.connected_core();
+        if front.as_ref().is_some_and(|front| !front.own_computer) {
+            // The focus is reported to this Computer, which does not know terminals of another one.
+            let _ = self.report_focus_async(None, None).await;
+            return;
+        }
         let core_id = if snap.core_id.is_empty() {
-            self.inner
-                .workbench
-                .connected_core()
-                .map(|c| c.core_id)
-                .unwrap_or_default()
+            front.map(|c| c.core_id).unwrap_or_default()
         } else {
             snap.core_id.clone()
         };
@@ -464,7 +466,7 @@ fn current_unix_ms() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use sigo_environment_client::{
@@ -628,6 +630,28 @@ mod tests {
         }
     }
 
+    async fn connect(daemon: FakeDaemon) -> EnvironmentClient {
+        EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: std::path::PathBuf::from("/nonexistent"),
+            },
+            Arc::new(daemon),
+            Arc::new(SystemClock),
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .expect("fake daemon connects")
+    }
+
+    /// A connection to a Host daemon that serves no layout.
+    pub(crate) async fn fake_environment() -> EnvironmentClient {
+        connect(FakeDaemon {
+            reports: mpsc::unbounded_channel().0,
+            restart: watch::channel(0).0,
+        })
+        .await
+    }
+
     struct Fixture {
         controller: HandoffController,
         workbench: WorkbenchManager,
@@ -645,16 +669,7 @@ mod tests {
                 reports: tx,
                 restart: watch::channel(0).0,
             };
-            let env = EnvironmentClient::connect_with_ports(
-                TransportTarget::Local {
-                    state_dir: std::path::PathBuf::from("/nonexistent"),
-                },
-                Arc::new(daemon.clone()),
-                Arc::new(SystemClock),
-                EnvironmentClientOptions::default(),
-            )
-            .await
-            .expect("fake daemon connects");
+            let env = connect(daemon.clone()).await;
             workbench.bind_environment(env);
             let layout = LayoutController::new(workbench.clone());
             Self {

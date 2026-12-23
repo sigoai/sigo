@@ -10,6 +10,7 @@ mod naming;
 mod port;
 mod proto_edge;
 mod types;
+mod watch_hub;
 
 pub use client::{LayoutClient, LayoutSceneView};
 pub use naming::{
@@ -38,3 +39,4 @@ pub use types::{
     RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation, SpaceRepositoryInfo,
     VerifiedCreatePlacement,
 };
+pub use watch_hub::{CoreLayout, CoreLayouts, LayoutWatchHub};

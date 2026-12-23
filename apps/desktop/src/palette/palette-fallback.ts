@@ -1,6 +1,7 @@
 import type { EffectiveShortcutBindings } from "@sigo/keymap";
 import type { LayoutShellSnapshot, PaletteIndexSliceVm } from "sigo-native";
 
+import { spaceRefKey } from "../shell/space-ref.ts";
 import type { QuickSwitchPhase, ScopeStack } from "./palette-model.ts";
 import { buildRustCommandInputs } from "./palette-model.ts";
 import type {
@@ -58,7 +59,7 @@ export function buildFallbackPaletteProjection(params: {
   for (const space of params.paletteIndex?.spaces ?? []) {
     if (needle && !space.displayName.toLowerCase().includes(needle)) continue;
     rows.push({
-      id: `space:${space.spaceId}`,
+      id: `space:${spaceRefKey(space)}`,
       itemKind: "space",
       kindLabel: "Space",
       lead: {
@@ -69,17 +70,21 @@ export function buildFallbackPaletteProjection(params: {
       title: splitSpan(space.displayName, params.query),
       fullTitle: space.displayName,
       metaMatch: null,
-      meta: [space.computerName, space.branch || space.folder].filter(Boolean).join(" · "),
+      meta: [space.computerName, space.machineName, space.branch || space.folder]
+        .filter(Boolean)
+        .join(" · "),
       openCountLabel: null,
       statusDot: null,
       kbd: null,
       disabled: false,
-      current: space.spaceId === params.layout?.activeSpaceId,
+      current:
+        space.coreId === params.layout?.coreId && space.spaceId === params.layout.activeSpaceId,
       enterable: true,
       targetId: space.spaceId,
       targetRoute: "",
       inboxTarget: null,
       environmentId: space.environmentId,
+      coreId: space.coreId,
       spaceId: space.spaceId,
       spaceName: space.displayName,
     });
@@ -106,6 +111,7 @@ export function buildFallbackPaletteProjection(params: {
       targetRoute: "",
       inboxTarget: null,
       environmentId: "",
+      coreId: null,
       spaceId: null,
       spaceName: null,
     });

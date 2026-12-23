@@ -50,7 +50,20 @@ export function executePaletteRowActivation(params: {
   onReset();
 
   if (row.itemKind === "space") {
-    void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId: row.targetId }));
+    const { environmentId, coreId, targetId } = row;
+    void SigoLayout.dispatch(
+      JSON.stringify({
+        type: "selectSpace",
+        spaceId: targetId,
+        ...(coreId !== null && { target: { environmentId, coreId } }),
+      }),
+    ).catch((error: unknown) => {
+      toast({
+        title: `Could not open ${row.fullTitle}`,
+        description: error instanceof Error ? error.message : "Check its Computer and try again.",
+        tone: "danger",
+      });
+    });
     void SigoShortcuts.recordSpaceVisit(row.targetId);
     void SigoShortcuts.closePalette();
     return;
@@ -259,7 +272,7 @@ export function dispatchPaletteKeyDown(event: KeyEvent, ctrl: PaletteKeyDownCont
           container: {
             kind: "space",
             environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-            coreId: ctrl.coreId() || LOCAL_CORE_ID,
+            coreId: row.coreId ?? (ctrl.coreId() || LOCAL_CORE_ID),
             spaceId: row.targetId,
           },
         }),

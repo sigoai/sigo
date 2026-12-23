@@ -123,20 +123,18 @@ export function isGitCheckoutSpace(space: SidebarSpaceSliceVm | undefined): bool
 }
 
 /**
- * Formats the status description for a Remote machine (`hc machine`) entry under its host Computer.
+ * What the row of a Remote machine (`hc machine`) says, or `null` when its Spaces stand for it
+ * (decision 0168).
  */
 export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): {
   readonly label: string;
-  readonly showNewSpace: boolean;
-} {
+  readonly detail: string;
+} | null {
   if (!machine.online) {
     const reason = machine.why?.trim() || machine.state.trim() || "Disconnected";
-    return { label: reason, showNewSpace: false };
+    return { label: "Offline", detail: reason };
   }
-  if (machine.terminalCount === 0) {
-    return { label: "No Spaces yet", showNewSpace: true };
-  }
-  return { label: "", showNewSpace: true };
+  return machine.spaceCount === 0 ? { label: "No Spaces", detail: "No Spaces" } : null;
 }
 
 /** Codes that a pending computer asks the person to compare. */

@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:86ac2d6356fb14fd`
+- Source hash: `sha256:7f8829e80a9bbbb5`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -30,6 +30,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `tabCreateOpen` | boolean | true / false | false |
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
+| `machines` | enum | none / online / offline / empty | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
 | `current` | data | — | — |
@@ -64,6 +65,7 @@ Manifest records (`docs/design/manifest.json`):
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
+| machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
@@ -122,6 +124,14 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
+| platform=desktop, machines=none | dark | `DeskShell/platform-desktop__machines-none.dark.png` |
+| platform=desktop, machines=none | light | `DeskShell/platform-desktop__machines-none.light.png` |
+| platform=desktop, machines=online | dark | `DeskShell/platform-desktop__machines-online.dark.png` |
+| platform=desktop, machines=online | light | `DeskShell/platform-desktop__machines-online.light.png` |
+| platform=desktop, machines=offline | dark | `DeskShell/platform-desktop__machines-offline.dark.png` |
+| platform=desktop, machines=offline | light | `DeskShell/platform-desktop__machines-offline.light.png` |
+| platform=desktop, machines=empty | dark | `DeskShell/platform-desktop__machines-empty.dark.png` |
+| platform=desktop, machines=empty | light | `DeskShell/platform-desktop__machines-empty.light.png` |
 | platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
@@ -383,8 +393,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Run e2e regression”
 - “e2e shard 2”
 - “Compare API docs”
+- “New in training”
+- “training on”
 - “New Space on”
 - “Offline”
+- “No Spaces”
 - “New in”
 - “Paused”
 - “New Bot”

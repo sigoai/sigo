@@ -1566,7 +1566,10 @@ impl WebSurfaceController {
                         let _ = crate::dispatch_desktop_layout_intent(
                             &self.layout,
                             self,
-                            LayoutShellIntent::FocusTerminal { terminal_id },
+                            LayoutShellIntent::FocusTerminal {
+                                target: None,
+                                terminal_id,
+                            },
                         )
                         .await;
                     }

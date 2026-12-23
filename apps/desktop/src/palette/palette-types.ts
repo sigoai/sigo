@@ -54,6 +54,8 @@ export const paletteResultRowSchema = z.object({
   targetRoute: z.string(),
   inboxTarget: inboxTargetSchema.nullable(),
   environmentId: z.string(),
+  /** Core of a Space row. */
+  coreId: z.string().nullable(),
   spaceId: z.string().nullable(),
   spaceName: z.string().nullable(),
 });

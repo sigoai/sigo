@@ -36,6 +36,13 @@ import {
 } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import {
+  chooseMenuItem,
+  clickView,
+  expectViewVisible,
+  messageText,
+  openMenuFrom,
+} from "./desktop-native-ui.ts";
+import {
   compiledSigo,
   runDevices,
   runDevicesAsync,
@@ -584,6 +591,59 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     expect(addedRemote).toHaveLength(1);
     expect(realpathSync(fixture.remote.get(addedRemote[0]!).cwd)).toBe(realpathSync(worktreePath));
     expect(fixture.local.terminals()).toEqual(localBeforeTerminals);
+  });
+
+  test("New Space on another online computer creates it there, and an offline computer says why it cannot open", async () => {
+    test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(150_000);
+
+    fixture = await setupTwoComputers({ probes: false });
+    const { desktop } = await fixture.launchDesktop();
+    const { client } = desktop;
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
+    const { remoteEnvId } = fixture;
+    const spaceIds = async (socket: string) =>
+      (await readCoreLayout(socket)).value.spaces.map(({ id }) => id);
+    const front = async () => {
+      const { coreId, activeSpaceId } = await client.layoutSnapshot();
+      return { coreId, activeSpaceId };
+    };
+    await expect.poll(async () => (await front()).activeSpaceId).toBe("sp-alpha");
+    const here = await front();
+    const { environmentId } = await client.snapshot();
+    const localRow = `sidebar-row-space:${environmentId}:${here.coreId}:sp-alpha`;
+
+    const computerRow = `computer:${remoteEnvId}`;
+    await openMenuFrom(client, `sidebar-row-${computerRow}`, "right");
+    await chooseMenuItem(client, "New Space");
+    await expect.poll(() => spaceIds(fixture!.remote.socket), { timeout: 20_000 }).toHaveLength(2);
+    const created = (await spaceIds(fixture.remote.socket)).find((id) => id !== "sp-beta")!;
+    await expect.poll(async () => (await front()).activeSpaceId).toBe(created);
+    const there = await front();
+    expect(there.coreId).not.toBe(here.coreId);
+    expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
+
+    // Both computers keep their Spaces in the sidebar, and a click goes to either one.
+    const remoteRow = `sidebar-row-space:${remoteEnvId}:${there.coreId}:sp-beta`;
+    await clickView(client, `sidebar-row-computer:${environmentId}`);
+    await expectViewVisible(client, localRow);
+    await clickView(client, remoteRow);
+    await expect.poll(front).toEqual({ ...there, activeSpaceId: "sp-beta" });
+    await clickView(client, localRow);
+    await expect.poll(front).toEqual(here);
+    expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
+
+    // The other computer goes away: its Spaces stay, and opening one says what to do.
+    await clickView(client, `sidebar-row-${computerRow}`);
+    await expectViewVisible(client, remoteRow);
+    await fixture.stopRemoteDaemon();
+    await expectViewVisible(client, `sidebar-extra-${computerRow}`);
+    await clickView(client, remoteRow);
+    const message = await messageText(client);
+    expect(message).toContain("vps-tokyo is offline");
+    expect(message).toContain("then try again");
+    expect(await front()).toEqual(here);
   });
 
   test("DP-032: revoking Desktop from remote computer shows refused state without auto-polling and Retry reconnects cleanly", async () => {

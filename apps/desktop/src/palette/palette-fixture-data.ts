@@ -44,6 +44,7 @@ function row(
     targetRoute: opts?.targetRoute ?? "",
     inboxTarget: opts?.inboxTarget ?? null,
     environmentId: opts?.environmentId ?? "local",
+    coreId: null,
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
   };
@@ -401,6 +402,7 @@ export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
             taskId: "task-ask",
           },
           environmentId: "env-local",
+          coreId: null,
           spaceId: null,
           spaceName: "Iris",
         },

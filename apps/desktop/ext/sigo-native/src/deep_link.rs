@@ -12,7 +12,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
-use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::layout::{LayoutController, LayoutShellIntent, LayoutTarget};
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 
@@ -199,6 +199,10 @@ pub async fn handle_workbench_deep_link(
             if is_local {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                        target: core_id.clone().map(|core_id| LayoutTarget {
+                            environment_id: environment_id.clone(),
+                            core_id,
+                        }),
                         space_id: space_id.clone(),
                     })
                     .await;
@@ -228,6 +232,10 @@ pub async fn handle_workbench_deep_link(
             if is_local {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
+                        target: Some(LayoutTarget {
+                            environment_id: environment_id.clone(),
+                            core_id: core_id.clone(),
+                        }),
                         terminal_id: terminal_id.clone(),
                     })
                     .await;
