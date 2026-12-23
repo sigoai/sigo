@@ -19,9 +19,9 @@ use sigo_environment_client::{
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 use sigo_shell_client::{
-    BoxFuture, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection, FilesConnector,
-    FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, ShellFilesPort,
-    SliceReceiver, build_direct_chat_patch_peek, build_failed_file_slice,
+    BoxFuture, FileLineRange, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
+    FilesConnector, FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache,
+    ShellFilesPort, SliceReceiver, build_direct_chat_patch_peek, build_failed_file_slice,
 };
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
@@ -185,6 +185,21 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+pub struct FileLineRangeVm {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl From<FileLineRange> for FileLineRangeVm {
+    fn from(range: FileLineRange) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -207,6 +222,8 @@ pub struct FilePeekSliceVm {
     pub freshness: String,
     pub mime: String,
     pub content: String,
+    pub image_id: Option<u64>,
+    pub written_lines: Vec<FileLineRangeVm>,
     pub diff_patch: String,
     pub added: u64,
     pub removed: u64,
@@ -243,6 +260,8 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
             freshness: s.freshness,
             mime: s.mime,
             content: s.content,
+            image_id: s.image_id,
+            written_lines: s.written_lines.into_iter().map(Into::into).collect(),
             diff_patch: s.diff_patch,
             added: s.added,
             removed: s.removed,
@@ -785,6 +804,25 @@ impl FilesController {
             state.line,
             state.column,
         );
+    }
+
+    /// Opens `FilePeek` for a file that a file of the same computer links to. Returns `false` when
+    /// it does not open because the computer is offline.
+    #[must_use]
+    pub fn open_linked_file(&self, environment_id: &str, core_id: &str, path: &str) -> bool {
+        match FilesTarget::parse(environment_id, core_id) {
+            Ok(target) => self.projection.open_linked_file(target, path),
+            Err(err) => {
+                self.projection
+                    .apply_direct_file_peek(build_failed_file_slice("link", path, &err));
+                true
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn file_image(&self, image_id: u64) -> Option<Vec<u8>> {
+        self.projection.file_image(image_id)
     }
 
     /// Loads the file of the current peek again, for `Try again` in its error state.

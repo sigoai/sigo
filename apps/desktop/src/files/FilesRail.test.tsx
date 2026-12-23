@@ -158,15 +158,14 @@ test("a file that changes on disk keeps the reader's scroll position", async () 
     colorScheme: "dark",
     reducedMotion: true,
   });
-  const line = "id:file-pane-line-40-live";
-  const top = () => app.layout(line)?.y ?? 0;
-  const atStart = top();
+  const top = (note: string) => app.layout(`text:line 40 ${note}`)?.y ?? 0;
+  const atStart = top("before");
   await app.scroll("id:file-pane-code-live", 500);
-  const scrolled = top();
+  const scrolled = top("before");
   expect(scrolled).toBeLessThan(atStart);
   await app.press("id:change-file");
   await app.waitFor("line 40 after");
-  expect(top()).toBe(scrolled);
+  expect(top("after")).toBe(scrolled);
 });
 
 test("Reveal in Finder says why it failed and what to do next", async () => {

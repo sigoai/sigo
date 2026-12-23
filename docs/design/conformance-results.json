@@ -1048,18 +1048,6 @@
     },
     {
       "board": "FilePeek",
-      "file": "peek-file.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-file.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
       "file": "peek-fromTerminal.dark.png",
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
       "status": "over-threshold"
@@ -1103,18 +1091,6 @@
     {
       "board": "FilePeek",
       "file": "peek-loading.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-markdown.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-markdown.light.png",
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
       "status": "over-threshold"
     },

@@ -440,6 +440,20 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
     assert_eq!(call.text(3), "space-1");
 }
 
+#[test]
+fn a_link_in_a_file_of_a_remote_machine_names_its_core_and_never_reads_this_mac() {
+    let harness = Harness::new(REMOTE_CORE, true);
+    let path = harness.local_file();
+    assert!(harness.files.open_linked_file(ENV, REMOTE_CORE, &path));
+    let call = harness.next_call();
+    assert_eq!(call.method, "OpenRootForFile");
+    assert_eq!(
+        (call.text(1), call.text(2), call.text(3)),
+        (ENV.into(), REMOTE_CORE.into(), path)
+    );
+    assert_refused(&harness.settled_peek());
+}
+
 /// Leaves one snapshot of `core_id` on the disk of `harness`, as an earlier launch would.
 fn remember(harness: &Harness, core_id: &str) {
     let mut entry = FilesDirEntryInfo::default();
