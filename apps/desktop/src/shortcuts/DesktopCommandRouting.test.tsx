@@ -240,6 +240,7 @@ test("the palette says what an unavailable Command needs", () => {
   const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false, false));
   expect(empty.get("split-right")).toBe("Requires an editable terminal pane");
   expect(empty.get("new-tab")).toBe("Requires an available Space");
+  expect(empty.get("insert-file")).toBe("Requires an editable terminal pane");
   expect(empty.get("copy-terminal-id")).toBe("No focused terminal pane or open Peek");
 });
 

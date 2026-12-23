@@ -2334,8 +2334,8 @@
           "state": {
             "state": "menu|menuOff"
           },
-          "what": "The More headings are disabled rows, and the reason follows the label of Resize pane. Insert file is not in the menu yet",
-          "reason": "An NSMenu item has no heading style or note on the right. Insert file belongs to SIGO-1196",
+          "what": "The More headings are disabled rows, and the reason follows the label of Resize pane",
+          "reason": "An NSMenu item has no heading style or note on the right",
           "ticket": "SIGO-1204"
         }
       ]
@@ -3430,8 +3430,11 @@
         "step": "menu"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-files-actions.spec.ts#Files put a path, lines and a picked file at the prompt, and open a file as a pane @desktop-native",
+      "status": "partial"
     },
     {
       "board": "MainInsertFile",

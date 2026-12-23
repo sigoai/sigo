@@ -2,8 +2,8 @@
 //! (`ADR-0087`, `SIGO-1112`, `SIGO-1207`).
 //!
 //! Pure Rust with zero `nsh` dependencies. Subscriptions are strictly on-demand: the rail, the
-//! peek and the file panes that show one root share a single `Watch` ([`live`]), which ends with
-//! the last of them. [`views`] opens, reads and re-reads the files themselves.
+//! peek and the file panes that show one root share a single `Watch` (`live`), which ends with
+//! the last of them. `views` opens, reads and re-reads the files themselves.
 
 mod live;
 mod views;
@@ -88,6 +88,8 @@ pub struct FilesRailSlice {
     /// `"files"` | `"changes"`.
     pub active_tab: String,
     pub environment_id: String,
+    /// Core of the listed root. A Remote machine shares its Environment and differs by this.
+    pub core_id: String,
     pub space_id: String,
     pub root_handle: String,
     pub root_name: String,
@@ -116,6 +118,7 @@ impl Default for FilesRailSlice {
             open: false,
             active_tab: String::from("files"),
             environment_id: String::new(),
+            core_id: String::new(),
             space_id: String::new(),
             root_handle: String::new(),
             root_name: String::new(),
@@ -152,6 +155,7 @@ pub struct FilePeekSlice {
     /// `"rail"` | `"terminal"` | `"chat"` | `"pane"`.
     pub source: String,
     pub environment_id: String,
+    pub core_id: String,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -191,6 +195,7 @@ impl Default for FilePeekSlice {
             open: false,
             source: String::from("rail"),
             environment_id: String::new(),
+            core_id: String::new(),
             root_handle: String::new(),
             path: String::new(),
             resolved_path: String::new(),
@@ -960,6 +965,11 @@ fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
             .target
             .as_ref()
             .map(|target| target.environment_id().to_owned())
+            .unwrap_or_default(),
+        core_id: state
+            .target
+            .as_ref()
+            .map(|target| target.core_id().to_owned())
             .unwrap_or_default(),
         space_id: state.space_id.clone(),
         root_handle,

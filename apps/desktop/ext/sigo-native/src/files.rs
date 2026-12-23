@@ -30,6 +30,10 @@ use crate::runtime::RuntimeSpawner;
 use crate::terminal_interactions::FilePeekState;
 use crate::workbench::WorkbenchManager;
 
+mod terminal_insert;
+
+pub use terminal_insert::TerminalInsertError;
+
 // ---- Thin JsObject mirrors of `sigo-shell-client` PartialEq slices (zero revision fields) ----
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -112,6 +116,7 @@ pub struct FilesRailSliceVm {
     pub open: bool,
     pub active_tab: String,
     pub environment_id: String,
+    pub core_id: String,
     pub space_id: String,
     pub root_handle: String,
     pub root_name: String,
@@ -140,6 +145,7 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
             open: s.open,
             active_tab: s.active_tab,
             environment_id: s.environment_id,
+            core_id: s.core_id,
             space_id: s.space_id,
             root_handle: s.root_handle,
             root_name: s.root_name,
@@ -174,6 +180,7 @@ pub struct FilePeekSliceVm {
     pub open: bool,
     pub source: String,
     pub environment_id: String,
+    pub core_id: String,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -209,6 +216,7 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
             open: s.open,
             source: s.source,
             environment_id: s.environment_id,
+            core_id: s.core_id,
             root_handle: s.root_handle,
             path: s.path,
             resolved_path: s.resolved_path,
@@ -651,16 +659,6 @@ impl FilesController {
     pub fn close_file_peek(&self) {
         self.workbench.interactions().close_file_peek();
         self.projection.close_file_peek();
-    }
-
-    /// Opens the local file shown in File Peek in its default app (`DP-083`).
-    pub async fn open_file_peek_externally(&self) -> Result<(), LocalFileError> {
-        let peek = self.projection.file_peek_snapshot();
-        if !peek.open || !peek.can_open_externally || !peek.is_local {
-            return Err(LocalFileError::NotLocal);
-        }
-        self.run_local_file(LocalFileAction::OpenFile, peek.resolved_path)
-            .await
     }
 
     /// Checks `path` for `action` and hands it to macOS, off the main thread.

@@ -785,6 +785,31 @@ impl LayoutClient {
         Ok(outcome)
     }
 
+    /// Opens the file at an absolute `path` beside the pane `target` names, or focuses the pane of
+    /// that Tab that already shows it (Decision 0081).
+    pub async fn open_file_pane(
+        &self,
+        target: (String, String, String),
+        path: String,
+        direction: SplitDirection,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let (space_id, tab_id, pane_id) = target;
+        let outcome = self
+            .edit_cas(LayoutIntent::OpenFilePane {
+                id: Uuid::new_v4().to_string(),
+                space_id,
+                tab_id,
+                pane_id,
+                path,
+                direction,
+            })
+            .await?;
+        if matches!(outcome, LayoutEditResult::Settled { obsolete: true, .. }) {
+            return Err(split_target_changed());
+        }
+        Ok(outcome)
+    }
+
     /// Closes a pane, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
     pub async fn close_pane(
         &self,
@@ -2894,6 +2919,68 @@ mod tests {
             Some("p-right")
         );
         assert_eq!(client.snapshot().closed_history_len, 0);
+    }
+
+    #[tokio::test]
+    async fn open_file_pane_splits_the_origin_and_focuses_the_pane_that_already_shows_the_file() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            Arc::<FakeLayoutServer>::clone(&server),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        let target = |pane: &str| {
+            (
+                String::from("sp-1"),
+                String::from("tb-1"),
+                String::from(pane),
+            )
+        };
+        let open = |pane: &str| {
+            client.open_file_pane(
+                target(pane),
+                String::from("/tmp/notes.md"),
+                SplitDirection::Right,
+            )
+        };
+        let file_panes = || {
+            server
+                .snapshot()
+                .model
+                .tab("sp-1", "tb-1")
+                .unwrap()
+                .panes()
+                .iter()
+                .map(|pane| match &pane.content {
+                    PaneContent::File { path } => path.clone(),
+                    _ => pane.id.clone(),
+                })
+                .collect::<Vec<_>>()
+        };
+
+        client.focus_pane("p-left");
+        open("p-left").await.unwrap();
+        assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
+        let opened = client.snapshot().focused_pane_id.unwrap();
+
+        client.focus_pane("p-right");
+        open("p-right").await.unwrap();
+        assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
+        assert_eq!(client.snapshot().focused_pane_id, Some(opened));
+
+        // The pane can close on another device before the edit arrives.
+        assert!(matches!(
+            client
+                .open_file_pane(
+                    target("p-gone"),
+                    String::from("/tmp/other.md"),
+                    SplitDirection::Right,
+                )
+                .await,
+            Err(LayoutClientError::Rejected { code }) if code == "split_target_changed"
+        ));
     }
 
     #[tokio::test]

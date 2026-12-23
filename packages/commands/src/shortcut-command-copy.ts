@@ -78,6 +78,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "terminal-search": ["Search terminal", "Current terminal", "Requires searchable terminal output"],
   "redraw-terminal": ["Redraw terminal", "Current terminal", "Requires input control"],
   "rename-pane": ["Rename pane", "Current pane", "Requires an editable terminal pane"],
+  "insert-file": ["Insert file…", "Current terminal", "Requires an editable terminal pane"],
   "copy-terminal-id": [
     "Copy terminal ID",
     "Current terminal",

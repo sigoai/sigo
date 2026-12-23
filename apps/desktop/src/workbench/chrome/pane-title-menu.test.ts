@@ -17,8 +17,8 @@ function find(entries: readonly DesktopMenuEntry[], id: string) {
   return undefined;
 }
 
-function more(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuActions> = {}) {
-  const items = buildPaneTitleMenu(
+function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuActions> = {}) {
+  return buildPaneTitleMenu(
     {
       space: NO_PANE_SPACE,
       terminalId: "t1",
@@ -36,6 +36,7 @@ function more(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       openWorktree: noop,
       pickWorktree: noop,
       showChanges: noop,
+      insertFile: noop,
       copyTerminalId: noop,
       setChatView: noop,
       resize: noop,
@@ -45,6 +46,10 @@ function more(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       ...actions,
     },
   );
+}
+
+function more(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuActions> = {}) {
+  const items = menu(context, actions);
   expect(find(items, "font-size")).toBe(undefined);
   return find(items, "more")?.submenu ?? [];
 }
@@ -85,4 +90,16 @@ test("Resize pane says why it is off", () => {
   const hidden = find(more({ split: "hidden" }), "resize-pane");
   expect(hidden?.label).toBe("Resize pane (show split first)");
   expect(hidden?.disabled).toBe(true);
+});
+
+test("Insert file needs a terminal in the pane", () => {
+  let ran = 0;
+  const insertFile = () => (ran += 1);
+  const on = find(menu({}, { insertFile }), "insert-file");
+  expect(on?.label).toBe("Insert file…");
+  expect(on?.shortcut).toBe("mod+shift+o");
+  expect(on?.disabled).toBe(false);
+  on?.onSelect?.();
+  expect(ran).toBe(1);
+  expect(find(menu({ terminalId: "" }), "insert-file")?.disabled).toBe(true);
 });

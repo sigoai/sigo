@@ -460,6 +460,22 @@ impl WorkbenchManager {
         Ok(outcome)
     }
 
+    /// Pastes `text` into `pane` and refreshes the shell snapshot. An error means nothing was sent.
+    pub fn paste_text_into_pane(&self, pane: &TerminalPane, text: &str) -> Result<(), ShellError> {
+        #[cfg(target_os = "macos")]
+        let waiting = crate::layout_handles()
+            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()));
+        #[cfg(not(target_os = "macos"))]
+        let waiting = false;
+        if waiting || pane.paste_text(text) == 0 {
+            return Err(ShellError::Workbench(String::from(
+                "Wait for the focused terminal before inserting text.",
+            )));
+        }
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
     /// Handles dropped/pasted local files onto `pane` and refreshes the shell snapshot.
     pub fn drop_files_onto_pane(
         &self,
