@@ -11,7 +11,7 @@ The inline notice that appears where a plan limit blocks an action: creating a W
 
 - Root: one row with `role="status"`, `fill-regular` background, `radius-card`, and a 0.5px `line-hair` inset ring (`py-3 pr-3 pl-3.5`, `gap-3`). A 18px gauge icon in `status-attention` sits on the left; the informational `guests` note uses a neutral info icon in `fg-muted` instead. Next to it are a semibold title (what is full, with counts such as `You own 1 of 1 Workspaces`) and one line of `label` body copy in `fg-muted`.
 - Actions on the right depend on who is looking:
-  - A limit on the viewer's own account (owning, joining, Bots, storage, history) gets a quiet `Compare plans` link/button (`fg-muted`) and an `Upgrade to Pro|Max` accent capsule (`bg-accent`, `fg-on-accent`).
+  - A limit on the viewer's own account (owning, joining, Bots, storage, history) gets a quiet `Compare plans` link/button (`fg-muted`) and an `Upgrade to Pro|Max` primary capsule (`fill-primary`, `fg-on-primary`).
   - A member of someone else's Workspace (`tasksMember`) gets only an `Ask <Owner>` secondary capsule (`fill-strong`, `fg`).
   - An informational note (`guests`) has no action.
 
@@ -42,8 +42,8 @@ The inline notice that appears where a plan limit blocks an action: creating a W
 - `status-attention`: gauge icon
 - `fg`: title text and `Ask <Owner>` button text
 - `fg-muted`: body copy, info icon, `Compare plans` action
-- `accent`: Upgrade capsule fill
-- `fg-on-accent`: Upgrade capsule text
+- `fill-primary`: Upgrade capsule fill
+- `fg-on-primary`: Upgrade capsule text
 - `fill-strong`: `Ask <Owner>` capsule fill
 - `radius-card`: notice corner radius
 - `radius-capsule`: action capsule corner radius

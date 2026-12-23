@@ -200,7 +200,7 @@ export function WorkspaceJoinView({
                       size="large"
                       leftIcon={icon}
                       className={
-                        variant === "accent"
+                        variant === "primary"
                           ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
                           : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
                       }
@@ -223,7 +223,7 @@ export function WorkspaceJoinView({
             <div className="flex flex-col gap-1 self-stretch">
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 size="large"
                 loading={actionPending}
                 className="text-body-lg font-semibold"
@@ -248,7 +248,7 @@ export function WorkspaceJoinView({
             <div className="flex flex-col gap-1 self-stretch">
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 size="large"
                 loading={actionPending}
                 className="text-body-lg font-semibold"
@@ -273,7 +273,7 @@ export function WorkspaceJoinView({
             <div className="flex flex-col gap-1 self-stretch">
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 size="large"
                 className="text-body-lg font-semibold"
                 onClick={onUpgrade}
@@ -313,7 +313,7 @@ export function WorkspaceJoinView({
               ) : (
                 <Button
                   type="button"
-                  variant="accent"
+                  variant="primary"
                   size="large"
                   loading={actionPending}
                   className="text-body-lg font-semibold"
@@ -329,7 +329,7 @@ export function WorkspaceJoinView({
             <div className="flex flex-col gap-1 self-stretch">
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 size="large"
                 className="text-body-lg font-semibold"
                 onClick={() => onOpenWorkspace(state.workspace.id)}

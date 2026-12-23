@@ -21,7 +21,7 @@ const columns =
 
 export function NewProjectButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button type="button" variant="accent" onClick={onClick}>
+    <Button type="button" variant="primary" onClick={onClick}>
       <Plus aria-hidden="true" className="size-3.5" />
       New Project
     </Button>

@@ -243,7 +243,7 @@ export function DemoteGuestPopover({
           <Button
             type="button"
             size="small"
-            variant="accent"
+            variant="primary"
             loading={setRole.isPending}
             className="h-7 rounded-capsule px-3 text-label font-semibold"
             onClick={() =>

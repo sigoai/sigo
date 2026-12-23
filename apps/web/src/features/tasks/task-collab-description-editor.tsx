@@ -310,7 +310,7 @@ export function CollabBodyEditor({
               type="button"
               disabled={historyPreview.restoring}
               onClick={historyPreview.onRestore}
-              className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-accent px-3 text-label font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-60"
+              className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3 text-label font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-60"
             >
               {historyPreview.restoring ? "Restoring..." : "Restore this version"}
             </button>

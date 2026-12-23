@@ -46,7 +46,7 @@ function EmptyGallery() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button variant="accent">View steps</Button>
+            <Button variant="primary">View steps</Button>
           </EmptyContent>
         </Empty>
       </GalleryBox>

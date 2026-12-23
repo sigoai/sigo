@@ -123,7 +123,7 @@ export function ReaderNewVersionBanner({
           What changed
         </Button>
       )}
-      <Button size="small" variant="accent" type="button" onClick={onShow}>
+      <Button size="small" variant="primary" type="button" onClick={onShow}>
         Show
       </Button>
     </div>

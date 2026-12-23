@@ -15,7 +15,7 @@ Shared action button used across the workbench, settings, and conversation cards
 
 ## Variants
 
-- `variant`: `accent` / `primary` / `secondary` / `float` / `outline` / `ghost` / `link` / `destructive` (shared vocabulary from `BUTTON_VARIANTS` in `@sigo/design-tokens`, plus Web-only `float` for elevated capsules over terminal/inset surfaces).
+- `variant`: `primary` / `secondary` / `float` / `outline` / `ghost` / `link` / `destructive` (shared vocabulary from `BUTTON_VARIANTS` in `@sigo/design-tokens`, plus Web-only `float` for elevated capsules over terminal/inset surfaces).
 - `size`: `small` / `regular` / `large`.
 
 ## States
@@ -33,8 +33,6 @@ When disabled, opacity drops to 50% and pointer events are disabled. When loadin
 
 ## Tokens
 
-- `accent`: `accent` variant fill
-- `fg-on-accent`: `accent` variant label
 - `fill-primary`: `primary` variant fill
 - `fg-on-primary`: `primary` variant label
 - `fill-regular`: `secondary` variant fill

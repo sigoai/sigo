@@ -288,7 +288,7 @@ export function WorkspaceInviteDialog({
 
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             loading={createInvitations.isPending}
             disabled={validEmails.length === 0}

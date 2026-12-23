@@ -73,7 +73,7 @@ export function WorkspaceNoAccessRemoved({
           </h1>
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             className="h-8.5 rounded-capsule px-4.5 font-semibold"
             onClick={onGoToInbox}
           >
@@ -191,7 +191,7 @@ export function WorkspaceNoAccessRequestCard({
                 </label>
                 <Button
                   type="submit"
-                  variant="accent"
+                  variant="primary"
                   loading={submitting}
                   className="h-8.5 rounded-capsule px-4.5 font-semibold"
                 >
