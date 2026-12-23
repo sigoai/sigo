@@ -117,3 +117,55 @@ test("the rail, FilePeek and a file pane show a failed read with a next step and
     expect(app.shows(error)).toBe(false);
   }
 });
+
+test("a file pane shows the same loading, deleted, offline, binary and image states as the peek", async () => {
+  const deleted = "This file was deleted. Showing the last version read.";
+  const offline = "Computer offline. Showing the last version read.";
+  const states = [
+    { state: "loading", part: "loading" },
+    { state: "binary", part: "binary" },
+    { state: "image", part: "image" },
+    { state: "gone", part: "code", strip: deleted },
+    { state: "offline", part: "code", strip: offline },
+  ] as const;
+  const surfaces = [
+    { peek: (state: string) => state, id: (part: string) => `id:file-peek-${part}` },
+    {
+      peek: (state: string) => `pane${state.charAt(0).toUpperCase()}${state.slice(1)}`,
+      id: (part: string) => `id:file-pane-${part}-pane-file-1`,
+    },
+  ];
+  for (const surface of surfaces) {
+    for (const expected of states) {
+      const app = await openState("./FilePeek.fixture.tsx", {
+        peek: surface.peek(expected.state),
+      });
+      expect(app.shows(surface.id(expected.part))).toBe(true);
+      expect(app.shows(surface.id("code"))).toBe(expected.part === "code");
+      expect(app.shows(surface.id("status-strip"))).toBe("strip" in expected);
+      if ("strip" in expected) {
+        expect(app.shows(expected.strip)).toBe(true);
+        // The last version read stays readable.
+        expect(app.shows("const GAP = 6;")).toBe(true);
+      }
+    }
+  }
+});
+
+test("a file that changes on disk keeps the reader's scroll position", async () => {
+  const app = await open("./FileLiveUpdate.fixture.tsx", {
+    width: 800,
+    height: 600,
+    colorScheme: "dark",
+    reducedMotion: true,
+  });
+  const line = "id:file-pane-line-40-live";
+  const top = () => app.layout(line)?.y ?? 0;
+  const atStart = top();
+  await app.scroll("id:file-pane-code-live", 500);
+  const scrolled = top();
+  expect(scrolled).toBeLessThan(atStart);
+  await app.press("id:change-file");
+  await app.waitFor("line 40 after");
+  expect(top()).toBe(scrolled);
+});

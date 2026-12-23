@@ -11,14 +11,15 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Files entry points against a real isolated core and Host daemon (`DU-013`, SIGO-1220). The Files
-// rail stays closed until the test opens it, so every target must come from the pane itself.
+// Files entry points against a real isolated core and Host daemon (`DU-013`, SIGO-1220), and their
+// live updates from disk (SIGO-1207). The Files rail stays closed until the test opens it, so every
+// target must come from the pane itself.
 
 const hc = process.env.SIGO_TEST_HC;
 
 const elementTextSchema = z.object({ text: z.string().nullable() });
 const filesSchema = z.object({
-  rail: z.object({ rootPath: z.string(), error: z.string().nullable() }),
+  rail: z.object({ rootPath: z.string(), rootHandle: z.string(), error: z.string().nullable() }),
   peek: z.object({
     source: z.string(),
     kind: z.string(),
@@ -29,6 +30,9 @@ const filesSchema = z.object({
     error: z.string().nullable(),
   }),
 });
+
+/** A change on disk has to be on screen this fast. */
+const LIVE_UPDATE = { timeout: 2_000, intervals: [100] };
 
 // A relative path resolves only against the directory its row was printed in, which Desktop learns
 // from live OSC 7 output. The link is therefore printed once Desktop is attached.
@@ -42,12 +46,12 @@ sys.stdout.flush()
 time.sleep(3600)
 `;
 
-test("Files entry points read the pane's own core without the rail @desktop-native", async () => {
+test("Files entry points read the pane's own core and follow the disk @desktop-native", async () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64" || !hc,
     "Requires Apple Silicon macOS Native Desktop and isolated real herdr-core.",
   );
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
 
   const temp = realpathSync(mkdtempSync("/tmp/sigo-files-"));
   const repo = join(temp, "repo");
@@ -129,6 +133,16 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
         .not.toEqual({ text: null });
       await expect.poll(() => read("file-pane-error-missing")).toContain("Could not open");
       expect(await read("file-pane-code-missing")).toBe("");
+      await press("file-pane-tab-file-file");
+    });
+
+    await test.step("without the rail, a file pane shows a change on disk within 2 s", async () => {
+      await expect.poll(() => read("file-pane-code-file")).toContain("fn edited_in_worktree() {}");
+      writeFileSync(file, "fn committed() {}\nfn edited_in_worktree() {}\nfn for_the_pane() {}\n");
+      await expect
+        .poll(() => read("file-pane-code-file"), LIVE_UPDATE)
+        .toContain("fn for_the_pane() {}");
+      await expect.poll(() => read("file-pane-content-file")).toContain("+2");
     });
     const { environmentId } = await client.snapshot();
 
@@ -170,9 +184,60 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
       await press("files-tree-row-src/app.rs");
       await expect.poll(() => read("file-peek-code")).toContain("fn edited_in_worktree() {}");
       const { rail, peek } = await files();
-      expect(rail).toEqual({ rootPath: repo, error: null });
+      expect(rail).toMatchObject({ rootPath: repo, error: null });
       expect(peek).toMatchObject({ source: "rail", path: "src/app.rs", kind: "text" });
       await client.windowScreenshot({ path: test.info().outputPath("files.png") });
+    });
+
+    await test.step("the peek and the pane show the same change on disk within 2 s", async () => {
+      writeFileSync(file, "fn committed() {}\nfn for_both() {}\n");
+      await expect.poll(() => read("file-peek-code"), LIVE_UPDATE).toContain("fn for_both() {}");
+      await expect
+        .poll(() => read("file-pane-code-file"), LIVE_UPDATE)
+        .toContain("fn for_both() {}");
+    });
+
+    await test.step("created and deleted files appear and disappear in the rail", async () => {
+      const created = join(repo, "src", "created.rs");
+      writeFileSync(created, "fn created() {}\n");
+      await expect.poll(() => read("files-tree-list")).toContain("created.rs");
+      rmSync(created);
+      await expect.poll(() => read("files-tree-list")).not.toContain("created.rs");
+    });
+
+    await test.step("a deleted file keeps its content and is live again once it is back", async () => {
+      rmSync(file);
+      await expect.poll(() => read("file-peek-status-strip")).toContain("This file was deleted.");
+      await expect
+        .poll(() => read("file-pane-status-strip-file"))
+        .toContain("This file was deleted.");
+      expect(await read("file-peek-code")).toContain("fn for_both() {}");
+      await client.windowScreenshot({ path: test.info().outputPath("deleted.png") });
+      writeFileSync(file, "fn restored() {}\n");
+      await expect.poll(() => read("file-peek-code")).toContain("fn restored() {}");
+      await expect.poll(() => read("file-pane-status-strip-file")).toBe("");
+    });
+
+    await test.step("a restarted Host daemon is followed again without the user", async () => {
+      const pid = (await client.daemonStatus()).daemon?.pid ?? 0;
+      expect(pid).toBeGreaterThan(0);
+      const before = (await files()).rail.rootHandle;
+      process.kill(pid, "SIGKILL");
+      writeFileSync(file, "fn written_while_away() {}\n");
+      // The new daemon names the same folder with a new handle.
+      await expect
+        .poll(async () => (await files()).rail.rootHandle, { timeout: 40_000 })
+        .not.toBe(before);
+      await expect
+        .poll(() => read("file-pane-code-file"), { timeout: 20_000 })
+        .toContain("fn written_while_away() {}");
+      await expect
+        .poll(() => read("file-peek-code"), { timeout: 20_000 })
+        .toContain("fn written_while_away() {}");
+      writeFileSync(file, "fn live_again() {}\n");
+      await expect.poll(() => read("file-pane-code-file")).toContain("fn live_again() {}");
+      await expect.poll(() => read("file-pane-status-strip-file")).toBe("");
+      await expect.poll(() => read("files-offline-notice")).toBe("");
     });
   } finally {
     await cleanUp(

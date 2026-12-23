@@ -257,7 +257,7 @@ impl Harness {
             .unwrap();
         workbench.connect_core_for_test(client, core_id, machine_target);
         let computers = ComputersManager::new(&runtime, account, workbench.clone());
-        let files = FilesController::new(runtime.spawner(), runtime.handle(), computers, workbench);
+        let files = FilesController::new(runtime.spawner(), computers, workbench);
         Self {
             runtime,
             files,
@@ -311,10 +311,7 @@ impl Drop for Harness {
 #[test]
 fn opening_the_rail_names_the_connected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness
-        .files
-        .set_rail_open(true, String::from("space-1"))
-        .unwrap();
+    harness.files.set_rail_open(true, String::from("space-1"));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(
@@ -329,7 +326,7 @@ fn a_chat_card_names_the_core_of_its_pane_without_the_rail() {
     let path = harness.local_file();
     harness
         .files
-        .open_file_from_chat(ENV.into(), LOCAL_CORE.into(), path.clone(), None);
+        .open_file_from_chat(ENV, LOCAL_CORE, &path, None);
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -371,9 +368,8 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
 fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();
-    let mut pane = harness
-        .files
-        .read_file_for_pane(ENV.into(), REMOTE_CORE.into(), path.clone());
+    let pane = harness.files.open_file_pane(ENV, REMOTE_CORE, &path);
+    let mut pane = harness.files.subscribe_file_pane(pane).unwrap();
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -386,16 +382,14 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
             .unwrap()
             .unwrap();
     });
-    assert_refused(&pane.borrow());
+    assert_refused(&pane.borrow_clone());
 }
 
 #[test]
 fn blank_ids_fail_before_any_request() {
     let harness = Harness::new(LOCAL_CORE, false);
     let path = harness.local_file();
-    harness
-        .files
-        .open_file_from_chat(ENV.into(), String::new(), path, None);
+    harness.files.open_file_from_chat(ENV, "", &path, None);
     assert_refused(&harness.settled_peek());
     assert!(harness.calls.lock().unwrap().try_recv().is_err());
 }
@@ -403,12 +397,9 @@ fn blank_ids_fail_before_any_request() {
 #[test]
 fn try_again_repeats_the_same_request() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness.files.open_file_from_chat(
-        ENV.into(),
-        LOCAL_CORE.into(),
-        String::from("/repo/a.rs"),
-        None,
-    );
+    harness
+        .files
+        .open_file_from_chat(ENV, LOCAL_CORE, "/repo/a.rs", None);
     let first = harness.next_call();
     harness.settled_peek();
     harness.files.retry_file_peek();

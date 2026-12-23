@@ -27,6 +27,12 @@ export const FIXTURE_STATES = [
   { peek: "pane" },
   { peek: "error" },
   { peek: "paneError" },
+  { peek: "offline" },
+  { peek: "paneLoading" },
+  { peek: "paneGone" },
+  { peek: "paneBinary" },
+  { peek: "paneImage" },
+  { peek: "paneOffline" },
 ] as const;
 
 async function readBootState(): Promise<{

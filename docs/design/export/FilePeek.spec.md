@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:45e08ed30ccf7269`
+- Source hash: `sha256:c48efd58f41fcb45`
 - Page title: Sigo Workbench · File peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,18 +16,18 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane / error / paneError | "file" |
+| `peek` | enum | file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane / error / paneError / offline / paneLoading / paneGone / paneBinary / paneImage / paneOffline | "file" |
 | `wide` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=file / markdown / loading / gone / image / binary / oversized | desktop | partial | 0 |
+| peek=file / markdown / loading / gone / image / binary / oversized / offline | desktop | partial | 0 |
 | peek=diff | desktop | partial | 0 |
 | peek=selection | desktop | partial | 0 |
 | peek=pane | desktop | partial | 0 |
-| peek=paneError | desktop | partial | 0 |
+| peek=paneError / paneLoading / paneGone / paneBinary / paneImage / paneOffline | desktop | partial | 0 |
 | peek=fromTerminal | desktop | partial | 0 |
 | peek=error | desktop | partial | 0 |
 
@@ -49,6 +49,8 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 | peek=binary | light | `FilePeek/peek-binary.light.png` |
 | peek=oversized | dark | `FilePeek/peek-oversized.dark.png` |
 | peek=oversized | light | `FilePeek/peek-oversized.light.png` |
+| peek=offline | dark | `FilePeek/peek-offline.dark.png` |
+| peek=offline | light | `FilePeek/peek-offline.light.png` |
 | peek=diff | dark | `FilePeek/peek-diff.dark.png` |
 | peek=diff | light | `FilePeek/peek-diff.light.png` |
 | peek=selection | dark | `FilePeek/peek-selection.dark.png` |
@@ -57,6 +59,16 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 | peek=pane | light | `FilePeek/peek-pane.light.png` |
 | peek=paneError | dark | `FilePeek/peek-paneError.dark.png` |
 | peek=paneError | light | `FilePeek/peek-paneError.light.png` |
+| peek=paneLoading | dark | `FilePeek/peek-paneLoading.dark.png` |
+| peek=paneLoading | light | `FilePeek/peek-paneLoading.light.png` |
+| peek=paneGone | dark | `FilePeek/peek-paneGone.dark.png` |
+| peek=paneGone | light | `FilePeek/peek-paneGone.light.png` |
+| peek=paneBinary | dark | `FilePeek/peek-paneBinary.dark.png` |
+| peek=paneBinary | light | `FilePeek/peek-paneBinary.light.png` |
+| peek=paneImage | dark | `FilePeek/peek-paneImage.dark.png` |
+| peek=paneImage | light | `FilePeek/peek-paneImage.light.png` |
+| peek=paneOffline | dark | `FilePeek/peek-paneOffline.dark.png` |
+| peek=paneOffline | light | `FilePeek/peek-paneOffline.light.png` |
 | peek=fromTerminal | dark | `FilePeek/peek-fromTerminal.dark.png` |
 | peek=fromTerminal | light | `FilePeek/peek-fromTerminal.light.png` |
 | peek=error | dark | `FilePeek/peek-error.dark.png` |
@@ -160,10 +172,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{h.label}}”
       - “{{file.info}}”
 - if `{{hasFilePane}}`
-  - section aria-label=“workbench-layout.tsx file pane”
+  - section aria-label=“{{file.name}} file pane”
     - header
       - svg
-      - h2 “workbench-layout.tsx”
+      - h2 “{{file.name}}”
       - “sigo-13 · feat/sigo-13”
       - if `{{hasSeg}}`
         - span aria-label=“18 lines added, 4 removed”
@@ -174,6 +186,22 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button role=“tab” aria-selected=“{{s.selected}}” type=“button” “{{s.label}}”
       - button aria-label=“Pane actions” type=“button”
         - svg
+    - if `{{hasStrip}}`
+      - p role=“status”
+        - if `{{strip.live}}`
+        - “{{strip.text}}”
+        - “{{strip.right}}”
+    - if `{{isLoading}}`
+      - div role=“status” aria-label=“Reading file from the computer”
+        - each `{{bars}}` as `b`
+    - if `{{isImage}}`
+      - svg role=“img” aria-label=“Preview of default.dark.png”
+    - if `{{isBinary}}`
+      - div role=“status”
+        - “Binary file, no preview”
+        - “core-history.sqlite · 2.4 MB”
+        - button type=“button” “Reveal in Finder”
+        - button type=“button” “Copy path”
     - if `{{hasError}}`
       - div role=“alert”
         - “{{error.title}}”
@@ -230,8 +258,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Send to SIGO-13 wrap-up”
 - “⌘↵”
 - “Copy”
-- “workbench-layout.tsx file pane”
-- “workbench-layout.tsx”
+- “{{file.name}} file pane”
 - “sigo-13 · feat/sigo-13”
 - “18 lines added, 4 removed”
 - “+18”
@@ -277,6 +304,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “claude is writing this file”
 - “Updated just now”
 - “This file was deleted. Showing the last version read.”
+- “Computer offline. Showing the last version read.”
 - “Large file. Showing the first 2,000 of 48,210 lines.”
 - “Open in editor to see all”
 - “Opened from pnpm dev:web”
