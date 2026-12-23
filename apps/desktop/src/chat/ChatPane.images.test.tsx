@@ -88,7 +88,7 @@ test("picked images upload, and go ahead of the text in the order they were atta
   await app.waitFor("label:Picture 2");
   expect(app.picks()[0]?.filters[0]?.extensions).toEqual(["png", "jpg", "jpeg", "gif", "webp"]);
   expect(uploads.map((each) => each.type)).toEqual(["image/png", "image/jpeg"]);
-  expect(app.shows(UPLOADING_ONE)).toBe(false);
+  await app.waitUntil(() => !app.shows(UPLOADING_ONE));
   await app.type(INPUT, "compare these");
   // Decision D3: a path never shows in the draft.
   expect(app.value(INPUT)).toBe("compare these");
