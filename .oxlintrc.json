@@ -210,7 +210,7 @@
       "files": ["apps/desktop/**/*.{ts,tsx}"],
       "globals": {
         "Each": "readonly",
-        "Show": "readonly",
+        "If": "readonly",
         "Switch": "readonly",
         "Match": "readonly"
       },

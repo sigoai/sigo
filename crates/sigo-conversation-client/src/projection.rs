@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use crate::agent_limits::LimitsAgent;
 use crate::proto_edge::format_unified_diff;
 use crate::types::{
     AgentConfigOption, ChatEntryKind, ChatRow, ChatToolCallRow, ComposerState,
@@ -516,6 +517,7 @@ impl ConversationProjection {
             conversation_id: self.conversation_id.clone(),
             terminal_label: self.terminal_label.clone(),
             agent_name: self.agent_name.clone(),
+            limits_agent: LimitsAgent::from_app(&self.agent_app),
             stats: ConversationStats {
                 total_events: self.total_events,
                 snapshots_published: self.snapshots_published,

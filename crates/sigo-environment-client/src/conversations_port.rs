@@ -5,6 +5,7 @@
 //! types in the public API.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use prost::Message as _;
 use sigo_rpc::{BidiReceiver, BidiSender, RpcCallOptions, RpcClient};
@@ -14,6 +15,9 @@ use crate::client::Replay;
 use crate::proto_edge::map_rpc_error;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 use crate::types::EnvironmentClientError;
+
+/// Reading Antigravity's limits runs its command line tool, which the Host daemon gives 30 s.
+const AGENT_LIMITS_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// Write half of a split bidirectional `ConversationsService/Channel` stream carrying raw
 /// `ChannelRequest` protobuf bytes.
@@ -174,6 +178,26 @@ impl EnvironmentClient {
             request_bytes,
             true,
         )
+        .await
+    }
+
+    /// Executes `WorktreeService/GetAgentLimits` with raw protobuf request/response bytes
+    /// (idempotent).
+    pub async fn get_agent_limits(
+        &self,
+        request_bytes: Vec<u8>,
+    ) -> Result<Vec<u8>, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, _options| {
+            let request = request_bytes.clone();
+            Box::pin(async move {
+                conn.unary_rpc_bytes(
+                    sigo_protocol::terminals::v1::worktree_service::methods::GET_AGENT_LIMITS,
+                    request,
+                    AGENT_LIMITS_TIMEOUT,
+                )
+                .await
+            })
+        })
         .await
     }
 

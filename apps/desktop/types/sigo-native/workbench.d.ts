@@ -267,6 +267,8 @@ export interface SigoChatModule {
     mediaType: string,
     bytes: Uint8Array,
   ): Promise<string>;
+  /** JSON of the limits the agent last reported; `null` when it reported none. */
+  readAgentLimits(sessionId: string): Promise<string>;
   cancelImage(sessionId: string, uploadId: string): boolean;
   clearDraftConflict(sessionId: string): boolean;
   retry(sessionId: string): boolean;

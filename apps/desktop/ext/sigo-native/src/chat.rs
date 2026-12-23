@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_conversation_client::{
-    AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind, ConversationSession,
-    ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
+    AgentLimits, AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind,
+    ConversationSession, ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
     ConversationTransportPort, EnvironmentConversationTransport, ImageFailureKind,
     LoadOlderOutcome, SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopFailureKind,
     StopTurnOutcome, UploadImageOutcome,
@@ -504,6 +504,18 @@ impl ChatController {
         if let Ok(rec) = self.resolve_session(session_or_pane) {
             rec.session.cancel_image(upload_id);
         }
+    }
+
+    /// Reads what the terminal's agent last reported about its limits (ADR-0053).
+    pub async fn read_agent_limits(
+        &self,
+        session_or_pane: &str,
+    ) -> Result<Option<AgentLimits>, ShellError> {
+        let rec = self.resolve_session(session_or_pane)?;
+        rec.session
+            .read_agent_limits()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// Clears a `HasDraft` conflict banner without sending.
