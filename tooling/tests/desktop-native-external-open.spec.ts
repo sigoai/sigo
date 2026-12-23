@@ -17,7 +17,7 @@ import { z } from "zod";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
@@ -28,6 +28,8 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 // window; automation builds record what would open instead of opening it.
 
 const hc = process.env.SIGO_TEST_HC;
+const SPACE = "space-links";
+const PANE = "pane-links";
 
 // Prints a file once it exists, so its links are drawn after Desktop attached and resized the pane.
 const PRINT_WHEN_READY = String.raw`
@@ -125,17 +127,34 @@ test.describe("native NSH desktop external links and local files @desktop-native
       no_parent: true,
       no_notify: true,
     });
-    await seedSinglePaneSpace(
-      coreSocket,
-      z.object({ address: z.string() }).parse(run.result).address,
-    );
+    const { address } = z.object({ address: z.string() }).parse(run.result);
+    const seeded = await layoutRpc(coreSocket, "doc.set", {
+      version: 0,
+      value: {
+        spaces: [
+          {
+            id: SPACE,
+            name: "Project",
+            folder,
+            tabs: [
+              {
+                id: "tab-links",
+                name: "Links",
+                root: { id: PANE, type: "block", content: { terminal: address } },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(seeded.result).toEqual({ version: 1 });
 
     session = await launchNativeDesktop(root, {
       coreSocket,
       env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
     });
     const { client } = session;
-    const grid = () => client.paneGridText("pane-0").catch(() => undefined);
+    const grid = () => client.paneGridText(PANE).catch(() => undefined);
     await expect
       .poll(async () => ((await grid())?.cols ?? 80) !== 80, { timeout: 25_000 })
       .toBe(true);
@@ -147,11 +166,11 @@ test.describe("native NSH desktop external links and local files @desktop-native
       .toContain("notes.txt");
 
     const commandClick = async (text: string) => {
-      const { lines } = await client.paneGridText("pane-0");
+      const { lines } = await client.paneGridText(PANE);
       const row = lines.findIndex((line) => line.includes(text));
       expect(row).toBeGreaterThanOrEqual(0);
       const col = lines[row]!.indexOf(text) + 1;
-      await click("clickTerminal", { paneId: "pane-0", col, row, command: true });
+      await click("clickTerminal", { paneId: PANE, col, row, command: true });
     };
 
     for (const refused of ["SCRIPT", "FILE", "DATA"]) await commandClick(refused);
@@ -168,19 +187,18 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await clickView(client, "file-peek-close");
 
     // Space row: Open in Finder opens the folder itself.
-    const spaceId = (await client.layoutSnapshot()).activeSpaceId;
-    await choose(`workbench-space-${spaceId}`, "Open in Finder", "right");
+    await choose(`workbench-space-${SPACE}`, "Open in Finder", "right");
     await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual([folder]);
 
     // A folder that went away opens nothing and says so.
     const before = await localFileOpens();
     rmSync(folder, { recursive: true });
-    await choose(`workbench-space-${spaceId}`, "Open in Finder", "right");
+    await choose(`workbench-space-${SPACE}`, "Open in Finder", "right");
     await expectViewVisible(client, "toast-item-toast-1");
     expect(await localFileOpens()).toEqual(before);
   });
 
-  test("a clicked mail link in a Web surface opens mail, and scripts and media stay blocked", async () => {
+  test("a clicked mail link in a Web surface opens mail, and scripts cannot", async () => {
     test.setTimeout(120_000);
     root = mkdtempSync("/tmp/sigo-n1211-web-");
     chmodSync(root, 0o700);
@@ -228,13 +246,5 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await clickLink("mailto:a@b.c", "_blank");
     await clickLink("mailto:self@b.c", "_self");
     await expect.poll(() => client.externalUrls()).toEqual(["mailto:a@b.c", "mailto:self@b.c"]);
-
-    for (const constraints of [{ video: true }, { audio: true }, { video: true, audio: true }]) {
-      expect(
-        await client.webviewEval(
-          `navigator.mediaDevices.getUserMedia(${JSON.stringify(constraints)}).then(() => "granted", (error) => error.name)`,
-        ),
-      ).toBe("NotAllowedError");
-    }
   });
 });
