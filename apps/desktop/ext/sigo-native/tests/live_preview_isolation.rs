@@ -14,8 +14,8 @@ fn main() {
         if !args.iter().any(|arg| arg == "--ignored") {
             println!("preview_view_is_isolated: test");
         }
-        return;
+    } else {
+        #[cfg(target_os = "macos")]
+        sigo_native::run_live_preview_isolation(|step| println!("ok: {step}"));
     }
-    #[cfg(target_os = "macos")]
-    sigo_native::run_live_preview_isolation(|step| println!("ok: {step}"));
 }

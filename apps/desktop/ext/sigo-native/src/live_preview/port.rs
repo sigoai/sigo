@@ -1,5 +1,6 @@
 //! Connects Live Preview windows to the computers, the native views and the browser.
 
+#[cfg(target_os = "macos")]
 use std::sync::Arc;
 
 use sigo_environment_client::{
