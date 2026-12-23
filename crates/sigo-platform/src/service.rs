@@ -783,31 +783,34 @@ mod tests {
 
     #[test]
     fn signing_team_reads_what_codesign_prints_on_stderr() {
-        fn described(description: &str, code: i32) -> io::Result<ToolOutput> {
-            Ok(ToolOutput {
+        fn described(description: &str, code: i32) -> ToolOutput {
+            ToolOutput {
                 code,
                 stdout: String::new(),
                 stderr: description.to_owned(),
-            })
+            }
         }
         let team = |run: RunTool| Launchd { run: Runner(run) }.signing_team(Path::new("/bin/tool"));
         assert_eq!(
             team(|program, args| {
                 assert_eq!(program, "/usr/bin/codesign");
                 assert_eq!(args, ["--display", "--verbose=2", "/bin/tool"]);
-                described(
+                Ok(described(
                     "Identifier=tool\nTeamIdentifier=AB12CD34EF\nSealed Resources=none\n",
                     0,
-                )
+                ))
             }),
             Some("AB12CD34EF".to_owned())
         );
         assert_eq!(
-            team(|_, _| described("Signature=adhoc\nTeamIdentifier=not set\n", 0)),
+            team(|_, _| Ok(described("Signature=adhoc\nTeamIdentifier=not set\n", 0))),
             None
         );
         assert_eq!(
-            team(|_, _| described("/bin/tool: code object is not signed at all\n", 1)),
+            team(|_, _| Ok(described(
+                "/bin/tool: code object is not signed at all\n",
+                1
+            ))),
             None
         );
     }
