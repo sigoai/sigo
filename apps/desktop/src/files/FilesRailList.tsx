@@ -23,7 +23,7 @@ import {
   listedRows,
 } from "./files-keyboard.ts";
 import { type FilesNavigation, goToRow, moveSelection, peekFile } from "./files-navigation.ts";
-import { renderFilesChangeRow, renderFilesTreeRow } from "./FilesRailRows.tsx";
+import { FilesChangeRow, FilesTreeRow } from "./FilesRailRows.tsx";
 import { setListKeyboard } from "./list-keyboard.ts";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6] as const;
@@ -239,29 +239,32 @@ export function FilesRailList(props: FilesRailListProps) {
           estimatedItemSize={TREE_ROW_HEIGHT}
           class="flex-1 pl-1 pt-0.5"
         >
-          {(item) => {
-            const row = item();
-            if (!row) return null;
-            return renderFilesTreeRow({
-              item: row,
-              selected: selectedPath() === row.path,
-              onSelectedView: (view) => selectedView.set(view),
-              onPress: () => {
-                if (row.isDirectory) {
-                  props.navigation.selectPath(row.path);
-                  props.navigation.toggleDir(row.path);
-                  takeKeyboard();
-                } else {
-                  props.navigation.selectPath(row.path);
-                  peekFile(props.slice(), row.path, props.navigation);
-                }
-              },
-              onContextMenu: (point) => {
-                props.navigation.selectPath(row.path);
-                props.onRowMenu(row.path, row.isDirectory ? "directory" : "file", point);
-              },
-            });
-          }}
+          {(item) => (
+            <If when={item()}>
+              {(row) => (
+                <FilesTreeRow
+                  item={row()}
+                  selected={selectedPath() === row().path}
+                  onSelectedView={(view) => selectedView.set(view)}
+                  onPress={() => {
+                    const { path, isDirectory } = row();
+                    props.navigation.selectPath(path);
+                    if (isDirectory) {
+                      props.navigation.toggleDir(path);
+                      takeKeyboard();
+                    } else {
+                      peekFile(props.slice(), path, props.navigation);
+                    }
+                  }}
+                  onContextMenu={(point) => {
+                    const { path, isDirectory } = row();
+                    props.navigation.selectPath(path);
+                    props.onRowMenu(path, isDirectory ? "directory" : "file", point);
+                  }}
+                />
+              )}
+            </If>
+          )}
         </List>
       </If>
       <If when={shown() === "changesLoading"}>
@@ -303,23 +306,27 @@ export function FilesRailList(props: FilesRailListProps) {
             estimatedItemSize={CHANGE_ROW_HEIGHT}
             class="flex-1 pl-1 pt-0.5"
           >
-            {(item) => {
-              const row = item();
-              if (!row) return null;
-              return renderFilesChangeRow({
-                item: row,
-                selected: selectedPath() === row.path,
-                onSelectedView: (view) => selectedView.set(view),
-                onPress: () => {
-                  props.navigation.selectPath(row.path);
-                  peekFile(props.slice(), row.path, props.navigation);
-                },
-                onContextMenu: (point) => {
-                  props.navigation.selectPath(row.path);
-                  props.onRowMenu(row.path, row.status === "D" ? "gone" : "file", point);
-                },
-              });
-            }}
+            {(item) => (
+              <If when={item()}>
+                {(row) => (
+                  <FilesChangeRow
+                    item={row()}
+                    selected={selectedPath() === row().path}
+                    onSelectedView={(view) => selectedView.set(view)}
+                    onPress={() => {
+                      const { path } = row();
+                      props.navigation.selectPath(path);
+                      peekFile(props.slice(), path, props.navigation);
+                    }}
+                    onContextMenu={(point) => {
+                      const { path, status } = row();
+                      props.navigation.selectPath(path);
+                      props.onRowMenu(path, status === "D" ? "gone" : "file", point);
+                    }}
+                  />
+                )}
+              </If>
+            )}
           </List>
         </View>
       </If>

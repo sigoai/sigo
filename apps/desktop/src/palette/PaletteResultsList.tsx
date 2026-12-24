@@ -1,4 +1,4 @@
-import { type Accessor, effect, type InputRef, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, type InputRef, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { Icon, List } from "../ui/index.ts";
@@ -137,20 +137,36 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
         }
       >
         {(entry) => {
-          const item = entry();
-          return item.kind === "group" ? (
-            <View testID={`palette-group-${item.label}`} class="px-3 pt-2.5 pb-1 select-none">
-              <Text class="text-(--text-label) font-semibold text-fg-subtle">{item.label}</Text>
-            </View>
-          ) : (
-            <PaletteRow
-              row={item.row}
-              selected={item.row.id === props.activeId()}
-              switchingKbd={
-                props.quickSwitchPhase() === "switching" && item.row.id === props.activeId()
-              }
-              onSelect={props.onSelectRow}
-            />
+          // The list gives a cell other entries, so each is read where it is shown.
+          const group = computed(() => {
+            const item = entry();
+            return item.kind === "group" ? item.label : null;
+          });
+          const row = computed(() => {
+            const item = entry();
+            return item.kind === "row" ? item.row : null;
+          });
+          const active = computed(() => row()?.id === props.activeId());
+          return (
+            <>
+              <If when={group()}>
+                {(label) => (
+                  <View testID={`palette-group-${label()}`} class="px-3 pt-2.5 pb-1 select-none">
+                    <Text class="text-(--text-label) font-semibold text-fg-subtle">{label()}</Text>
+                  </View>
+                )}
+              </If>
+              <If when={row()}>
+                {(shown) => (
+                  <PaletteRow
+                    row={shown()}
+                    selected={active()}
+                    switchingKbd={props.quickSwitchPhase() === "switching" && active()}
+                    onSelect={props.onSelectRow}
+                  />
+                )}
+              </If>
+            </>
           );
         }}
       </List>

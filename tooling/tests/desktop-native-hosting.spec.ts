@@ -465,19 +465,23 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       route: `/?workspaces=${encodeURIComponent(workspace.id)}&tab=projects`,
       title: "Projects",
     });
-    await expect
-      .poll(() => client.webviewEval(`document.body.innerText.includes("Checkout refresh")`), {
-        timeout: 25_000,
-      })
-      .toBe(true);
+    // The web surface mounts after the tab opens; until then evaluating in it is an error.
+    await expect(async () => {
+      expect(await client.webviewEval(`document.body.innerText.includes("Checkout refresh")`)).toBe(
+        true,
+      );
+    }).toPass({ timeout: 25_000 });
 
     await client.call("shortcuts.openPalette", { scope: "" });
     await typeInto(client, "command-palette-input", "Checkout");
     await expectViewVisible(client, `palette-row-project:${project.id}`);
     await clickView(client, `palette-row-project:${project.id}`);
+    // The address ends with the short id of the Project, which the server gives it.
     await expect
       .poll(async () => (await client.webviewState()).activeRoute, { timeout: 15_000 })
-      .toBe(`/?workspaces=${workspace.id}&project=checkout-refresh-${project.id.slice(-12)}`);
+      .toMatch(
+        new RegExp(`^/\\?workspaces=${workspace.id}&project=checkout-refresh-[0-9a-f]{12}$`),
+      );
   });
 
   test("DP-143 + DP-161 + DP-166: real Miniflare sigo-server + bundled sigo-app://web/ WKWebView persists Workspace Projects, Task moves, Task subtree recovery, and IndexedDB/Yjs across real Sigo.app restart", async () => {

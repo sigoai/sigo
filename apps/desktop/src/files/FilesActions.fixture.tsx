@@ -43,6 +43,21 @@ mount(() => (
         label="Remote files"
         onPress={() => rail.set({ ...rail(), isLocal: false })}
       />
+      <Button
+        testID="list-other-folder"
+        label="Other folder"
+        onPress={() =>
+          rail.set({
+            ...rail(),
+            entries: rail().entries.map((row) =>
+              Object.assign({}, row, { path: `other/${row.path}` }),
+            ),
+            changes: rail().changes.map((row) =>
+              Object.assign({}, row, { path: `other/${row.path}` }),
+            ),
+          })
+        }
+      />
     </View>
     <DeskRightRailHost
       mode={() => "inline"}

@@ -170,3 +170,13 @@ test("a path that could not be copied says so", async () => {
   await app.chooseMenuItem("Copy path");
   await app.waitFor("Could not copy the path. Try again.");
 });
+
+test("another folder with as many files replaces every row", async () => {
+  const { app, calls } = await openActions();
+  await app.press("id:list-other-folder");
+  await app.waitFor("id:files-tree-row-other/AGENTS.md");
+  expect(app.shows(FILE_ROW)).toBe(false);
+  await app.rightClick("id:files-tree-row-other/AGENTS.md");
+  await app.chooseMenuItem("Open in editor");
+  expect(calls.native).toEqual([["openExternally", "/Users/dev/sigo/other/AGENTS.md"]]);
+});

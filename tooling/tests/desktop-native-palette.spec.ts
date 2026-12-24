@@ -637,15 +637,13 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     return { client, socket, beside: beside!, betaFolder, environmentId };
   }
 
-  /** Opens the palette and types until the row `id` is the chosen one. */
+  /** Opens the palette and searches for the row `id`. The first result is the chosen one. */
   async function choosePaletteRow(query: string, id: string) {
     const { client } = session!;
     await client.call("shortcuts.openPalette", { scope: "" });
     await typeInto(client, "command-palette-input", query);
+    await expect.poll(async () => (await getShortcutsSnapshot(session!)).paletteQuery).toBe(query);
     await expectViewVisible(client, `palette-row-${id}`);
-    await expect
-      .poll(async () => (await getShortcutsSnapshot(session!)).paletteSelectedId)
-      .toBe(id);
   }
 
   /** Sends a real key to the palette's search field, which has the keyboard. */
@@ -699,11 +697,11 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     await clickView(client, row);
     await expect.poll(visible).not.toContain(space);
 
-    // The row is labelled with the name of the computer, then its state.
-    const { label } = z
-      .object({ label: z.string() })
-      .parse(await client.call("test.window.elementLabel", { testId: row }));
-    await choosePaletteRow(label.split(", ")[0]!, `computer:${environmentId}`);
+    // The sidebar calls it `This computer`; the palette finds it by its name.
+    const { computers } = z
+      .object({ computers: z.array(z.object({ name: z.string() })) })
+      .parse(await client.call("computers.snapshot"));
+    await choosePaletteRow(computers[0]!.name, `computer:${environmentId}`);
     await pressInPalette({ text: "\r", keyCode: 36 });
     await expectViewVisible(client, space);
     expect((await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);

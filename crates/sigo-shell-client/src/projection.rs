@@ -1312,11 +1312,16 @@ impl WorkbenchProjection {
                             pane_id: place.map(|place| place.pane_id.clone()),
                             space_id: place.map(|place| place.space_id.clone()),
                             space_name: place.map(|place| place.space_name.clone()),
-                            title: non_empty_title(
-                                &term.title,
-                                term.name.as_deref(),
-                                &term.terminal_id,
-                            ),
+                            // As its pane and the sidebar name it, so a person finds what they see.
+                            title: place
+                                .and_then(|place| place.given_name.clone())
+                                .unwrap_or_else(|| {
+                                    non_empty_title(
+                                        &term.title,
+                                        term.name.as_deref(),
+                                        &term.terminal_id,
+                                    )
+                                }),
                             program_key: term.program.as_ref().map(|p| p.key.clone()),
                             program_name: term.program.as_ref().map(|p| p.name.clone()),
                             is_agent: term.program.as_ref().is_some_and(|p| p.agent),
@@ -1542,6 +1547,7 @@ struct TerminalPlace {
     space_id: String,
     space_name: String,
     pane_id: String,
+    given_name: Option<String>,
 }
 
 #[derive(Default)]
@@ -1603,6 +1609,7 @@ fn project_target_spaces(
                                 space_id: entry.space_id.clone(),
                                 space_name: entry.display_name.clone(),
                                 pane_id: pane.id.clone(),
+                                given_name: given_name(tab, &panes, pane).map(str::to_owned),
                             },
                         );
                         let state_from_inbox =

@@ -90,3 +90,19 @@ test("the native index finds the stored visits and Favorites, so both groups are
   await app.waitFor("Favorites");
   await app.waitFor("id:palette-row-command:new-space");
 });
+
+test("a search replaces a list of the same length", async () => {
+  const { app } = await start({
+    palette_memory: serializePaletteMemory(
+      recordPaletteVisit(loadPaletteMemory(""), { kind: "command", commandId: "settings" }, 1_000),
+    ),
+  });
+  await app.press("id:open-palette");
+  await app.waitFor("id:palette-row-command:settings");
+  // One group with one row before and after, so the list gives the same cells other rows.
+  await app.type("id:command-palette-input", "New Space");
+  await app.waitFor("id:palette-row-command:new-space");
+  expect(app.shows("id:palette-row-command:settings")).toBe(false);
+  expect(app.shows("Recent")).toBe(false);
+  expect(app.shows("Results")).toBe(true);
+});

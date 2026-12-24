@@ -824,6 +824,19 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
     assert_eq!(given("term-deploy"), (Some("Deploy"), "Deploy"));
     // Without a name of its own it follows its program.
     assert_eq!(given("term-shell"), (None, "~/sigo"));
+
+    // The palette finds a terminal by the name that its pane shows.
+    let palette = projection_with_tabs().palette_index();
+    let title = |terminal: &str| {
+        let item = palette
+            .terminals
+            .iter()
+            .find(|item| item.terminal_id == terminal);
+        item.map(|item| item.title.as_str())
+    };
+    assert_eq!(title("term-b"), Some("Tests"));
+    assert_eq!(title("term-deploy"), Some("Deploy"));
+    assert_eq!(title("term-shell"), Some("~/sigo"));
 }
 
 #[test]
