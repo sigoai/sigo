@@ -162,8 +162,20 @@ export interface UndoToastVm {
   readonly text: string;
   readonly detail: string;
   readonly canUndo: boolean;
-  /** Terminals the close took off the screen; empty for the result of an undo. */
-  readonly terminalIds: readonly string[];
+}
+
+/** Asks before a close that would end an agent at work. */
+export interface CloseQuestionVm {
+  /** Names the question in the answer. */
+  readonly seq: number;
+  /** `"pane"`, `"tab"` or `"space"`. */
+  readonly kind: string;
+  /** Name of the Space, when one closes. */
+  readonly name: string;
+  /** Titles of the agents that work. */
+  readonly working: readonly string[];
+  /** Titles of the agents that wait for the person. */
+  readonly waiting: readonly string[];
 }
 
 /** What removing the worktree of a Space would mean, read before the question is asked. */
@@ -233,6 +245,9 @@ export interface LayoutShellSnapshot {
   readonly paneResize?: PaneResizeVm;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
+  readonly closeQuestion?: CloseQuestionVm | null;
+  /** Terminals of closes on this core. Their programs end, so no list shows them any more. */
+  readonly closingTerminalIds: readonly string[];
   readonly worktreePicker: WorktreePickerVm;
   readonly closedHistoryLen: number;
   readonly editWriteCount: number;

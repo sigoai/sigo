@@ -44,7 +44,6 @@ function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       resize: noop,
       stepFontSize: noop,
       close: noop,
-      end: noop,
       ...actions,
     },
   );

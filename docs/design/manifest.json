@@ -3540,7 +3540,7 @@
     {
       "board": "MainUndoClose",
       "state": {
-        "undo": "failed"
+        "undo": "failed|stuck"
       },
       "platform": "desktop",
       "target": {
@@ -3551,7 +3551,7 @@
       "exceptions": [
         {
           "state": {
-            "undo": "failed"
+            "undo": "failed|stuck"
           },
           "what": "Reopen messages use the shared notification card",
           "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."

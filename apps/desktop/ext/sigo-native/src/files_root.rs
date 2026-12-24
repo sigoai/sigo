@@ -386,6 +386,7 @@ mod tests {
             focus_directions: Vec::new(),
             undo_toast: None,
             closed_history_len: 0,
+            closing_terminal_ids: Vec::new(),
             chrome: WindowChromeMetrics::compute(false),
             theme: ThemeMode::Dark,
             window_title: "Sigo".into(),

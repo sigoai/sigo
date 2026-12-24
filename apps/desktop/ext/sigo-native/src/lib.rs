@@ -108,9 +108,9 @@ pub use crate::inbox::{InboxController, InboxJumpResultVm};
 pub use crate::keychain::DesktopKeychain;
 use crate::layout::LayoutTarget;
 pub use crate::layout::{
-    AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
-    PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
-    WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
+    AgentAvailabilityVm, CloseQuestionVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot,
+    PEEK_PANE_ID, PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm,
+    UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 use crate::live_preview::controller::LivePreviewController;
 pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
@@ -330,7 +330,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-        layout.attach_sidebar(projection.subscribe_sidebar_spaces());
+        layout.attach_sidebar(
+            projection.subscribe_sidebar_spaces(),
+            projection.subscribe_sidebar_inbox(),
+        );
         projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
             workbench.clone(),

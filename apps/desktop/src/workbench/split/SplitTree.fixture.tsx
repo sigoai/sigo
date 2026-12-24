@@ -90,6 +90,7 @@ function makeLayout(
       sourceCheckout: "",
       entries: [],
     },
+    closingTerminalIds: [],
     closedHistoryLen: 0,
     editWriteCount: 0,
     liveResizePresentCount: 0,

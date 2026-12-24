@@ -18,6 +18,10 @@ export interface PaletteComputerItemVm {
 
 export interface PaletteSpaceItemVm {
   readonly environmentId: string;
+  /** The core whose layout has it; Space IDs repeat across cores. */
+  readonly coreId: string;
+  /** The Remote machine it is on; null on the computer itself. */
+  readonly machineName: string | null;
   readonly computerName: string;
   readonly spaceId: string;
   readonly displayName: string;

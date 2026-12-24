@@ -99,9 +99,7 @@ function terminalActions(
       : []),
     ...(usable && placed ? [{ id: "terminal.rename", title: "Rename" } as const] : []),
     { id: "terminal.copy-id", title: "Copy terminal ID" },
-    ...(usable && placed
-      ? [{ id: "terminal.close", title: "Close pane (keep running)" } as const]
-      : []),
+    ...(usable && placed ? [{ id: "terminal.close", title: "Close pane" } as const] : []),
   ];
 }
 

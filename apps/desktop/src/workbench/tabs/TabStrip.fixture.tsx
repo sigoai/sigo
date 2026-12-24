@@ -128,7 +128,7 @@ mount(() => (
                 "create-agent-codex",
                 "tab-rename",
                 "tab-move-end",
-                "tab-end",
+                "tab-close",
                 "agent-pin",
                 "tab-tab-8",
               ].map((id) => (

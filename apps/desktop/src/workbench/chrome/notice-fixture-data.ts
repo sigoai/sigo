@@ -8,5 +8,4 @@ export const HIDDEN_NOTICE: UndoToastVm = {
   text: "",
   detail: "",
   canUndo: false,
-  terminalIds: [],
 };
