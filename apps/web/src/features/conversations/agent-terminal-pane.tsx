@@ -1,0 +1,142 @@
+import { chatAgentName } from "@sigo/conversations/headless";
+import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { ViewSwitch, type ChatNotice } from "../../ui/index.ts";
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
+import { TerminalPane } from "../workbench/terminal-pane.tsx";
+import { useChatActivity } from "./chat-activity.ts";
+import { ChatBody } from "./chat-body.tsx";
+import { answerNotice } from "./chat-notices.ts";
+import { useChatRequest } from "./use-chat-request.ts";
+import { useChatUsage } from "./use-chat-usage.ts";
+import { UNREPORTED, useTerminalChat, type TerminalChat } from "./use-terminal-chat.ts";
+
+const VIEWS = [
+  { value: "terminal", label: "Terminal" },
+  { value: "chat", label: "Chat" },
+] as const;
+
+/** Chat over its terminal. Mounted only while it shows, so nothing here runs for a terminal nobody reads as Chat. */
+function TerminalChatView({
+  client,
+  reference,
+  chat,
+  reported,
+  focused,
+  notice,
+  onNotice,
+}: {
+  readonly client: EnvironmentClient;
+  readonly reference: TerminalReference;
+  readonly chat: TerminalChat;
+  readonly reported: InboxEntry | null | undefined;
+  /** The user asked for Chat just now, so typing goes to its message field (rule A16). */
+  readonly focused: boolean;
+  readonly notice: ChatNotice | undefined;
+  readonly onNotice: (notice: ChatNotice | undefined) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) root.current?.querySelector("textarea")?.focus();
+  }, [focused]);
+  const { conversation } = chat;
+  const entries = conversation.status === "open" ? conversation.entries : undefined;
+  const request = useChatRequest(
+    client,
+    reported ?? undefined,
+    reported?.state === "needs_you" ? { since: reported.since } : undefined,
+    true,
+    entries,
+    chat.agent.answer,
+    (outcome) => onNotice(outcome === "sent" ? undefined : answerNotice(outcome)),
+  );
+  const activity = useChatActivity(reported ?? undefined, entries ?? [], true);
+  const usage = useChatUsage(client, reference.coreId, reported?.agent, true);
+  return (
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+      <ChatBody
+        state={conversation}
+        request={request}
+        activity={activity}
+        agent={chat.agent}
+        detailed={chat.detailed}
+        onDetailed={chat.setDetailed}
+        agentName={chatAgentName(reported?.agent)}
+        agentApp={reported?.agent}
+        where={{ folder: reported?.cwd ?? undefined }}
+        usage={usage}
+        draftSlot={chat.draftSlot}
+        notice={notice}
+        onNotice={onNotice}
+        onTerminal={() => chat.setView("terminal")}
+        onNeedsTerminal={chat.detourToTerminal}
+        onRetry={chat.retry}
+      />
+    </div>
+  );
+}
+
+/**
+ * A terminal, with its agent's Chat behind a switch in the title row when Chat can follow that agent. Give it a `key`
+ * of its reference: the view choice and the terminal session belong to one terminal.
+ */
+export function AgentTerminalPane({
+  reference,
+  title,
+  actions,
+}: {
+  readonly reference: TerminalReference;
+  readonly title: string;
+  /** More buttons of the page, after the switch. */
+  readonly actions?: ReactNode;
+}) {
+  const { client } = useEnvironmentContext();
+  const reported = useTerminalInboxEntry(client, reference);
+  const chat = useTerminalChat(
+    client,
+    reference,
+    reported === undefined ? UNREPORTED : (reported?.agent ?? null),
+  );
+  // Kept while the terminal shows: a message can fail after the user left Chat.
+  const [notice, setNotice] = useState<ChatNotice>();
+  const [switched, setSwitched] = useState(false);
+  return (
+    <TerminalPane
+      reference={reference}
+      title={title}
+      actions={
+        chat.available || chat.view === "chat" || actions ? (
+          <>
+            {(chat.available || chat.view === "chat") && (
+              <ViewSwitch
+                views={VIEWS}
+                view={chat.view}
+                onView={(view) => {
+                  setSwitched(true);
+                  chat.setView(view);
+                }}
+              />
+            )}
+            {actions}
+          </>
+        ) : undefined
+      }
+      overlay={
+        chat.view === "chat" ? (
+          <TerminalChatView
+            client={client}
+            reference={reference}
+            chat={chat}
+            reported={reported}
+            focused={switched}
+            notice={notice}
+            onNotice={setNotice}
+          />
+        ) : undefined
+      }
+    />
+  );
+}

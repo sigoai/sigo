@@ -2,6 +2,7 @@ import type { ChatChangedFile, ChatEntry, ChatView } from "@sigo/conversations/h
 import type * as React from "react";
 
 import type { ChatComposerOptions } from "./chat-composer-options.ts";
+import type { ChatNotice } from "./chat-notice.tsx";
 import type { ChatToolOpen, RenderToolLines } from "./chat-tool-row.tsx";
 import type { RequestCardProps } from "./request-card.tsx";
 
@@ -55,6 +56,9 @@ export interface ChatThreadProps {
   onTasksFolded?: ((plan: string | undefined) => void) | undefined;
   /** Sends a composer message; resolving `false` (not sent) puts the text back ahead of anything typed since. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
+  /** The last action that did not go through, above the composer; with `onDismissNotice` to put it away. */
+  notice?: ChatNotice | undefined;
+  onDismissNotice?: (() => void) | undefined;
   /** Normal or Detailed (decision 0150): `entries` already show it; Ctrl+O calls `onView` while Chat has focus. */
   view?: ChatView | undefined;
   onView?: ((view: ChatView) => void) | undefined;

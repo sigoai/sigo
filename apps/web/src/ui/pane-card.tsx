@@ -4,14 +4,19 @@ import type * as React from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
 import { cn } from "./lib/utils.ts";
-import { SlidingThumb, SlidingThumbGroup } from "./motion/index.ts";
 import { StatusDot, type Status } from "./status-badge.tsx";
+import { ViewSwitch } from "./view-switch.tsx";
 
 /** Card status: the four Inbox groups plus exited process. */
 type PaneCardStatus = Status | "exited";
 
 /** Card body: terminal canvas or chat view (decision 0028; switching replaces body only). */
 type PaneCardView = "terminal" | "chat";
+
+const PANE_VIEWS = [
+  { value: "terminal", label: "Terminal" },
+  { value: "chat", label: "Chat" },
+] as const;
 
 /**
  * Structured title bar content a card publishes for surfaces that draw its title bar natively (workbench single canvas, SIGO-529): plain
@@ -355,39 +360,11 @@ function PaneCard({
         {(showViewSwitch || actions || menu) && (
           <div className="flex min-w-0 flex-none items-center gap-1.5">
             {showViewSwitch && (
-              <SlidingThumbGroup>
-                <div
-                  role="tablist"
-                  aria-label="View"
-                  data-slot="pane-view-switch"
-                  className="relative isolate flex flex-none rounded-capsule bg-fill-regular p-0.5"
-                >
-                  {(
-                    [
-                      ["terminal", "Terminal"],
-                      ["chat", "Chat"],
-                    ] as const
-                  ).map(([kind, text]) => {
-                    const selected = kind === "chat" ? showChat : !showChat;
-                    return (
-                      <button
-                        key={kind}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => onView(kind)}
-                        className={cn(
-                          "relative h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-caption leading-5.5 transition-colors focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
-                          selected ? "font-semibold text-fg" : "text-fg-muted hover:text-fg",
-                        )}
-                      >
-                        {selected && <SlidingThumb />}
-                        <span className="relative z-10">{text}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </SlidingThumbGroup>
+              <ViewSwitch
+                views={PANE_VIEWS}
+                view={showChat ? "chat" : "terminal"}
+                onView={onView}
+              />
             )}
             {actions}
             {menu}

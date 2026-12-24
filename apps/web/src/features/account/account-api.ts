@@ -17,6 +17,7 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
+import { clearChatViews } from "../conversations/chat-view-choices.ts";
 import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
@@ -207,6 +208,7 @@ export async function endAccountSession(service: URL, desktopHost?: DesktopHost)
   await api(service).signOut();
   saveToken(service, undefined);
   clearLastLocation(service.origin);
+  clearChatViews(service.origin);
   await clearWebService(service.origin);
 }
 
@@ -281,6 +283,7 @@ export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Pr
   await withSession(service, (account) => account.deleteAccount());
   saveToken(service, undefined);
   clearLastLocation(service.origin);
+  clearChatViews(service.origin);
   await clearWebService(service.origin);
 }
 

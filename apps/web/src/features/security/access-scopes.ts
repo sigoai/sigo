@@ -21,6 +21,7 @@ import { eraseWorkspaceSyncReplicas, workspacesCleanup } from "@sigo/workspaces/
 import type { QueryClient } from "@tanstack/react-query";
 
 import { forgetBotDrafts } from "../bots/bot-draft-storage.ts";
+import { forgetComputerChatViews } from "../conversations/chat-view-choices.ts";
 import {
   eraseAllDocumentOfflineReasons,
   eraseWorkspaceDocumentOfflineReasons,
@@ -125,11 +126,13 @@ function erasePaletteMemory(scope: AccessScopeCleanup, affected: readonly Remote
   );
 }
 
-/** An expired session keeps the last location, so only a lost computer is forgotten here; signing out clears it in `account-api.ts`. */
+/** An expired session keeps the last location and the Chat views, so only a lost computer is forgotten here; signing out clears them in `account-api.ts`. */
 function eraseLastComputer(scope: AccessScopeCleanup, affected: readonly RemoteAccessScope[]) {
   if (scope.kind === "service") return;
-  for (const { environmentId } of [scope, ...affected])
+  for (const { environmentId } of [scope, ...affected]) {
     forgetLastComputer(scope.origin, environmentId);
+    forgetComputerChatViews(scope.origin, environmentId);
+  }
 }
 
 export const webAccess = createAccessScopeCoordinator((scope, affected) =>

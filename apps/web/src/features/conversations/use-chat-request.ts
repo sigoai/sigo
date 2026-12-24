@@ -1,0 +1,269 @@
+import type { ConversationAnswerFailure, ConversationEntry } from "@sigo/conversations/contract";
+import {
+  chatAnswerKeys,
+  chatAsked,
+  chatPrompt,
+  chatPromptKeys,
+  type ChatPrompt,
+} from "@sigo/conversations/headless";
+import {
+  previewProtoInbox,
+  ProtoInboxControlDeniedError,
+  replyProtoInbox,
+} from "@sigo/terminals/client";
+import type { InboxEntry, InboxRequest, QuickReplySend } from "@sigo/terminals/contract";
+import { useEffect, useState } from "react";
+
+import type { ChatRequest, RequestSettled } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
+import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { keyInput, keysInput, requestKey, settledFrom } from "./chat-request.ts";
+
+/** How long a request answered elsewhere stays, settled, before it leaves ("for a moment", decision 0092). */
+export const SETTLED_MS = 2_500;
+
+/** How often a card with bare keys reads the terminal's last lines again, so they show the prompt as it is now. */
+export const TAIL_REFRESH_MS = 1_000;
+
+interface Card {
+  readonly key: string;
+  /** The Inbox request it answers; absent for a question the agent did not stop for (`prompt.asked`). */
+  readonly request?: InboxRequest | undefined;
+  /** What the agent's adapter knows of the request (decision 0131), kept so a settled card still names the answer. */
+  readonly prompt: ChatPrompt;
+  /** The question is only the terminal's title (no prompt text), such as Codex's `Action Required | …`. */
+  readonly titled?: boolean | undefined;
+}
+
+/** `live`: the current request. `checking`: it went away; the computer is asked who answered. `settled`: answered elsewhere. */
+type Shown =
+  | { readonly phase: "live" | "checking"; readonly card: Card }
+  | { readonly phase: "settled"; readonly card: Card; readonly settled: RequestSettled };
+
+export interface ChatRequestState {
+  /** The card for the Chat view, or undefined when the terminal is not waiting on a request Chat can verify. */
+  readonly request: ChatRequest | undefined;
+  readonly onKey: (key: string) => void;
+  /** Several questions answered together (decision 0141): each question's picked option keys, in order. */
+  readonly onAnswer: (picks: readonly (readonly string[])[]) => void;
+}
+
+function settle(card: Card, settled: RequestSettled | undefined): Shown | undefined {
+  return settled && { phase: "settled", card, settled };
+}
+
+/** Sends one key through Quick reply: delivered, settled elsewhere first (with who), forbidden, gone, or failed with an unknown outcome. */
+async function sendKey(
+  client: Pick<EnvironmentClient, "rpc">,
+  request: InboxRequest,
+  input: QuickReplySend,
+): Promise<
+  | { sent: true }
+  | { sent: false; forbidden: true }
+  | { sent: false; settled: RequestSettled | undefined }
+  | undefined
+> {
+  try {
+    const result = await replyProtoInbox(client.rpc, request, input);
+    if (result.status === "sent") return { sent: true };
+    return { sent: false, settled: settledFrom(result) };
+  } catch (error) {
+    if (error instanceof ProtoInboxControlDeniedError) return { sent: false, forbidden: true };
+    return undefined;
+  }
+}
+
+/** A question the agent did not stop for, keyed by its message; none once this device answered it. */
+function askedCard(prompt: ChatPrompt | undefined, answered: string | undefined): Card | undefined {
+  const key = prompt?.asked === undefined ? undefined : JSON.stringify(["asked", prompt.asked]);
+  return prompt && key !== undefined && key !== answered ? { key, prompt } : undefined;
+}
+
+/**
+ * The request card in a pane's Chat view (ADR-0012, decision 0092). Keys go through Quick reply, which checks the request is
+ * still current before sending. When the request goes away without this device answering it, the computer is asked who did,
+ * and the card stays settled for a moment before it leaves. A question the agent asked without stopping for it has no
+ * Inbox request: it shows from the conversation while the agent works, and its keys go through the conversation, which
+ * checks it is still open (decision 0131).
+ */
+export function useChatRequest(
+  client: Pick<EnvironmentClient, "rpc">,
+  entry: InboxEntry | undefined,
+  attention: { readonly since: number | null } | undefined,
+  enabled: boolean,
+  /** The open conversation's entries, where the agent's adapter reports the request's options. */
+  entries?: readonly ConversationEntry[],
+  /** Answers a question the agent did not stop for (`useTerminalChat`'s `answer`). */
+  answer?: (entry: string, keys: readonly string[]) => Promise<"sent" | ConversationAnswerFailure>,
+  /** Says how an answer of this device went, `unknown` when nobody can tell whether it arrived. */
+  onOutcome?: (outcome: "sent" | ConversationAnswerFailure) => void,
+): ChatRequestState {
+  const [shown, setShown] = useState<Shown>();
+  // Request keys: the reply in flight (taps wait for it), and the last one this device delivered (that card just leaves).
+  const [sending, setSending] = useState<string>();
+  const [answered, setAnswered] = useState<string>();
+  const live: Card | undefined =
+    enabled && entry?.state === "needs_you" && entry.request
+      ? {
+          key: requestKey(entry.request),
+          request: entry.request,
+          prompt: chatPrompt(entries, { ...entry, blockedAt: entry.request.blockedAt }),
+          titled: !entry.message,
+        }
+      : askedCard(
+          enabled && entries ? chatAsked(entries, entry?.state === "in_progress") : undefined,
+          answered,
+        );
+
+  // Follow the Inbox while rendering: a new request shows at once; one that went away is checked unless this device answered it.
+  // A request known to be settled stays settled even if the Inbox has not caught up yet.
+  const settledHere = shown?.phase === "settled" && shown.card.key === live?.key;
+  if (
+    live &&
+    !settledHere &&
+    (shown?.phase !== "live" ||
+      shown.card.key !== live.key ||
+      // The conversation can bring the options a moment after Inbox reports the request.
+      JSON.stringify(shown.card.prompt) !== JSON.stringify(live.prompt))
+  ) {
+    setShown({ phase: "live", card: live });
+  } else if (!live && shown?.phase === "live") {
+    // Only an Inbox request can be asked who answered it.
+    const ask = enabled && answered !== shown.card.key && shown.card.request;
+    setShown(ask ? { phase: "checking", card: shown.card } : undefined);
+  }
+
+  // A reply of ours in flight answers the question itself.
+  const checking =
+    shown?.phase === "checking" && sending !== shown.card.key ? shown.card : undefined;
+  useEffect(() => {
+    const request = checking?.request;
+    if (!checking || !request) return;
+    const controller = new AbortController();
+    const done = (next: Shown | undefined) => {
+      if (controller.signal.aborted) return;
+      setShown((current) =>
+        current?.phase === "checking" && current.card === checking ? next : current,
+      );
+    };
+    previewProtoInbox(client.rpc, request, controller.signal).then(
+      (preview) =>
+        done(preview.status === "current" ? undefined : settle(checking, settledFrom(preview))),
+      () => done(undefined),
+    );
+    return () => controller.abort();
+  }, [checking, client]);
+
+  const settled = shown?.phase === "settled" ? shown : undefined;
+  useEffect(() => {
+    if (!settled) return;
+    const timer = setTimeout(
+      () => setShown((current) => (current === settled ? undefined : current)),
+      SETTLED_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [settled]);
+
+  // Without options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say what they
+  // answer. They are read again while the card shows: an agent can redraw or ask its next prompt (Codex asks once per
+  // tool call) without core seeing it stop waiting, and an answered prompt must not stay on the card.
+  const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
+  const bare = (card: Card) =>
+    !card.prompt.options && !card.prompt.inTerminal && !card.prompt.questions;
+  const peek = shown?.phase === "live" && bare(shown.card) ? shown.card : undefined;
+  useEffect(() => {
+    const request = peek?.request;
+    if (!peek || !request) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () =>
+      previewProtoInbox(client.rpc, request, controller.signal).then(
+        (preview) => {
+          if (controller.signal.aborted || preview.status !== "current") return;
+          setTail((current) =>
+            current?.key === peek.key && current.lines.join("\n") === preview.tail.join("\n")
+              ? current
+              : { key: peek.key, lines: preview.tail },
+          );
+          timer = setTimeout(read, TAIL_REFRESH_MS);
+        },
+        () => undefined,
+      );
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [peek, client]);
+
+  const now = useNow(enabled && shown?.phase === "live" && attention?.since != null);
+
+  function onKey(key: string) {
+    if (shown?.phase === "live") send(shown.card, chatPromptKeys(shown.card.prompt, key));
+  }
+
+  function onAnswer(picks: readonly (readonly string[])[]) {
+    if (shown?.phase === "live") send(shown.card, chatAnswerKeys(shown.card.prompt, picks));
+  }
+
+  function send(card: Card, keys: readonly string[]) {
+    if (sending) return;
+    const { request } = card;
+    if (!request) {
+      const asked = card.prompt.asked;
+      if (asked === undefined || !answer) return;
+      setSending(card.key);
+      void answer(asked, keys).then((outcome) => {
+        setSending(undefined);
+        // Answered, or closed already: either way it leaves. Codex holds an answer until its next step, so the
+        // conversation can show the question open a while longer.
+        if (outcome === "sent" || outcome === "stale") setAnswered(card.key);
+        onOutcome?.(outcome);
+      });
+      return;
+    }
+    // One key goes as a key, which every computer takes; several as a sequence (decision 0141).
+    const input = keys.length === 1 && keys[0] !== undefined ? keyInput(keys[0]) : keysInput(keys);
+    if (!input) return;
+    setSending(card.key);
+    void sendKey(client, request, input).then((outcome) => {
+      setSending(undefined);
+      if (outcome?.sent) {
+        setAnswered(card.key);
+        onOutcome?.("sent");
+      } else if (!outcome) onOutcome?.("unknown");
+      else if ("forbidden" in outcome) onOutcome?.("forbidden");
+      setShown((current) => {
+        if (current?.card.key !== card.key || current.phase === "settled") return current;
+        // Someone else answered first: the settled card is the feedback (decision 0092).
+        if (outcome && !outcome.sent && "settled" in outcome)
+          return settle(current.card, outcome.settled);
+        return current.phase === "checking" ? undefined : current;
+      });
+    });
+  }
+
+  // `asked` and the keys around several questions' picks are how this hook answers, not something the card draws.
+  const {
+    asked: _asked,
+    start: _start,
+    next: _next,
+    submit: _submit,
+    ...prompt
+  } = shown?.card.prompt ?? { question: "" };
+  const shownTail =
+    shown && bare(shown.card) && tail?.key === shown.card.key ? tail.lines : undefined;
+  return {
+    request: shown && {
+      ...prompt,
+      // A title says which session waits, not what it asks; the terminal's lines say that.
+      ...(shownTail && shown.card.titled && { question: "" }),
+      ...(shownTail && { tail: shownTail }),
+      waitedSince: attention?.since ?? null,
+      now,
+      ...(shown.phase === "settled" && { settled: shown.settled }),
+    },
+    onKey,
+    onAnswer,
+  };
+}
