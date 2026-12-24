@@ -405,6 +405,8 @@ jobs:
           access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
           secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - run: pnpm build:test --filter='@sigo/web^...'
+      # The shard runs Vitest directly, without the Turbo task that builds the terminal engine.
+      - run: pnpm build:wasm
       - name: Run Web unit shard
         env:
           SHARD: ${{ matrix.shard }}

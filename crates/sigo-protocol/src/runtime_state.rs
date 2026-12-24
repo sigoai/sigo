@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use prost::Message as _;
 
@@ -37,7 +38,15 @@ pub fn read_runtime_state(state_dir: &Path) -> io::Result<Option<RuntimeStateSna
 
 /// Atomically writes the snapshot as an owner-only (`0600`) file, or removes it when it has no
 /// content at all so an unconfigured Computer carries no runtime-state file.
-pub fn write_runtime_state(state_dir: &Path, snapshot: &RuntimeStateSnapshot) -> io::Result<()> {
+///
+/// `as_of` becomes the modification time of the file. A caller that computed the snapshot from
+/// other files passes their modification time from before it read them, so that a reader comparing
+/// the times sees a later change to those files. `None` keeps the time of this write.
+pub fn write_runtime_state(
+    state_dir: &Path,
+    snapshot: &RuntimeStateSnapshot,
+    as_of: Option<SystemTime>,
+) -> io::Result<()> {
     if snapshot_is_empty(snapshot) {
         return remove_runtime_state(state_dir);
     }
@@ -59,6 +68,9 @@ pub fn write_runtime_state(state_dir: &Path, snapshot: &RuntimeStateSnapshot) ->
         }
         let mut file = options.open(&staged)?;
         file.write_all(&bytes)?;
+        if let Some(as_of) = as_of {
+            file.set_modified(as_of)?;
+        }
         file.sync_all()?;
         drop(file);
         #[cfg(unix)]

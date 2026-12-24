@@ -1009,7 +1009,13 @@
     {
       "name": "unassigned-downstream-code",
       "direction": "down",
-      "bytes": "050000004d04000000",
+      "bytes": "050000004e04000000",
+      "error": "unknown_type"
+    },
+    {
+      "name": "moved-code-on-a-hello-body",
+      "direction": "down",
+      "bytes": "070000004d010001000000",
       "error": "truncated"
     },
     {

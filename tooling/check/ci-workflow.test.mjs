@@ -153,6 +153,58 @@ test("sccache picks read-write or read-only credentials in one place (ADR-0097 s
   }
 });
 
+test("the wasm build sees every variable that setup-sccache configures for sccache", () => {
+  const action = readFileSync(
+    new URL("../../.github/actions/setup-sccache/action.yml", import.meta.url),
+    "utf8",
+  );
+  const configured = [
+    ...action.matchAll(/printf '((?:RUSTC_WRAPPER|SCCACHE_|AWS_)[A-Z0-9_]*)=/g),
+  ].map(([, name]) => name);
+  assert.ok(configured.includes("AWS_SECRET_ACCESS_KEY"));
+  // Turbo hides every other variable from the task, and sccache without its credentials fails the build.
+  const turbo = readFileSync(
+    new URL("../../packages/terminal-engine/turbo.json", import.meta.url),
+    "utf8",
+  );
+  const passed = JSON.parse(turbo.match(/"passThroughEnv": (\[[^\]]*\])/)?.[1] ?? "[]");
+  const hidden = configured.filter(
+    (name) =>
+      !passed.some(
+        (entry) => name === entry || (entry === "SCCACHE_*" && name.startsWith("SCCACHE_")),
+      ),
+  );
+  assert.deepEqual(hidden, []);
+});
+
+test("the wasm build is cached by every crate that it compiles", () => {
+  const turbo = readFileSync(
+    new URL("../../packages/terminal-engine/turbo.json", import.meta.url),
+    "utf8",
+  );
+  const crates = new Set(["sigo-web-bindings"]);
+  for (const crate of crates) {
+    const manifest = readFileSync(
+      new URL(`../../crates/${crate}/Cargo.toml`, import.meta.url),
+      "utf8",
+    );
+    for (const section of manifest.split(/^(?=\[)/m)) {
+      if (!/^\[(?:.+\.)?(?:build-)?dependencies\]/.test(section)) continue;
+      for (const [, name] of section.matchAll(/^(sigo-[a-z-]+)\b/gm)) crates.add(name);
+    }
+  }
+  assert.ok(crates.size > 1);
+  const missing = [...crates].filter((crate) => !turbo.includes(`$TURBO_ROOT$/crates/${crate}/**`));
+  assert.deepEqual(missing, [], "a change in these crates would restore an old engine");
+});
+
+test("the Web unit shards build the terminal engine that their tests load", () => {
+  const job = workflow.match(/^ {2}test-web:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  const engine = job.indexOf("- run: pnpm build:wasm\n");
+  assert.notEqual(engine, -1, "test-web does not build the terminal engine");
+  assert.ok(engine < job.indexOf("run-ci-test-suite.mjs test-web"));
+});
+
 test("the real-hc contract runs under nextest", () => {
   const step = rustStep("Run herdr-client real-hc contract tests");
   assert.match(

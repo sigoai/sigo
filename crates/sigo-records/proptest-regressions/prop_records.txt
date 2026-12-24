@@ -7,3 +7,4 @@
 cc 2e986e119e5c2bd7e0570b9f5d5d3eecb8c622cd9701cf43b71c4da02c428ee3 # shrinks to frames = [[1, 0, 0, 0, 0], [0, 0, 0, 0]], sizes = [1]
 cc 7e32c951ffb2d98e72eccfc3c79a8b4a992e5fda069cc30bdb609d9f1ad70c5b # shrinks to frames = [[1, 0, 0, 0, 0], [0, 0, 0, 0]], sizes = [1]
 cc f7fa16c68edf60bc45ebe658dcfefeb0e8531ee0a7378968853a08967645f4dc # shrinks to record = Moved { mount_id: 1, seq: 0, cols: 1, rows: 1 }
+cc d27632bc02774666723a281258367ed715664d4b27b8e37be06c01bff60e7520 # shrinks to record = Hello { version: 1, max_record_bytes: 1 }, cut = Index(0), oversize = 65601, code = 77
