@@ -442,14 +442,23 @@ impl EnvironmentClient {
 
     /// Executes `CoreManagementService/LinkAccount` on the local Host daemon (connects the local
     /// Host daemon to the Relay immediately after Desktop sign-in, `DP-037`/`DP-038`).
+    ///
+    /// `replaces` is the generation of the link that the user agreed to replace (ADR-0100), from
+    /// [`LinkAccountResult::active_computer`] or from a duplicate in the computer list.
     pub async fn link_account(
         &self,
         service_origin: &str,
         bearer: Option<&str>,
+        replaces: Option<&str>,
     ) -> Result<LinkAccountResult, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
-        conn.link_account(service_origin, bearer, self.inner.options.rpc_timeout)
-            .await
+        conn.link_account(
+            service_origin,
+            bearer,
+            replaces,
+            self.inner.options.rpc_timeout,
+        )
+        .await
     }
 
     /// Lists devices and pending approvals on this Environment.

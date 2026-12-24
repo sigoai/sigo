@@ -198,6 +198,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
                 proof,
                 origin: reported,
                 channel_key_certificate: Some(initial_cert.clone()),
+                replaces: None,
             },
         )
         .await

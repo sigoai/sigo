@@ -32,7 +32,6 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::computer::mark_account_link_unlinked_cas;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
@@ -41,7 +40,9 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, resolve_environment_origin};
+use sigo_host_core::{
+    EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
+};
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
@@ -86,6 +87,8 @@ pub(crate) struct LinkedEnvironmentSnapshot {
     pub account_id: String,
     pub linked_at: i64,
     pub unlinked_at: Option<i64>,
+    /// `linked`, `unlinked`, or `superseded`.
+    pub state: &'static str,
     pub identity_pkcs8: Option<SecretBytes>,
     pub trusted_devices: u32,
 }
@@ -184,7 +187,9 @@ pub(crate) fn read_environment_snapshot(
     };
     let trusted_devices = read_trusted_device_count(state_dir);
 
+    let state = snapshot.state();
     Ok(Some(LinkedEnvironmentSnapshot {
+        state,
         environment_id: snapshot.environment_id,
         service_origin: snapshot.service_origin,
         account_id: snapshot.account_id,
@@ -507,7 +512,9 @@ async fn link_changed(
 }
 
 /// Checks `POST /v1/environment-link`; returns `true` if the Service authoritatively reports
-/// `linked == false` (and marks the local `account_link` unlinked in `environment.sqlite`).
+/// `linked == false` (and marks the local `account_link` unlinked or superseded in
+/// `environment.sqlite`). Either state is permanent until the user links this computer again, so a
+/// replaced daemon never takes its place back by itself (ADR-0100).
 async fn verify_link_removed(
     state_dir: &Path,
     client: &ServiceClient,
@@ -527,15 +534,21 @@ async fn verify_link_removed(
     };
     match res {
         Ok(status) if !status.linked => {
+            let end = if status.superseded {
+                LinkEnd::Superseded
+            } else {
+                LinkEnd::Unlinked
+            };
             tracing::info!(
                 environment_id = %snapshot.environment_id,
-                "Service reported Computer unlinked; marking local link unlinked"
+                ?end,
+                "Service reported that this Computer is no longer linked"
             );
-            let _ = mark_account_link_unlinked_cas(
-                state_dir,
+            let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
                 &snapshot.service_origin,
                 &snapshot.account_id,
                 snapshot.linked_at,
+                end,
                 SystemClock.now().0,
             );
             true
@@ -1113,11 +1126,23 @@ mod tests {
     fn a_late_unlinked_answer_cannot_undo_a_newer_link() {
         let (dir, store, old) = linked("acct-1");
         store.save_account_link(SERVICE, "acct-1", None).unwrap();
-        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", old.linked_at, 1);
+        let _ = store.mark_account_link_ended_cas(
+            SERVICE,
+            "acct-1",
+            old.linked_at,
+            LinkEnd::Unlinked,
+            1,
+        );
         assert!(link_still_matches(&dir, &old));
 
         let current = read_environment_snapshot(&dir).unwrap().unwrap();
-        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", current.linked_at, 1);
+        let _ = store.mark_account_link_ended_cas(
+            SERVICE,
+            "acct-1",
+            current.linked_at,
+            LinkEnd::Unlinked,
+            1,
+        );
         assert!(!link_still_matches(&dir, &old));
         let _ = std::fs::remove_dir_all(dir);
     }

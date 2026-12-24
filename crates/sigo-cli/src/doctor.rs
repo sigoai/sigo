@@ -903,6 +903,15 @@ fn check_account(
     }
 }
 
+fn superseded_link() -> DoctorCheck {
+    DoctorCheck::fail(
+        "link",
+        "superseded",
+        "Another Sigo replaced the account link of this computer.",
+        "sigo computer link",
+    )
+}
+
 fn check_link(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
@@ -918,6 +927,9 @@ fn check_link(
             retry_link,
         );
     };
+    if saved.superseded {
+        return superseded_link();
+    }
     if saved.unlinked_at.is_some() {
         return DoctorCheck::fail(
             "link",
@@ -997,6 +1009,9 @@ fn check_link(
         );
     };
 
+    if status.superseded {
+        return superseded_link();
+    }
     if !status.linked {
         return DoctorCheck::fail(
             "link",

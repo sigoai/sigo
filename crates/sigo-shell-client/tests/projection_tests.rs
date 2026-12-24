@@ -144,6 +144,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         last_seen_at: Some(serde_json::json!(1_734_567_890_123_i64)),
         generation: None,
         origin: None,
+        duplicate_of: None,
         channel_key_certificate: None,
     };
     projection.upsert_computer(ComputerMetadataInput::from_account_environment(

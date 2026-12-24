@@ -38,6 +38,8 @@ export const RELAY_V2_WINDOW_BYTES: number = 256 * 1024;
 export const RELAY_V2_CLOSE = {
   environment_offline: 4404,
   environment_update_required: 4406,
+  /** Sent to a Host daemon: another Environment took the place of this one on its computer (ADR-0100). */
+  superseded: 4409,
   relay_dial_timeout: 4410,
   relay_overloaded: 4429,
 } as const;
@@ -229,6 +231,7 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   proof: z.ZodString;
   origin: typeof reportedEnvironmentOriginSchema;
   channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
+  replaces: z.ZodOptional<typeof environmentLinkGenerationSchema>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
@@ -237,6 +240,11 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   origin: reportedEnvironmentOriginSchema,
   channelKeyCertificate: channelKeyCertificateSchema.optional(),
+  /**
+   * Generation of the link of the same computer that the user agreed to replace, although it may be running.
+   * Without it, only a link whose computer is offline is replaced.
+   */
+  replaces: environmentLinkGenerationSchema.optional(),
 });
 /** Request body for renaming an existing EnvironmentLink by its generation. */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
@@ -256,6 +264,18 @@ export const environmentLinkedSchema: z.ZodObject<{ environmentId: z.ZodString }
   environmentId: z.string(),
 });
 
+/** The link that already has the place of the computer that wants to link. */
+export const activeComputerSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+  generation: typeof environmentLinkGenerationSchema;
+}> = z.object({
+  id: z.string(),
+  name: z.string(),
+  generation: environmentLinkGenerationSchema,
+});
+export type ActiveComputer = z.infer<typeof activeComputerSchema>;
+
 /** Why an Environment ID is unavailable: another Account owns it, or this Account holds it under an older identity key. */
 export const environmentTakenReasonSchema: z.ZodEnum<{
   other_account: "other_account";
@@ -267,11 +287,17 @@ export type EnvironmentTakenReason = z.infer<typeof environmentTakenReasonSchema
  * Stable error codes for failed registration: `session_required` (401), `invalid_request` / `invalid_proof` (400),
  * `quota_reached` (403, includes the account's environment quota), `environment_taken` (409, with `reason`: the environment
  * belongs to another account, or this account's record holds an older key; older Services omit `reason`),
+ * `computer_active` (409, with `computer`: another Environment on the same computer has its place and is running, or
+ * `replaces` named a link that no longer has it; ask, then send the request again with `replaces: computer.generation`),
  * `rate_limited` (429, too many requests from the same IP; also applies to GET list).
  */
 export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{ error: z.ZodLiteral<"quota_reached">; quota: z.ZodNumber }>,
+    z.ZodObject<{
+      error: z.ZodLiteral<"computer_active">;
+      computer: typeof activeComputerSchema;
+    }>,
     z.ZodObject<{
       error: z.ZodLiteral<"environment_taken">;
       reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
@@ -293,6 +319,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
   "error"
 > = z.discriminatedUnion("error", [
   z.object({ error: z.literal("quota_reached"), quota: z.number().int().nonnegative() }),
+  z.object({ error: z.literal("computer_active"), computer: activeComputerSchema }),
   z.object({
     error: z.literal("environment_taken"),
     reason: environmentTakenReasonSchema.optional(),
@@ -321,6 +348,8 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
+ * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
+ * Linking either one again with `replaces` set to the generation of the other keeps only that one.
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
   quota: z.ZodNumber;
@@ -335,6 +364,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
       origin: z.ZodOptional<typeof environmentOriginSchema>;
+      duplicateOf: z.ZodOptional<z.ZodString>;
       channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
@@ -351,6 +381,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       lastSeenAt: z.coerce.date().nullable(),
       generation: environmentLinkGenerationSchema.optional(),
       origin: environmentOriginSchema.optional(),
+      duplicateOf: z.string().optional(),
       channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),
@@ -380,15 +411,20 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
 });
 export type EnvironmentLinkStatusRequest = z.infer<typeof environmentLinkStatusRequestSchema>;
 
-/** 200 `{ linked }`; returns 400 `{ error: "invalid_request" }` on invalid request body. */
+/**
+ * 200 `{ linked }`; `superseded` is true when the link is gone because another Environment took the place of this one on
+ * its computer (ADR-0100). Returns 400 `{ error: "invalid_request" }` on invalid request body.
+ */
 export const environmentLinkStatusSchema: z.ZodObject<{
   linked: z.ZodBoolean;
   active: z.ZodOptional<z.ZodBoolean>;
   keyMatches: z.ZodOptional<z.ZodBoolean>;
+  superseded: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   linked: z.boolean(),
   active: z.boolean().optional(),
   keyMatches: z.boolean().optional(),
+  superseded: z.boolean().optional(),
 });
 export type EnvironmentLinkStatus = z.infer<typeof environmentLinkStatusSchema>;
 

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_host_core::{
-    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EnvironmentStore, EnvironmentStoreError,
+    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EnvironmentStore, EnvironmentStoreError, LinkEnd,
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -129,20 +129,22 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     // CAS unlink rejects stale linked_at and succeeds with matching linked_at.
     assert!(
         !store
-            .mark_account_link_unlinked_cas(
+            .mark_account_link_ended_cas(
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at - 1,
+                LinkEnd::Unlinked,
                 link.linked_at + 100,
             )
             .unwrap()
     );
     assert!(
         store
-            .mark_account_link_unlinked_cas(
+            .mark_account_link_ended_cas(
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at,
+                LinkEnd::Unlinked,
                 link.linked_at + 100,
             )
             .unwrap()
@@ -217,4 +219,37 @@ fn corrupt_environment_database_reports_error_on_read() {
     assert!(store.read_link_snapshot().is_err());
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again() {
+    let dir = temp_state_dir("superseded");
+    let store = EnvironmentStore::new(&dir);
+    store.load_or_create_environment_id().unwrap();
+    let state = || {
+        let row = store.read_account_link().unwrap().unwrap();
+        let snapshot = store.read_link_snapshot().unwrap().unwrap();
+        let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
+        assert_eq!(row.state(), snapshot.state());
+        assert_eq!(row, fast);
+        row.state()
+    };
+    let link = |end| {
+        store
+            .save_account_link("https://api.sigo.test", "acct-1", None)
+            .unwrap();
+        assert_eq!(state(), "linked");
+        let at = store.read_account_link().unwrap().unwrap().linked_at;
+        assert!(
+            store
+                .mark_account_link_ended_cas("https://api.sigo.test", "acct-1", at, end, at + 1)
+                .unwrap()
+        );
+        assert!(store.read_active_account_link().unwrap().is_none());
+    };
+    link(LinkEnd::Superseded);
+    assert_eq!(state(), "superseded");
+    link(LinkEnd::Unlinked);
+    assert_eq!(state(), "unlinked");
+    let _ = fs::remove_dir_all(dir);
 }

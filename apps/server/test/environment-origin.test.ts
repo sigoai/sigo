@@ -240,6 +240,7 @@ test("the origin migration keeps the links that exist", async () => {
         generation: "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
         unlinking: false,
         origin: undefined,
+        originConflict: false,
       },
     ]);
   } finally {

@@ -1,9 +1,11 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
   SQLiteColumn,
   sqliteTable,
   text,
+  uniqueIndex,
   type SQLiteTableWithColumns,
 } from "drizzle-orm/sqlite-core";
 
@@ -219,6 +221,23 @@ export const environmentLinks: SQLiteTableWithColumns<{
         length: number | undefined;
       }
     >;
+    originConflict: SQLiteColumn<{
+      name: "origin_conflict";
+      tableName: "environment_links";
+      dataType: "boolean";
+      columnType: "SQLiteBoolean";
+      data: boolean;
+      driverParam: number;
+      notNull: true;
+      hasDefault: true;
+      isPrimaryKey: false;
+      isAutoincrement: false;
+      hasRuntimeDefault: false;
+      enumValues: undefined;
+      baseColumn: never;
+      identity: undefined;
+      generated: undefined;
+    }>;
     unlinking: SQLiteColumn<{
       name: "unlinking";
       tableName: "environment_links";
@@ -272,6 +291,17 @@ export const environmentLinks: SQLiteTableWithColumns<{
     originKind: text("origin_kind"),
     hostKey: text("host_key"),
     originLabel: text("origin_label"),
+    // Another link holds this host key (and label) and both computers run, so a person has to choose.
+    originConflict: integer("origin_conflict", { mode: "boolean" }).notNull().default(false),
   },
-  (table) => [index("environment_links_account_id_idx").on(table.accountId)],
+  (table) => [
+    index("environment_links_account_id_idx").on(table.accountId),
+    // One link per computer in an Account. A link that is being removed has already given up its place.
+    uniqueIndex("environment_links_installed_unique")
+      .on(table.accountId, table.hostKey)
+      .where(sql`origin_kind = 'installed' and not origin_conflict and not unlinking`),
+    uniqueIndex("environment_links_development_unique")
+      .on(table.accountId, table.hostKey, table.originLabel)
+      .where(sql`origin_kind = 'development' and not origin_conflict and not unlinking`),
+  ],
 );

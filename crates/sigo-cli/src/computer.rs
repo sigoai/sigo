@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sigo_host_core::{
-    EnvironmentStore, LocalClientError, LocalDaemonClient, resolve_environment_origin,
+    EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient, resolve_environment_origin,
 };
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
@@ -17,7 +17,7 @@ use sigo_protocol::environment::v1::{
 use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
 use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
-    AccountEnvironment, EnvironmentLinkOutcome, EnvironmentLinkRequest,
+    AccountEnvironment, ActiveComputer, EnvironmentLinkOutcome, EnvironmentLinkRequest,
     EnvironmentLinkStatusRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::pat::{
@@ -39,7 +39,7 @@ use crate::failure::{FailureContext, local_client_failure, reported_failure, ser
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
     load_or_create_channel_key_certificate, load_or_create_environment_id,
-    load_or_create_relay_identity, mark_local_account_link_unlinked, read_active_account_link,
+    load_or_create_relay_identity, mark_local_account_link_ended, read_active_account_link,
     read_environment_id_if_exists, read_local_account_link, resolve_computer_name,
     save_local_account_link,
 };
@@ -268,13 +268,14 @@ pub fn run_link(
     token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
+    replace: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(link_async(token, token_stdin, device_code, output)) {
+    match rt.block_on(link_async(token, token_stdin, device_code, replace, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -598,6 +599,14 @@ pub(crate) fn select_computer<'a>(
     }
 }
 
+/// Asks a yes-or-no question in the terminal. Anything but yes is a no.
+fn ask(question: &str) -> bool {
+    crate::output::prompt(format_args!("{question} [y/N]: "));
+    let mut line = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut line);
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
 fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError> {
     if yes {
         return Ok(());
@@ -610,11 +619,7 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
             next,
         ));
     }
-    crate::output::prompt(format_args!("{prompt} [y/N]: "));
-    let mut line = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut line);
-    let answer = line.trim().to_ascii_lowercase();
-    if answer == "y" || answer == "yes" {
+    if ask(prompt) {
         Ok(())
     } else {
         Err(CliError::new(
@@ -1145,6 +1150,7 @@ async fn link_async(
     token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
+    replace: bool,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -1182,12 +1188,13 @@ async fn link_async(
                             "sigo computer link",
                         )
                     })?;
-                register_environment_link(
+                link_or_replace(
                     &state_dir,
                     &service,
                     bearer.expose_secret(),
                     &session.user,
                     None,
+                    replace,
                 )
                 .await
             }
@@ -1195,7 +1202,7 @@ async fn link_async(
         .await?;
 
         return match outcome {
-            DeviceSessionOutcome::Completed((account, _)) => {
+            DeviceSessionOutcome::Completed(account) => {
                 finish_computer_link_output(&state_dir, &account, None, output).await
             }
             DeviceSessionOutcome::Denied => Err(CliError::new(
@@ -1284,15 +1291,81 @@ async fn link_async(
         (service, cred.bearer, session.user, expires_at, None)
     };
 
-    let (linked_account, _) = register_environment_link(
+    let linked_account = link_or_replace(
         &state_dir,
         &service,
         bearer.expose_secret(),
         &account,
         stored_scope,
+        replace,
     )
     .await?;
     finish_computer_link_output(&state_dir, &linked_account, token_expires_at, output).await
+}
+
+const LINK_COMMAND: &str = "sigo computer link";
+
+/// Links this computer. When another running link has its place in the Account, replaces that link
+/// only with `replace` or after a confirmation in the terminal (ADR-0100).
+async fn link_or_replace(
+    state_dir: &Path,
+    service: &ServiceOrigin,
+    bearer: &str,
+    account: &AccountUser,
+    stored_scope: Option<CompletionScope>,
+    replace: bool,
+) -> Result<AccountUser, CliError> {
+    let register = |replaces| {
+        register_environment_link(
+            state_dir,
+            service,
+            bearer,
+            account,
+            stored_scope.clone(),
+            replaces,
+        )
+    };
+    let LinkAttempt::ComputerActive(active) = register(None).await? else {
+        return Ok(account.clone());
+    };
+    if !replace {
+        confirm_replacement(&active)?;
+    }
+    match register(Some(active.generation)).await? {
+        LinkAttempt::Linked => Ok(account.clone()),
+        LinkAttempt::ComputerActive(_) => Err(CliError::new(
+            ErrorCode::Failed,
+            "The link of this computer changed in the meantime. Nothing was replaced.",
+            LINK_COMMAND,
+        )),
+    }
+}
+
+fn confirm_replacement(active: &ActiveComputer) -> Result<(), CliError> {
+    let name = sanitize_computer_name(&active.name);
+    let explanation = format!(
+        "This computer is already linked as {name}, by another Sigo that is running. Replacing it disconnects that Sigo from your account."
+    );
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            format!("{explanation} Nothing was changed."),
+            format!("{LINK_COMMAND} --replace"),
+        ));
+    }
+    if ask(&format!("{explanation}\nReplace it?")) {
+        return Ok(());
+    }
+    Err(CliError::new(
+        ErrorCode::Failed,
+        "No changes made.",
+        LINK_COMMAND,
+    ))
+}
+
+enum LinkAttempt {
+    Linked,
+    ComputerActive(ActiveComputer),
 }
 
 async fn register_environment_link(
@@ -1301,7 +1374,8 @@ async fn register_environment_link(
     bearer: &str,
     account: &AccountUser,
     stored_scope: Option<CompletionScope>,
-) -> Result<(AccountUser, String), CliError> {
+    replaces: Option<String>,
+) -> Result<LinkAttempt, CliError> {
     let environment_id = load_or_create_environment_id(state_dir).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1386,6 +1460,7 @@ async fn register_environment_link(
                 proof,
                 origin,
                 channel_key_certificate: Some(cert),
+                replaces,
             },
         )
         .await
@@ -1426,7 +1501,10 @@ async fn register_environment_link(
                 write_catalog_completion_cache(state_dir, Some(&scope), &entries);
             }
 
-            Ok((account.clone(), environment_id))
+            Ok(LinkAttempt::Linked)
+        }
+        EnvironmentLinkOutcome::ComputerActive { computer } => {
+            Ok(LinkAttempt::ComputerActive(computer))
         }
         EnvironmentLinkOutcome::QuotaReached { quota } => Err(CliError::new(
             ErrorCode::Failed,
@@ -1576,7 +1654,12 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 "sigo unlink",
             ));
         }
-        let _ = mark_local_account_link_unlinked(&state_dir, &link, SystemClock.now().0);
+        let _ = mark_local_account_link_ended(
+            &state_dir,
+            &link,
+            LinkEnd::Unlinked,
+            SystemClock.now().0,
+        );
         notify_daemon_refresh_link_best_effort(&state_dir).await;
         output.result(
             &UnlinkRecord {
@@ -1642,8 +1725,12 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 .await
             {
                 Ok(()) => {
-                    let _ =
-                        mark_local_account_link_unlinked(&state_dir, &current, SystemClock.now().0);
+                    let _ = mark_local_account_link_ended(
+                        &state_dir,
+                        &current,
+                        LinkEnd::Unlinked,
+                        SystemClock.now().0,
+                    );
                     Ok(LocalUnlinkStep::Unlinked)
                 }
                 Err(ServiceError::PreconditionFailed) => Ok(LocalUnlinkStep::LinkChanged),

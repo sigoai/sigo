@@ -106,6 +106,7 @@ export async function link(
   environment: TestEnvironment,
   name = "vps-tokyo",
   proof?: string,
+  replaces?: string,
 ) {
   const response = await service.fetch("/v1/account/environments", {
     method: "POST",
@@ -119,6 +120,7 @@ export async function link(
       name,
       proof: proof ?? prove(environment, account.accountId, undefined, service.origin.origin),
       origin: environment.origin,
+      ...(replaces !== undefined && { replaces }),
     }),
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
