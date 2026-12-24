@@ -1068,6 +1068,41 @@ async fn history_larger_than_the_resume_ring_reaches_the_first_mount() {
     daemon.stop().await;
 }
 
+/// Takes control for a mount and returns the Host daemon's answer.
+async fn take_control(
+    stream: &MuxStream,
+    decoder: &mut RecordDecoder<DownstreamRecord>,
+    mount_id: u32,
+    take_id: u32,
+) -> TakeResult {
+    let take = UpstreamRecord::Take {
+        mount_id,
+        take_id,
+        cols: 80,
+        rows: 24,
+        resume: false,
+    };
+    stream.send(encode_upstream(&take).unwrap()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let chunk = stream.recv().await.expect("mux recv").expect("stream open");
+            for record in decoder.push(&chunk).expect("decode downstream") {
+                if let DownstreamRecord::Control {
+                    take_id: answered,
+                    take,
+                    ..
+                } = record
+                    && answered == take_id
+                {
+                    return take;
+                }
+            }
+        }
+    })
+    .await
+    .expect("an answer to the take")
+}
+
 /// Desktop mounts its focused pane on one records stream and the others on a second one. Two panes
 /// that show one terminal must take control from each other, whichever stream opened first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1114,33 +1149,74 @@ async fn panes_on_two_streams_of_one_client_take_control_from_each_other() {
     }
     for (take_id, lane) in [(1, 0), (2, 1), (3, 0), (4, 1)] {
         let (mount_id, stream, decoder) = &mut lanes[lane];
-        let take = UpstreamRecord::Take {
-            mount_id: *mount_id,
-            take_id,
-            cols: 80,
-            rows: 24,
-            resume: false,
-        };
-        stream.send(encode_upstream(&take).unwrap()).await.unwrap();
-        let answer = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let chunk = stream.recv().await.expect("mux recv").expect("stream open");
-                for record in decoder.push(&chunk).expect("decode downstream") {
-                    if let DownstreamRecord::Control {
-                        take_id: answered,
-                        take,
-                        ..
-                    } = record
-                        && answered == take_id
-                    {
-                        return take;
-                    }
-                }
-            }
-        })
-        .await
-        .expect("an answer to the take");
+        let answer = take_control(stream, decoder, *mount_id, take_id).await;
         assert_eq!(answer, TakeResult::Taken, "take {take_id} on stream {lane}");
+    }
+    client.close();
+    daemon.stop().await;
+}
+
+/// The Host daemon refuses a take from an older connection of a client that has a newer one in
+/// control, so it must know which of two connections that arrive together came last.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_later_of_two_connections_that_arrive_together_takes_control() {
+    let dir = TempDirGuard::new("sigo-two-connections");
+    let Some(hc) = IsolatedHc::start(dir.path()) else {
+        eprintln!("skipping real-hc two-connection test: `hc` binary not found");
+        return;
+    };
+    hc.run_bg("connections", &["sleep", "600"]);
+    let state_dir = dir.path().join("state");
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.0.0-test".to_owned(),
+        host: "127.0.0.1".to_owned(),
+        managed: false,
+        core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
+        handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        panic!("daemon failed to start")
+    };
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
+        .await
+        .expect("connect");
+    let reference = find_terminal_ref(&client, "connections").await;
+
+    // This task keeps the only worker thread until both connections wait, so the Host daemon
+    // accepts them in one go.
+    let socket_path = daemon.socket_path.clone();
+    let sessions = tokio::spawn(async move {
+        [(); 2].map(|()| {
+            let stream = std::os::unix::net::UnixStream::connect(&socket_path).expect("connect");
+            stream.set_nonblocking(true).expect("nonblocking");
+            let stream = UnixStream::from_std(stream).expect("register");
+            MuxSession::open_local_unix(stream, SessionRole::Initiator, SessionOptions::default())
+                .expect("open local unix mux")
+        })
+    })
+    .await
+    .unwrap();
+
+    let mut streams = Vec::new();
+    for (session, name) in sessions.iter().zip(["earlier", "later"]) {
+        let stream = open_records_on_mux(session);
+        let mount = UpstreamRecord::Mount {
+            mount_id: 1,
+            client: ClientInstanceId([1; 16]),
+            visible: true,
+            screen_only: false,
+            reference: reference.clone(),
+            mode: MountMode::Standard,
+        };
+        stream.send(encode_upstream(&mount).unwrap()).await.unwrap();
+        let mut decoder = RecordDecoder::downstream();
+        let answer = take_control(&stream, &mut decoder, 1, 1).await;
+        assert_eq!(answer, TakeResult::Taken, "the {name} connection");
+        streams.push(stream);
     }
     client.close();
     daemon.stop().await;
