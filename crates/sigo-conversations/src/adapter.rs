@@ -12,6 +12,7 @@
 //! dispatch remains completely agent-agnostic.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::future::Future;
@@ -621,6 +622,13 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// when the input line is empty or holds only placeholder/suggestion text (ADR-0086, SIGO-1037).
     fn read_input_draft(&self, _screen_text: &str) -> Option<String> {
         None
+    }
+
+    /// Text pasted into the agent's input for a Chat message, submitted by Enter right after.
+    /// Adapters adjust it when the agent's own completion popup would take that Enter instead of
+    /// submitting the message (SIGO-1302).
+    fn paste_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
     }
 
     /// Delivers answer keys for an open question or request to the live terminal.

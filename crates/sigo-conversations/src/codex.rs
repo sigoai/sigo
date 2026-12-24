@@ -1,6 +1,7 @@
 //! Codex process-based rollout discovery, PermissionRequest hook reading, rollout JSONL parsing,
 //! paginated fork base history, and live conversation feed (ADR-0086, decision 0131, SIGO-1034).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
@@ -353,6 +354,19 @@ impl ChatAdapter for CodexAdapter {
 
     fn read_input_draft(&self, screen_text: &str) -> Option<String> {
         read_codex_input_draft(screen_text)
+    }
+
+    /// Codex opens a completion popup while the cursor sits in a `$skill` or `@file` token, and
+    /// Enter then accepts the popup's choice instead of submitting: the message stays in the
+    /// input as a draft, and an `@` token is rewritten to the chosen item. A message that ends in
+    /// a space has no open popup, so Enter always submits the text as written. Codex trims the
+    /// trailing space (measured on codex-cli 0.179.0, SIGO-1302).
+    fn paste_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if text.ends_with(' ') {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(format!("{text} "))
+        }
     }
 }
 

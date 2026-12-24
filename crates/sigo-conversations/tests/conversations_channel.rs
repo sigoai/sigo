@@ -1095,3 +1095,116 @@ async fn send_guards_terminal_drafts_and_blocking_screens() {
     dispatch.abort();
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Codex accepts its own completion popup on Enter while the cursor sits in a `$skill` or `@file`
+/// token, which leaves the message as an unsent draft (measured on codex-cli 0.179.0, SIGO-1302).
+/// A message ending in a space has no open popup, so Chat pastes Codex messages that way.
+#[tokio::test]
+async fn codex_messages_are_pasted_with_the_completion_popup_closed() {
+    let root = temp_dir("sigo-conv-codex-send");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let (codex_token, _session, _rollout, _reports) = seed_codex(&state_dir, &root);
+    let env_id = "env-codex-send";
+    let terminal_state = Arc::new(StdMutex::new(FakeTerminalState {
+        facts: HashMap::from([(
+            "t-codex".to_owned(),
+            TerminalFacts {
+                app: Some("codex".to_owned()),
+                pid: Some(1002),
+                labels: std::collections::BTreeMap::from([(
+                    "sigo.codex-chat".to_owned(),
+                    codex_token,
+                )]),
+                ..TerminalFacts::default()
+            },
+        )]),
+        sent_texts: Vec::new(),
+        sent_keys: Vec::new(),
+        screen_text: "› Ask Codex to do anything\n\n  GPT · proj · master · Context 0% used\n"
+            .to_owned(),
+        interrupt_outcome: "stopped".to_owned(),
+        put_dir: root.join("staged"),
+        saved_images: AtomicU64::new(0),
+    }));
+    let service = Conversations::new(
+        ConversationsConfig::new(
+            root.join(".claude"),
+            state_dir.join("codex-chat"),
+            state_dir.join("chat-bridges"),
+        ),
+        Arc::new(FakeTerminal::new(env_id, Arc::clone(&terminal_state))),
+        Arc::new(FakeInbox {
+            state: Arc::new(StdMutex::new(FakeInboxState::default())),
+        }),
+        Arc::new(FakeAccess),
+        Arc::new(FakeContext {
+            input: NativeCallerInput::default(),
+        }),
+    );
+    let (_tx, rx) = watch::channel(false);
+    let auth = FakeAuthorizer {
+        native_input: NativeCallerInput::default(),
+        revocation: rx,
+    };
+    let (rpc, _session, dispatch) = spawn_router(auth, service, FakeCaller::Owner);
+    let client = ConversationsServiceClient::new(rpc);
+    let mut call = client.channel(RpcCallOptions::default()).unwrap();
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(TerminalRef {
+                environment_id: env_id.to_owned(),
+                core_id: "core-mock-1".to_owned(),
+                terminal_id: "t-codex".to_owned(),
+            }),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+    let opened = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        opened.payload,
+        Some(channel_response::Payload::Opened(_))
+    ));
+
+    let messages = [
+        "$design",
+        "please run $design-review",
+        "look at @README",
+        "$design alpha beta",
+        "already spaced ",
+    ];
+    for (index, text) in messages.iter().enumerate() {
+        let seq = u64::try_from(index).unwrap() + 1;
+        call.send(&ChannelRequest {
+            id: 1,
+            payload: Some(channel_request::Payload::Send(SendMessage {
+                seq,
+                text: (*text).to_owned(),
+                replace_draft: false,
+            })),
+        })
+        .await
+        .unwrap();
+        let sent = recv_response(&mut call).await.unwrap();
+        assert!(
+            matches!(sent.payload, Some(channel_response::Payload::Sent(s)) if s.seq == seq),
+            "message {text:?} was not sent"
+        );
+    }
+    assert_eq!(
+        terminal_state.lock().unwrap().sent_texts,
+        [
+            "$design ",
+            "please run $design-review ",
+            "look at @README ",
+            "$design alpha beta ",
+            "already spaced ",
+        ]
+    );
+
+    dispatch.abort();
+    let _ = fs::remove_dir_all(&root);
+}

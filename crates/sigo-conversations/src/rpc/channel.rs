@@ -254,16 +254,17 @@ async fn send_chat_message_to_terminal(
             }
         }
     }
-    let sent_text = text.clone();
+    let pasted = match adapter.as_ref() {
+        Some(adapter) => adapter.paste_text(&text).into_owned(),
+        None => text.clone(),
+    };
     match service
         .terminal
-        .send_chat_message(reference, text, clear_draft_lines)
+        .send_chat_message(reference, pasted, clear_draft_lines)
         .await
     {
         Ok(()) => {
-            last_sent_text_by_sub
-                .lock_unpoisoned()
-                .insert(sub_id, sent_text);
+            last_sent_text_by_sub.lock_unpoisoned().insert(sub_id, text);
             service
                 .inbox
                 .credit_chat_handler(reference, service.access.holder(caller.session_id()));
