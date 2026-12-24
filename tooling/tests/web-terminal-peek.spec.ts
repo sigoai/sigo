@@ -187,3 +187,23 @@ test("a peek stays when another device changes the layout, and becomes a pane", 
   await page.keyboard.type("here");
   await expect.poll(loose.received).toBe("here");
 });
+
+test("the Command palette opens a terminal without a pane in a peek, with the keyboard", async ({
+  browser,
+}) => {
+  const [placed, loose] = [startProgram(), startProgram()];
+  await writeSpaces(core.socketPath, [space("work", placed.address)]);
+  const page = await openWork(browser);
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+Shift+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill(loose.name);
+  await expect(palette.getByRole("option", { name: loose.name }).first()).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(peek(page).getByText("Observing. Type to take over.")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(input(peek(page))).toBeFocused();
+  await page.keyboard.type("p");
+  await expect.poll(loose.received).toBe("p");
+  expect(placed.received()).toBe("");
+});

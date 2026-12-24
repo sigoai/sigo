@@ -50,10 +50,12 @@ let programs = 0;
 export function startLoggedProgram(core: Awaited<ReturnType<typeof startCore>>, root: string) {
   if (!core.runChild) throw new Error("The real core starts terminals.");
   programs += 1;
-  const log = join(root, `program-${programs}`);
-  const address = core.runChild(null, `program-${programs}`, ["python3", "-c", PROGRAM, log]);
+  const name = `program-${programs}`;
+  const log = join(root, name);
+  const address = core.runChild(null, name, ["python3", "-c", PROGRAM, log]);
   return {
     address,
+    name,
     received: () => read(log),
     running: () => running(`${log}.pid`),
     /** Every size so far, the one it started with first. */
