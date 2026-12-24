@@ -107,7 +107,7 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
       {state.atEarliest && !state.atLatest && (
         <div
           role="status"
-          className="bg-surface-float pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-capsule px-3 py-1 text-label text-fg-muted shadow-rest"
+          className="ring-hairline pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-capsule bg-surface-popover px-2.5 py-1 text-label text-fg shadow-rest ring-line-hair"
         >
           {boundary}
         </div>
@@ -117,7 +117,7 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
           type="button"
           variant="secondary"
           size="small"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2"
+          className="absolute right-3 bottom-3"
           onClick={session.scrollToLatest}
         >
           Back to latest
