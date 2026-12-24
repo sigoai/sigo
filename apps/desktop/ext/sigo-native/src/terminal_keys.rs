@@ -5,7 +5,7 @@
 //! bindings here instead.
 
 use serde::{Deserialize, Serialize};
-use sigo_terminal_client::TerminalPane;
+use sigo_terminal_client::{LineEdit, TerminalPane};
 
 use crate::shortcuts::{RegisteredKeyBindingVm, normalize_keystroke};
 
@@ -46,8 +46,7 @@ pub enum TerminalKeyCommand {
     Redraw,
     StepFont(i8),
     Scroll(TerminalScrollTarget),
-    /// Line editing: the readline bytes sent while the program keeps the legacy keyboard protocol.
-    Edit(&'static [u8]),
+    Edit(LineEdit),
 }
 
 impl TerminalKeyCommand {
@@ -64,13 +63,7 @@ impl TerminalKeyCommand {
             "scroll-page-down" => Self::Scroll(TerminalScrollTarget::PageDown),
             "scroll-top" => Self::Scroll(TerminalScrollTarget::Top),
             "scroll-bottom" => Self::Scroll(TerminalScrollTarget::Bottom),
-            "word-left" => Self::Edit(b"\x1bb"),
-            "word-right" => Self::Edit(b"\x1bf"),
-            "delete-word" => Self::Edit(b"\x17"),
-            "line-start" => Self::Edit(b"\x01"),
-            "line-end" => Self::Edit(b"\x05"),
-            "delete-line" => Self::Edit(b"\x15"),
-            _ => return None,
+            _ => return LineEdit::from_action(action).map(Self::Edit),
         })
     }
 
@@ -179,7 +172,7 @@ mod tests {
         );
         assert_eq!(
             resolve_terminal_key("cmd+left", false, &bindings, &[]),
-            TerminalKeyRoute::Terminal(TerminalKeyCommand::Edit(b"\x01"))
+            TerminalKeyRoute::Terminal(TerminalKeyCommand::Edit(LineEdit::LineStart))
         );
         assert_eq!(
             resolve_terminal_key("cmd+b", false, &bindings, &[]),

@@ -1,5 +1,6 @@
 //! Canonical native `libghostty-vt` key and mouse input encoders (ADR-0087 §4).
 
+pub use sigo_terminal_input::KeyMods;
 use sigo_vt_sys::ffi;
 use sigo_vt_sys::{
     RawKeyEncoder, RawKeyEvent, RawKeyOption, RawMouseEncoder, RawMouseEvent, RawMouseOptions,
@@ -28,35 +29,15 @@ pub enum OptionAsAlt {
     Right = ffi::OPTION_AS_ALT_RIGHT,
 }
 
-/// Modifier bitmask matching `GhosttyMods`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct KeyMods(u16);
-
-impl KeyMods {
-    pub const NONE: Self = Self(0);
-    pub const SHIFT: Self = Self(ffi::MODS_SHIFT);
-    pub const CTRL: Self = Self(ffi::MODS_CTRL);
-    pub const ALT: Self = Self(ffi::MODS_ALT);
-    pub const SUPER: Self = Self(ffi::MODS_SUPER);
-    pub const CAPS_LOCK: Self = Self(ffi::MODS_CAPS_LOCK);
-    pub const NUM_LOCK: Self = Self(ffi::MODS_NUM_LOCK);
-
-    pub const fn from_bits(bits: u16) -> Self {
-        Self(bits & 0x3f)
-    }
-
-    pub const fn bits(self) -> u16 {
-        self.0
-    }
-
-    pub const fn union(self, other: Self) -> Self {
-        Self((self.0 | other.0) & 0x3f)
-    }
-
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
-    }
-}
+// The shared rules name modifiers without knowing Ghostty; the bits must stay the same.
+const _: () = assert!(
+    KeyMods::SHIFT.bits() == ffi::MODS_SHIFT
+        && KeyMods::CTRL.bits() == ffi::MODS_CTRL
+        && KeyMods::ALT.bits() == ffi::MODS_ALT
+        && KeyMods::SUPER.bits() == ffi::MODS_SUPER
+        && KeyMods::CAPS_LOCK.bits() == ffi::MODS_CAPS_LOCK
+        && KeyMods::NUM_LOCK.bits() == ffi::MODS_NUM_LOCK
+);
 
 /// Terminal modes that control key sequence encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

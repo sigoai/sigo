@@ -169,8 +169,8 @@ impl SigoPaneImeView {
     fn run_claimed_command(&self, pane: &TerminalPane, command: TerminalKeyCommand) {
         match command {
             TerminalKeyCommand::Paste => self.paste_clipboard(),
-            TerminalKeyCommand::Edit(legacy) => {
-                if let Ok(text) = std::str::from_utf8(legacy) {
+            TerminalKeyCommand::Edit(edit) => {
+                if let Ok(text) = std::str::from_utf8(edit.readline_bytes()) {
                     let _ = crate::scratch::capture_text(Some(pane.pane_id()), text);
                 }
             }
@@ -221,9 +221,9 @@ impl SigoPaneImeView {
                 target.apply(pane);
                 sync_workbench();
             }
-            TerminalKeyCommand::Edit(legacy) => {
+            TerminalKeyCommand::Edit(edit) => {
                 if types_into(pane) {
-                    let _ = pane.send_edit_key(legacy, &key_input(event));
+                    let _ = pane.send_edit_key(edit, &key_input(event));
                 }
             }
         }
