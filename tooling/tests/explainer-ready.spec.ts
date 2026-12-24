@@ -82,7 +82,14 @@ test("shows a published Explainer without changing the publishing PTY", async ({
     await expect(
       page.frameLocator('iframe[title="Explainer content"]').getByRole("heading", { name: title }),
     ).toBeVisible();
-    await expectUnchanged();
+    // Opening the page leaves the terminal, so the computer gives it its own size again (ADR-0095).
+    expect((await probe()).keys).toBe("61");
+    await page.goBack();
+    await page.goBack();
+    await takeControl(page);
+    await expect.poll(async () => (await probe()).grid).toEqual(before.grid);
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await probe()).keys).toBe("6162");
     await page.context().close();
   } finally {
     await cleanUp(
