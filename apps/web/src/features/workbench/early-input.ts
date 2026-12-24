@@ -3,14 +3,10 @@
  * on in one piece, because the machine keeps only so many while it waits for control.
  */
 export class EarlyInput {
-  #typed: Uint8Array[] = [];
+  readonly #typed: Uint8Array[] = [];
 
   add(bytes: Uint8Array): void {
     this.#typed.push(bytes);
-  }
-
-  clear(): void {
-    this.#typed = [];
   }
 
   take(): Uint8Array {

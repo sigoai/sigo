@@ -2540,6 +2540,14 @@
           "what": "The page shows '<device> just typed' in the capsule for 10 seconds, then '<device> has control'. There is no card and no Continue here button.",
           "reason": "A click, a key or a paste takes control back at once, so the button would repeat what typing does. Mobile follows the same 10 second rule.",
           "ticket": "SIGO-1275"
+        },
+        {
+          "state": {
+            "state": "typedElsewhere"
+          },
+          "what": "The page says 'Your last input was cut off' in the header when input did not reach the program, until the user types again. It does not repeat the text.",
+          "reason": "The lost input is mostly a large paste, which is too long to show.",
+          "ticket": "SIGO-1275"
         }
       ]
     },

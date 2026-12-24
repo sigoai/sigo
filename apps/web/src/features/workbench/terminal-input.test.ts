@@ -185,11 +185,42 @@ test("Option types characters when the settings say so, for each side", () => {
   expect(typed).toEqual(["text \u00e5", "key 4:"]);
 });
 
-test("outside macOS AltGr types its character and Control+V is left to the browser", () => {
+test("Option as Alt sends a dead key, and its accent does not join the next letter", () => {
+  // Chrome reports 229 and starts to compose the accent anyway.
+  expect(keyDown("Dead", { code: "KeyE", altKey: true, keyCode: 229 }).defaultPrevented).toBe(true);
+  compose("\u00b4");
+  vi.runAllTimers();
+  commit("\u00b4");
+  vi.runAllTimers();
+  expect(document.activeElement).toBe(element);
+  expect(options.focused.mock.calls).toEqual([[true]]);
+  keyDown("x");
+  inserted("x");
+  expect(typed).toEqual(["key 4:", "key 0:x"]);
+
+  // Option that types characters composes: the accent joins the letter.
+  policy.optionMode.mockReturnValue("native");
+  expect(keyDown("Dead", { code: "KeyE", altKey: true, keyCode: 229 }).defaultPrevented).toBe(
+    false,
+  );
+  compose("\u00b4");
+  commit("\u00e9");
+  // A dead key without Option, as on a French keyboard.
+  policy.optionMode.mockReturnValue("bothAlt");
+  keyDown("Dead", { code: "BracketLeft", keyCode: 229 });
+  compose("^");
+  commit("\u00ea");
+  vi.runAllTimers();
+  expect(typed.slice(2)).toEqual(["text \u00e9", "text \u00ea"]);
+});
+
+test("outside macOS AltGr types its character and clipboard chords are the browser's", () => {
   policy.mac = false;
   keyDown("@", { ctrlKey: true, altKey: true, modifierAltGraph: true });
   inserted("@");
   expect(keyDown("v", { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(keyDown("V", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+  expect(keyDown("C", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
   expect(typed).toEqual(["key 0:@"]);
   policy.mac = true;
   expect(keyDown("v", { ctrlKey: true }).defaultPrevented).toBe(true);

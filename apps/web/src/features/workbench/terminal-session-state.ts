@@ -24,6 +24,8 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly controlled: boolean;
   /** `holder` took over a moment ago. */
   readonly justTyped: boolean;
+  /** Input did not reach the program, or nobody can tell. The next typing clears it. */
+  readonly inputCutOff: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
 }
@@ -33,6 +35,7 @@ export const INITIAL: TerminalSessionState = {
   holder: undefined,
   controlled: false,
   justTyped: false,
+  inputCutOff: false,
   atLatest: true,
   atEarliest: false,
   trimmed: false,
