@@ -101,7 +101,7 @@ const KeyFlags = struct {
 };
 
 /// 输入层与渲染需要的 DEC 私有模式，按位放进 info.modes（顺序与 `src/layout.ts` 的 `TRACKED_MODES` 一致）。
-const TRACKED_MODES = [_]u16{ 1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035, 1036 };
+const TRACKED_MODES = [_]u16{ 1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035, 1036, 1007 };
 
 const Event = struct {
     const bell = 1;

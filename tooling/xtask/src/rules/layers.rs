@@ -53,6 +53,8 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-layout-client", 3),
     ("sigo-conversation-client", 3),
     ("sigo-shell-client", 3),
+    // The Web workbench's binding crate (ADR-0098).
+    ("sigo-web-bindings", 3),
     // Layer 4: process shells, the binary entrypoint and the Desktop composition root.
     ("sigo-daemon", 4),
     ("sigo-runtime", 4),
@@ -70,7 +72,8 @@ const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-bots",
 ];
 
-/// The Desktop branch: VT, renderer, machines, clients and `sigo-native` (ADR-0087 sections 3 and 10).
+/// The Desktop and Web client branch: VT, renderer, machines, clients, `sigo-native` and the Web
+/// binding crate (ADR-0087 sections 3 and 10, ADR-0098).
 const DESKTOP_BRANCH_CRATES: &[&str] = &[
     "sigo-vt-sys",
     "sigo-vt",
@@ -85,6 +88,7 @@ const DESKTOP_BRANCH_CRATES: &[&str] = &[
     "sigo-conversation-client",
     "sigo-shell-client",
     "sigo-native",
+    "sigo-web-bindings",
 ];
 
 /// Host daemon, Runtime and CLI crates, which stay independent of the Desktop branch.
@@ -126,6 +130,7 @@ const FORBIDDEN_EDGES: &[(&str, &str)] = &[
     ("sigo-native", "sigo-cli"),
     ("sigo-native", "sigo"),
     ("sigo-native", "sigo-protocol"),
+    ("sigo-native", "sigo-web-bindings"),
 ];
 
 /// Unidirectional same-layer edges that an ADR allows (ADR-0082 sections 1 and 5, ADR-0087 section 3).

@@ -40,7 +40,7 @@ export const INFO_WORDS = 32;
 /** Bit order for info.modes: bit i corresponds to DEC private mode TRACKED_MODES[i]. */
 export const TRACKED_MODES = [
   1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035,
-  1036,
+  1036, 1007,
 ] as const;
 export type TrackedMode = (typeof TRACKED_MODES)[number];
 

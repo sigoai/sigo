@@ -650,6 +650,8 @@ jobs:
       - name: Mark sigo release binary executable
         run: chmod +x target/release/sigo
       - run: pnpm build:test
+      # Read by terminal-engine.spec.ts. Fails when the committed binding declarations are stale.
+      - run: pnpm build:wasm
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}

@@ -1,12 +1,10 @@
 // Shared source, patch, and Zig compiler preparation for WebAssembly, iOS, Android, and native desktop Ghostty builds.
 // Zero third-party npm dependencies so Rust build scripts (`sigo-vt-sys/build.rs`), Mobile scripts, and CI work standalone.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   constants,
   cpSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,9 +12,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { ghosttyCacheRoot, hasFile, pinnedArchive, sha256 } from "./pinned-archive.ts";
+
+export { ghosttyCacheRoot, sha256 };
 
 export const ghosttyToolchainRoot: string = fileURLToPath(new URL(".", import.meta.url));
 const targets = ["wasm", "ios", "android", "macos"] as const;
@@ -138,10 +140,6 @@ export function readGhosttyPin(root: string = ghosttyToolchainRoot): GhosttyPin 
   return parseGhosttyPin(JSON.parse(readFileSync(join(root, "ghostty.json"), "utf8")));
 }
 
-export function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 export function ghosttyPatches(
   pin: GhosttyPin,
   target: GhosttyTarget,
@@ -165,62 +163,6 @@ export function ghosttyBuildKey(
 ): string {
   const patches = ghosttyPatches(pin, target, root).map((patch) => [patch.file, patch.sha256]);
   return sha256(Buffer.from(JSON.stringify([pin.commit, pin.sha256, pin.zig.version, patches])));
-}
-
-export function ghosttyCacheRoot(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "sigo");
-}
-
-async function download(url: string, expected: string, name: string): Promise<Buffer> {
-  console.error(`Downloading ${name} from ${url}`);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not download ${name}: HTTP ${response.status}.`);
-  const archive = Buffer.from(await response.arrayBuffer());
-  const actual = sha256(archive);
-  if (actual !== expected) {
-    throw new Error(
-      `${name} archive failed its SHA-256 check: expected ${expected}, got ${actual}.`,
-    );
-  }
-  return archive;
-}
-
-function hasFile(path: string): boolean {
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  return info?.isFile() === true && info.size > 0;
-}
-
-function cacheArchive(
-  directory: string,
-  archive: Buffer,
-  name: string,
-  ready: (path: string) => boolean,
-  stamp?: (path: string) => void,
-): void {
-  const parent = dirname(directory);
-  mkdirSync(parent, { recursive: true });
-  const temporary = mkdtempSync(join(parent, ".stage-"));
-  const staged = join(temporary, "output");
-  try {
-    const path = join(temporary, "archive");
-    writeFileSync(path, archive);
-    mkdirSync(staged);
-    execFileSync("tar", ["-xf", path, "--strip-components=1", "-C", staged], { stdio: "inherit" });
-    stamp?.(staged);
-    if (!ready(staged)) throw new Error(`${name} archive was incomplete after extraction.`);
-    try {
-      renameSync(staged, directory);
-    } catch (error) {
-      // A concurrent process may have installed an already verified copy.
-      if (ready(directory)) return;
-      if (!existsSync(directory)) throw error;
-      throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`, {
-        cause: error,
-      });
-    }
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
 }
 
 const sourceMarker = ".sigo-ghostty-commit";
@@ -247,16 +189,17 @@ async function ghosttySource(pin: GhosttyPin): Promise<string> {
       hasFile(join(path, "build.zig"))
     );
   };
-  if (ready(directory)) return directory;
-  if (existsSync(directory))
-    throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`);
-  const url = `https://github.com/ghostty-org/ghostty/archive/${pin.commit}.tar.gz`;
-  const archive = await download(url, pin.sha256, name);
-  cacheArchive(directory, archive, name, ready, (staged) => {
-    writeFileSync(join(staged, sourceMarker), `${pin.commit}\n`);
-    writeFileSync(join(staged, ".sigo-ghostty-sha256"), `${pin.sha256}\n`);
+  return pinnedArchive({
+    name,
+    directory,
+    url: `https://github.com/ghostty-org/ghostty/archive/${pin.commit}.tar.gz`,
+    sha256: pin.sha256,
+    ready,
+    stamp: (staged) => {
+      writeFileSync(join(staged, sourceMarker), `${pin.commit}\n`);
+      writeFileSync(join(staged, ".sigo-ghostty-sha256"), `${pin.sha256}\n`);
+    },
   });
-  return directory;
 }
 
 /** Copy pinned source into a private build directory, then apply the verified patches in manifest order. */
@@ -301,21 +244,15 @@ export async function prepareGhosttyZig(pin: GhosttyPin): Promise<string> {
   const { version } = pin.zig;
   const directory = join(ghosttyCacheRoot(), "zig", `zig-${host}-${version}-${checksum}`);
   const executable = os === "windows" ? "zig.exe" : "zig";
-  const ready = (path: string) => hasFile(join(path, executable));
-  const binary = join(directory, executable);
-  if (ready(directory)) return binary;
-  const name = `Zig ${version}`;
-  if (existsSync(directory))
-    throw new Error(`Incomplete ${name} cache at ${directory}. Remove it and retry.`);
-
   const extension = os === "windows" ? "zip" : "tar.xz";
-  const archive = await download(
-    `https://ziglang.org/download/${version}/zig-${host}-${version}.${extension}`,
-    checksum,
-    name,
-  );
-  cacheArchive(directory, archive, name, ready);
-  return binary;
+  await pinnedArchive({
+    name: `Zig ${version}`,
+    directory,
+    url: `https://ziglang.org/download/${version}/zig-${host}-${version}.${extension}`,
+    sha256: checksum,
+    ready: (path) => hasFile(join(path, executable)),
+  });
+  return join(directory, executable);
 }
 
 export async function verifyGhosttyPatches(root: string = ghosttyToolchainRoot): Promise<void> {

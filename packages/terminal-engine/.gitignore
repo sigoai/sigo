@@ -1,0 +1,3 @@
+# Built by `pnpm build:wasm`; only the declarations are committed.
+wasm/*
+!wasm/sigo_web_bindings.d.ts
