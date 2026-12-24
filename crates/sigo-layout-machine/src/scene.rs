@@ -543,7 +543,8 @@ impl WorkbenchSceneMachine {
         self.chrome_metrics()
     }
 
-    /// Selects a Space and restores its last active tab and focused pane.
+    /// Selects a Space and restores its last active tab and focused pane. Like every way to a place
+    /// in the layout, it closes the Peek that covers the panes.
     pub fn select_space(&mut self, space_id: &str) -> bool {
         if self.document.model.space(space_id).is_none() {
             return false;
@@ -552,6 +553,7 @@ impl WorkbenchSceneMachine {
             self.zoomed_pane_id = None;
             self.clear_live_resize();
         }
+        self.peek = None;
         self.active_space_id = Some(space_id.to_owned());
         self.reconcile_selection();
         true
@@ -566,6 +568,7 @@ impl WorkbenchSceneMachine {
             self.zoomed_pane_id = None;
             self.clear_live_resize();
         }
+        self.peek = None;
         self.active_space_id = Some(space_id.to_owned());
         self.remember_tab(space_id, tab_id);
         self.reconcile_selection();
@@ -606,6 +609,7 @@ impl WorkbenchSceneMachine {
         if self.zoomed_pane_id.as_deref() != Some(pane_id) {
             self.zoomed_pane_id = None;
         }
+        self.peek = None;
         self.active_space_id = Some(space_id.clone());
         self.remember_tab(&space_id, &tab_id);
         self.focused_pane_by_tab.insert(tab_id, pane_id.to_owned());
@@ -1647,6 +1651,46 @@ mod tests {
             .unwrap();
         assert!(machine.peek().is_none());
         assert!(matches!(pin, LayoutIntent::SplitPane { .. }));
+    }
+
+    #[test]
+    fn going_to_a_space_tab_or_terminal_closes_the_peek_over_it() {
+        type Go = fn(&mut WorkbenchSceneMachine) -> bool;
+        let ways: [(&str, Go); 4] = [
+            ("the Space in front", |m| m.select_space("sp-1")),
+            ("the tab in front", |m| m.select_tab("sp-1", "tb-1")),
+            ("the next tab", |m| m.step_tab(1).is_some()),
+            ("a terminal", |m| m.focus_terminal("t1").is_some()),
+        ];
+        for (place, go) in ways {
+            let mut machine = peeking();
+            assert!(go(&mut machine), "{place} is there");
+            assert!(machine.peek().is_none(), "{place} is still covered");
+        }
+
+        // Nothing to go to: the Peek stays.
+        let mut machine = peeking();
+        assert!(!machine.select_space("gone"));
+        assert!(!machine.select_tab("sp-1", "gone"));
+        assert!(machine.focus_terminal("gone").is_none());
+        // Another device changed the layout.
+        machine.apply_document(sample_doc());
+        assert!(machine.peek().is_some());
+    }
+
+    fn peeking() -> WorkbenchSceneMachine {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+        machine.open_peek(
+            String::from("t-helper"),
+            String::from("Helper"),
+            None,
+            AgentState::Idle,
+            96,
+            28,
+            Vec::new(),
+        );
+        machine
     }
 
     #[test]

@@ -202,11 +202,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
 
         return (
           <View class="absolute inset-0" style={{ pointerEvents: "box-none" }}>
-            {/* Transparent click-catcher outside the pane stage when controlled (no scrim per Decision 0083). */}
+            {/* Closes on a click outside when controlled (no scrim per Decision 0083). A click in the
+                sidebar goes where its row says instead. */}
             {controlled() ? (
               <View
                 testID="terminal-peek-outside-dismiss"
-                class="absolute inset-0 bg-transparent"
+                class={`absolute inset-y-0 right-0 bg-transparent ${props.sidebarCollapsed() ? "left-0" : "left-[264px]"}`}
                 onPress={handleOutsidePress}
               />
             ) : null}

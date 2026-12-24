@@ -19,6 +19,7 @@ import {
   layoutSnapshotSchema,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { writeProbeSpaces } from "./space-switch-probe-layout.ts";
 
@@ -414,6 +415,119 @@ test("DU-018: showing a finished agent in the foreground window marks it read, a
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(await entryOf(ask)).toEqual({ group: "Needs you", unread: true });
     expect(readFileSync(askLog, "utf8")).toBe("b\r");
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (started) core("server", "stop");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("a click on a Space leaves the Peek for its terminal, and deleting the agent closes its Peek @desktop-native", async () => {
+  test.skip(
+    process.platform !== "darwin" || process.arch !== "arm64",
+    "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
+  );
+  const sigoBin = resolveSigoBin();
+  test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+  test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+
+  const root = mkdtempSync("/tmp/sigo-leave-peek-");
+  chmodSync(root, 0o700);
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const socket = join(root, "herdr-core", "default.sock");
+  const { core, probe, report } = isolatedCore(root, socket);
+  let started = false;
+  let app: NativeDesktopSession | undefined;
+  try {
+    core("server", "start");
+    started = true;
+
+    const log = (name: string) => join(root, `${name}.log`);
+    const start = (name: string) => {
+      writeFileSync(log(name), "");
+      return probe(name, null, log(name));
+    };
+    const near = start("near");
+    const far = start("far");
+    // No tab shows this agent, so a click on it opens a Peek.
+    const loose = start("loose");
+    await writeProbeSpaces(socket, ["near", "far"], [near, far]);
+    app = await launchNativeDesktop(root, {
+      coreSocket: socket,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = app;
+    await report(loose, "w", "working");
+    await report(loose, "d", "done");
+
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 20_000 })
+      .toBe("near");
+    const { environmentId } = (await client.daemonHello()).daemon!;
+    const { coreId } = await client.layoutSnapshot();
+    const spaceRow = (id: string) => `sidebar-row-space:${environmentId}:${coreId}:${id}`;
+    const agentRow = `sidebar-row-agent:terminal:${environmentId}:${coreId}:${loose}`;
+    const front = async () => {
+      const { activeSpaceId, peek } = await client.layoutSnapshot();
+      return { space: activeSpaceId, peek: peek.open ? peek.terminalId : null };
+    };
+    // Presses a real key in the terminal that must hold the keyboard.
+    const type = async (paneId: string, text: string, keyCode: number) => {
+      await expect
+        .poll(
+          () =>
+            client.call("test.window.keyDown", {
+              windowPaneId: paneId,
+              expectedPaneId: paneId,
+              text,
+              keyCode,
+            }),
+          { message: `${paneId} has the keyboard`, timeout: 10_000 },
+        )
+        .toEqual({ firstResponderPaneId: paneId });
+    };
+    const openPeek = async (space: string) => {
+      await clickView(client, agentRow);
+      await expect.poll(front).toEqual({ space, peek: loose });
+      await expectViewVisible(client, "terminal-peek-dialog");
+    };
+
+    // The Space in front: only the Peek was between its terminal and the click.
+    await openPeek("near");
+    await clickView(client, spaceRow("near"));
+    await expect.poll(front).toEqual({ space: "near", peek: null });
+    await type("near-pane", "k", 40);
+    await expect.poll(() => readFileSync(log("near"), "utf8")).toBe("k");
+
+    // Another Space, after typing in the Peek: one click is enough.
+    await openPeek("near");
+    const before = readFileSync(log("loose"), "utf8");
+    await type("__sigo_peek__", "k", 40);
+    await expect.poll(() => readFileSync(log("loose"), "utf8")).toBe(`${before}k`);
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).peek.controlMode)
+      .toBe("Controlled");
+    await clickView(client, spaceRow("far"));
+    await expect.poll(front).toEqual({ space: "far", peek: null });
+    await type("far-pane", "k", 40);
+    await expect.poll(() => readFileSync(log("far"), "utf8")).toBe("k");
+
+    // Deleting the agent takes its Peek away too.
+    await openPeek("far");
+    await openMenuFrom(client, agentRow, "right");
+    await chooseMenuItem(client, "Delete…");
+    // A new dialog ignores a click in its first frames.
+    await expect(async () => {
+      await clickView(client, "question-confirm");
+      await expect.poll(front, { timeout: 3_000 }).toEqual({ space: "far", peek: null });
+    }).toPass({ timeout: 20_000 });
+    expect(core("ls", "--all")).not.toContain('"name":"loose"');
   } finally {
     try {
       await app?.close();
