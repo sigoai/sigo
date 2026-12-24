@@ -41,15 +41,6 @@ pub(crate) fn saturating_u64(value: f64) -> u64 {
     value as u64
 }
 
-/// `value` as `i32`, saturating at the bounds; NaN becomes 0.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "float-to-int `as` saturates and maps NaN to 0, the intended clamp"
-)]
-pub(crate) fn saturating_i32(value: f64) -> i32 {
-    value as i32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,8 +53,6 @@ mod tests {
         assert_eq!(saturating_u16(f32::NAN), 0);
         assert_eq!(saturating_u64(-1.0), 0);
         assert_eq!(saturating_u64(f64::MAX), u64::MAX);
-        assert_eq!(saturating_i32(-1.0e30), i32::MIN);
-        assert_eq!(saturating_i32(f64::NAN), 0);
     }
 
     #[test]

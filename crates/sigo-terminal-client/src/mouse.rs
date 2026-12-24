@@ -3,9 +3,8 @@
 //! Respects Shift bypass so holding Shift always keeps local text selection and scrollback active
 //! even while a TUI enables xterm/SGR/URXVT/pixel mouse tracking.
 
-use sigo_vt::{
-    KeyMods, MouseAction, MouseButton, MouseEncoder, MouseInput, MouseModes, MouseTracking, VtError,
-};
+use sigo_terminal_input::mouse::MouseReporting;
+use sigo_vt::{MouseEncoder, MouseInput, MouseModes, VtError};
 
 /// Result of routing a native pointer event through the mouse reporting controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,10 +17,10 @@ pub enum MouseRouteOutcome {
     ConsumedSilent,
 }
 
-/// Stateful per-pane mouse encoder tracking pressed button and cell motion deduplication.
+/// Per-pane mouse encoder behind the shared routing rules.
 pub struct MouseController {
     encoder: MouseEncoder,
-    pressed_button: Option<MouseButton>,
+    reporting: MouseReporting,
 }
 
 impl MouseController {
@@ -29,53 +28,20 @@ impl MouseController {
     pub fn new() -> Result<Self, VtError> {
         Ok(Self {
             encoder: MouseEncoder::new()?,
-            pressed_button: None,
+            reporting: MouseReporting::default(),
         })
     }
 
     /// Resets button and motion deduplication state (e.g. on focus loss or mode reset).
     pub fn reset(&mut self) {
-        self.pressed_button = None;
+        self.reporting.reset();
         self.encoder.reset();
-    }
-
-    /// Returns whether mouse reporting should intercept pointer events given active `modes` and
-    /// whether `Shift` is currently held (`Shift` always bypasses mouse reporting per NT-06).
-    #[must_use]
-    pub fn should_report(modes: &MouseModes, mods: KeyMods) -> bool {
-        modes.tracking != MouseTracking::None && !mods.contains(KeyMods::SHIFT)
     }
 
     /// Routes one pointer event against the terminal's live [`MouseModes`].
     pub fn handle_event(&mut self, input: &MouseInput, modes: &MouseModes) -> MouseRouteOutcome {
-        if !Self::should_report(modes, input.mods) {
-            if input.action == MouseAction::Release {
-                self.pressed_button = None;
-            }
+        let Some(routed) = self.reporting.route(input, modes) else {
             return MouseRouteOutcome::HandleLocally;
-        }
-
-        let effective_button = match input.action {
-            MouseAction::Press => {
-                if !matches!(
-                    input.button,
-                    Some(MouseButton::WheelUp | MouseButton::WheelDown)
-                ) {
-                    self.pressed_button = input.button;
-                }
-                input.button
-            }
-            MouseAction::Release => {
-                let btn = input.button.or(self.pressed_button);
-                self.pressed_button = None;
-                btn
-            }
-            MouseAction::Motion => input.button.or(self.pressed_button),
-        };
-
-        let routed = MouseInput {
-            button: effective_button,
-            ..*input
         };
         let bytes = self.encoder.encode(&routed, modes);
         if bytes.is_empty() {
@@ -88,7 +54,7 @@ impl MouseController {
 
 #[cfg(test)]
 mod tests {
-    use sigo_vt::MouseFormat;
+    use sigo_vt::{KeyMods, MouseAction, MouseButton, MouseFormat, MouseTracking};
 
     use super::*;
 

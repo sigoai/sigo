@@ -1,6 +1,9 @@
 //! Canonical native `libghostty-vt` key and mouse input encoders (ADR-0087 §4).
 
 pub use sigo_terminal_input::KeyMods;
+pub use sigo_terminal_input::mouse::{
+    MouseAction, MouseButton, MouseFormat, MouseInput, MouseModes, MouseTracking,
+};
 use sigo_vt_sys::ffi;
 use sigo_vt_sys::{
     RawKeyEncoder, RawKeyEvent, RawKeyOption, RawMouseEncoder, RawMouseEvent, RawMouseOptions,
@@ -138,78 +141,6 @@ impl KeyEncoder {
     }
 }
 
-/// Mouse tracking mode mirroring `GhosttyMouseTrackingMode`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(i32)]
-pub enum MouseTracking {
-    #[default]
-    None = ffi::MOUSE_TRACKING_NONE,
-    X10 = ffi::MOUSE_TRACKING_X10,
-    Normal = ffi::MOUSE_TRACKING_NORMAL,
-    Button = ffi::MOUSE_TRACKING_BUTTON,
-    Any = ffi::MOUSE_TRACKING_ANY,
-}
-
-/// Mouse coordinate encoding format mirroring `GhosttyMouseFormat`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(i32)]
-pub enum MouseFormat {
-    #[default]
-    X10 = ffi::MOUSE_FORMAT_X10,
-    Utf8 = ffi::MOUSE_FORMAT_UTF8,
-    Sgr = ffi::MOUSE_FORMAT_SGR,
-    Urxvt = ffi::MOUSE_FORMAT_URXVT,
-    SgrPixels = ffi::MOUSE_FORMAT_SGR_PIXELS,
-}
-
-/// Mouse action mirroring `GhosttyMouseAction`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
-pub enum MouseAction {
-    Press = ffi::MOUSE_ACTION_PRESS,
-    Release = ffi::MOUSE_ACTION_RELEASE,
-    Motion = ffi::MOUSE_ACTION_MOTION,
-}
-
-/// Mouse button mirroring `GhosttyMouseButton`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
-pub enum MouseButton {
-    Left = ffi::MOUSE_BUTTON_LEFT,
-    Right = ffi::MOUSE_BUTTON_RIGHT,
-    Middle = ffi::MOUSE_BUTTON_MIDDLE,
-    WheelUp = ffi::MOUSE_BUTTON_FOUR,
-    WheelDown = ffi::MOUSE_BUTTON_FIVE,
-    Six = ffi::MOUSE_BUTTON_SIX,
-    Seven = ffi::MOUSE_BUTTON_SEVEN,
-    Eight = ffi::MOUSE_BUTTON_EIGHT,
-    Nine = ffi::MOUSE_BUTTON_NINE,
-    Ten = ffi::MOUSE_BUTTON_TEN,
-    Eleven = ffi::MOUSE_BUTTON_ELEVEN,
-}
-
-/// Terminal mouse reporting configuration.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MouseModes {
-    pub tracking: MouseTracking,
-    pub format: MouseFormat,
-    pub cols: u16,
-    pub rows: u16,
-}
-
-/// One pointer event in surface pixels for [`MouseEncoder`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MouseInput {
-    pub action: MouseAction,
-    pub button: Option<MouseButton>,
-    pub mods: KeyMods,
-    pub x: f32,
-    pub y: f32,
-    pub cell_width: f32,
-    pub cell_height: f32,
-    pub track_last_cell: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CachedMouseOptions {
     tracking: MouseTracking,
@@ -221,6 +152,34 @@ struct CachedMouseOptions {
     any_button_pressed: bool,
     track_last_cell: bool,
 }
+
+/// The shared crate cannot see the header, so its values are checked here.
+const _: () = {
+    assert!(MouseTracking::None as i32 == ffi::MOUSE_TRACKING_NONE);
+    assert!(MouseTracking::X10 as i32 == ffi::MOUSE_TRACKING_X10);
+    assert!(MouseTracking::Normal as i32 == ffi::MOUSE_TRACKING_NORMAL);
+    assert!(MouseTracking::Button as i32 == ffi::MOUSE_TRACKING_BUTTON);
+    assert!(MouseTracking::Any as i32 == ffi::MOUSE_TRACKING_ANY);
+    assert!(MouseFormat::X10 as i32 == ffi::MOUSE_FORMAT_X10);
+    assert!(MouseFormat::Utf8 as i32 == ffi::MOUSE_FORMAT_UTF8);
+    assert!(MouseFormat::Sgr as i32 == ffi::MOUSE_FORMAT_SGR);
+    assert!(MouseFormat::Urxvt as i32 == ffi::MOUSE_FORMAT_URXVT);
+    assert!(MouseFormat::SgrPixels as i32 == ffi::MOUSE_FORMAT_SGR_PIXELS);
+    assert!(MouseAction::Press as i32 == ffi::MOUSE_ACTION_PRESS);
+    assert!(MouseAction::Release as i32 == ffi::MOUSE_ACTION_RELEASE);
+    assert!(MouseAction::Motion as i32 == ffi::MOUSE_ACTION_MOTION);
+    assert!(MouseButton::Left as i32 == ffi::MOUSE_BUTTON_LEFT);
+    assert!(MouseButton::Right as i32 == ffi::MOUSE_BUTTON_RIGHT);
+    assert!(MouseButton::Middle as i32 == ffi::MOUSE_BUTTON_MIDDLE);
+    assert!(MouseButton::WheelUp as i32 == ffi::MOUSE_BUTTON_FOUR);
+    assert!(MouseButton::WheelDown as i32 == ffi::MOUSE_BUTTON_FIVE);
+    assert!(MouseButton::Six as i32 == ffi::MOUSE_BUTTON_SIX);
+    assert!(MouseButton::Seven as i32 == ffi::MOUSE_BUTTON_SEVEN);
+    assert!(MouseButton::Eight as i32 == ffi::MOUSE_BUTTON_EIGHT);
+    assert!(MouseButton::Nine as i32 == ffi::MOUSE_BUTTON_NINE);
+    assert!(MouseButton::Ten as i32 == ffi::MOUSE_BUTTON_TEN);
+    assert!(MouseButton::Eleven as i32 == ffi::MOUSE_BUTTON_ELEVEN);
+};
 
 /// Safe native `libghostty-vt` mouse encoder.
 pub struct MouseEncoder {

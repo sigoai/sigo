@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Browser, type CDPSession, type Page } from "@playwright/test";
@@ -7,35 +7,17 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 import { canvas, openTerminal, screen, viewport } from "./web-terminal-page.ts";
+import {
+  MAC_CHROME,
+  observing,
+  startProgram as startLoggingProgram,
+  takeControl,
+  WINDOWS_CHROME,
+} from "./web-terminal-program.ts";
 
 // Typing in the Web workbench (ADR-0098): a real isolated core, the local Relay, the page from
 // `pnpm build:test`, and a program that logs every byte it reads. Chromium's own composition events
 // come through CDP; a real input method still needs a person.
-
-/** Logs input to `argv[1]` and the terminal size to `.size`, and prints what a test adds to `.print`. */
-const PROGRAM = `
-import os, select, sys, tty
-log = sys.argv[1]
-tty.setraw(0)
-os.write(1, b"READY ")
-size = None
-printed = 0
-while True:
-    current = os.get_terminal_size(0)
-    if current != size:
-        size = current
-        with open(log + ".size", "w") as out: out.write(f"{size.columns}x{size.lines}")
-    if os.path.exists(log + ".print"):
-        with open(log + ".print", "rb") as source:
-            source.seek(printed)
-            data = source.read()
-        printed += len(data)
-        if data: os.write(1, data)
-    if select.select([0], [], [], 0.02)[0]:
-        with open(log, "ab") as out: out.write(os.read(0, 65536))
-`;
-const MAC_CHROME =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
 
 test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
 test.describe.configure({ mode: "default" });
@@ -64,30 +46,7 @@ test.afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-let programs = 0;
-
-/** Starts the logging program in its own terminal. */
-function startProgram() {
-  if (!core.runChild) throw new Error("The real core starts terminals.");
-  programs += 1;
-  const log = join(root, `input-${programs}`);
-  const address = core.runChild(null, `input-${programs}`, ["python3", "-c", PROGRAM, log]);
-  const read = (path: string) => (existsSync(path) ? readFileSync(path) : Buffer.alloc(0));
-  let seen = 0;
-  return {
-    address,
-    size: () => read(`${log}.size`).toString(),
-    received: () => read(log),
-    print: (text: string) => appendFileSync(`${log}.print`, text),
-    /** The bytes since the last call must become exactly `expected`. */
-    async expectNew(expected: string) {
-      const bytes = () => read(log).subarray(seen).toString("latin1");
-      const wanted = Buffer.from(expected).toString("latin1");
-      await expect.poll(bytes).toBe(wanted);
-      seen += wanted.length;
-    },
-  };
-}
+const startProgram = () => startLoggingProgram(core, root);
 
 async function openPage(
   browser: Browser,
@@ -107,13 +66,7 @@ async function openPage(
   return page;
 }
 
-const observing = (page: Page) => page.getByRole("status").filter({ hasText: "Observing" });
 const input = (page: Page) => page.getByRole("textbox", { name: "Terminal input" });
-
-async function takeControl(page: Page) {
-  await viewport(page).click();
-  await expect(observing(page)).toHaveCount(0);
-}
 
 /**
  * The grid that the page draws, when less than one cell of its pane is left over. The caret's size in
@@ -460,12 +413,7 @@ test("Option is Alt also on the keys that hold a dead key", async ({ browser }) 
 
 test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
   const program = startProgram();
-  const page = await openPage(
-    browser,
-    program.address,
-    undefined,
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
-  );
+  const page = await openPage(browser, program.address, undefined, WINDOWS_CHROME);
   await takeControl(page);
   await page.evaluate(() => {
     const state = { prevented: [] as boolean[] };
@@ -474,7 +422,8 @@ test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
       if (/^[cv]$/i.test(event.key)) state.prevented.push(event.defaultPrevented);
     });
   });
-  // The browser owns these keys and pastes; automation does not run its menu commands.
+  // The browser owns the paste keys; automation does not run its menu commands. Ctrl+Shift+C is ours:
+  // it copies, and must not open the developer tools.
   await page.keyboard.press("Control+v");
   await page.keyboard.press("Control+Shift+V");
   await page.keyboard.press("Control+Shift+C");
@@ -482,7 +431,7 @@ test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
     await page.evaluate(
       () => (globalThis as unknown as { sigoKeys: { prevented: boolean[] } }).sigoKeys.prevented,
     ),
-  ).toEqual([false, false, false]);
+  ).toEqual([false, false, true]);
 });
 
 test("losing control in the middle of a paste ends it, and typing works again", async ({

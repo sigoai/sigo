@@ -61,6 +61,29 @@ export interface VtExports {
   ghostty_key_event_set_mods(event: number, mods: number): void;
   ghostty_key_event_set_utf8(event: number, text: number, length: number): void;
   ghostty_key_event_set_unshifted_codepoint(event: number, codepoint: number): void;
+  ghostty_mouse_encoder_new(allocator: number, out: number): number;
+  ghostty_mouse_encoder_free(encoder: number): void;
+  ghostty_mouse_encoder_setopt(encoder: number, option: number, value: number): void;
+  ghostty_mouse_encoder_setopt_from_terminal(encoder: number, terminal: number): void;
+  ghostty_mouse_encoder_encode(
+    encoder: number,
+    event: number,
+    buffer: number,
+    length: number,
+    written: number,
+  ): number;
+  ghostty_mouse_event_new(allocator: number, out: number): number;
+  ghostty_mouse_event_free(event: number): void;
+  ghostty_mouse_event_set_action(event: number, action: number): void;
+  ghostty_mouse_event_set_button(event: number, button: number): void;
+  ghostty_mouse_event_clear_button(event: number): void;
+  ghostty_mouse_event_set_mods(event: number, mods: number): void;
+  /** `position` points to two floats: the C interface passes the structure by value. */
+  ghostty_mouse_event_set_position(event: number, position: number): void;
+  /** `point` points to a GhosttyPoint: the C interface passes the structure by value. */
+  ghostty_terminal_grid_ref_track(terminal: number, point: number, out: number): number;
+  ghostty_tracked_grid_ref_point(reference: number, tag: number, out: number): number;
+  ghostty_tracked_grid_ref_free(reference: number): void;
 }
 
 export const FUNCTIONS = [
@@ -98,6 +121,21 @@ export const FUNCTIONS = [
   "ghostty_key_event_set_mods",
   "ghostty_key_event_set_utf8",
   "ghostty_key_event_set_unshifted_codepoint",
+  "ghostty_mouse_encoder_new",
+  "ghostty_mouse_encoder_free",
+  "ghostty_mouse_encoder_setopt",
+  "ghostty_mouse_encoder_setopt_from_terminal",
+  "ghostty_mouse_encoder_encode",
+  "ghostty_mouse_event_new",
+  "ghostty_mouse_event_free",
+  "ghostty_mouse_event_set_action",
+  "ghostty_mouse_event_set_button",
+  "ghostty_mouse_event_clear_button",
+  "ghostty_mouse_event_set_mods",
+  "ghostty_mouse_event_set_position",
+  "ghostty_terminal_grid_ref_track",
+  "ghostty_tracked_grid_ref_point",
+  "ghostty_tracked_grid_ref_free",
 ] as const;
 
 export function clampSize(value: number): number {

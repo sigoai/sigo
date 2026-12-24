@@ -8,7 +8,7 @@ use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::font::FontStack;
 use sigo_terminal_renderer::gpu::{GpuRenderer, GpuShared, request_device};
 use sigo_terminal_renderer::grid::Grid;
-use sigo_terminal_renderer::overlay::Overlay;
+use sigo_terminal_renderer::overlay::{LinkSpan, Overlay, Span};
 use sigo_terminal_renderer::packed::{Screen, apply_packed_row, set_screen};
 use sigo_terminal_renderer::preedit::{PreeditComposition, apply_preedit};
 use sigo_terminal_renderer::scene::{CursorLook, Inputs, Metrics, Scene};
@@ -90,6 +90,8 @@ pub struct TerminalRenderer {
     grid: Grid,
     scene: Scene,
     overlay: Overlay,
+    /// The last `setMatches` argument, to see changes.
+    matches: Vec<u16>,
     preedit: Option<PreeditComposition>,
     focused: bool,
     theme: Theme,
@@ -160,6 +162,7 @@ impl TerminalRenderer {
             grid: Grid::default(),
             scene: Scene::default(),
             overlay: Overlay::default(),
+            matches: Vec::new(),
             preedit: None,
             focused: false,
             theme: Theme::default(),
@@ -246,6 +249,71 @@ impl TerminalRenderer {
         self.preedit =
             (!text.is_empty()).then(|| PreeditComposition::new(text, Some((start, length))));
         self.place_preedit();
+    }
+
+    /// Shows the selected cells, as `TerminalSelection.visible` gives them; none removes them.
+    #[wasm_bindgen(js_name = setSelection)]
+    pub fn set_selection(&mut self, span: &[u16]) {
+        let selection = match *span {
+            [start_row, start_col, end_row, end_col, rectangle] => Some(Span {
+                start_row,
+                start_col,
+                end_row,
+                end_col,
+                rectangle: rectangle != 0,
+            }),
+            _ => None,
+        };
+        if self.overlay.selection != selection {
+            self.overlay.selection = selection;
+            // Marked cells have other colors, and the scene rebuilds only changed rows.
+            self.grid.invalidate();
+        }
+    }
+
+    /// Shows search matches, as `SearchMatches.visible` gives them.
+    #[wasm_bindgen(js_name = setMatches)]
+    pub fn set_matches(&mut self, matches: &[u16]) {
+        if self.matches == matches {
+            return;
+        }
+        matches.clone_into(&mut self.matches);
+        self.grid.invalidate();
+        let (active, spans) = matches.split_first().unwrap_or((&u16::MAX, &[]));
+        let (spans, _) = spans.as_chunks::<4>();
+        let spans = spans
+            .iter()
+            .map(|&[start_row, start_col, end_row, end_col]| Span {
+                start_row,
+                start_col,
+                end_row,
+                end_col,
+                rectangle: false,
+            })
+            .collect();
+        self.overlay
+            .set_match_spans(spans, Some(usize::from(*active)));
+    }
+
+    /// Underlines a link on one row; both columns belong to it.
+    #[wasm_bindgen(js_name = setLink)]
+    pub fn set_link(
+        &mut self,
+        row: u16,
+        #[wasm_bindgen(js_name = startCol)] start_col: u16,
+        #[wasm_bindgen(js_name = endCol)] end_col: u16,
+    ) {
+        self.overlay.link = Some(LinkSpan {
+            row,
+            start_col,
+            end_col,
+        });
+    }
+
+    /// Underlines no link.
+    #[wasm_bindgen(js_name = clearLink)]
+    pub fn clear_link(&mut self) {
+        self.overlay.link = None;
     }
 
     /// Whether typing goes to this pane: the cursor is solid, and hollow otherwise.

@@ -676,3 +676,29 @@ async fn top_of_history_reports_output_dropped_past_the_retention_limit() {
 
     session.shutdown().await;
 }
+
+#[tokio::test]
+async fn new_output_refreshes_an_open_search_without_moving_the_view() {
+    let (session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(40, 5).await;
+    feed_and_wait(&down_tx, &pane, b"error one\r\n").await;
+    feed_and_wait(&down_tx, &pane, &numbered_lines(20)).await;
+    feed_and_wait(&down_tx, &pane, b"error two\r\n").await;
+    feed_and_wait(&down_tx, &pane, &numbered_lines(20)).await;
+    let _ = pane.set_search_query("error", false).unwrap();
+    assert_eq!(pane.search_next().active_index_1based, 2);
+    let offset = pane.scrollback_snapshot().viewport_offset;
+
+    let mut updates = pane.subscribe_view_model();
+    feed_and_wait(&down_tx, &pane, b"error three\r\n").await;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        updates.wait_for(|view| view.search.total_matches == 3),
+    )
+    .await
+    .expect("the count follows the output")
+    .unwrap();
+    assert_eq!(pane.search_snapshot().active_index_1based, 2);
+    assert_eq!(pane.scrollback_snapshot().viewport_offset, offset);
+
+    session.shutdown().await;
+}

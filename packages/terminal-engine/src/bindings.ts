@@ -9,11 +9,16 @@ export type {
   LayoutScene,
   LeaseOwner,
   PhysicalKey,
+  PointerRules,
   RendererBackend,
+  SearchMatches,
   TakeOutcome,
   TerminalAction,
+  TerminalLink,
   TerminalMachine,
   TerminalRenderer,
+  TerminalSelection,
+  WheelOutcome,
 } from "../wasm/sigo_web_bindings.js";
 
 /** The input rules shared with Desktop. */
@@ -23,7 +28,17 @@ export type InputRules = Pick<
 >;
 
 export type Bindings = InputRules &
-  Pick<Glue, "LayoutScene" | "TerminalMachine" | "TerminalRenderer">;
+  Pick<
+    Glue,
+    | "LayoutScene"
+    | "PointerRules"
+    | "SearchMatches"
+    | "TerminalMachine"
+    | "TerminalRenderer"
+    | "TerminalSelection"
+    | "linkAt"
+    | "maxLoadedMatches"
+  >;
 
 let loading: Promise<Bindings> | undefined;
 
