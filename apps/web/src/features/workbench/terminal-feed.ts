@@ -105,6 +105,8 @@ export function actionRecord(
 }
 
 const NO_BYTES = new Uint8Array(0);
+/** How long a stream stays open for the answer that the computer knows the person left. */
+const LEAVE_DEADLINE_MS = 1_000;
 
 /**
  * One terminal inside its Worker: records in, packed screens out. It parses each message before it
@@ -139,6 +141,12 @@ export class TerminalFeed {
   #output = 0;
   readonly #clipboard = new ProgramClipboard();
   readonly #uplink: InputUplink;
+  /** The computer was told to unmount and did not answer yet. */
+  #unmounting = false;
+  #ended = () => {};
+  /** Resolves after `close`, once this end of the stream may go. */
+  readonly closed = new Promise<void>((resolve) => (this.#ended = resolve));
+  #deadline: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: FeedOptions) {
     this.#options = options;
@@ -158,6 +166,7 @@ export class TerminalFeed {
         if (port) this.#open(port, command);
         return;
       case "send":
+        if (command.actions.some(({ kind }) => kind === "unmount")) this.#unmounting = true;
         this.#uplink.send(command.actions);
         return;
       case "type":
@@ -191,11 +200,22 @@ export class TerminalFeed {
         this.#drawing = false;
         break;
       case "close":
-        this.#disconnect();
-        this.#terminal.free();
+        // A stream that closes at once could drop what is still on its way through the channel.
+        if (this.#transport && this.#unmounting)
+          this.#deadline = setTimeout(() => this.#close(), LEAVE_DEADLINE_MS);
+        else this.#close();
         return;
     }
     this.#show();
+  }
+
+  /** Nothing uses the terminal after this. */
+  #close(): void {
+    clearTimeout(this.#deadline);
+    this.#deadline = undefined;
+    this.#disconnect();
+    this.#terminal.free();
+    this.#ended();
   }
 
   #disconnect(): void {
@@ -216,7 +236,10 @@ export class TerminalFeed {
       message: (bytes) => {
         if (this.#transport !== transport) return;
         try {
-          for (const record of reader.push(bytes)) this.#receive(record);
+          for (const record of reader.push(bytes)) {
+            this.#receive(record);
+            if (this.#transport !== transport) return;
+          }
         } catch {
           // A broken stream cannot be read further; the page opens a new one from the last cursor.
           transport.close();
@@ -229,6 +252,7 @@ export class TerminalFeed {
         this.#transport = undefined;
         this.#uplink.reset();
         this.#options.post({ kind: "closed", reason });
+        if (this.#deadline) this.#close();
       },
     });
     this.#transport = transport;
@@ -293,6 +317,8 @@ export class TerminalFeed {
       case "mounted":
         return this.#options.post({ kind: "mounted" });
       case "unmounted":
+        this.#unmounting = false;
+        if (this.#deadline) return this.#close();
         this.#uplink.reset();
         this.#chunks.clear();
         return this.#options.post({ kind: "unmounted", reason: record.reason });

@@ -207,3 +207,22 @@ test("the Command palette opens a terminal without a pane in a peek, with the ke
   await expect.poll(loose.received).toBe("p");
   expect(placed.received()).toBe("");
 });
+
+test("closing a peek gives the terminal its size back at once", async ({ browser }) => {
+  const [placed, loose] = [startProgram(), startProgram()];
+  await writeSpaces(core.socketPath, [space("work", placed.address)]);
+  const page = await openWork(browser);
+  await expect.poll(() => loose.sizes().length).toBe(1);
+  const [started] = loose.sizes();
+  await open(page, loose.address);
+  await expect(peek(page).getByText("Observing. Type to take over.")).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.keyboard.type("k");
+  await expect.poll(loose.received).toBe("k");
+  await expect.poll(() => loose.sizes().at(-1)).not.toBe(started);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(peek(page)).toHaveCount(0);
+  // Only a connection that was lost keeps control and size, for 10 seconds (ADR-0095).
+  await expect.poll(() => loose.sizes().at(-1), { timeout: 4_000 }).toBe(started);
+});

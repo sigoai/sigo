@@ -85,6 +85,7 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
       return [];
     }
     streamReset = () => [];
+    leave = () => [{ kind: "unmount" }];
     setVisible = (visible: boolean) => {
       engine.seen.push(["setVisible", visible]);
       return [{ kind: "visibility", visible }];
@@ -384,15 +385,29 @@ test("leaving the terminal ends its stream, Worker, machine and surface", async 
   const { live, detach, client } = setup();
   const stream = await live();
   detach();
+  expect(engine).toMatchObject({ liveMachines: 0, liveSurfaces: 0 });
+  // The computer keeps control and size for a lost stream, so it hears first that this one was left.
+  await vi.waitFor(() => expect(stream.sent.at(-1)).toMatchObject({ kind: "unmount" }));
+  expect(stream.canceled()).toBe(false);
+  stream.send({ kind: "unmounted", mountId: 1, reason: "unmounted" });
   await vi.waitFor(() => expect(stream.canceled()).toBe(true));
   await vi.waitFor(() => expect(InProcessWorker.all[0]?.closed).toBe(true));
-  expect(engine).toMatchObject({ liveMachines: 0, liveSurfaces: 0 });
 
   // A page event after leaving must not open the terminal again.
   show(false);
   show(true);
   await new Promise((resolve) => setTimeout(resolve, 150));
   expect(client.channel).toHaveBeenCalledTimes(1);
+});
+
+test("a computer that does not confirm the leaving does not keep the Worker", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, detach } = setup();
+  const stream = await live();
+  detach();
+  await vi.waitFor(() => expect(stream.canceled()).toBe(true), { timeout: 3_000 });
+  await vi.waitFor(() => expect(InProcessWorker.all[0]?.closed).toBe(true));
 });
 
 test("signing out while the page reconnects leaves nothing behind", async () => {
