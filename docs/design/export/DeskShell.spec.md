@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:946b5cf0c8e95258`
+- Source hash: `sha256:341c1ae37d18433c`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -31,6 +31,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `tabCreateOpen` | boolean | true / false | false |
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
+| `machines` | enum | none / online / offline / empty | "none" |
+| `computerUpdate` | enum | none / computer / app | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
 | `current` | data | — | — |
@@ -46,6 +48,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `workEmpty` | data | — | — |
 | `workNotice` | data | — | — |
 | `grid` | data | — | — |
+| `dividers` | data | — | — |
 | `diffStats` | data | — | — |
 | `inbox` | data | — | — |
 | `explainerEntry` | data | — | — |
@@ -64,6 +67,8 @@ Manifest records (`docs/design/manifest.json`):
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
+| machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
+| computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
@@ -72,7 +77,7 @@ Manifest records (`docs/design/manifest.json`):
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
 | tabs=several / one / many / list, platform=desktop | desktop | partial | 1 |
-| agentSort=need / space, platform=desktop | desktop | partial | 0 |
+| agentSort=need / space, platform=desktop | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):
 
@@ -124,6 +129,20 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
+| platform=desktop, machines=none | dark | `DeskShell/platform-desktop__machines-none.dark.png` |
+| platform=desktop, machines=none | light | `DeskShell/platform-desktop__machines-none.light.png` |
+| platform=desktop, machines=online | dark | `DeskShell/platform-desktop__machines-online.dark.png` |
+| platform=desktop, machines=online | light | `DeskShell/platform-desktop__machines-online.light.png` |
+| platform=desktop, machines=offline | dark | `DeskShell/platform-desktop__machines-offline.dark.png` |
+| platform=desktop, machines=offline | light | `DeskShell/platform-desktop__machines-offline.light.png` |
+| platform=desktop, machines=empty | dark | `DeskShell/platform-desktop__machines-empty.dark.png` |
+| platform=desktop, machines=empty | light | `DeskShell/platform-desktop__machines-empty.light.png` |
+| platform=desktop, computerUpdate=none | dark | `DeskShell/platform-desktop__computerUpdate-none.dark.png` |
+| platform=desktop, computerUpdate=none | light | `DeskShell/platform-desktop__computerUpdate-none.light.png` |
+| platform=desktop, computerUpdate=computer | dark | `DeskShell/platform-desktop__computerUpdate-computer.dark.png` |
+| platform=desktop, computerUpdate=computer | light | `DeskShell/platform-desktop__computerUpdate-computer.light.png` |
+| platform=desktop, computerUpdate=app | dark | `DeskShell/platform-desktop__computerUpdate-app.dark.png` |
+| platform=desktop, computerUpdate=app | light | `DeskShell/platform-desktop__computerUpdate-app.light.png` |
 | platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
@@ -164,12 +183,12 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 - **StateMark** (theme={{theme}}, state={{r.state}})
 - **StateMark** (theme={{theme}}, state={{t.state}})
 - **StateMark** (theme={{theme}}, state={{m.state}})
-- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}})
+- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})
 - **EmptyArt** (theme={{theme}}, shape={{workEmpty.shape}})
 
 ## Token
 
-`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -239,6 +258,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - “{{rm.note}}”
               - if `{{r.hasAdd}}`
                 - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
+                  - svg
+              - if `{{r.retry}}`
+                - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
                   - svg
     - button type=“button”
       - if `{{hasAccount}}` “Z”
@@ -315,6 +337,13 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
   - each `{{panes}}` as `p`
     - component **PaneCard**
+  - each `{{dividers}}` as `dv`
+    - div role=“separator”
+    - div role=“status” aria-label=“{{dv.text}}”
+      - svg
+      - “{{dv.a}}%”
+      - “{{dv.b}}%”
+      - svg
   - if `{{hasWorkEmpty}}`
     - section aria-label=“{{workEmpty.title}}”
       - if `{{workEmpty.shape}}`
@@ -339,6 +368,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - “{{notice.text}}”
       - if `{{notice.detail}}` “{{notice.detail}}”
+      - if `{{notice.link}}`
+        - button type=“button” “{{notice.link}}”
       - if `{{notice.other}}`
         - button type=“button” “{{notice.other}}”
       - if `{{notice.action}}`
@@ -369,9 +400,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New in {{tabSpace}} ⌘T”
 - “Files”
 - “Files of {{tabSpace}}”
+- “{{dv.a}}%”
+- “{{dv.b}}%”
 
 ### Script (default data and state-switched copy)
 
+- “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
@@ -481,10 +515,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8m0-4h6m5-5v10m-5-5h10”
 - “Open worktree…”
 - “M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z”
-- “This computer”
 - “New Space on”
-- “this computer”
 - “Offline”
+- “No Spaces”
+- “New in training”
+- “training on”
+- “Needs an update”
+- “Update Sigo on vps-tokyo”
+- “Update Sigo”
+- “vps-tokyo has a newer Sigo. Update Sigo on this computer”
+- “This computer”
+- “this computer”
+- “Try”
 - “New Space”
 - “New in”
 - “PR acceptance”
@@ -513,6 +555,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “thing needs you”
 - “things need you”
 - “Sign in”
+- “Left”
+- “Top”
+- “, smallest size”
+- “M4 5v14M20 12H9M14 7l-5 5 5 5”
+- “M5 4h14M12 20V9M7 14l5-5 5 5”
+- “M19 12H5M11 6l-6 6 6 6”
+- “M12 19V5M6 11l6-6 6 6”
+- “M20 5v14M4 12h11M10 7l5 5-5 5”
+- “M5 20h14M12 4v11M7 10l5 5 5-5”
+- “M5 12h14M13 6l6 6-6 6”
+- “M12 5v14M6 13l6 6 6-6”
 - “more tabs”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr)”

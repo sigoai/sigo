@@ -1,3 +1,4 @@
+import { appleKeyLabel } from "./binding-trigger.ts";
 import {
   PANE_NAVIGATION_ACTIONS,
   TAB_NAVIGATION_ACTIONS,
@@ -46,6 +47,7 @@ export {
   captureShortcutTrigger,
   isHardProtectedShortcut,
   shortcutTriggerLabel,
+  triggerFromDefault,
   type ShortcutPress,
 } from "./binding-trigger.ts";
 export {
@@ -100,7 +102,6 @@ const desktopCommandBase = [
   "split-left",
   "split-up",
   "toggle-pane-zoom",
-  "move-tab",
   "resize-split",
   "rename-tab",
   "close-pane",
@@ -111,6 +112,7 @@ const desktopCommandBase = [
   "terminal-search",
   "redraw-terminal",
   "rename-pane",
+  "insert-file",
   "copy-terminal-id",
   "copy",
   "paste",
@@ -233,7 +235,7 @@ export function shortcutChordLabel(chord: string, platform: DesktopPlatform): st
     parts.includes("Alt") ? "⌥" : "",
     parts.includes("Shift") ? "⇧" : "",
     parts.includes("Meta") ? "⌘" : "",
-    key,
+    appleKeyLabel(key),
   ].join("");
 }
 

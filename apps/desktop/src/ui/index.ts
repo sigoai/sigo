@@ -36,6 +36,7 @@ export {
   confirmAlert,
   ensureMenuProbeBridge,
   getLastPopupMenuSnapshot,
+  menuLabel,
   popupMenu,
   resetApplicationMenuThrottle,
   selectLastPopupMenuItem,
@@ -50,17 +51,20 @@ export type {
   PopupMenuSnapshot,
   SerializedMenuProbeItem,
 } from "./Menu.ts";
-export { Command, Dialog, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
+export { Command, Dialog, HoverCard, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
 export type {
   CommandProps,
   DialogProps,
   DialogSize,
+  HoverCardProps,
   OverlayProps,
   PopoverProps,
   PopoverSize,
   SheetProps,
   TooltipProps,
 } from "./Overlays.tsx";
+export { ProgressRing } from "./ProgressRing.tsx";
+export type { ProgressRingProps } from "./ProgressRing.tsx";
 export { List, Scroll } from "./Scroll.tsx";
 export type { ListProps, ScrollProps } from "./Scroll.tsx";
 export {
@@ -88,7 +92,7 @@ export type { SpaceColor, SpaceIcon } from "./SpaceMark.tsx";
 export type { SpaceShape } from "./dot-shapes.ts";
 export { AGENT_STATE_WORDS, agentMarkState, StateMark } from "./StateMark.tsx";
 export type { AgentMarkState, StateMarkProps } from "./StateMark.tsx";
-export { StatusBadgeDot } from "./StatusBadge.tsx";
+export { AGENT_WRITING_LINE_CLASS, StatusBadgeDot } from "./StatusBadge.tsx";
 export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
 export { keepNoticesAboveField, Notice } from "./Notice.tsx";
 export type { NoticeAction, NoticeProps } from "./Notice.tsx";
@@ -98,6 +102,7 @@ export {
   dismissToast,
   getDefaultToastController,
   toast,
+  toastFailure,
   ToastViewport,
 } from "./Toast.tsx";
 export type {
@@ -110,3 +115,4 @@ export type {
 } from "./Toast.tsx";
 export { TabLight } from "./TabLight.tsx";
 export { themeColor } from "./theme-color.ts";
+export { copyText } from "./copy-text.ts";

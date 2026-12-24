@@ -548,6 +548,17 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         { timeout: 10_000 },
       )
       .toBe("true");
+    // The list header appears once the tasks load. WebKit keeps the content in place by moving
+    // scrollTop with it, so a position taken before that is not the one the tab is left with.
+    await expect
+      .poll(
+        () =>
+          session!.client.webviewEval(
+            `Boolean(document.querySelector('[data-slot="desktop-web-tab"][data-tab-id="tab-label-tasks"] [data-slot="task-list-header"]'))`,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
 
     // Seed independent scroll position and unsaved input in Tab B.
     await session.client.webviewEval(
@@ -565,44 +576,20 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       })()`,
     );
 
-    // OpenExternalUrlIntent: http/https opens system browser; file:// and javascript: are rejected.
-    const validExtFrame = encodeWebToNativeBase64({
-      requestId: "ext-ok",
+    // The page cannot make Desktop open a URL that it names (SIGO-1215).
+    const retiredExtFrame = encodeWebToNativeBase64({
+      requestId: "ext-retired",
       payload: { case: "openExternalUrl", value: { url: "https://docs.sigo.sh/guide" } },
-    });
-    const fileExtFrame = encodeWebToNativeBase64({
-      requestId: "ext-file",
-      payload: { case: "openExternalUrl", value: { url: "file:///etc/passwd" } },
-    });
-    const jsExtFrame = encodeWebToNativeBase64({
-      requestId: "ext-js",
-      payload: { case: "openExternalUrl", value: { url: "javascript:alert(1)" } },
     });
     await session.client.webviewEval(
       `(() => {
-        const sendB64 = (b64) => {
-          const bin = atob(b64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-          window.sigoDesktopBridge.send(bytes);
-        };
-        sendB64(${JSON.stringify(validExtFrame)});
-        sendB64(${JSON.stringify(fileExtFrame)});
-        sendB64(${JSON.stringify(jsExtFrame)});
+        const bin = atob(${JSON.stringify(retiredExtFrame)});
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        window.sigoDesktopBridge.send(bytes);
         return true;
       })()`,
     );
-    await expect
-      .poll(
-        async () => (await session!.client.externalUrls()).includes("https://docs.sigo.sh/guide"),
-        {
-          timeout: 10_000,
-        },
-      )
-      .toBe(true);
-    const urlsAfterExt = await session.client.externalUrls();
-    expect(urlsAfterExt).not.toContain("file:///etc/passwd");
-    expect(urlsAfterExt).not.toContain("javascript:alert(1)");
 
     // Capture Tab B's exact scrollTop right before leaving Tab B (after layout settles).
     const tabBScrollBefore = z.number().parse(
@@ -642,6 +629,8 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         { timeout: 10_000 },
       )
       .toEqual({ presentation: "workbench", lastFocusTarget: "pane" });
+    // This frame was sent before the one that focused the pane.
+    expect(await session.client.externalUrls()).not.toContain("https://docs.sigo.sh/guide");
 
     // Switch back to Tab A and focus WKWebView with caret restoration; measure flip latency (< 300 ms).
     const t0 = performance.now();

@@ -72,6 +72,24 @@ export interface UpdaterSnapshot {
   readonly revision: number;
 }
 
+/** A window's outer frame in whole points, in screen coordinates. */
+export interface WindowBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What an update restart brings back. */
+export interface UpdateHandoffReceipt {
+  readonly targetVersion: string;
+  readonly releaseNotesUrl: string;
+  readonly route: string;
+  readonly activeTab: string;
+  readonly windowBounds?: WindowBounds | null;
+  readonly silent: boolean;
+}
+
 export interface SigoUpdaterModule {
   snapshot(): Promise<Accessor<UpdaterSnapshot>>;
   checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
@@ -83,6 +101,10 @@ export interface SigoUpdaterModule {
   openReleaseNotes(): Promise<UpdaterSnapshot>;
   openDownloadUrl(): Promise<UpdaterSnapshot>;
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
+  /** Reports what the next update restart brings back. */
+  recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): void;
+  /** The context of the update restart that led to this launch, or null. */
+  restoredHandoff(): UpdateHandoffReceipt | null;
 }
 
 export interface DegradedModuleSnapshot {
@@ -91,6 +113,13 @@ export interface DegradedModuleSnapshot {
   readonly message: string;
   readonly recoveryAction: string;
 }
+
+export type LoginItemIssue =
+  | "none"
+  | "needsApproval"
+  | "turnOnFailed"
+  | "turnOffFailed"
+  | "legacyItemKept";
 
 export interface ComputerSnapshot {
   readonly servicePhase: string;
@@ -120,6 +149,8 @@ export interface ComputerSnapshot {
   readonly degradedModules: readonly DegradedModuleSnapshot[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
+  /** What keeps "Start at login" from being what the user chose. */
+  readonly loginItemIssue: LoginItemIssue;
   readonly startedHidden: boolean;
   readonly windowOpen: boolean;
   readonly trayStatus: string;
@@ -149,6 +180,22 @@ export interface TrayProjection {
   readonly items: readonly TrayItemProjection[];
 }
 
+/** One Host daemon connection log entry. Its tokens are the wire values; the view labels them. */
+export interface CoreLogEntryVm {
+  readonly atMs: number;
+  readonly kind: string;
+  readonly detail: string;
+  readonly scope: string | null;
+  readonly stage: string | null;
+  readonly code: string | null;
+  readonly durationMs: number | null;
+  readonly attempt: number | null;
+  readonly generation: number | null;
+  readonly outcome: string | null;
+}
+
+export type InstallCommandOutcome = "installed" | "failed";
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -156,9 +203,16 @@ export interface SigoComputerModule {
   goOffline(): Promise<ComputerSnapshot>;
   goOnline(): Promise<ComputerSnapshot>;
   updateComputer(): Promise<ComputerSnapshot>;
+  /** Whether the app ships a runtime that `installSigoCommand` can install. */
+  canInstallSigoCommand(): boolean;
+  installSigoCommand(): Promise<InstallCommandOutcome>;
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  /** Opens Login Items in System Settings. */
+  openLoginItemsSettings(): Promise<void>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
+  /** Oldest entry first. */
+  coreLog(): Promise<readonly CoreLogEntryVm[]>;
   trayProjection(): Promise<Accessor<TrayProjection>>;
   clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
@@ -205,6 +259,8 @@ export interface ComputerEntrySnapshot {
 
 export interface ComputersSnapshot {
   readonly signedIn: boolean;
+  /** `computers` is what the Account's Service answered, not the state before its answer. */
+  readonly listed: boolean;
   readonly quota: number;
   readonly activeEnvironmentId: string;
   readonly activeSpaceId: string;
@@ -277,7 +333,6 @@ export interface ShortcutsSnapshot {
   readonly scratchOpen: boolean;
   readonly newTerminalDialogOpen: boolean;
   readonly newTerminalTargetSpaceId: string;
-  readonly pageZoomSteps: number;
   readonly diagnosticOpen: boolean;
   readonly diagnosticFocused: boolean;
   readonly diagnosticContext: string;
@@ -337,6 +392,7 @@ export interface MenuSelectionRequest {
 export interface SigoMenuProbeModule {
   pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
   recordPopup(payloadJson: string): number;
+  recordAlert(title: string, description: string): void;
   markClosed(): number;
   snapshotJson(): string;
   ackSelection(revision: number): void;

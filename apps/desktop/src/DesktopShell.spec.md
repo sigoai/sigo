@@ -34,6 +34,8 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `sidebarCollapsed`: true / false
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
+- `machines`: none / online / offline / empty
+- `computerUpdate`: none / computer / app
 - `workspaces`: off / solo / shared
 - `tabs`: several / one / many / list
 - `agentSort`: need / space
@@ -46,44 +48,47 @@ Full screen has no window controls, so Search and the sidebar button start at th
 
 ## Props mapping
 
-| Board              | Code                                                   | Notes                                                                         |
-| ------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `platform`         | Native macOS NSH target                                | Always `desktop` in `apps/desktop`                                            |
-| `fullScreen`       | `DesktopShellProps.fullScreen` / `layout().fullScreen` | From `<Window onModeChange>`                                                  |
-| `sidebarCollapsed` | `sidebarUserCollapsed` and `resolveNarrowWindowLayout` | Collapses by itself under 820px                                               |
-| `width`            | `resolveNarrowWindowLayout`                            | Breakpoints 1080px and 820px; one pane under 1080px                           |
-| `sidebarOver`      | `DeskSidebarDrawer` and `PageVeil`                     | The sidebar opens over the page under 820px                                   |
-| `keys`             | Focus outline of the rows                              | Not drawn from the board yet                                                  |
-| `focus`            | `SplitTree` / `PaneChrome`                             | Focused pane slice                                                            |
-| `claudeView`       | `PaneChrome` / `ChatPane`                              | View mode of each pane                                                        |
-| `requestMode`      | `ChatRequestCard`                                      | Owned by Chat                                                                 |
-| `tabCreateOpen`    | `TabStrip` (`tab-strip-menus.ts`)                      | Native macOS menu of the `+` of the tabs                                      |
-| `scratchRunning`   | `TabStrip` / `ScratchSheet`                            | From `SigoScratch`                                                            |
-| `bots`             | `DeskSidebar` (`buildBotRows`)                         | From `SigoProjection.sidebarBots()`                                           |
-| `workspaces`       | `SidebarAccountRow`                                    | Workspaces button beside the account                                          |
-| `workspacesActive` | `SidebarAccountRow`                                    | Selected while the Web surface shows Workspaces                               |
-| `botSelected`      | `DeskSidebar`                                          | Selected while the Web surface shows the Bot                                  |
-| `current`          | `DeskSidebar`                                          | The row of the open agent                                                     |
-| `botAdd`           | Board-only helper                                      | Demo helper on board only                                                     |
-| `panes`            | `SplitTree`                                            | Geometry from `SigoLayout`                                                    |
-| `viewer`           | `PaneTitleRow`                                         | Phone icon on the focused pane                                                |
-| `filesToggle`      | `TabStrip` (`StripFiles`)                              | Files button at the end of the tabs                                           |
-| `headerEnd`        | None                                                   | Windows only                                                                  |
-| `offlineMachine`   | `DeskSidebar`                                          | From `SigoProjection.sidebarSpaces()`                                         |
-| `offlineFor`       | `computerMenu`                                         | Last line of the menu of the computer, from `lastSeenAtMs`                    |
-| `dimMain`          | `DeskMainStage` `dimWorkbench`                         | Panes at 75% without input while the local core is away                       |
-| `workEmpty`        | `DeskStateEmptyWorkView`                               | No core, loading, no Space, or a Space without terminals                      |
-| `workNotice`       | `DeskStateCoreLostView`                                | One notice over the dimmed panes                                              |
-| `grid`             | Board-only helper                                      | Overview grid helper on board only                                            |
-| `diffStats`        | `StripFiles.changes`                                   | In the title menu                                                             |
-| `inbox`            | `DeskSidebar`                                          | What needs you is the first group of the agents                               |
-| `explainerEntry`   | `accountMenu`                                          | Explainers in the account menu                                                |
-| `paneProps`        | Board-only helper                                      | Demo helper on board only                                                     |
-| `toast`            | `overlays.toasts`                                      | `UndoCloseToast` and `ToastViewport`                                          |
-| `computerNotice`   | `SidebarAccountRow`                                    | Red dot, from `computerSnapshot().degradedCount`                              |
-| `tucked`           | `PaneTitleRow` (`tucked`)                              | Names of the panes that `Only this one` or a narrow window put away           |
-| `tabs`             | `DesktopShellProps.tabBar` / `TabStrip`                | From `SigoProjection.tabBar()`; the list of the others is a native macOS menu |
-| `agentSort`        | `DeskSidebar`                                          | By need or by Space, from the button of the list                              |
+| Board              | Code                                                                      | Notes                                                                         |
+| ------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `platform`         | Native macOS NSH target                                                   | Always `desktop` in `apps/desktop`                                            |
+| `fullScreen`       | `DesktopShellProps.fullScreen` / `layout().fullScreen`                    | From `<Window onModeChange>`                                                  |
+| `sidebarCollapsed` | `sidebarChrome().sidebarCollapsed` and `resolveNarrowWindowLayout`        | Collapses by itself under 820px, which never changes the stored choice        |
+| `width`            | `resolveNarrowWindowLayout`                                               | Breakpoints 1080px and 820px; one pane under 1080px                           |
+| `sidebarOver`      | `DeskSidebarDrawer` and `PageVeil`                                        | The sidebar opens over the page under 820px                                   |
+| `keys`             | Focus outline of the rows                                                 | Not drawn from the board yet                                                  |
+| `focus`            | `SplitTree` / `PaneChrome`                                                | Focused pane slice                                                            |
+| `claudeView`       | `PaneChrome` / `ChatPane`                                                 | View mode of each pane                                                        |
+| `requestMode`      | `ChatRequestCard`                                                         | Owned by Chat                                                                 |
+| `tabCreateOpen`    | `TabStrip` (`tab-strip-menus.ts`)                                         | Native macOS menu of the `+` of the tabs                                      |
+| `scratchRunning`   | `TabStrip` / `ScratchSheet`                                               | From `SigoScratch`                                                            |
+| `bots`             | `DeskSidebar` (`buildBotRows`)                                            | From `SigoProjection.sidebarBots()`                                           |
+| `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it                     |
+| `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`            |
+| `workspaces`       | `SidebarAccountRow`                                                       | Workspaces button beside the account                                          |
+| `workspacesActive` | `SidebarAccountRow`                                                       | Selected while the Web surface shows Workspaces                               |
+| `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                  |
+| `current`          | `DeskSidebar`                                                             | The row of the open agent                                                     |
+| `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                     |
+| `panes`            | `SplitTree`                                                               | Geometry from `SigoLayout`                                                    |
+| `viewer`           | `PaneTitleRow`                                                            | Phone icon on the focused pane                                                |
+| `filesToggle`      | `TabStrip` (`StripFiles`)                                                 | Files button at the end of the tabs                                           |
+| `headerEnd`        | None                                                                      | Windows only                                                                  |
+| `offlineMachine`   | `DeskSidebar`                                                             | From `SigoProjection.sidebarSpaces()`                                         |
+| `offlineFor`       | `computerMenu`                                                            | Last line of the menu of the computer, from `lastSeenAtMs`                    |
+| `dimMain`          | `DeskMainStage` `dimWorkbench`                                            | Panes at 75% without input while the local core is away                       |
+| `workEmpty`        | `DeskStateEmptyWorkView`                                                  | No core, loading, no Space, or a Space without terminals                      |
+| `workNotice`       | `DeskStateCoreLostView`                                                   | One notice over the dimmed panes                                              |
+| `grid`             | Board-only helper                                                         | Overview grid helper on board only                                            |
+| `dividers`         | `LayoutShellSnapshot.paneResize` -> `PaneResizeOverlay` in the split tree | Resize mode handles (Decision 0183)                                           |
+| `diffStats`        | `StripFiles.changes`                                                      | In the title menu                                                             |
+| `inbox`            | `DeskSidebar`                                                             | What needs you is the first group of the agents                               |
+| `explainerEntry`   | `accountMenu`                                                             | Explainers in the account menu                                                |
+| `paneProps`        | Board-only helper                                                         | Demo helper on board only                                                     |
+| `toast`            | `overlays.toasts`                                                         | `UndoCloseToast` and `ToastViewport`                                          |
+| `computerNotice`   | `SidebarAccountRow`                                                       | Red dot, from `computerSnapshot().degradedCount`                              |
+| `tucked`           | `PaneTitleRow` (`tucked`)                                                 | Names of the panes that `Only this one` or a narrow window put away           |
+| `tabs`             | `DesktopShellProps.tabBar` / `TabStrip`                                   | From `SigoProjection.tabBar()`; the list of the others is a native macOS menu |
+| `agentSort`        | `DeskSidebar`                                                             | By need or by Space, from the button of the list                              |
 
 ## Tokens
 

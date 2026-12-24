@@ -10,6 +10,8 @@ export interface FilesRailEntrySliceVm {
   readonly isDirectory: boolean;
   readonly expanded: boolean;
   readonly loading: boolean;
+  /** The rows of this folder are known, so it opens also while its computer is away. */
+  readonly listed: boolean;
   readonly depth: number;
   readonly gitStatus: string | null;
   readonly containsChanges: boolean;
@@ -35,6 +37,8 @@ export interface FilesRailSliceVm {
   readonly open: boolean;
   readonly activeTab: string;
   readonly environmentId: string;
+  /** A Remote machine shares the Environment of its computer and differs by its core. */
+  readonly coreId: string;
   readonly spaceId: string;
   readonly rootHandle: string;
   readonly rootName: string;
@@ -44,23 +48,42 @@ export interface FilesRailSliceVm {
   readonly isLocal: boolean;
   readonly pinned: boolean;
   readonly offline: boolean;
+  /** Names the computer that is away; empty unless `offline`. */
+  readonly offlineTitle: string;
+  /** Says how old the shown files are; empty unless `offline`. */
   readonly offlineDetail: string;
   readonly loading: boolean;
   readonly filterOpen: boolean;
   readonly filterQuery: string;
+  /** Every file that matches the filter, `null` without an answer to a query. */
+  readonly filterTotalMatches: number | null;
+  /** `entries` holds only the first 2,000 of those matches. */
+  /** Whether more files match than `filterLimit`, the most that are listed. */
+  readonly filterTruncated: boolean;
+  readonly filterLimit: number;
   readonly selectedPath: string | null;
   readonly entries: readonly FilesRailEntrySliceVm[];
   readonly changes: readonly FilesChangeEntrySliceVm[];
+  /** `loading` | `notGit` | `unavailable` | `ready`: what an empty `changes` means. */
+  readonly changesState: string;
   readonly changesFileCount: number;
   readonly changesAdded: number;
   readonly changesRemoved: number;
   readonly error: string | null;
 }
 
+/** Lines `start` to `end`, from 1 and both included. */
+export interface FileLineRangeVm {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface FilePeekSliceVm {
   readonly open: boolean;
   readonly source: string;
   readonly environmentId: string;
+  /** A Remote machine shares the Environment of its computer and differs by its core. */
+  readonly coreId: string;
   readonly rootHandle: string;
   readonly path: string;
   readonly resolvedPath: string;
@@ -70,8 +93,14 @@ export interface FilePeekSliceVm {
   readonly hasDiff: boolean;
   readonly isMarkdown: boolean;
   readonly kind: string;
+  /** Is the content current, or the last version read. */
+  readonly freshness: "live" | "deleted" | "offline";
   readonly mime: string;
   readonly content: string;
+  /** Names the bytes of an image for `SigoFiles.fileImage`. Other bytes, other id. */
+  readonly imageId: number | null;
+  /** The lines the agent in `liveAgent` wrote since it began. */
+  readonly writtenLines: readonly FileLineRangeVm[];
   readonly diffPatch: string;
   readonly added: number;
   readonly removed: number;
@@ -90,17 +119,48 @@ export interface FilePeekSliceVm {
 }
 
 export interface SigoFilesModule {
-  setRailOpen(open: boolean, environmentId: string, spaceId: string): void;
+  /** Opens or closes the rail and keeps the choice in `SidebarChromeSnapshot`. */
+  setRailOpen(open: boolean, spaceId: string): void;
   setRailTab(tab: string): void;
   togglePin(): void;
   selectPath(path: string | null): void;
   setFilter(open: boolean, query: string): void;
   toggleDir(path: string): void;
   openFilePeek(path: string, mode: string | null): void;
-  openFileFromChat(path: string, diffPatch: string | null): void;
+  /** `environmentId` and `coreId` are those of the pane that shows the card. */
+  openFileFromChat(
+    environmentId: string,
+    coreId: string,
+    path: string,
+    diffPatch: string | null,
+  ): void;
+  /**
+   * Follows `href` as written in the file `path`: a web page or an email address opens in its app,
+   * another file on the same computer in File Peek. Every other link does nothing.
+   * Returns the path of a file that does not open because its computer is offline, else `null`.
+   */
+  openFileLink(environmentId: string, coreId: string, path: string, href: string): string | null;
+  /** The bytes of an image that an open file shows, `null` once no open file does. */
+  fileImage(imageId: number): Uint8Array | null;
+  retryFilePeek(): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;
-  openFilePeekExternally(): string;
-  revealInFinder(path: string): void;
-  readFileForPane(path: string): Promise<Accessor<FilePeekSliceVm>>;
+  /**
+   * The two below put one line into the focused terminal, without Enter, when it is on the given
+   * computer. They return a `TerminalInsertError` code, or `null` once it was sent.
+   */
+  insertIntoFocusedTerminal(environmentId: string, coreId: string, text: string): string | null;
+  /** Escapes the absolute `path` for the shell. */
+  insertPathIntoFocusedTerminal(environmentId: string, coreId: string, path: string): string | null;
+  /** The three below resolve to a `LocalFileError` code, or `null` once macOS took the path. */
+  openExternally(path: string): Promise<string | null>;
+  revealInFinder(path: string): Promise<string | null>;
+  openInFinder(path: string): Promise<string | null>;
+  /**
+   * Opens the file of a pane and returns its id. `environmentId` and `coreId` are those of the
+   * scene that holds the pane. The file stays live until `closeFilePane`.
+   */
+  openFilePane(environmentId: string, coreId: string, path: string): number;
+  filePane(id: number): Promise<Accessor<FilePeekSliceVm>>;
+  closeFilePane(id: number): void;
 }

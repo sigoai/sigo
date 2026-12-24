@@ -1,5 +1,5 @@
 import { type Accessor, effect } from "nsh";
-import type { AccountSnapshot } from "sigo-native";
+import { type AccountSnapshot, SigoAccount } from "sigo-native";
 
 import { showAlertDialog } from "../ui/index.ts";
 
@@ -11,10 +11,7 @@ export function unreachedComputersMessage(unreached: readonly string[]): string 
  * Says once, after any kind of sign-out, which computers could not be told (ADR-0098).
  * Signing out can start in the sidebar, in Settings or on a Web page, so the window owns this.
  */
-export function watchUnreachedComputers(
-  account: Accessor<AccountSnapshot> | undefined,
-  dismiss: () => Promise<unknown>,
-): void {
+export function watchUnreachedComputers(account: Accessor<AccountSnapshot> | undefined): void {
   if (!account) return;
   let shown = "";
   effect(() => {
@@ -28,7 +25,7 @@ export function watchUnreachedComputers(
       description: unreachedComputersMessage(unreachedComputers),
       actions: [{ id: "ok", label: "OK", role: "cancel" }],
     })
-      .then(dismiss)
+      .then(() => SigoAccount.dismissUnreachedComputers())
       .catch(() => {
         // The notice stays in the snapshot and shows again with the next window.
       });

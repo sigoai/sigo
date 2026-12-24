@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Scratch sheet acceptance (`Decision 0113`, `SIGO-1190`):
@@ -57,9 +58,10 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
         .poll(async () => (await app!.client.layoutSnapshot()).focusedPaneId, { timeout: 25_000 })
         .toBe("probe-pane");
       await app.client.dispatchIntent({ type: "takeControl", paneId: "probe-pane" });
-      // The terminal gets the size of its pane a moment after it is controlled.
-      await expect.poll(async () => (await core!.probe()).winches ?? 0).toBeGreaterThan(0);
-      const before = await core.probe();
+      const [before] = await waitForStablePaneGrids(app.client, [
+        { paneId: "probe-pane", probe: core.probe },
+      ]);
+      if (!before) throw new Error("The pane has no settled size.");
 
       const opened = await app.client.scratchOpen();
       expect(opened.open).toBe(true);

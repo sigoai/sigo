@@ -35,10 +35,11 @@ const scratch = signal<ScratchSnapshot>(
     heading: "Scratch",
   }),
 );
-const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(theme, false, false, true));
+const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(theme, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: true,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: "space-1",
   computers: [
     {
@@ -57,6 +58,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       spaces: [
         {
           environmentId: "local",
+          coreId: "core-fixture",
           spaceId: "space-1",
           displayName: "sigo",
           nested: false,
@@ -71,9 +73,13 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
+          isRemoteMachine: false,
+          machineName: null,
+          online: true,
         },
         {
           environmentId: "local",
+          coreId: "core-fixture",
           spaceId: "space-2",
           displayName: "payments",
           nested: false,
@@ -88,6 +94,9 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: false,
           folder: "/Users/dev/payments",
           checkoutPath: "/Users/dev/payments",
+          isRemoteMachine: false,
+          machineName: null,
+          online: true,
         },
       ],
       remoteMachines: [],

@@ -663,7 +663,7 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
         | EnvironmentClientError::Closed
         | EnvironmentClientError::Transport(_)
         | EnvironmentClientError::ProtocolMismatch(_)
-        | EnvironmentClientError::LocalProtocolMismatch { .. }
+        | EnvironmentClientError::VersionMismatch { .. }
         | EnvironmentClientError::ApprovalPending { .. } => (
             StatusCode::Unavailable as i32,
             "unavailable".to_owned(),
@@ -949,7 +949,7 @@ mod tests {
 
         fn close(&self) {}
 
-        fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        fn wait_closed(&self) -> BoxFuture<'_, Option<crate::transport::ChannelClose>> {
             Box::pin(std::future::pending())
         }
     }

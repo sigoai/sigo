@@ -1,8 +1,9 @@
 import { mount, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
+import type { OperationApprovalVm } from "../../inbox/index.ts";
 import { ChatRequestCard } from "../ChatRequestCard.tsx";
-import type { OperationApprovalVm, PermissionPromptVm } from "../types.ts";
+import type { PermissionPromptVm } from "../types.ts";
 
 export const FIXTURE_BOARD = "RequestCard";
 export const FIXTURE_WINDOW_ID = "fixture";
@@ -45,6 +46,7 @@ const isApproval = current.requestMode.startsWith("approval");
 const approval: OperationApprovalVm | null = isApproval
   ? {
       id: "op-fixture",
+      environmentId: "local",
       action: "Restart Computer service",
       agent: "Claude Code",
       fromComputer: "MacBook Pro",

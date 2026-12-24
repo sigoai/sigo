@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=fitted | desktop | partial | 0 |
-| peek=observing | desktop | partial | 0 |
-| peek=control | desktop | partial | 0 |
+| peek=fitted | desktop | partial | 1 |
+| peek=observing | desktop | partial | 1 |
+| peek=control | desktop | partial | 1 |
 | peek=exited | desktop | partial | 0 |
 | peek=loading | desktop | partial | 0 |
 | peek=failed | desktop | not-started | 0 |

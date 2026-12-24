@@ -2,32 +2,43 @@
 //! `sigo-environment-client::FilesService` (ADR-0087, SIGO-1112).
 //!
 //! Contains ZERO domain logic. Adapts `FilesRailSlice` and `FilePeekSlice` into `JsObject`
-//! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), and drives
-//! on-demand `Watch` / `WatchChanges` streams using tracked tasks cancelled immediately when
-//! the Files right rail closes.
+//! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
+//! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, FilesReadDiffResult, FilesReadFileResult,
-    FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesTerminalResolveModeInfo,
-    FilesTerminalTarget, FilesTerminalTargetKind, FilesWatchChangesStreamPort,
-    FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo, ResolveTerminalPathInfo,
+    FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    FilesTerminalTargetKind, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
+    OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 use sigo_shell_client::{
-    BoxFuture, FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice,
-    FilesRailSlice, ShellFilesPort, SliceReceiver, build_direct_chat_patch_peek,
-    build_loading_pane_file_slice, build_local_fallback_peek, build_local_pane_file_slice,
+    BoxFuture, FileLineRange, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
+    FilesConnector, FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache,
+    ShellFilesPort, SliceReceiver, build_direct_chat_patch_peek, build_failed_file_slice,
 };
+use sigo_types::time::SystemClock;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
-use crate::computers::ComputersManager;
+use crate::account::AccountSnapshot;
+use crate::computers::{ComputersManager, ComputersSnapshot};
+use crate::local_files::{LocalFileAction, LocalFileCommand, LocalFileError};
 use crate::runtime::RuntimeSpawner;
-use crate::state::ShellError;
 use crate::terminal_interactions::FilePeekState;
 use crate::workbench::WorkbenchManager;
+
+mod snapshot_store;
+mod terminal_insert;
+
+pub use snapshot_store::FilesSnapshotStore;
+pub use terminal_insert::TerminalInsertError;
 
 // ---- Thin JsObject mirrors of `sigo-shell-client` PartialEq slices (zero revision fields) ----
 
@@ -43,6 +54,8 @@ pub struct FilesRailEntrySliceVm {
     pub is_directory: bool,
     pub expanded: bool,
     pub loading: bool,
+    /// The rows of this folder are known, so it opens also while its computer is away.
+    pub listed: bool,
     pub depth: u32,
     pub git_status: Option<String>,
     pub contains_changes: bool,
@@ -60,6 +73,7 @@ impl From<FilesRailEntrySlice> for FilesRailEntrySliceVm {
             is_directory: s.is_directory,
             expanded: s.expanded,
             loading: s.loading,
+            listed: s.listed,
             depth: s.depth,
             git_status: s.git_status,
             contains_changes: s.contains_changes,
@@ -111,6 +125,7 @@ pub struct FilesRailSliceVm {
     pub open: bool,
     pub active_tab: String,
     pub environment_id: String,
+    pub core_id: String,
     pub space_id: String,
     pub root_handle: String,
     pub root_name: String,
@@ -120,13 +135,19 @@ pub struct FilesRailSliceVm {
     pub is_local: bool,
     pub pinned: bool,
     pub offline: bool,
+    pub offline_title: String,
     pub offline_detail: String,
     pub loading: bool,
     pub filter_open: bool,
     pub filter_query: String,
+    pub filter_total_matches: Option<u64>,
+    pub filter_truncated: bool,
+    /// The most matches that are listed.
+    pub filter_limit: u32,
     pub selected_path: Option<String>,
     pub entries: Vec<FilesRailEntrySliceVm>,
     pub changes: Vec<FilesChangeEntrySliceVm>,
+    pub changes_state: String,
     pub changes_file_count: u64,
     pub changes_added: u64,
     pub changes_removed: u64,
@@ -139,6 +160,7 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
             open: s.open,
             active_tab: s.active_tab,
             environment_id: s.environment_id,
+            core_id: s.core_id,
             space_id: s.space_id,
             root_handle: s.root_handle,
             root_name: s.root_name,
@@ -148,17 +170,37 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
             is_local: s.is_local,
             pinned: s.pinned,
             offline: s.offline,
+            offline_title: s.offline_title,
             offline_detail: s.offline_detail,
             loading: s.loading,
             filter_open: s.filter_open,
             filter_query: s.filter_query,
+            filter_total_matches: s.filter_total_matches,
+            filter_truncated: s.filter_truncated,
+            filter_limit: s.filter_limit,
             selected_path: s.selected_path,
             entries: s.entries.into_iter().map(Into::into).collect(),
             changes: s.changes.into_iter().map(Into::into).collect(),
+            changes_state: s.changes_state,
             changes_file_count: s.changes_file_count,
             changes_added: s.changes_added,
             changes_removed: s.changes_removed,
             error: s.error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+pub struct FileLineRangeVm {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl From<FileLineRange> for FileLineRangeVm {
+    fn from(range: FileLineRange) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
         }
     }
 }
@@ -173,6 +215,7 @@ pub struct FilePeekSliceVm {
     pub open: bool,
     pub source: String,
     pub environment_id: String,
+    pub core_id: String,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -182,8 +225,11 @@ pub struct FilePeekSliceVm {
     pub has_diff: bool,
     pub is_markdown: bool,
     pub kind: String,
+    pub freshness: String,
     pub mime: String,
     pub content: String,
+    pub image_id: Option<u64>,
+    pub written_lines: Vec<FileLineRangeVm>,
     pub diff_patch: String,
     pub added: u64,
     pub removed: u64,
@@ -207,6 +253,7 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
             open: s.open,
             source: s.source,
             environment_id: s.environment_id,
+            core_id: s.core_id,
             root_handle: s.root_handle,
             path: s.path,
             resolved_path: s.resolved_path,
@@ -216,8 +263,11 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
             has_diff: s.has_diff,
             is_markdown: s.is_markdown,
             kind: s.kind,
+            freshness: s.freshness.label().to_owned(),
             mime: s.mime,
             content: s.content,
+            image_id: s.image_id,
+            written_lines: s.written_lines.into_iter().map(Into::into).collect(),
             diff_patch: s.diff_patch,
             added: s.added,
             removed: s.removed,
@@ -246,51 +296,40 @@ struct EnvironmentFilesPort {
 impl ShellFilesPort for EnvironmentFilesPort {
     fn open_root_for_space<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
+        files_target: &'a FilesTarget,
         space_id: &'a str,
         operation_id: &'a str,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
-                .files_open_root_for_space(environment_id, core_id, space_id, operation_id)
+                .files_open_root_for_space(files_target, space_id, operation_id)
                 .await
         })
     }
 
     fn open_root_for_file<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
+        files_target: &'a FilesTarget,
         path: &'a str,
         operation_id: &'a str,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
-                .files_open_root_for_file(environment_id, core_id, path, operation_id)
+                .files_open_root_for_file(files_target, path, operation_id)
                 .await
         })
     }
 
     fn resolve_terminal_path<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
         operation_id: &'a str,
     ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
-                .files_resolve_terminal_path(
-                    environment_id,
-                    core_id,
-                    terminal_id,
-                    target,
-                    mode,
-                    operation_id,
-                )
+                .files_resolve_terminal_path(source, target, mode, operation_id)
                 .await
         })
     }
@@ -389,33 +428,142 @@ impl ShellFilesPort for EnvironmentFilesPort {
     }
 }
 
-/// Thin native controller wiring `FilesProjection` to `EnvironmentClient` and tracked watch tasks.
+/// How long a restored rail waits for its Space before it shows the last known tree.
+const RESTORE_WAIT: Duration = Duration::from_secs(5);
+
+/// Reaches the computers Desktop knows and runs Files work on the native runtime.
+struct DesktopFilesConnector {
+    runtime: RuntimeSpawner,
+    computers: ComputersManager,
+    workbench: WorkbenchManager,
+}
+
+impl DesktopFilesConnector {
+    /// A Remote machine has its own name; any other core has that of its Computer.
+    fn computer_name(&self, target: &FilesTarget) -> String {
+        let machine = self
+            .workbench
+            .connected_core()
+            .filter(|core| core.machine_target && core.core_id == target.core_id());
+        if let Some(machine) = machine {
+            return machine.core_name;
+        }
+        let computers = self.computers.snapshot().computers;
+        computers
+            .into_iter()
+            .find(|computer| computer.environment_id == target.environment_id())
+            .map(|computer| computer.name)
+            .unwrap_or_default()
+    }
+}
+
+impl FilesConnector for DesktopFilesConnector {
+    /// Only a file confirmed to be on this Mac is local: a Remote machine shares the local
+    /// Environment and differs by its core.
+    fn connect<'a>(
+        &'a self,
+        target: &'a FilesTarget,
+    ) -> BoxFuture<'a, Result<FilesConnection, EnvironmentClientError>> {
+        Box::pin(async move {
+            let (client, is_self) = self
+                .computers
+                .resolve_environment_client(target.environment_id())
+                .await
+                .map_err(|_| EnvironmentClientError::NotConnected)?;
+            Ok(FilesConnection {
+                port: Arc::new(EnvironmentFilesPort { client }),
+                computer_name: self.computer_name(target),
+                is_local: is_self && self.workbench.is_local_core(target.core_id()),
+            })
+        })
+    }
+
+    fn spawn(&self, task: BoxFuture<'static, ()>) {
+        self.runtime.spawn_tracked(task);
+    }
+}
+
+/// Thin native controller that names the computer behind each Files entry point.
 #[derive(Clone)]
 pub struct FilesController {
     runtime: RuntimeSpawner,
-    handle: tokio::runtime::Handle,
-    computers: ComputersManager,
     workbench: WorkbenchManager,
     layout: Option<crate::layout::LayoutController>,
     projection: Arc<FilesProjection>,
+    /// Ends the wait for a core when the rail closes or opens again.
+    rail_wait: Arc<Mutex<CancellationToken>>,
 }
 
 impl FilesController {
     #[must_use]
     pub fn new(
         runtime: RuntimeSpawner,
-        handle: tokio::runtime::Handle,
         computers: ComputersManager,
         workbench: WorkbenchManager,
+        snapshots: Arc<dyn FilesSnapshotCache>,
     ) -> Self {
-        Self {
-            runtime,
-            handle,
+        let shutdown = runtime.shutdown_token();
+        let connector = DesktopFilesConnector {
+            runtime: runtime.clone(),
             computers,
+            workbench: workbench.clone(),
+        };
+        // Host keeps open files per session id, and several Desktops can reach one Host.
+        let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4());
+        Self {
+            projection: Arc::new(FilesProjection::new(
+                session_id,
+                Arc::new(connector),
+                snapshots,
+                Arc::new(SystemClock),
+                shutdown.clone(),
+            )),
+            runtime,
             workbench,
             layout: None,
-            projection: Arc::new(FilesProjection::default()),
+            rail_wait: Arc::new(Mutex::new(shutdown.child_token())),
         }
+    }
+
+    /// Keeps tree snapshots only for the signed-in account and the Computers it can open.
+    pub fn follow_access(
+        &self,
+        mut account: watch::Receiver<AccountSnapshot>,
+        mut computers: watch::Receiver<ComputersSnapshot>,
+    ) {
+        if let Some(scope) = snapshot_scope(&account.borrow_and_update()) {
+            self.projection.set_snapshot_scope(&scope);
+        }
+        let projection = Arc::clone(&self.projection);
+        let shutdown = self.runtime.shutdown_token();
+        self.runtime.spawn_tracked(async move {
+            let mut known = BTreeMap::new();
+            let mut pruned = false;
+            loop {
+                let now = computers.borrow_and_update().clone();
+                // A Computer can leave the account while Sigo is closed.
+                pruned &= now.signed_in;
+                if !pruned && let Some(kept) = account_computers(&now) {
+                    projection.retain_environments(kept);
+                    pruned = true;
+                }
+                for environment_id in lost_computers(&mut known, &now) {
+                    projection.forget_environment(&environment_id);
+                }
+                let changed = tokio::select! {
+                    biased;
+                    () = shutdown.cancelled() => return,
+                    changed = account.changed() => changed,
+                    changed = computers.changed() => changed,
+                };
+                if changed.is_err() {
+                    return;
+                }
+                if let Some(scope) = snapshot_scope(&account.borrow_and_update()) {
+                    projection.set_snapshot_scope(&scope);
+                }
+            }
+        });
     }
 
     /// Attaches the layout controller so Files and Scratch share one Files root resolver
@@ -451,17 +599,110 @@ impl FilesController {
         self.projection.subscribe_file_peek()
     }
 
-    /// Opens or closes the Files right rail with strictly on-demand watch subscriptions.
-    pub fn set_rail_open(
-        &self,
-        open: bool,
-        environment_id: String,
-        space_id: String,
-    ) -> Result<(), ShellError> {
+    /// Opens or closes the Files right rail.
+    ///
+    /// The rail shows the selected core's Space; `space_id` is used only when no focused pane
+    /// names one. Without a selected core it opens offline and loads once there is one.
+    pub fn set_rail_open(&self, open: bool, space_id: String) {
+        let wait = self.renew_rail_wait();
         if !open {
             self.projection.close_rail();
-            return Ok(());
+            return;
         }
+        if self.open_rail(&space_id) {
+            return;
+        }
+        self.open_rail_offline();
+        self.open_rail_once_possible(space_id, wait, None);
+    }
+
+    /// Shows the last known tree of the selected core, or of any when none is selected.
+    fn open_rail_offline(&self) {
+        let target = self.workbench.files_target().ok();
+        self.projection.open_rail_offline(target.as_ref());
+    }
+
+    /// Opens the rail that was open when the app quit. The core and its Spaces come later, so the
+    /// rail shows that it loads until there is a Space to show, or until that takes too long.
+    pub fn restore_rail(&self) {
+        let wait = self.renew_rail_wait();
+        self.projection.open_rail_loading();
+        self.open_rail_once_possible(String::new(), wait, Some(RESTORE_WAIT));
+    }
+
+    /// Ends the wait of an earlier call and returns the token of the next one.
+    fn renew_rail_wait(&self) -> CancellationToken {
+        let wait = self.runtime.shutdown_token().child_token();
+        std::mem::replace(
+            &mut *self
+                .rail_wait
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            wait.clone(),
+        )
+        .cancel();
+        wait
+    }
+
+    /// Tries again whenever the selected core or the layout changes, until the rail opens. After
+    /// `offline_after` it counts as offline meanwhile.
+    fn open_rail_once_possible(
+        &self,
+        space_id: String,
+        wait: CancellationToken,
+        mut offline_after: Option<Duration>,
+    ) {
+        let this = self.clone();
+        let mut core = self.workbench.subscribe_connected_core();
+        let mut scene = self
+            .layout
+            .as_ref()
+            .map(crate::layout::LayoutController::subscribe_scene);
+        self.runtime.spawn_tracked(async move {
+            let started = tokio::time::Instant::now();
+            loop {
+                core.borrow_and_update();
+                if let Some(scene) = &mut scene {
+                    scene.borrow_and_update();
+                }
+                if wait.is_cancelled() || this.open_rail(&space_id) {
+                    return;
+                }
+                let scene_changed = async {
+                    match &mut scene {
+                        Some(scene) => scene.changed().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let too_long = async {
+                    match offline_after {
+                        Some(limit) => tokio::time::sleep_until(started + limit).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let changed = tokio::select! {
+                    biased;
+                    () = wait.cancelled() => return,
+                    () = too_long => {
+                        offline_after = None;
+                        this.open_rail_offline();
+                        continue;
+                    }
+                    changed = core.changed() => changed,
+                    changed = scene_changed => changed,
+                };
+                if changed.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Opens the rail for the selected core; `false` when none is selected or no Space is known.
+    fn open_rail(&self, space_id: &str) -> bool {
+        let Ok(target) = self.workbench.files_target() else {
+            return false;
+        };
         // Share the focused-pane root rule with Scratch; fall back to the explicit Space only
         // when the resolver has no usable Workbench target (e.g. an empty workspace shell).
         let resolved_space_id = self
@@ -471,74 +712,19 @@ impl FilesController {
                 _ => (!target.space_id.is_empty()).then_some(target.space_id),
             })
             .filter(|id| !id.is_empty())
-            .unwrap_or(space_id);
-        let this = self.clone();
-        self.runtime.spawn_tracked(async move {
-            let (client, is_local) = match this
-                .computers
-                .resolve_environment_client(&environment_id)
-                .await
-            {
-                Ok(pair) => pair,
-                Err(err) => {
-                    this.projection.set_offline(true, &err.to_string());
-                    return;
-                }
-            };
-            let port = EnvironmentFilesPort {
-                client: client.clone(),
-            };
-            let Ok(cancel) = this
-                .projection
-                .open_rail(
-                    &port,
-                    &environment_id,
-                    "",
-                    &resolved_space_id,
-                    is_local,
-                    None,
-                )
-                .await
-            else {
-                return;
-            };
-            let root_handle = this.projection.files_rail_snapshot().root_handle;
-            if root_handle.is_empty() {
-                return;
-            }
-            let session_id = this.projection.session_id().to_owned();
-
-            // Spawn Watch stream task bound to `cancel` (immediately cancelled on close_rail).
-            let proj_w = Arc::clone(&this.projection);
-            let client_w = client.clone();
-            let root_w = root_handle.clone();
-            let sess_w = session_id.clone();
-            let cancel_w = cancel.clone();
-            this.runtime.spawn_tracked(async move {
-                if let Ok(mut stream) = client_w.files_watch(&root_w, "watch-files", &sess_w).await
-                {
-                    let _ = proj_w.ingest_watch_stream(stream.as_mut(), cancel_w).await;
-                }
-            });
-
-            // Spawn WatchChanges stream task bound to `cancel`.
-            let proj_c = Arc::clone(&this.projection);
-            let client_c = client;
-            let root_c = root_handle;
-            let sess_c = session_id;
-            let cancel_c = cancel;
-            this.runtime.spawn_tracked(async move {
-                if let Ok(mut stream) = client_c
-                    .files_watch_changes(&root_c, "watch-changes", &sess_c)
-                    .await
-                {
-                    let _ = proj_c
-                        .ingest_watch_changes_stream(stream.as_mut(), cancel_c)
-                        .await;
-                }
-            });
-        });
-        Ok(())
+            .or_else(|| (!space_id.is_empty()).then(|| space_id.to_owned()))
+            .or_else(|| {
+                let scene = self.layout.as_ref()?.current_scene()?;
+                (scene.core_id == target.core_id())
+                    .then_some(scene.active_space_id)
+                    .flatten()
+            })
+            .unwrap_or_default();
+        if resolved_space_id.is_empty() {
+            return false;
+        }
+        self.projection.open_rail(&target, &resolved_space_id);
+        true
     }
 
     pub fn set_rail_tab(&self, tab: &str) {
@@ -558,122 +744,103 @@ impl FilesController {
         if !open {
             return;
         }
-        let this = self.clone();
+        let projection = Arc::clone(&self.projection);
         self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
-                let port = EnvironmentFilesPort { client };
-                let _ = this.projection.set_filter_query(&port, &query).await;
-            }
+            let _ = projection.set_filter_query(&query).await;
         });
     }
 
     pub fn toggle_dir(&self, path: String) {
-        let this = self.clone();
-        self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
-                let port = EnvironmentFilesPort { client };
-                let _ = this.projection.toggle_dir(&port, &path).await;
-            }
-        });
+        let projection = Arc::clone(&self.projection);
+        self.runtime
+            .spawn_tracked(async move { projection.toggle_dir(&path).await });
     }
 
-    pub fn open_file_peek(&self, path: String, mode: Option<String>) {
-        let this = self.clone();
-        self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
-                let port = EnvironmentFilesPort { client };
-                let _ = this
-                    .projection
-                    .open_file_peek(&port, &path, mode.as_deref(), "rail", None, None, None)
-                    .await;
-            }
-        });
+    pub fn open_file_peek(&self, path: &str, mode: Option<&str>) {
+        self.projection.open_file_peek(path, mode);
     }
 
-    pub fn open_file_from_chat(&self, path: String, diff_patch: Option<String>) {
-        let this = self.clone();
-        self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            if let Ok((client, is_local)) = this.computers.resolve_environment_client(&env_id).await
-            {
-                let port = EnvironmentFilesPort { client };
-                let _ = this
-                    .projection
-                    .open_file_from_chat(&port, &env_id, "", &path, is_local, diff_patch.as_deref())
-                    .await;
-            } else if let Some(patch) = diff_patch {
-                this.projection
-                    .apply_direct_file_peek(build_direct_chat_patch_peek(&path, &patch));
-            }
-        });
+    /// Entry point #3: a Chat card names the Environment and core of the pane it is in.
+    pub fn open_file_from_chat(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        path: &str,
+        diff_patch: Option<&str>,
+    ) {
+        match (FilesTarget::parse(environment_id, core_id), diff_patch) {
+            (Ok(target), _) => self
+                .projection
+                .open_file_from_chat(target, path, diff_patch),
+            (Err(_), Some(patch)) => self
+                .projection
+                .apply_direct_file_peek(build_direct_chat_patch_peek(path, patch, false)),
+            (Err(err), None) => self
+                .projection
+                .apply_direct_file_peek(build_failed_file_slice("chat", path, &err)),
+        }
     }
 
-    /// Entry point #2: Syncs a terminal `Cmd+click` file link into `FilePeek` (resolving via
-    /// `ResolveTerminalPath` when daemon FilesService is available, with local fallback).
+    /// Entry point #2: Syncs a terminal `Cmd+click` file link into `FilePeek`. The computer the
+    /// terminal runs on resolves and reads the file.
     pub fn sync_from_terminal_peek(&self, state: &FilePeekState) {
         if !state.open {
             self.close_file_peek();
             return;
         }
-        let this = self.clone();
-        let state = state.clone();
-        self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
-                let port = EnvironmentFilesPort { client };
-                let target = FilesTerminalTarget {
-                    kind: if state.resolved_path.starts_with('/') {
-                        FilesTerminalTargetKind::Path
-                    } else {
-                        FilesTerminalTargetKind::Relative
-                    },
-                    value: state.resolved_path.clone(),
-                    raw_value: state.raw_path.clone(),
-                    directory_uri: String::new(),
-                };
-                if let Ok(true) = this
-                    .projection
-                    .open_file_from_terminal_link(
-                        &port,
-                        &env_id,
-                        "",
-                        &state.pane_id,
-                        &target,
-                        state.is_local,
-                        Some("Opened from terminal"),
-                        state.line,
-                        state.column,
-                    )
-                    .await
-                {
-                    return;
-                }
+        let path = &state.resolved_path;
+        let source = FilesTarget::parse(&state.environment_id, &state.core_id)
+            .and_then(|target| FilesTerminalSource::parse(target, &state.terminal_id));
+        let source = match source {
+            Ok(source) => source,
+            Err(err) => {
+                self.projection
+                    .apply_direct_file_peek(build_failed_file_slice("terminal", path, &err));
+                return;
             }
-            // Fallback for local files when FilesService is unavailable.
-            let content = if state.is_local {
-                let resolved_for_fs = state.resolved_path.clone();
-                tokio::task::spawn_blocking(move || {
-                    std::fs::read_to_string(Path::new(&resolved_for_fs)).unwrap_or_default()
-                })
-                .await
-                .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            this.projection
-                .apply_direct_file_peek(build_local_fallback_peek(
-                    &state.raw_path,
-                    &state.resolved_path,
-                    content,
-                    state.is_local,
-                    state.can_open_externally,
-                    state.line,
-                    state.column,
-                ));
-        });
+        };
+        let kind = if path.starts_with('/') || path.starts_with("~/") {
+            FilesTerminalTargetKind::Path
+        } else {
+            FilesTerminalTargetKind::Relative
+        };
+        let link = FilesTerminalTarget {
+            kind,
+            value: path.clone(),
+            raw_value: state.raw_path.clone(),
+            directory_uri: String::new(),
+        };
+        self.projection.open_file_from_terminal_link(
+            source,
+            link,
+            Some("Opened from terminal"),
+            state.line,
+            state.column,
+        );
+    }
+
+    /// Opens `FilePeek` for a file that a file of the same computer links to. Returns `false` when
+    /// it does not open because the computer is offline.
+    #[must_use]
+    pub fn open_linked_file(&self, environment_id: &str, core_id: &str, path: &str) -> bool {
+        match FilesTarget::parse(environment_id, core_id) {
+            Ok(target) => self.projection.open_linked_file(target, path),
+            Err(err) => {
+                self.projection
+                    .apply_direct_file_peek(build_failed_file_slice("link", path, &err));
+                true
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn file_image(&self, image_id: u64) -> Option<Vec<u8>> {
+        self.projection.file_image(image_id)
+    }
+
+    /// Loads the file of the current peek again, for `Try again` in its error state.
+    pub fn retry_file_peek(&self) {
+        self.projection.retry_file_peek();
     }
 
     pub fn set_peek_view_mode(&self, mode: &str) {
@@ -682,85 +849,90 @@ impl FilesController {
 
     pub fn close_file_peek(&self) {
         self.workbench.interactions().close_file_peek();
-        let this = self.clone();
-        self.runtime.spawn_tracked(async move {
-            let env_id = this.projection.file_peek_snapshot().environment_id;
-            if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
-                let port = EnvironmentFilesPort { client };
-                this.projection.close_file_peek(Some(&port)).await;
-            } else {
-                this.projection
-                    .close_file_peek::<EnvironmentFilesPort>(None)
-                    .await;
-            }
+        self.projection.close_file_peek();
+    }
+
+    /// Checks `path` for `action` and hands it to macOS, off the main thread.
+    pub async fn run_local_file(
+        &self,
+        action: LocalFileAction,
+        path: String,
+    ) -> Result<(), LocalFileError> {
+        let store = self.workbench.store().clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runtime.spawn_blocking_tracked(move || {
+            let result =
+                LocalFileCommand::resolve(action, &path).and_then(|command| command.run(&store));
+            let _ = tx.send(result);
         });
+        rx.await.unwrap_or(Err(LocalFileError::Failed))
     }
 
-    pub fn open_file_peek_externally(&self) -> Result<String, ShellError> {
-        let peek = self.projection.file_peek_snapshot();
-        if peek.open {
-            if !peek.can_open_externally || !peek.is_local {
-                return Err(ShellError::InvalidIntent(String::from(
-                    "open externally is only available for local files",
-                )));
-            }
-            #[cfg(all(target_os = "macos", not(feature = "automation")))]
-            {
-                let _ = std::process::Command::new("open")
-                    .arg(&peek.resolved_path)
-                    .spawn();
-            }
-            return Ok(peek.resolved_path);
-        }
-        self.workbench.interactions().open_file_peek_externally()
-    }
-
-    pub fn reveal_in_finder(&self, path: &str) -> Result<(), ShellError> {
-        if path.trim().is_empty() {
-            return Err(ShellError::InvalidIntent(String::from("empty path")));
-        }
-        #[cfg(all(target_os = "macos", not(feature = "automation")))]
-        {
-            let _ = std::process::Command::new("open")
-                .args(["-R", path])
-                .spawn();
-        }
-        Ok(())
-    }
-
-    /// Spawns an asynchronous file read for a `PaneContent::File` pane (Entry point #4) and
-    /// returns a watch receiver initialized to a `"loading"` slice that updates once I/O finishes.
+    /// Opens the file of a `PaneContent::File` pane (Entry point #4) on the Environment and core
+    /// of the scene that holds the pane. It stays live until [`Self::close_file_pane`].
     #[must_use]
-    pub fn read_file_for_pane(&self, path: String) -> tokio::sync::watch::Receiver<FilePeekSlice> {
-        let initial = build_loading_pane_file_slice(&path);
-        let (tx, rx) = tokio::sync::watch::channel(initial);
-        let this = self.clone();
-        self.handle.spawn(async move {
-            let env_id = this.projection.files_rail_snapshot().environment_id;
-            let fetched = if let Ok((client, is_local)) =
-                this.computers.resolve_environment_client(&env_id).await
-            {
-                let port = EnvironmentFilesPort { client };
-                this.projection
-                    .read_file_for_pane(&port, &env_id, "", &path, is_local)
-                    .await
-                    .ok()
-            } else {
-                None
-            };
-            let slice = if let Some(slice) = fetched {
-                slice
-            } else {
-                let path_for_fs = path.clone();
-                let content = tokio::task::spawn_blocking(move || {
-                    std::fs::read_to_string(Path::new(&path_for_fs)).unwrap_or_default()
-                })
-                .await
-                .unwrap_or_default();
-                build_local_pane_file_slice(&path, content)
-            };
-            let _ = tx.send(slice);
-        });
-        rx
+    pub fn open_file_pane(&self, environment_id: &str, core_id: &str, path: &str) -> FileViewId {
+        match FilesTarget::parse(environment_id, core_id) {
+            Ok(target) => self.projection.open_file_pane(target, path),
+            Err(err) => self.projection.open_failed_file_pane(path, &err),
+        }
+    }
+
+    #[must_use]
+    pub fn subscribe_file_pane(&self, id: FileViewId) -> Option<SliceReceiver<FilePeekSlice>> {
+        self.projection.subscribe_file_pane(id)
+    }
+
+    pub fn close_file_pane(&self, id: FileViewId) {
+        self.projection.close_file_pane(id);
     }
 }
+
+/// The account that owns the snapshots, or `None` while a sign-in is not decided.
+fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
+    match account.phase.as_str() {
+        "signedIn" => Some(format!(
+            "account {} {}",
+            account.service_origin, account.account_id
+        )),
+        "signedOut" => Some(String::from("signed-out")),
+        _ => None,
+    }
+}
+
+/// Every Computer whose snapshots may stay: those of the account and this one. `None` until the
+/// account's list and this computer are both known.
+fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<String>> {
+    let complete = now.listed && now.computers.iter().any(|computer| computer.is_self);
+    complete.then(|| {
+        let ids = now.computers.iter().map(|c| c.environment_id.clone());
+        ids.collect()
+    })
+}
+
+/// Computers that began to refuse this device, or left the account, since the last call. `known`
+/// holds whether each refuses it. A sign-out empties the list without taking access away.
+fn lost_computers(known: &mut BTreeMap<String, bool>, now: &ComputersSnapshot) -> Vec<String> {
+    let next: BTreeMap<String, bool> = now
+        .computers
+        .iter()
+        .map(|computer| {
+            (
+                computer.environment_id.clone(),
+                computer.status == "refused",
+            )
+        })
+        .collect();
+    let refused = next
+        .iter()
+        .filter(|(id, refused)| **refused && known.get(*id) != Some(&true));
+    let removed = known
+        .iter()
+        .filter(|(id, _)| now.signed_in && !next.contains_key(*id));
+    let lost = refused.chain(removed).map(|(id, _)| id.clone()).collect();
+    *known = next;
+    lost
+}
+
+#[cfg(test)]
+mod tests;

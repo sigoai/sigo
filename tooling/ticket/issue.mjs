@@ -9,6 +9,8 @@ export const STARTABLE = new Set(["backlog", "todo", "in_progress"]);
 
 const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/g;
 const BLOCKER_HEADING = /^##\s*(?:阻塞于|直接前置能力|依赖|Blocked by)\s*$/i;
+/** An explicit "None" (or the CJK equivalent U+65E0) opening the section; later ticket keys are only context. */
+const NO_BLOCKERS = /^\s*(?:[-*]\s+)?(?:None\b|\u65e0(?![\p{L}\p{N}]))/iu;
 const CRITERION = /^(\s*)- \[([ xX])\] (.*)$/;
 // Matches both new English "(partial: see deviation N)" and its legacy Chinese equivalent.
 const PARTIAL_REF_SOURCE = String.raw`\(partial:\s*see deviation\s*(\d+)\)|（部分：见偏差\s*(\d+)）`;
@@ -40,11 +42,14 @@ function sectionBody(description, heading) {
   return body.join("\n");
 }
 
-/** Ticket keys referenced under the Blocked by / legacy blocker section, deduplicated and excluding self. */
+/**
+ * Ticket keys referenced under the Blocked by / legacy blocker section, deduplicated and excluding self.
+ * A section that opens with "None" has no blockers, even when it mentions related tickets.
+ */
 export function blockersOf(issue) {
-  const keys = [...sectionBody(issue.description, BLOCKER_HEADING).matchAll(KEY)].map(
-    (match) => match[0],
-  );
+  const section = sectionBody(issue.description, BLOCKER_HEADING);
+  if (NO_BLOCKERS.test(section)) return [];
+  const keys = [...section.matchAll(KEY)].map((match) => match[0]);
   return [...new Set(keys)].filter((key) => key !== issue.identifier);
 }
 

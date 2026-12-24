@@ -221,10 +221,7 @@ pub fn resolve_files_root_target(
     retained: Option<&FilesRootTarget>,
 ) -> Option<FilesRootTarget> {
     let connected = workbench.connected_core()?;
-    let environment_id = workbench
-        .store_snapshot()
-        .map(|s| s.environment_id)
-        .unwrap_or_default();
+    let environment_id = connected.environment_id;
     let scene = layout.current_scene();
     match scene {
         Some(scene) => {
@@ -314,6 +311,7 @@ pub fn workspace_space_target(
 mod tests {
     use std::collections::BTreeMap;
 
+    use sigo_layout_client::PaneResizeStop;
     use sigo_layout_machine::{
         AgentState, LayoutModel, PaneNode, PeekControlMode, PeekFitMode, PeekSession, SpaceModel,
         SplitNode, TabModel, ThemeMode, WindowChromeMetrics,
@@ -383,9 +381,12 @@ mod tests {
             visible_pane_ids: vec!["pane-a".into()],
             peek,
             divider_drag: None,
+            pane_resize: None,
+            pane_resize_stop: PaneResizeStop::default(),
+            focus_directions: Vec::new(),
             undo_toast: None,
             closed_history_len: 0,
-            chrome: WindowChromeMetrics::compute(false, false),
+            chrome: WindowChromeMetrics::compute(false),
             theme: ThemeMode::Dark,
             window_title: "Sigo".into(),
             edit_write_count: 0,

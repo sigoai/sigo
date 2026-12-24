@@ -3,6 +3,9 @@
  *
  * Ownership: `SIGO-1109` (12-view Command palette and Actions overlay).
  */
+
+import type { InboxTargetVm } from "./sidebar-inbox.d.ts";
+
 export interface PaletteComputerItemVm {
   readonly environmentId: string;
   readonly name: string;
@@ -15,6 +18,8 @@ export interface PaletteComputerItemVm {
 
 export interface PaletteSpaceItemVm {
   readonly environmentId: string;
+  readonly coreId: string;
+  readonly machineName: string | null;
   readonly computerName: string;
   readonly spaceId: string;
   readonly displayName: string;
@@ -42,11 +47,9 @@ export interface PaletteTerminalItemVm {
 }
 
 export interface PaletteInboxItemVm {
-  readonly environmentId: string;
+  readonly target: InboxTargetVm;
   readonly computerName: string;
   readonly computerOffline: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
   readonly group: string;
   readonly state: string;
   readonly title: string;
@@ -61,6 +64,8 @@ export interface PaletteBotItemVm {
   readonly status: string;
   readonly unread: boolean;
   readonly route: string;
+  /** Latest message of its one conversation; empty before the first. */
+  readonly lastMessagePreview: string;
 }
 
 export interface PaletteWorkspaceItemVm {

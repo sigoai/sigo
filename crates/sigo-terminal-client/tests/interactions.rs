@@ -11,7 +11,7 @@ use sigo_records::records::{
     TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord, encode_downstream,
 };
 use sigo_terminal_client::{
-    KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
+    HistoryBoundary, KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
     MouseRouteOutcome, SelectionMode, TerminalAddress, TerminalFontSettings, TerminalPane,
     TerminalPaneConfig, TerminalSession, TerminalStreamPriority, WheelDelta, WheelInput,
     WheelMotion, WheelPhase, WheelPointer,
@@ -224,7 +224,10 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     assert_eq!(search.total_matches, 1);
     assert_eq!(search.active_index_1based, 1);
     assert!(pane.grid_text().unwrap().text.contains("hist-00"));
-    let _ = pane.close_search().unwrap();
+    // Escape closes an open search; with no search open it belongs to the program.
+    assert!(pane.dismiss_search());
+    assert!(!pane.search_snapshot().open);
+    assert!(!pane.dismiss_search());
 
     // Snap back to bottom and verify link detection (OSC 7 file path + OSC 8 URL + plain URL).
     let _ = pane.scroll_to_bottom();
@@ -303,9 +306,13 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
     // Enable DEC 2004 bracketed paste + SGR button mouse reporting.
     feed_and_wait(&down_tx, &pane, b"\x1b[?2004h\x1b[?1002h\x1b[?1006h").await;
 
+    let typed = pane.subscribe_typed();
+    assert_eq!(*typed.borrow(), 0, "program output is not typing");
+
     // Paste CJK multiline text -> wrapped in ESC[200~ ... ESC[201~ with \r normalization.
     let sent = pane.paste_text("你好\nworld");
     assert!(sent > 0);
+    assert_eq!(*typed.borrow(), 1);
     let rec = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
         rec,
@@ -332,6 +339,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         mouse_rec,
         UpstreamRecord::Input { ref data, .. } if data == b"\x1b[<0;3;3M"
     ));
+    assert_eq!(*typed.borrow(), 1, "a mouse report is not typing");
 
     let shift_out = pane.handle_mouse_event(&MouseInput {
         action: MouseAction::Press,
@@ -593,6 +601,78 @@ async fn typing_discards_wheel_scroll_not_yet_rendered() {
     let snap = pane.apply_pending_scroll();
     assert!(snap.at_bottom);
     assert!(snap.follow_bottom);
+
+    session.shutdown().await;
+}
+
+fn numbered_lines(count: usize) -> Vec<u8> {
+    (0..count)
+        .flat_map(|i| format!("row-{i:05}\r\n").into_bytes())
+        .collect()
+}
+
+#[tokio::test]
+async fn top_of_history_reports_the_earliest_output_until_the_view_leaves_it() {
+    let (session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(40, 5).await;
+
+    // Without scrollable history the top is also the bottom.
+    feed_and_wait(&down_tx, &pane, b"hello\r\n").await;
+    let _ = pane.scroll_to_top();
+    assert_eq!(pane.view_model().history_boundary, None);
+
+    feed_and_wait(&down_tx, &pane, &numbered_lines(30)).await;
+    assert_eq!(pane.view_model().history_boundary, None);
+    let _ = pane.scroll_to_top();
+    assert_eq!(
+        pane.view_model().history_boundary,
+        Some(HistoryBoundary::Earliest)
+    );
+
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, -32.0), POINTER);
+    let _ = pane.apply_pending_scroll();
+    assert_eq!(pane.view_model().history_boundary, None);
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, 32.0), POINTER);
+    let _ = pane.apply_pending_scroll();
+    assert_eq!(
+        pane.view_model().history_boundary,
+        Some(HistoryBoundary::Earliest)
+    );
+
+    // A full-screen program has no history of its own; leaving it restores the main screen.
+    feed_and_wait(&down_tx, &pane, b"\x1b[?1049h").await;
+    assert_eq!(pane.view_model().history_boundary, None);
+    assert!(pane.view_model().at_bottom);
+
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn top_of_history_reports_output_dropped_past_the_retention_limit() {
+    let (session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(40, 5).await;
+    feed_and_wait(&down_tx, &pane, &numbered_lines(30)).await;
+    let _ = pane.scroll_to_top();
+    assert_eq!(
+        pane.view_model().history_boundary,
+        Some(HistoryBoundary::Earliest)
+    );
+
+    // Lines dropped while the user reads the top change the notice without another scroll.
+    for _ in 0..12 {
+        feed_and_wait(&down_tx, &pane, &numbered_lines(1_000)).await;
+    }
+    assert_eq!(
+        pane.view_model().history_boundary,
+        Some(HistoryBoundary::Trimmed)
+    );
+
+    // Clearing the scrollback starts a new history.
+    feed_and_wait(&down_tx, &pane, b"\x1b[3J").await;
+    feed_and_wait(&down_tx, &pane, &numbered_lines(30)).await;
+    let _ = pane.scroll_to_top();
+    assert_eq!(
+        pane.view_model().history_boundary,
+        Some(HistoryBoundary::Earliest)
+    );
 
     session.shutdown().await;
 }

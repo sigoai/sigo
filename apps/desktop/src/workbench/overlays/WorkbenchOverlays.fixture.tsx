@@ -4,13 +4,16 @@ import type {
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
+  SidebarInboxSliceVm,
   WebSurfaceSnapshot,
 } from "sigo-native";
 
 import {
+  makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureScratchSnapshot,
   makeFixtureShellSnapshot,
+  makeFixtureSidebarInbox,
   makeFixtureWebSurface,
 } from "../../shell/fixture-snapshots.ts";
 import { ExplainerPeek } from "../../web-surface/ExplainerPeek.tsx";
@@ -22,9 +25,7 @@ import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot("dark", false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot("dark", false, true));
 const webSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface("dark"));
 const scratchSnap = signal<ScratchSnapshot>(
   makeFixtureScratchSnapshot({
@@ -39,9 +40,56 @@ const scratchSnap = signal<ScratchSnapshot>(
     sheetWidthPx: 960,
   }),
 );
+const inbox: SidebarInboxSliceVm = {
+  ...makeFixtureSidebarInbox(),
+  // The agent of the Peek asks for approval.
+  approvals: [
+    makeFixtureApproval({
+      environmentId: layoutSnap().environmentId,
+      coreId: layoutSnap().coreId,
+      terminalId: "t2k",
+    }),
+  ],
+  entries: [
+    {
+      target: { kind: "terminal", environmentId: "local", coreId: "c1", terminalId: "t3m" },
+      botAvatar: null,
+      computerName: "MacBook Pro",
+      computerOffline: false,
+      spaceName: "sigo",
+      group: "in-progress",
+      state: "In progress",
+      title: "Compare API docs",
+      agent: "codex",
+      kind: "agent",
+      message: null,
+      progress: null,
+      cwd: "/Users/dev/sigo",
+      parentCoreId: null,
+      parentTerminalId: null,
+      depth: 0,
+      unread: false,
+      muted: false,
+      snoozed: false,
+      pinned: false,
+      since: 0,
+      turn: 1,
+      request: null,
+      permission: null,
+    },
+  ],
+};
 const newTerminalOpen = signal(false);
 const lastIntent = signal("");
 let clipboardBusy = true;
+
+function setPaneSearchOpen(searchOpen: boolean) {
+  const current = shellSnap();
+  shellSnap.set({
+    ...current,
+    panes: current.panes.map((pane) => Object.assign({}, pane, { searchOpen })),
+  });
+}
 
 function handleLayoutIntent(intent: Record<string, unknown>) {
   lastIntent.set(JSON.stringify(intent));
@@ -128,6 +176,16 @@ function OverlayTestHarness() {
             }}
           >
             <Text>Take Control</Text>
+          </View>
+          <View testID="harness-open-search" role="button" onPress={() => setPaneSearchOpen(true)}>
+            <Text>Open Search</Text>
+          </View>
+          <View
+            testID="harness-close-search"
+            role="button"
+            onPress={() => setPaneSearchOpen(false)}
+          >
+            <Text>Close Search</Text>
           </View>
           <View
             testID="harness-open-explainer"
@@ -233,7 +291,14 @@ function OverlayTestHarness() {
               lastIntent.set(JSON.stringify(intent));
             }}
           />
-          <TerminalPeekOverlay layout={layoutSnap} onDispatchIntent={handleLayoutIntent} />
+          <TerminalPeekOverlay
+            layout={layoutSnap}
+            snapshot={shellSnap}
+            sidebarInbox={() => inbox}
+            sidebarCollapsed={() => false}
+            onBrowseInbox={() => lastIntent.set("browseInbox")}
+            onDispatchIntent={handleLayoutIntent}
+          />
           <ExplainerPeek
             webSurface={webSnap}
             onClose={() => webSnap.set({ ...webSnap(), presentation: { kind: "workbench" } })}

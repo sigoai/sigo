@@ -82,7 +82,6 @@ export const CONTROL_TOKENS: Readonly<Record<ControlColorTokenName, ColorToken>>
       [foregroundWash(14), foregroundWash(14)],
       [foregroundWash(14), foregroundWash(14)],
     ),
-    bridge: false,
   },
   "fill-strong": {
     usage:

@@ -1,26 +1,23 @@
-import { type Accessor, computed, effect, type KeyEvent, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type KeyEvent, keymap, signal, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
+  type SidebarSpacesSliceVm,
   SigoProjection,
   SigoShortcuts,
   SigoWebSurface,
+  type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
-import {
-  dispatchPaletteKeyDown,
-  executePaletteItemAction,
-  executePaletteRowActivation,
-} from "./palette-actions.ts";
+import { dispatchPaletteKeyDown, executePaletteRowActivation } from "./palette-actions.ts";
 import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 import {
-  actionsForPaletteRow,
   buildPaletteQueryRequestJson,
   decodeInitialScope,
   encodeScopeStack,
-  filterPaletteActions,
   flatRowsFromProjection,
   flattenPaletteGroups,
   loadPaletteFavorites,
@@ -32,11 +29,17 @@ import {
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
+import {
+  actionsForPaletteRow,
+  executePaletteItemAction,
+  filterPaletteActions,
+} from "./palette-row-actions.ts";
 import type {
   PaletteActionRowVm,
   PaletteQueryResultVm,
   PaletteResultRowVm,
 } from "./palette-types.ts";
+import { currentRowIds } from "./palette-visits.ts";
 import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 
@@ -44,7 +47,10 @@ export interface CommandPaletteOverlayProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly signedIn?: Accessor<boolean>;
+  readonly sidebarCollapsed?: Accessor<boolean>;
   /** Deterministic overrides for `DeskPalette` fixture captures (`SIGO-1109`). */
   readonly fixtureOpen?: boolean;
   readonly fixtureQuery?: string;
@@ -56,6 +62,8 @@ export interface CommandPaletteOverlayProps {
 }
 
 const WEB_SEARCH_LIMIT = 8;
+/** Recent can hold any page, so before anything is typed the Web surface lists all it may. */
+const WEB_RECENT_LIMIT = 50;
 
 /**
  * 680px native Command palette (`⌘K`) implementing all 12 `DeskPalette.dc.html` views,
@@ -79,6 +87,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
   );
+  const explainerReady = computed(
+    () => readyExplainerOn(props.layout?.().focusedPaneId ?? "") !== undefined,
+  );
   const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemoryJson));
   const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
 
@@ -98,6 +109,8 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     return props.shortcuts().paletteInitialScope === "spaces" ? "held" : QUICK_SWITCH_IDLE;
   });
 
+  const currentIds = computed(() => currentRowIds(props, signedIn()));
+
   // Query the Rust `sigo-shell-client` palette index whenever query, scope, or index slice changes.
   effect(() => {
     if (props.fixtureProjection || !isOpen()) return;
@@ -115,7 +128,11 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       effective: effective(),
       memory: memory(),
       favorites: favorites(),
+      webResults: props.paletteIndex?.().webResults ?? [],
+      currentIds: currentIds(),
       signedIn: signedIn(),
+      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
     try {
       const raw = SigoProjection.queryPalette(requestJson);
@@ -126,13 +143,16 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     }
   });
 
-  // Request async Web surface results (Tasks, Documents, Explainers) via SIGO-1106 bridge.
+  const webReady = computed(() => props.webSurface?.().host.kind === "ready");
+  // Request async Web surface results (Tasks, Projects, Documents, Explainers) via SIGO-1106 bridge.
   effect(() => {
     if (props.fixtureProjection || !isOpen()) return;
     const q = query().trim();
-    if (!q || activeStack().length > 0) return;
+    if (activeStack().length > 0) return;
+    // Opening the palette alone never starts WebKit.
+    if (!q && !webReady()) return;
     try {
-      void SigoWebSurface.requestPaletteSearch(q, WEB_SEARCH_LIMIT);
+      void SigoWebSurface.requestPaletteSearch(q, q ? WEB_SEARCH_LIMIT : WEB_RECENT_LIMIT);
     } catch {
       // Non-fatal when Web SPA is not ready; native results remain unblocked.
     }
@@ -151,6 +171,8 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       paletteIndex: props.paletteIndex?.(),
       effective: effective(),
       signedIn: signedIn(),
+      sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
   });
 
@@ -158,13 +180,20 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const listEntries = computed(() => flattenPaletteGroups(projection().groups));
   const activeId = computed(() => selectedId() || projection().defaultSelectedId);
   const activeRow = computed(() => {
-    const rows = flatRows();
     const id = activeId();
-    return rows.find((row) => row.id === id) ?? rows[0];
+    // Without a chosen row nothing runs: another row in its place would be a guess (ADR-0065).
+    return flatRows().find((row) => row.id === id);
   });
 
   const availableActions = computed<readonly PaletteActionRowVm[]>(() => {
-    const base = props.fixtureActions ?? actionsForPaletteRow(activeRow(), favorites());
+    const base =
+      props.fixtureActions ??
+      actionsForPaletteRow(
+        activeRow(),
+        favorites(),
+        props.sidebarSpaces?.(),
+        props.layout?.().coreId,
+      );
     return filterPaletteActions(base, actionsQuery());
   });
 
@@ -208,7 +237,6 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       row,
       alternate,
       layout: props.layout?.(),
-      memory: memory(),
       onReset: resetLocalState,
     });
   }
@@ -218,9 +246,10 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       action,
       row,
       layout: props.layout?.(),
-      memory: memory(),
+      spaces: props.sidebarSpaces?.(),
       favorites: favorites(),
       onReset: resetLocalState,
+      onDismiss: closeAndRestoreFocus,
       onCloseActions: () => {
         actionsOpen.set(false);
         actionsQuery.set("");
@@ -273,6 +302,34 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     closeAndRestoreFocus();
   }
 
+  // The search fields keep Command chords from the dialog's `onKeyDown`, and the app's own Cmd+K
+  // would only open this palette again. The newest binding of a keystroke runs.
+  effect(() => {
+    if (!isOpen()) return;
+    const inPalette = { when: "always", overFocused: true } as const;
+    const unbindActions = keymap.bind(
+      "cmd+k",
+      () => {
+        actionsOpen.set(!actionsOpen());
+        actionsQuery.set("");
+        actionsSelectedIndex.set(0);
+        mirrorState();
+      },
+      inPalette,
+    );
+    const unbindAlternate = keymap.bind(
+      "cmd+enter",
+      () => {
+        if (!actionsOpen()) activateRow(activeRow(), true);
+      },
+      inPalette,
+    );
+    cleanup(() => {
+      unbindActions();
+      unbindAlternate();
+    });
+  });
+
   function handleKeyDown(event: KeyEvent) {
     dispatchPaletteKeyDown(event, {
       activeStack,
@@ -286,8 +343,6 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       activeRow,
       coreId: () => props.layout?.().coreId ?? "",
       setQuickSwitch: (phase) => quickSwitchOverride.set(phase),
-      setActionsOpen: (open) => actionsOpen.set(open),
-      setActionsQuery: (q) => actionsQuery.set(q),
       setActionsSelectedIndex: (idx) => actionsSelectedIndex.set(idx),
       setSelectedId: (id) => selectedId.set(id),
       setStack: (stack) => stackOverride.set(stack),
@@ -334,6 +389,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
                 chips={() => projection().chips}
                 query={query}
                 placeholder={() => projection().placeholder}
+                hasKeyboard={() => !actionsOpen()}
                 onPopScope={handlePopScope}
                 onQueryChange={(value) => {
                   query.set(value);

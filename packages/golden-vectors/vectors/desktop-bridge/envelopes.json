@@ -94,13 +94,17 @@
       }
     },
     {
-      "name": "open_external_url_intent",
-      "wireHex": "321c0a1a68747470733a2f2f646f63732e7369676f2e73682f6775696465",
-      "wireBase64": "MhwKGmh0dHBzOi8vZG9jcy5zaWdvLnNoL2d1aWRl",
+      "name": "open_live_preview_intent",
+      "wireHex": "9a01330a0c656e762d72656d6f74652d311205626f742d371a0870726f6f662d343122105361666172692070617920636c69636b2801",
+      "wireBase64": "mgEzCgxlbnYtcmVtb3RlLTESBWJvdC03Gghwcm9vZi00MSIQU2FmYXJpIHBheSBjbGljaygB",
       "expected": {
         "requestId": "",
-        "payloadCase": "openExternalUrl",
-        "url": "https://docs.sigo.sh/guide"
+        "payloadCase": "openLivePreview",
+        "environmentId": "env-remote-1",
+        "botId": "bot-7",
+        "proofId": "proof-41",
+        "title": "Safari pay click",
+        "wake": true
       }
     },
     {
@@ -160,6 +164,19 @@
         "payloadCase": "webSurfaceReady",
         "route": "/?workspaces=ws-1",
         "mountedTabs": 2
+      }
+    },
+    {
+      "name": "palette_search_response_project",
+      "wireHex": "0a1070616c657474652d7365617263682d319201780a067369676e616c126e0804120970726f6a6563742d311a0e5369676e616c20726f7574696e6722085061796d656e74732a352f3f776f726b7370616365733d77732d312670726f6a6563743d7369676e616c2d726f7574696e672d303132333435363738396162320477732d313a085061796d656e7473",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0xkgF4CgZzaWduYWwSbggEEglwcm9qZWN0LTEaDlNpZ25hbCByb3V0aW5nIghQYXltZW50cyo1Lz93b3Jrc3BhY2VzPXdzLTEmcHJvamVjdD1zaWduYWwtcm91dGluZy0wMTIzNDU2Nzg5YWIyBHdzLTE6CFBheW1lbnRz",
+      "expected": {
+        "requestId": "palette-search-1",
+        "payloadCase": "paletteSearchResponse",
+        "query": "signal",
+        "itemKind": "PALETTE_SEARCH_ITEM_KIND_PROJECT",
+        "itemId": "project-1",
+        "itemRoute": "/?workspaces=ws-1&project=signal-routing-0123456789ab"
       }
     },
     {

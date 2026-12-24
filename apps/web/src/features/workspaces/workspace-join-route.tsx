@@ -1,4 +1,3 @@
-import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import {
   isInviteLinkToken,
   WORKSPACE_ERROR_CODES,
@@ -32,10 +31,8 @@ import { MissingService } from "../account/account-states.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
-import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import {
   isJoinTokenDead,
-  joinAuthRevision,
   joinProviders,
   joinedWorkspaceFrom,
   resolveJoinViewState,
@@ -53,12 +50,11 @@ import { WorkspaceJoinView } from "./workspace-join-view.tsx";
 
 const route = getRouteApi("/join/$token");
 
-/** Route container for `/join/$token`: works on both Web and Desktop (opened via deep link). */
+/** Route container for `/join/$token`, which only opens in a browser (decision 0105). */
 export function WorkspaceJoinPage() {
   const { token } = route.useParams();
   const search = route.useSearch();
-  const desktopHost = useDesktopHost();
-  const service = selectedService(search, desktopHost);
+  const service = selectedService(search);
 
   if (!service) return <MissingService />;
   return (
@@ -70,9 +66,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const desktopHost = useDesktopHost();
-  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
-  const browserSession = useBrowserAccountSession(desktopHost ? undefined : service);
+  const browserSession = useBrowserAccountSession(service);
   const [joinedWorkspace, setJoinedWorkspace] = useState<
     | {
         readonly id: string;
@@ -85,12 +79,12 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [joinLimitHit, setJoinLimitHit] = useState(false);
 
-  const authRevision = joinAuthRevision(browserSession.data?.user.id, desktopSnapshot?.accountId);
+  const authRevision = browserSession.data?.user.id ?? "signed-out";
 
-  const apiFetch = desktopHost
-    ? desktopHost.authenticatedFetch(service)
-    : browserAuthFetch(readAccountBearerToken(service));
-  const api: WorkspacesApi = createWorkspacesApi({ origin: service.origin, fetch: apiFetch });
+  const api: WorkspacesApi = createWorkspacesApi({
+    origin: service.origin,
+    fetch: browserAuthFetch(readAccountBearerToken(service)),
+  });
 
   const isLink = isInviteLinkToken(token);
   const invitationPreview = useQuery({
@@ -147,7 +141,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const metadata = useQuery({
     queryKey: ["service-metadata", service.origin],
     queryFn: ({ signal }) => probeService(service, signal),
-    enabled: !desktopHost && signedOutPreview,
+    enabled: signedOutPreview,
     retry: false,
   });
 
@@ -213,14 +207,14 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     );
   }
 
-  const providers = joinProviders(Boolean(desktopHost), metadata.data);
+  const providers = joinProviders(metadata.data);
 
   return (
     <WorkspaceJoinView
       state={state}
       service={service}
       providers={providers}
-      providersPending={!desktopHost && metadata.isPending}
+      providersPending={metadata.isPending}
       actionPending={
         accept.isPending ||
         joinLink.isPending ||
@@ -234,7 +228,6 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       onRequestAccess={() => {
         setActionError(undefined);
         if (!isSignedInViewer) {
-          if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
           const returnPath = `${location.pathname}${location.searchStr}`;
           saveReturnPath(service, returnPath);
           void navigate({ to: "/login", search: { redirect: returnPath } });
@@ -323,7 +316,6 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       }}
       onOpenWorkspace={(workspaceId) => void openWorkspace(workspaceId)}
       onSignIn={(provider) => {
-        if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
         // Save the full `/join/<token>?service=...` path so OAuth handoff on `/` returns right back here.
         saveReturnPath(service, `${location.pathname}${location.searchStr}`);
         leaveApp(signInHref(service, provider));
@@ -331,11 +323,6 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       onUseAnotherAccount={() => {
         setActionError(undefined);
         setJoinLimitHit(false);
-        if (desktopHost) {
-          clearSessionInviteLinkSecrets(queryClient, service.origin);
-          desktopHost.signOut(service.origin);
-          return void clearServiceAccountQueries(queryClient, service.origin).then(refetchPreview);
-        }
         switchAccount.mutate(undefined, {
           onError: () => setActionError("Could not sign out. Try again."),
         });

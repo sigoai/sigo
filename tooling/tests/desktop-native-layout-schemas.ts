@@ -72,7 +72,6 @@ export const worktreeEntrySchema = z.object({
 
 export const worktreePickerSchema = z.object({
   open: z.boolean(),
-  loading: z.boolean(),
   query: z.string(),
   error: z.string(),
   sourceCommonDir: z.string(),
@@ -117,7 +116,6 @@ export const layoutSnapshotSchema = z.object({
   windowTitle: z.string(),
   theme: z.string(),
   fullScreen: z.boolean(),
-  sidebarCollapsed: z.boolean(),
   sidebarToggleX: z.number(),
   searchIconX: z.number(),
   sidebarToggleAlignedWithSearch: z.boolean(),
@@ -135,6 +133,24 @@ export const layoutSnapshotSchema = z.object({
   stagePanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),
   stageGap: z.number().optional(),
+  paneResize: z
+    .object({
+      paneId: z.string(),
+      dividers: z.array(
+        z.object({
+          splitId: z.string(),
+          dividerIndex: z.number(),
+          firstPercent: z.number(),
+          secondPercent: z.number(),
+          active: z.boolean(),
+          firstSmallest: z.boolean(),
+          secondSmallest: z.boolean(),
+        }),
+      ),
+      stoppedId: z.number(),
+      stoppedPaneId: z.string(),
+    })
+    .optional(),
   peek: peekSnapshotSchema,
   undoToast: undoToastSchema,
   worktreePicker: worktreePickerSchema.optional(),
@@ -143,5 +159,13 @@ export const layoutSnapshotSchema = z.object({
   liveResizePresentCount: z.number(),
   lastCopiedTerminalId: z.string(),
 });
+
+/** What the person chose for the sidebar and the Files rail (`SidebarChromeController`). */
+export const sidebarChromeSchema = z.object({
+  sidebarCollapsed: z.boolean(),
+  filesRailOpen: z.boolean(),
+  computerFolds: z.array(z.object({ environmentId: z.string(), open: z.boolean() })),
+});
+export type SidebarChromeSnapshot = z.infer<typeof sidebarChromeSchema>;
 
 export type LayoutShellSnapshot = z.infer<typeof layoutSnapshotSchema>;

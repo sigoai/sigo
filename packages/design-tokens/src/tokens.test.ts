@@ -111,8 +111,8 @@ test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", ()
   }
   assert.equal(tokenLiteral("surface-card", "web-dark"), "#1D1D23");
   assert.equal(tokenLiteral("surface-card", "web-light"), "#FAFAFB");
-  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#92929C");
-  assert.equal(tokenLiteral("fg-subtle", "web-light"), "#696A73");
+  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#9E9EA8");
+  assert.equal(tokenLiteral("fg-subtle", "web-light"), "#66676F");
   assert.equal(
     ELEVATION.lift["web-dark"],
     "inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55)",
@@ -552,13 +552,13 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   assert.ok(deskDark.includes("--surface-pane-dim: #15151A;"));
   assert.ok(deskDark.includes("--surface-card: #1D1D23;"));
   assert.ok(deskDark.includes("--status-attention: #F87171;"));
-  assert.ok(deskDark.includes("--fg-muted: #A1A1AA;"));
+  assert.ok(deskDark.includes("--fg-muted: #A9A9B2;"));
   assert.ok(deskDark.includes("--elevation-lift: inset 0 1px 0"));
   assert.ok(deskLight.includes("--surface-ground: #EEEEF0;"));
   assert.ok(deskLight.includes("--surface-pane: #FFFFFF;"));
   assert.ok(deskLight.includes("--surface-pane-dim: #F6F6F7;"));
   assert.ok(deskLight.includes("--status-attention-ring: rgba(220,38,38,0.32);"));
-  assert.ok(deskLight.includes("--fg-subtle: #696A73;"));
+  assert.ok(deskLight.includes("--fg-subtle: #66676F;"));
   assert.ok(!deskDark.includes("--surface-glass:"), "iOS 专用槽不进 Desk 样式表");
   for (const desk of [deskDark, deskLight]) {
     assert.ok(desk.includes("--radius-row: 10px;"));

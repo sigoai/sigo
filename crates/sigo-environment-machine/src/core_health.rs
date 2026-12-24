@@ -53,7 +53,11 @@ pub enum CoreHealthPhase {
     /// First launch or scan found no running `herdr-core` instance (`DP-013`).
     NotFound,
     /// Brief silent grace period right after disconnect; UI stays visually unchanged while input is gated.
-    Grace { since: UnixMs, until: UnixMs },
+    Grace {
+        since: UnixMs,
+        until: UnixMs,
+        cause: CoreDisconnectCause,
+    },
     /// Neutral "Reconnecting…" banner with active backoff probes.
     Reconnecting {
         since: UnixMs,
@@ -70,17 +74,46 @@ pub enum CoreHealthPhase {
     },
 }
 
-impl CoreHealthPhase {
+/// [`CoreHealthPhase`] without its times and causes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreHealthKind {
+    Connected,
+    NotFound,
+    Grace,
+    Reconnecting,
+    Warning,
+}
+
+impl CoreHealthKind {
     /// Stable label matching `DeskStateCoreLost.dc.html` `phase` prop.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::NotFound => "not_found",
-            Self::Grace { .. } => "grace",
-            Self::Reconnecting { .. } => "reconnecting",
-            Self::Warning { .. } => "warning",
+            Self::Grace => "grace",
+            Self::Reconnecting => "reconnecting",
+            Self::Warning => "warning",
         }
+    }
+}
+
+impl CoreHealthPhase {
+    #[must_use]
+    pub const fn kind(&self) -> CoreHealthKind {
+        match self {
+            Self::Connected => CoreHealthKind::Connected,
+            Self::NotFound => CoreHealthKind::NotFound,
+            Self::Grace { .. } => CoreHealthKind::Grace,
+            Self::Reconnecting { .. } => CoreHealthKind::Reconnecting,
+            Self::Warning { .. } => CoreHealthKind::Warning,
+        }
+    }
+
+    /// Stable label, see [`CoreHealthKind::label`].
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        self.kind().label()
     }
 
     /// Returns `true` when terminal input may be delivered to the local core.
@@ -242,6 +275,20 @@ impl CoreHealthMachine {
         self.consecutive_failures
     }
 
+    /// When the next [`CoreHealthEvent::Tick`] is due, or `None` while nothing is scheduled.
+    #[must_use]
+    pub const fn next_tick_at(&self) -> Option<UnixMs> {
+        if matches!(self.power, CorePowerPhase::Suspended { .. }) {
+            return None;
+        }
+        match self.phase {
+            CoreHealthPhase::Connected | CoreHealthPhase::NotFound => None,
+            CoreHealthPhase::Grace { until, .. } => Some(until),
+            CoreHealthPhase::Reconnecting { next_retry_at, .. }
+            | CoreHealthPhase::Warning { next_retry_at, .. } => Some(next_retry_at),
+        }
+    }
+
     /// Returns `true` when terminal input may be delivered to the local core.
     #[must_use]
     pub const fn input_allowed(&self) -> bool {
@@ -346,7 +393,11 @@ impl CoreHealthMachine {
                 match &self.phase {
                     CoreHealthPhase::Connected | CoreHealthPhase::NotFound => {
                         let until = now.saturating_add(Duration::from_millis(self.config.grace_ms));
-                        self.phase = CoreHealthPhase::Grace { since: now, until };
+                        self.phase = CoreHealthPhase::Grace {
+                            since: now,
+                            until,
+                            cause,
+                        };
                         self.consecutive_failures = 1;
                         actions.push(CoreHealthAction::RecordLog {
                             stage: "close",
@@ -358,7 +409,7 @@ impl CoreHealthMachine {
                             actions.push(CoreHealthAction::ScheduleProbe { at: until });
                         }
                     }
-                    CoreHealthPhase::Grace { since, until } => {
+                    CoreHealthPhase::Grace { since, until, .. } => {
                         let since = *since;
                         if now >= *until {
                             self.escalate_from_grace(since, cause, now, jitter_seed, &mut actions);
@@ -385,15 +436,13 @@ impl CoreHealthMachine {
                     return actions;
                 }
                 match self.phase.clone() {
-                    CoreHealthPhase::Grace { since, until } => {
+                    CoreHealthPhase::Grace {
+                        since,
+                        until,
+                        cause,
+                    } => {
                         if now >= until {
-                            self.escalate_from_grace(
-                                since,
-                                CoreDisconnectCause::CoreUnreachable,
-                                now,
-                                jitter_seed,
-                                &mut actions,
-                            );
+                            self.escalate_from_grace(since, cause, now, jitter_seed, &mut actions);
                         }
                     }
                     CoreHealthPhase::Reconnecting {
@@ -622,5 +671,21 @@ mod tests {
         );
         assert!(!machine.phase().shows_core_lost_warning());
         assert!(machine.phase().shows_reconnecting_banner());
+    }
+
+    #[test]
+    fn ticks_alone_never_turn_a_lost_host_daemon_into_a_lost_core() {
+        let mut machine = CoreHealthMachine::new(CoreHealthConfig::default());
+        let _ = machine.transition(
+            CoreHealthEvent::CoreDisconnected {
+                cause: CoreDisconnectCause::HostDaemonUnavailable,
+            },
+            UnixMs(1_000),
+            0,
+        );
+        for at in (5_000..200_000).step_by(5_000) {
+            let _ = machine.transition(CoreHealthEvent::Tick, UnixMs(at), 0);
+        }
+        assert_eq!(machine.phase().label(), "reconnecting");
     }
 }

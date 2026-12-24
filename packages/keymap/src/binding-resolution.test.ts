@@ -466,6 +466,33 @@ test("设备 schema 对整批绑定拒绝重复动作、无效版本与未声明
   expect(keyboardPreferencesSchema.safeParse({ ...data, version: 4 }).success).toBe(false);
 });
 
+test("reading saved bindings drops a retired Command and keeps every other one", () => {
+  const trigger = { kind: "physical", code: "KeyY", modifiers: ["Meta"] };
+  const saved = {
+    version: 3,
+    host: "desktop",
+    platform: "macos",
+    autoCopy: true,
+    optionMode: "leftAlt",
+    bindings: [
+      { action: "move-tab", kind: "bind", scope: "workbench", trigger },
+      { action: "new-terminal", kind: "bind", scope: "workbench", trigger },
+      { action: "redraw-terminal", kind: "disabled", scope: "workbench" },
+    ],
+  };
+  const read = keyboardPreferencesSchema.parse(saved);
+  expect(read).toEqual({ ...saved, bindings: saved.bindings.slice(1) });
+
+  const effective = resolveShortcutBindings(
+    desktop,
+    ["new-terminal", "redraw-terminal"],
+    read.bindings,
+  );
+  // The retired Command shared this key, so it must not count as a conflict either.
+  expect(effective.issues.size).toBe(0);
+  expect(effective.bindings.map(({ action }) => action)).toEqual(["new-terminal"]);
+});
+
 test("桌面只为当前退出组合保留终端作用域，普通编辑和导入得到同一冲突", () => {
   const controlShiftF12 = {
     ...key,

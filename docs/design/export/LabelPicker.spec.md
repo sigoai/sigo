@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:42aba0db5f3d5a41`
+- Source hash: `sha256:fe02a0271294c8d5`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560

@@ -10,7 +10,7 @@ use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
 use crate::links::DetectedLink;
-use crate::scrollback::ScrollbackSnapshot;
+use crate::scrollback::{HistoryBoundary, ScrollbackSnapshot};
 use crate::search::{TerminalSearchSnapshot, ViewportMatchSpan};
 use crate::selection::ViewportSelectionSpan;
 
@@ -248,6 +248,8 @@ pub struct TerminalViewModel {
     pub unmounted_reason: Option<UnmountReason>,
     pub scrollback_rows_from_bottom: u64,
     pub at_bottom: bool,
+    /// Set while the oldest retained row is at the top of the viewport.
+    pub history_boundary: Option<HistoryBoundary>,
     pub search: TerminalSearchSnapshot,
     pub font_family: String,
     pub font_size_px: u16,

@@ -1024,18 +1024,6 @@
     },
     {
       "board": "FilePeek",
-      "file": "peek-file.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-file.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
       "file": "peek-fromTerminal.dark.png",
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
       "status": "over-threshold"
@@ -1079,18 +1067,6 @@
     {
       "board": "FilePeek",
       "file": "peek-loading.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-markdown.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "FilePeek",
-      "file": "peek-markdown.light.png",
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
       "status": "over-threshold"
     },
@@ -1324,30 +1300,6 @@
     },
     {
       "board": "PaneCard",
-      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "PaneCard",
-      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "PaneCard",
-      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "PaneCard",
-      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "PaneCard",
       "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
       "status": "over-threshold"
@@ -1444,18 +1396,6 @@
     },
     {
       "board": "TerminalPeek",
-      "file": "peek-control.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
-      "file": "peek-control.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
       "file": "peek-exited.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "over-threshold"
@@ -1468,18 +1408,6 @@
     },
     {
       "board": "TerminalPeek",
-      "file": "peek-fitted.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
-      "file": "peek-fitted.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
       "file": "peek-loading.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "over-threshold"
@@ -1487,18 +1415,6 @@
     {
       "board": "TerminalPeek",
       "file": "peek-loading.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
-      "file": "peek-observing.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "TerminalPeek",
-      "file": "peek-observing.light.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "over-threshold"
     }

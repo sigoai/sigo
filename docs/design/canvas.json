@@ -6,7 +6,7 @@
       "x": 14320,
       "y": -3600,
       "w": 1904,
-      "h": 1320,
+      "h": 1740,
       "title": "Component · Sidebar and title menus"
     },
     "DeskCliInstall.dc.html": {
@@ -957,6 +957,14 @@
       "x": 1520,
       "y": 14400
     },
+    "DeskPaneResize.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Resize a pane with the keyboard",
+      "w": 1440,
+      "x": 69600,
+      "y": 0
+    },
     "MarkIcon.dc.html": {
       "h": 48,
       "title": "Component · MarkIcon who does the work",
@@ -1229,6 +1237,7 @@
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
+    "DeskPaneResize.dc.html",
     "DeskExplainerDiscussion.dc.html",
     "ExplainerPage.dc.html",
     "DeskExplainerWorkspace.dc.html",

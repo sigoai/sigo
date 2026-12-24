@@ -22,13 +22,13 @@ pub use control::PaneControlSnapshot;
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
 };
-pub use links::{DetectedLink, LinkTarget, is_allowed_external_url};
+pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
 pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};
-pub use scrollback::ScrollbackSnapshot;
+pub use scrollback::{HistoryBoundary, ScrollbackSnapshot};
 pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
 pub use selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 pub use session::TerminalSession;
@@ -37,9 +37,9 @@ pub use sigo_records::records::{
     FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
 };
 pub use sigo_terminal_machine::{
-    DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry,
-    HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner, TakeOutcome,
-    TakePolicy, ViewerPresence,
+    DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS, HandoffAction,
+    HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner,
+    TakeOutcome, TakePolicy, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

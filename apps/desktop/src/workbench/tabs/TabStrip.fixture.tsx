@@ -4,6 +4,7 @@ import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
 
 import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../../shell/fixture-tabs.ts";
+import { terminalKey } from "../../shell/terminal-ref.ts";
 import { runComponentCommand } from "../../shortcuts/index.ts";
 import {
   Button,
@@ -24,10 +25,15 @@ const state = JSON.parse((await Storage.getItem("sigo_fixture_state")) ?? "{}") 
 setColorScheme((await Storage.getItem("sigo_fixture_theme")) === "dark" ? "dark" : "light");
 
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar(COUNTS[String(state["tabs"])] ?? 4));
-const inbox = signal({
-  ...makeFixtureSidebarInbox(),
-  entries: [makeFixtureInboxEntry({ terminalId: "terminal-2" })],
-});
+const inbox = signal(
+  makeFixtureSidebarInbox({
+    entries: [
+      // Another computer has a terminal of the same number.
+      makeFixtureInboxEntry({ environmentId: "mini", terminalId: "terminal-2", pinned: true }),
+      makeFixtureInboxEntry({ terminalId: "terminal-2" }),
+    ],
+  }),
+);
 const filesOpen = signal(false);
 const last = signal("");
 
@@ -93,7 +99,7 @@ mount(() => (
               last.set(JSON.stringify(intent));
               apply(intent);
             },
-            markAgent: (_, terminalId, mark) => last.set(`${mark} ${terminalId}`),
+            markAgent: (target, mark) => last.set(`${mark} ${terminalKey(target)}`),
             toggleScratch: async () => last.set("toggleScratch"),
             agentAvailability: async () => ({
               claude: "available",

@@ -179,12 +179,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.6314,
-            0.6314,
-            0.6667
+            0.6627,
+            0.6627,
+            0.698
           ],
           "alpha": 1,
-          "hex": "#a1a1aa"
+          "hex": "#a9a9b2"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
       },
@@ -192,12 +192,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5725,
-            0.5725,
-            0.6118
+            0.6196,
+            0.6196,
+            0.6588
           ],
           "alpha": 1,
-          "hex": "#92929c"
+          "hex": "#9e9ea8"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },
@@ -1940,12 +1940,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.4118,
-            0.4157,
-            0.451
+            0.4,
+            0.4039,
+            0.4353
           ],
           "alpha": 1,
-          "hex": "#696a73"
+          "hex": "#66676f"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },

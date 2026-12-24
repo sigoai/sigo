@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:23406e9fc1882cfc`
+- Source hash: `sha256:e9aa141a3d52305e`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -145,6 +145,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18”
 - “M12 5v8M8 9h8M8 18h8”
 - “M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900”
+- “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4”
+- “M12 3l2.7 5.6 6.1.8-4.500 4.300 1.100 6.100L12 16.900l-5.400 2.900 1.100-6.100L3.200 9.400l6.100-.8z”
 - “M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4”
 - “Stripe v2”
 - “M8 4a4 4 0 0 1 0 8z”
@@ -166,8 +168,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro”
 - “Space”
 - “Agent”
+- “The signal handler is fixed”
+- “Conversation”
 - “Design Crit”
 - “Workspace”
+- “Signal routing”
+- “Project”
 - “Sign out”
 - “Action”
 - “pnpm dev:web”
@@ -184,6 +190,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes”
 - “Insert file…”
 - “⇧⌘O”
+- “Focus pane left”
+- “Requires a pane to the left”
 - “New terminal…”
 - “New worktree…”
 - “Open worktree…”
@@ -207,9 +215,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search Spaces”
 - “Search, or do something”
 - “Open”
-- “Open in new window”
+- “New terminal here”
 - “Open in Finder”
 - “Copy path”
+- “Add to Favorites”
 - “⏎ Choose”
 - “⌘P Next”
 - “Let go of ⌘ to open”

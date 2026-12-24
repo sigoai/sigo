@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
 
-const openDialog = async (state: string) => {
+const openDialog = async (state: string, modules = {}) => {
   const app = await open("./DeskNewTerminalDialog.fixture.tsx", {
     platform: "macos",
     width: 1440,
     height: 900,
+    modules,
     storage: { sigo_fixture_state: JSON.stringify({ state }) },
   });
   await app.waitFor("id:desk-new-terminal-dialog");
@@ -16,7 +17,9 @@ test("starts what was used last in the Space in front with one key", async () =>
   expect(app.shows("Start Claude Code")).toBe(true);
   expect(app.shows("id:desk-new-terminal-task-name")).toBe(false);
   await app.keyboard.press("Meta+Enter");
-  await app.waitFor('text:intent:{"type":"createTab","spaceId":"space-sigo","command":"claude"}');
+  await app.waitFor(
+    'text:intent:{"type":"createTab","target":{"environmentId":"local","coreId":"core-fixture"},"spaceId":"space-sigo","command":"claude"}',
+  );
   expect(app.shows("id:desk-new-terminal-dialog")).toBe(false);
 });
 
@@ -33,15 +36,32 @@ test("another place turns the splits off, and a typed command and name are used"
   await app.type("id:desk-new-terminal-task-name", "Load");
   await app.press("id:desk-new-terminal-submit");
   await app.waitFor(
-    'text:intent:{"type":"createTab","spaceId":"space-media","command":"htop","name":"Load"}',
+    'text:intent:{"type":"createTab","target":{"environmentId":"mini","coreId":"core-fixture"},"spaceId":"space-media","command":"htop","name":"Load"}',
   );
 });
 
-test("the menu of places can make a worktree of the Space in front", async () => {
-  const app = await openDialog("ready");
+test("the menu of places can make a worktree of the chosen Space", async () => {
+  const intents: unknown[] = [];
+  const app = await openDialog("ready", {
+    "sigo-native": {
+      "SigoLayout.dispatch": (intent: string) => {
+        intents.push(JSON.parse(intent));
+        return {};
+      },
+    },
+  });
   await app.press("id:desk-new-terminal-where");
-  await app.chooseMenuItem("New worktree of sigo…");
-  await app.waitFor('text:intent:{"type":"openWorktreePicker","mode":"new"}');
+  await app.chooseMenuItem("media");
+  await app.press("id:desk-new-terminal-where");
+  await app.chooseMenuItem("New worktree of media…");
+  expect(intents).toEqual([
+    {
+      type: "openWorktreePicker",
+      mode: "new",
+      target: { environmentId: "mini", coreId: "core-fixture" },
+      spaceId: "space-media",
+    },
+  ]);
   expect(app.shows("id:desk-new-terminal-dialog")).toBe(false);
 });
 

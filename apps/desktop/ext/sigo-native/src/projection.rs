@@ -8,19 +8,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{
-    EnvironmentClientError, EnvironmentStreamEvent, EnvironmentStreamPort, InboxStreamEvent,
-    InboxStreamPort,
-};
+use sigo_environment_client::{EnvironmentClientError, InboxStreamEvent, InboxStreamPort};
 use sigo_shell_client::{
-    BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput,
-    ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, WorkbenchProjection,
+    BotTaskTarget, BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, InboxTarget,
+    PaneRuntimeInput, ShellInboxStreamPort, SliceReceiver, TerminalTarget, WorkbenchProjection,
 };
 
 use crate::account::AccountController;
+use crate::computer_watch::ComputerWatch;
 use crate::computers::ComputersManager;
+use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
+use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
 use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
@@ -79,6 +79,7 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
 )]
 pub struct SidebarSpaceSliceVm {
     pub environment_id: String,
+    pub core_id: String,
     pub space_id: String,
     pub display_name: String,
     pub nested: bool,
@@ -92,6 +93,9 @@ pub struct SidebarSpaceSliceVm {
     pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+    pub online: bool,
     pub terminals: Vec<SidebarTerminalSliceVm>,
 }
 
@@ -125,6 +129,7 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
     fn from(s: sigo_shell_client::SidebarSpaceSlice) -> Self {
         Self {
             environment_id: s.environment_id,
+            core_id: s.core_id,
             space_id: s.space_id,
             display_name: s.display_name,
             nested: s.nested,
@@ -138,6 +143,9 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             active: s.active,
             folder: s.folder,
             checkout_path: s.checkout_path,
+            is_remote_machine: s.is_remote_machine,
+            machine_name: s.machine_name,
+            online: s.online,
             terminals: s.terminals.into_iter().map(Into::into).collect(),
         }
     }
@@ -155,6 +163,7 @@ pub struct RemoteMachineGroupSliceVm {
     pub online: bool,
     pub freshness: String,
     pub terminal_count: u32,
+    pub space_count: u32,
     pub since_ms: Option<i64>,
 }
 
@@ -170,6 +179,7 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             online: s.online,
             freshness: s.freshness,
             terminal_count: s.terminal_count,
+            space_count: s.space_count,
             since_ms: s.since_ms,
         }
     }
@@ -224,6 +234,7 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
 pub struct SidebarSpacesSliceVm {
     pub signed_in: bool,
     pub active_environment_id: String,
+    pub active_core_id: String,
     pub active_space_id: String,
     pub computers: Vec<ComputerGroupSliceVm>,
 }
@@ -233,6 +244,7 @@ impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
         Self {
             signed_in: s.signed_in,
             active_environment_id: s.active_environment_id,
+            active_core_id: s.active_core_id,
             active_space_id: s.active_space_id,
             computers: s.computers.into_iter().map(Into::into).collect(),
         }
@@ -363,19 +375,106 @@ pub struct InboxGroupSliceVm {
     pub collapsed: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+/// What an Inbox item opens, as TSX sees [`InboxTarget`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[prop(tag = "kind")]
+pub enum InboxTargetVm {
+    Terminal {
+        environment_id: String,
+        core_id: String,
+        terminal_id: String,
+    },
+    BotTask {
+        environment_id: String,
+        bot_id: String,
+        task_id: String,
+    },
+}
+
+impl From<InboxTarget> for InboxTargetVm {
+    fn from(target: InboxTarget) -> Self {
+        match target {
+            InboxTarget::Terminal(target) => Self::Terminal {
+                environment_id: target.environment_id,
+                core_id: target.core_id,
+                terminal_id: target.terminal_id,
+            },
+            InboxTarget::BotTask(target) => Self::BotTask {
+                environment_id: target.environment_id,
+                bot_id: target.bot_id,
+                task_id: target.task_id,
+            },
+        }
+    }
+}
+
+impl From<InboxTargetVm> for InboxTarget {
+    fn from(target: InboxTargetVm) -> Self {
+        match target {
+            InboxTargetVm::Terminal {
+                environment_id,
+                core_id,
+                terminal_id,
+            } => Self::Terminal(TerminalTarget {
+                environment_id,
+                core_id,
+                terminal_id,
+            }),
+            InboxTargetVm::BotTask {
+                environment_id,
+                bot_id,
+                task_id,
+            } => Self::BotTask(BotTaskTarget {
+                environment_id,
+                bot_id,
+                task_id,
+            }),
+        }
+    }
+}
+
+/// Terminal named by a TSX call that accepts no Bot task.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct TerminalTargetVm {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+}
+
+impl From<TerminalTargetVm> for TerminalTarget {
+    fn from(target: TerminalTargetVm) -> Self {
+        Self {
+            environment_id: target.environment_id,
+            core_id: target.core_id,
+            terminal_id: target.terminal_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAvatarSliceVm {
+    pub seed: u32,
+    pub tone: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
 pub struct InboxEntrySliceVm {
-    pub environment_id: String,
+    pub target: InboxTargetVm,
+    pub bot_avatar: Option<BotAvatarSliceVm>,
     pub computer_name: String,
     pub computer_offline: bool,
     pub space_name: String,
-    pub core_id: String,
-    pub terminal_id: String,
     pub group: String,
     pub state: String,
     pub title: String,
@@ -400,12 +499,14 @@ pub struct InboxEntrySliceVm {
 impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
     fn from(s: sigo_shell_client::InboxEntrySlice) -> Self {
         Self {
-            environment_id: s.environment_id,
+            target: s.target.into(),
+            bot_avatar: s.bot_avatar.map(|avatar| BotAvatarSliceVm {
+                seed: avatar.seed,
+                tone: avatar.tone,
+            }),
             computer_name: s.computer_name,
             computer_offline: s.computer_offline,
             space_name: s.space_name,
-            core_id: s.core_id,
-            terminal_id: s.terminal_id,
             group: s.group,
             state: s.state,
             title: s.title,
@@ -530,6 +631,7 @@ pub struct TabItemSliceVm {
 #[serde(rename_all = "camelCase")]
 pub struct TabBarSliceVm {
     pub environment_id: String,
+    pub core_id: String,
     pub space_id: String,
     pub space_name: String,
     pub tabs: Vec<TabItemSliceVm>,
@@ -539,6 +641,7 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
     fn from(s: sigo_shell_client::TabBarSlice) -> Self {
         Self {
             environment_id: s.environment_id,
+            core_id: s.core_id,
             space_id: s.space_id,
             space_name: s.space_name,
             tabs: s
@@ -651,6 +754,8 @@ pub struct PaletteComputerItemVm {
 #[serde(rename_all = "camelCase")]
 pub struct PaletteSpaceItemVm {
     pub environment_id: String,
+    pub core_id: String,
+    pub machine_name: Option<String>,
     pub computer_name: String,
     pub space_id: String,
     pub display_name: String,
@@ -679,14 +784,12 @@ pub struct PaletteTerminalItemVm {
     pub machine_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteInboxItemVm {
-    pub environment_id: String,
+    pub target: InboxTargetVm,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
     pub group: String,
     pub state: String,
     pub title: String,
@@ -733,6 +836,7 @@ pub struct SidebarBotsSliceVm {
     pub active_bots: Vec<SidebarBotItemSliceVm>,
     pub paused_bots: Vec<SidebarBotItemSliceVm>,
     pub hidden_bot_ids: Vec<String>,
+    pub new_bot_route: String,
     pub has_workspaces_entry: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
     pub explainer_entry_visible: bool,
@@ -764,6 +868,7 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             active_bots: s.active_bots.into_iter().map(map_bot).collect(),
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids,
+            new_bot_route: s.new_bot_route,
             has_workspaces_entry: s.has_workspaces_entry,
             workspaces: s
                 .workspaces
@@ -792,6 +897,7 @@ pub struct PaletteBotItemVm {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub last_message_preview: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -849,6 +955,8 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                 .into_iter()
                 .map(|sp| PaletteSpaceItemVm {
                     environment_id: sp.environment_id,
+                    core_id: sp.core_id,
+                    machine_name: sp.machine_name,
                     computer_name: sp.computer_name,
                     space_id: sp.space_id,
                     display_name: sp.display_name,
@@ -882,11 +990,9 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                 .inbox
                 .into_iter()
                 .map(|i| PaletteInboxItemVm {
-                    environment_id: i.environment_id,
+                    target: i.target.into(),
                     computer_name: i.computer_name,
                     computer_offline: i.computer_offline,
-                    core_id: i.core_id,
-                    terminal_id: i.terminal_id,
                     group: i.group,
                     state: i.state,
                     title: i.title,
@@ -904,6 +1010,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     status: b.status,
                     unread: b.unread,
                     route: b.route,
+                    last_message_preview: b.last_message_preview,
                 })
                 .collect(),
             workspaces: s
@@ -935,20 +1042,6 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
 }
 
 // ---- Stream port adapters from `sigo-environment-client` to `sigo-shell-client` ----
-
-struct EnvStreamAdapter(Box<dyn EnvironmentStreamPort>);
-
-impl ShellEnvironmentStreamPort for EnvStreamAdapter {
-    fn next_event(
-        &mut self,
-    ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
-        self.0.next_event()
-    }
-
-    fn close(&mut self) {
-        self.0.close();
-    }
-}
 
 struct InboxStreamAdapter(Box<dyn InboxStreamPort>);
 
@@ -1001,54 +1094,33 @@ impl ShellProjectionController {
         }
     }
 
-    /// The computer whose list or Spaces show this terminal.
-    pub(crate) fn environment_of_terminal(
-        &self,
-        core_id: &str,
-        terminal_id: &str,
-    ) -> Option<String> {
-        let inbox = self.projection.sidebar_inbox().entries;
-        inbox
-            .into_iter()
-            .find(|entry| entry.core_id == core_id && entry.terminal_id == terminal_id)
-            .map(|entry| entry.environment_id)
-            .or_else(|| {
-                let computers = self.projection.sidebar_spaces().computers;
-                computers.into_iter().find_map(|computer| {
-                    computer
-                        .spaces
-                        .iter()
-                        .flat_map(|space| &space.terminals)
-                        .any(|t| t.core_id == core_id && t.terminal_id == terminal_id)
-                        .then_some(computer.environment_id)
-                })
-            })
-    }
-
     /// Drops an ended program from the list before its computer reports that it is gone.
-    pub(crate) fn remove_inbox_entry(
-        &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
-    ) {
+    pub(crate) fn remove_inbox_entry(&self, target: &TerminalTarget) {
         self.projection.apply_inbox_event(
-            environment_id,
+            &target.environment_id,
             InboxStreamEvent::Removed {
                 cursor: None,
-                environment_id: environment_id.to_owned(),
-                core_id: core_id.to_owned(),
-                terminal_id: terminal_id.to_owned(),
+                environment_id: target.environment_id.clone(),
+                core_id: target.core_id.clone(),
+                terminal_id: target.terminal_id.clone(),
             },
         );
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
-    pub fn start(&self, runtime: &ShellRuntime) {
+    pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
         self.spawn_shell_and_account_watcher(runtime);
         self.spawn_computers_watcher(runtime);
         self.spawn_layout_scene_watcher(runtime);
         self.spawn_local_streams_watcher(runtime);
+        ComputerWatch {
+            projection: self.projection.clone(),
+            workbench: self.workbench.clone(),
+            layout: self.layout.clone(),
+            computers: self.computers.clone(),
+            explainers,
+        }
+        .start(runtime);
         self.spawn_coalesce_ticker(runtime);
     }
 
@@ -1082,8 +1154,26 @@ impl ShellProjectionController {
         self.projection.subscribe_sidebar_bots()
     }
 
-    pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
-        self.projection.hide_bot_from_sidebar(bot_id);
+    /// Leaves out of the sidebar the Bots that the person hid, now and after each change.
+    pub fn follow_sidebar_chrome(&self, runtime: &ShellRuntime, chrome: &SidebarChromeController) {
+        let projection = self.projection.clone();
+        let shutdown = runtime.shutdown_token();
+        let mut changes = chrome.subscribe();
+        projection.set_hidden_bot_ids(changes.borrow_and_update().hidden_bot_ids.clone());
+        runtime.spawn_tracked(async move {
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let hidden = changes.borrow_and_update().hidden_bot_ids.clone();
+                        projection.set_hidden_bot_ids(hidden);
+                    }
+                }
+            }
+        });
     }
 
     pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
@@ -1102,6 +1192,12 @@ impl ShellProjectionController {
 
     pub fn reset_web_bridge_summaries(&self) {
         self.projection.reset_web_bridge_summaries();
+    }
+
+    /// Projection state for native controllers that act on it.
+    #[must_use]
+    pub(crate) const fn workbench(&self) -> &WorkbenchProjection {
+        &self.projection
     }
 
     #[must_use]
@@ -1313,8 +1409,8 @@ impl ShellProjectionController {
 
     fn spawn_layout_scene_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
-        let store = self.store.clone();
-        let demand = self.workbench.window_demand();
+        let workbench = self.workbench.clone();
+        let demand = workbench.window_demand();
         let shutdown = runtime.shutdown_token();
         let mut rx = self.layout.subscribe_scene();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.layout");
@@ -1325,14 +1421,13 @@ impl ShellProjectionController {
                     break 'outer;
                 }
                 loop {
-                    if let Some(scene) = rx.borrow_and_update().clone() {
-                        let env_id = store
-                            .snapshot()
-                            .ok()
-                            .map(|s| s.environment_id)
-                            .filter(|id| !id.is_empty())
-                            .unwrap_or_else(|| String::from("local"));
-                        projection.set_layout(&env_id, scene);
+                    let scene = rx.borrow_and_update().clone();
+                    if let Some(scene) = scene
+                        && let Some(front) = workbench
+                            .connected_core()
+                            .filter(|front| front.core_id == scene.core_id)
+                    {
+                        projection.set_active_scene(&front.environment_id, scene);
                     }
 
                     tokio::select! {
@@ -1354,13 +1449,12 @@ impl ShellProjectionController {
         });
     }
 
+    /// Inbox and Bots of this Computer, whichever target is in front.
     fn spawn_local_streams_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
-        let store = self.store.clone();
-        let workbench = self.workbench.clone();
-        let demand = workbench.window_demand();
+        let demand = self.workbench.window_demand();
         let shutdown = runtime.shutdown_token();
-        let mut connected_rx = workbench.subscribe_connected_core();
+        let mut local_rx = self.workbench.subscribe_environment();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.core-streams");
 
         runtime.spawn_tracked(async move {
@@ -1368,35 +1462,16 @@ impl ShellProjectionController {
                 if !window_gate.enter().await {
                     break 'outer;
                 }
-                let handle = connected_rx.borrow_and_update().clone();
-                if let Some(core_handle) = handle {
-                    let env_id = store
-                        .snapshot()
-                        .ok()
-                        .map(|s| s.environment_id)
-                        .filter(|id| !id.is_empty())
-                        .unwrap_or_else(|| core_handle.core_id.clone());
-                    let env = core_handle.env.clone();
-                    let dir_proj = projection.clone();
-                    let dir_env_id = env_id.clone();
-                    let dir_env = env.clone();
+                let local = local_rx.borrow_and_update().clone();
+                if let Some(env) = local {
+                    let env_id = env.snapshot().environment_id;
                     let inbox_proj = projection.clone();
                     let inbox_env_id = env_id.clone();
                     let inbox_env = env.clone();
                     let bots_proj = projection.clone();
-                    let bots_env_id = env_id.clone();
-                    let bots_env = env.clone();
+                    let bots_env_id = env_id;
+                    let bots_env = env;
                     let stream_cancel = shutdown.child_token();
-
-                    let dir_cancel = stream_cancel.clone();
-                    let dir_fut = async move {
-                        if let Ok(port) = dir_env.stream_environment(None).await {
-                            let mut adapter = EnvStreamAdapter(port);
-                            let _ = dir_proj
-                                .ingest_directory_stream(&dir_env_id, &mut adapter, dir_cancel)
-                                .await;
-                        }
-                    };
 
                     let inbox_cancel = stream_cancel.clone();
                     let inbox_fut = async move {
@@ -1457,7 +1532,7 @@ impl ShellProjectionController {
                             }
                             continue 'outer;
                         }
-                        res = connected_rx.changed() => {
+                        res = local_rx.changed() => {
                             stream_cancel.cancel();
                             if res.is_err() {
                                 break 'outer;
@@ -1465,7 +1540,7 @@ impl ShellProjectionController {
                             continue 'outer;
                         }
                         () = async {
-                            tokio::join!(dir_fut, inbox_fut, bots_fut);
+                            tokio::join!(inbox_fut, bots_fut);
                         } => {}
                     }
 
@@ -1476,7 +1551,7 @@ impl ShellProjectionController {
                                 break 'outer;
                             }
                         }
-                        res = connected_rx.changed() => {
+                        res = local_rx.changed() => {
                             if res.is_err() {
                                 break 'outer;
                             }
@@ -1491,7 +1566,7 @@ impl ShellProjectionController {
                                 break 'outer;
                             }
                         }
-                        res = connected_rx.changed() => {
+                        res = local_rx.changed() => {
                             if res.is_err() {
                                 break 'outer;
                             }

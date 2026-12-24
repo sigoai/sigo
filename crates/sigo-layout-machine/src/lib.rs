@@ -13,6 +13,7 @@ pub mod drag;
 pub mod edit;
 pub mod geometry;
 pub mod model;
+pub mod pane_resize;
 pub mod scene;
 
 #[cfg(test)]
@@ -41,6 +42,9 @@ pub use model::{
     MovePaneZone, NormalizedRect, PaneContent, PaneNode, SpaceModel, SplitAxis, SplitChildSize,
     SplitDirection, SplitNode, TabModel, VersionedLayoutDocument, empty_layout_value, layout_ids,
     parse_layout_document,
+};
+pub use pane_resize::{
+    PaneResizeDivider, PaneResizeSave, PaneResizeSession, PaneResizeStop, RESIZE_STEP,
 };
 pub use scene::{
     DividerDragSession, MAX_CLOSED_HISTORY, MIN_SPLIT_FRACTION, PeekControlMode, PeekFitMode,

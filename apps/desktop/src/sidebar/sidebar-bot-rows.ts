@@ -1,4 +1,9 @@
-import type { SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
+import type {
+  InboxEntrySliceVm,
+  InboxTargetVm,
+  SidebarBotItemSliceVm,
+  SidebarBotsSliceVm,
+} from "sigo-native";
 
 import { PLAIN_ROW, type SidebarCurrent, type SidebarRow } from "./sidebar-row.ts";
 
@@ -29,6 +34,21 @@ export function buildBotRows(
       tip: name,
     },
   ];
+}
+
+/** The newest result of a Bot that nobody has seen. Opening it marks it read. */
+export function unseenResultOf(
+  bot: SidebarBotItemSliceVm,
+  entries: readonly InboxEntrySliceVm[],
+): InboxTargetVm | undefined {
+  return entries.find(
+    ({ target, state, unread }) =>
+      target.kind === "botTask" &&
+      target.botId === bot.botId &&
+      target.environmentId === bot.environmentId &&
+      state === "Done" &&
+      unread,
+  )?.target;
 }
 
 function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow {

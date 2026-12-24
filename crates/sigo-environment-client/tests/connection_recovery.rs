@@ -9,7 +9,7 @@ use sigo_environment_client::{
     BackoffConfig, BoxFuture, CorePowerEvent, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
     EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
-    RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget,
+    TerminalStreamPriority, TransportTarget,
 };
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;
@@ -28,15 +28,12 @@ impl RecordsStreamPort for NoopRecordsStream {
     fn close(&self) {}
 }
 
-/// Builds the error a refused hello answers with; `EnvironmentClientError` is not `Clone`.
-type HelloRefusal = Arc<dyn Fn() -> EnvironmentClientError + Send + Sync>;
-
 struct FakeConnInner {
     pid: u64,
     closed_tx: watch::Sender<bool>,
     close_count: AtomicU64,
     rpc_gate: Option<Arc<watch::Receiver<bool>>>,
-    mismatch: Option<HelloRefusal>,
+    mismatch: Option<(bool, Option<String>)>,
 }
 
 #[derive(Clone)]
@@ -66,8 +63,11 @@ impl EnvironmentConnectionPort for FakeConn {
         let mismatch = self.inner.mismatch.clone();
         let pid = self.inner.pid;
         Box::pin(async move {
-            if let Some(mismatch) = mismatch {
-                return Err(mismatch());
+            if let Some((update_desktop, daemon_version)) = mismatch {
+                return Err(EnvironmentClientError::VersionMismatch {
+                    update_desktop,
+                    daemon_version,
+                });
             }
             Ok(HelloInfo {
                 protocol_version: 1,
@@ -195,11 +195,13 @@ impl EnvironmentConnectionPort for FakeConn {
         let _ = self.inner.closed_tx.send_replace(true);
     }
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
         let mut rx = self.inner.closed_tx.subscribe();
         Box::pin(async move {
             let _ = rx.wait_for(|closed| *closed).await;
-            Some(String::from("transport closed"))
+            Some(sigo_environment_client::ChannelClose::Lost(String::from(
+                "transport closed",
+            )))
         })
     }
 }
@@ -213,7 +215,7 @@ struct FakeConnector {
     rpc_gate: Mutex<Option<Arc<watch::Receiver<bool>>>>,
     connections: Mutex<Vec<FakeConn>>,
     hanging: bool,
-    mismatch: Option<HelloRefusal>,
+    mismatch: Option<(bool, Option<String>)>,
 }
 
 impl FakeConnector {
@@ -247,23 +249,7 @@ impl FakeConnector {
     }
 
     fn with_mismatch(mut self, update_desktop: bool, version: &str) -> Self {
-        let version = version.to_owned();
-        self.mismatch = Some(Arc::new(move || {
-            EnvironmentClientError::LocalProtocolMismatch {
-                update_desktop,
-                daemon_version: Some(version.clone()),
-            }
-        }));
-        self
-    }
-
-    /// Refuses the hello with a domain code, as a Host daemon behind the Relay does.
-    fn refusing_hello(mut self, code: &str) -> Self {
-        let code = code.to_owned();
-        self.mismatch = Some(Arc::new(move || EnvironmentClientError::Domain {
-            code: code.clone(),
-            message: String::from("refused"),
-        }));
+        self.mismatch = Some((update_desktop, Some(version.to_owned())));
         self
     }
 
@@ -560,7 +546,7 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     let result = client.wait_connected(Duration::from_secs(1)).await;
     assert!(matches!(
         result,
-        Err(EnvironmentClientError::LocalProtocolMismatch {
+        Err(EnvironmentClientError::VersionMismatch {
             update_desktop: true,
             ..
         })
@@ -568,7 +554,7 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     let snap = client.snapshot();
     assert_eq!(snap.state_label, "failed");
     let mismatch = snap
-        .local_protocol_mismatch
+        .version_mismatch
         .as_ref()
         .expect("snapshot carries protocol mismatch details");
     assert!(mismatch.update_desktop);
@@ -577,38 +563,4 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(connector.connect_calls(), 1);
     client.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_remote_computer_on_another_protocol_version_asks_for_an_update() {
-    for (code, update_desktop) in [("update_client", true), ("update_daemon", false)] {
-        let connector = Arc::new(FakeConnector::new().refusing_hello(code));
-        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UnixMs(5_000_000)));
-        let client = EnvironmentClient::start_with_ports(
-            TransportTarget::Relay(Box::new(RelayTarget {
-                environment_id: String::from("env-remote"),
-                environment_name: String::from("Studio"),
-                relay_origin: sigo_service_client::ServiceOrigin::parse(
-                    "https://relay.example.test",
-                )
-                .unwrap(),
-                public_key: String::new(),
-                channel_key_certificate: None,
-            })),
-            connector,
-            clock,
-            options(500),
-        );
-        assert!(
-            client
-                .wait_connected(Duration::from_millis(300))
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            client.snapshot().relay_access,
-            RelayAccessInfo::UpdateRequired { update_desktop }
-        );
-        client.shutdown().await;
-    }
 }

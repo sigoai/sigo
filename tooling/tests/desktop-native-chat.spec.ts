@@ -1,14 +1,17 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -23,6 +26,7 @@ import {
   viewModeResultSchema,
 } from "./desktop-native-chat-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { clickView } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Chat view E2E suite (SIGO-1069, DP-079, ADR-0086, ADR-0087).
@@ -43,6 +47,32 @@ const FIXTURE = new URL(
   "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
   import.meta.url,
 );
+
+/** A noise PNG: 256 x 256 RGB does not compress, so it takes seven 32 KiB slices to upload. */
+function noisePng(): Buffer {
+  const side = 256;
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = Array.from({ length: side }, () =>
+    Buffer.concat([Buffer.from([0]), randomBytes(side * 3)]),
+  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 function resolveSigoBin(): string | undefined {
   try {
@@ -83,6 +113,112 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     }
   });
 
+  /** Starts an isolated core under a new temporary root, which `afterEach` stops and removes. */
+  function startCore(prefix: string) {
+    const home = mkdtempSync(prefix);
+    root = home;
+    chmodSync(home, 0o700);
+    mkdirSync(join(home, "herdr-core"), { mode: 0o700 });
+    mkdirSync(join(home, "bin"), { mode: 0o700 });
+    const coreSocket = join(home, "herdr-core", "default.sock");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      HC_SOCKET: coreSocket,
+      XDG_RUNTIME_DIR: home,
+      XDG_CONFIG_HOME: home,
+      XDG_STATE_HOME: home,
+      XDG_DATA_HOME: home,
+      XDG_CACHE_HOME: home,
+    };
+    coreEnv = env;
+    const core = (...args: string[]) =>
+      execFileSync(hc!, args, { env, cwd: home, encoding: "utf8", timeout: 15_000 });
+    core("server", "start");
+    coreStarted = true;
+    return { home, coreSocket, core };
+  }
+
+  /** Runs the Claude Code stand-in in its own terminal and returns its address. */
+  function startClaude(core: (...args: string[]) => string, ...runOptions: string[]): string {
+    const home = root!;
+    writeFileSync(join(home, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
+    copyFileSync(FIXTURE, join(home, "fixture.jsonl"));
+    const run = z.object({ address: z.string() });
+    return run.parse(
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "claude",
+          ...runOptions,
+          "python3",
+          "-u",
+          join(home, "bin", "native-chat-agent.py"),
+          home,
+          join(home, "fixture.jsonl"),
+          FAKE_CLAUDE_SESSION_ID,
+        ),
+      ),
+    ).address;
+  }
+
+  async function openPanes(
+    coreSocket: string,
+    panes: readonly { readonly id: string; readonly terminal: string }[],
+  ): Promise<void> {
+    const doc = (await layoutRpc(coreSocket, "doc.get")).result as { version: number };
+    const children = panes.map(({ id, terminal }) => ({
+      id,
+      type: "block",
+      content: { terminal },
+    }));
+    await layoutRpc(coreSocket, "doc.set", {
+      version: doc.version,
+      value: {
+        spaces: [
+          {
+            id: "space-chat",
+            name: "Chat",
+            folder: root,
+            tabs: [
+              { id: "tab-chat", name: "Main", root: { type: "row", id: "row-chat", children } },
+            ],
+          },
+        ],
+      },
+    });
+  }
+
+  /** What the Claude Code stand-in got as messages, from its own transcript. */
+  function messagesTypedTo(home: string): unknown[] {
+    const transcript = join(home, ".claude/projects/-work-app", `${FAKE_CLAUDE_SESSION_ID}.jsonl`);
+    return readFileSync(transcript, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) =>
+        z
+          .looseObject({
+            uuid: z.string().optional(),
+            message: z.looseObject({ content: z.unknown() }).optional(),
+          })
+          .parse(JSON.parse(line)),
+      )
+      .filter((entry) => entry.uuid?.startsWith("typed-"))
+      .map((entry) => entry.message?.content);
+  }
+
+  function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
+    const home = root!;
+    return launchNativeDesktop(home, {
+      coreSocket,
+      env: { HOME: home, SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+  }
+
   test("DP-079: native Chat view toggles < 100ms, streams transcript, copies text, routes hybrid permissions, handles ADR-0086 fallback states, and survives Host daemon restart", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
@@ -92,48 +228,10 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     );
     test.setTimeout(180_000);
 
-    root = mkdtempSync("/tmp/sigo-n1069-");
-    chmodSync(root, 0o700);
-    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
-    mkdirSync(join(root, "bin"), { mode: 0o700 });
-    const coreSocket = join(root, "herdr-core", "default.sock");
-    coreEnv = {
-      PATH: process.env.PATH,
-      HOME: root,
-      HC_SOCKET: coreSocket,
-      XDG_RUNTIME_DIR: root,
-      XDG_CONFIG_HOME: root,
-      XDG_STATE_HOME: root,
-      XDG_DATA_HOME: root,
-      XDG_CACHE_HOME: root,
-    };
-    const core = (...args: string[]) =>
-      execFileSync(hc!, args, { env: coreEnv, cwd: root, encoding: "utf8", timeout: 15_000 });
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1069-");
+    writeFileSync(join(home, "bin", "native-codex-agent.py"), NATIVE_CODEX_AGENT);
 
-    core("server", "start");
-    coreStarted = true;
-    writeFileSync(join(root, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
-    writeFileSync(join(root, "bin", "native-codex-agent.py"), NATIVE_CODEX_AGENT);
-    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
-
-    const claude = (
-      JSON.parse(
-        core(
-          "run",
-          "--bg",
-          "--no-parent",
-          "--no-notify",
-          "--name",
-          "claude",
-          "python3",
-          "-u",
-          join(root, "bin", "native-chat-agent.py"),
-          root,
-          join(root, "fixture.jsonl"),
-          FAKE_CLAUDE_SESSION_ID,
-        ),
-      ) as { address: string }
-    ).address;
+    const claude = startClaude(core);
     const codex = (
       JSON.parse(
         core(
@@ -145,8 +243,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
           "codex",
           "python3",
           "-u",
-          join(root, "bin", "native-codex-agent.py"),
-          root,
+          join(home, "bin", "native-codex-agent.py"),
+          home,
           "--no-daemon",
         ),
       ) as { address: string }
@@ -157,43 +255,12 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       ) as { address: string }
     ).address;
 
-    const doc = (await layoutRpc(coreSocket, "doc.get")).result as { version: number };
-    await layoutRpc(coreSocket, "doc.set", {
-      version: doc.version,
-      value: {
-        spaces: [
-          {
-            id: "space-chat",
-            name: "Chat",
-            folder: root,
-            tabs: [
-              {
-                id: "tab-chat",
-                name: "Main",
-                root: {
-                  type: "row",
-                  id: "row-chat",
-                  children: [
-                    { id: "pane-claude", type: "block", content: { terminal: claude } },
-                    { id: "pane-codex", type: "block", content: { terminal: codex } },
-                    { id: "pane-plain", type: "block", content: { terminal: plain } },
-                  ],
-                },
-              },
-            ],
-          },
-        ],
-      },
-    });
-
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        HOME: root,
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
-    });
+    await openPanes(coreSocket, [
+      { id: "pane-claude", terminal: claude },
+      { id: "pane-codex", terminal: codex },
+      { id: "pane-plain", terminal: plain },
+    ]);
+    session = await launchDesktop(coreSocket, sigoBin!);
 
     const health = await session.client.health();
     expect(health.capabilities).toContain("chat");
@@ -328,7 +395,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const permSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
     );
-    const answerRes = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+    const answerRes = z.object({ status: z.string(), via: z.string() }).parse(
       await session.client.call("chat.answerPermission", {
         paneId: "pane-claude",
         entryId: permSnap.activePermission!.entryId,
@@ -336,7 +403,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         label: "1. Yes",
       }),
     );
-    expect(answerRes.ok).toBe(true);
+    expect(answerRes.status).toBe("answered");
     expect(["inbox", "conversation"]).toContain(answerRes.via);
 
     await expect
@@ -406,7 +473,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: false,
       }),
     );
-    expect(JSON.stringify(draftRes.outcome)).toContain("hasDraft");
+    expect(draftRes.outcome).toMatchObject({ status: "has_draft" });
 
     const conflictSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
@@ -420,7 +487,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: true,
       }),
     );
-    expect(replaceRes.outcome).toBe("sent");
+    expect(replaceRes.outcome).toEqual({ status: "sent" });
 
     await expect
       .poll(
@@ -482,7 +549,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: false,
       }),
     );
-    expect(codexSend.outcome).toBe("sent");
+    expect(codexSend.outcome).toEqual({ status: "sent" });
 
     await expect
       .poll(
@@ -512,7 +579,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const codexPermSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-codex" }),
     );
-    const codexAnswer = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+    const codexAnswer = z.object({ status: z.string() }).parse(
       await session.client.call("chat.answerPermission", {
         paneId: "pane-codex",
         entryId: codexPermSnap.activePermission!.entryId,
@@ -520,7 +587,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         label: "1. Yes",
       }),
     );
-    expect(codexAnswer.ok).toBe(true);
+    expect(codexAnswer.status).toBe("answered");
     await expect
       .poll(
         async () => {
@@ -597,14 +664,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await session.close();
     session = undefined;
 
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        HOME: root,
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
-    });
+    session = await launchDesktop(coreSocket, sigoBin!);
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
       .toBe("connected");
@@ -620,5 +680,232 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     );
     expect(unseenPlain.mode).toBe("terminal");
     expect(unseenPlain.persisted).toBe(false);
+  });
+
+  test("SIGO-1219: a Stop the agent ignores says so in the conversation and opens the terminal", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { coreSocket, core } = startCore("/tmp/sigo-n1219-");
+    // The pane shows Chat only for a terminal that carries this label.
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    const labelOf = async (testId: string) =>
+      z
+        .object({ label: z.string().nullable() })
+        .parse(await client.call("test.window.elementLabel", { testId })).label;
+    const clicked = async (testId: string) =>
+      z
+        .object({ clicked: z.boolean() })
+        .parse(await client.call("test.window.clickElement", { testId })).clicked;
+
+    // Chat opens over a mounted terminal, as a user switches to it.
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    // The stand-in reports it is working and ignores the stop key.
+    core("keys", claude, "w", "enter");
+
+    await expect.poll(() => clicked("chat-composer-stop"), { timeout: 25_000 }).toBe(true);
+    await expect
+      .poll(() => labelOf("chat-notice"), { timeout: 15_000 })
+      .toBe("Stop did not take effect. The agent is still working.");
+    expect(await labelOf("chat-notice-action")).toBe("Open terminal");
+    const snap = chatSnapshotSchema.parse(
+      await client.call("chat.snapshot", { paneId: "pane-claude" }),
+    );
+    expect(snap.rows.length).toBeGreaterThan(0);
+
+    expect(await clicked("chat-notice-action")).toBe(true);
+    await expect
+      .poll(async () => (await client.paneMetrics("pane-claude")).visible, { timeout: 10_000 })
+      .toBe(true);
+  });
+
+  test("SIGO-1226: Chat shows a usage ring with the limits the agent reported to the Host", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1226-");
+    // What Sigo's status line saves when Claude Code reports: the time, then its input. The second
+    // window has reset, so its 90% no longer counts.
+    const now = Math.floor(Date.now() / 1000);
+    mkdirSync(join(home, ".sigo", "agent-limits"), { recursive: true });
+    writeFileSync(
+      join(home, ".sigo", "agent-limits", "claude-code.json"),
+      `${now - 120}\n${JSON.stringify({
+        rate_limits: {
+          five_hour: { used_percentage: 37, resets_at: now + 3600 },
+          seven_day: { used_percentage: 90, resets_at: now - 60 },
+        },
+      })}\n`,
+    );
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    await expect
+      .poll(
+        async () =>
+          z
+            .object({ label: z.string().nullable() })
+            .parse(await client.call("test.window.elementLabel", { testId: "chat-usage-ring" }))
+            .label,
+        { timeout: 25_000 },
+      )
+      .toBe("Usage: 5-hour 37%, weekly 0%");
+  });
+
+  test("SIGO-1199: images pasted into the message field reach the agent as files on its computer", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1199-");
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    const labelOf = async (testId: string) =>
+      z
+        .object({ label: z.string().nullable() })
+        .parse(await client.call("test.window.elementLabel", { testId })).label;
+    const clicked = async (testId: string) =>
+      z
+        .object({ clicked: z.boolean() })
+        .parse(await client.call("test.window.clickElement", { testId })).clicked;
+    const paste = async (content: Record<string, string>) =>
+      z
+        .object({ pasted: z.boolean() })
+        .parse(
+          await client.call("test.window.paste", { testId: "chat-composer-input", ...content }),
+        ).pasted;
+
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+
+    // A screenshot, then an image file copied in Finder.
+    const images = [noisePng(), noisePng()];
+    const files = images.map((bytes, index) => {
+      const path = join(home, `shot ${index + 1}.png`);
+      writeFileSync(path, bytes);
+      expect(bytes.length).toBeGreaterThan(6 * 32 * 1024);
+      return path;
+    });
+    await expect.poll(() => paste({ pngPath: files[0]! }), { timeout: 25_000 }).toBe(true);
+    await expect.poll(() => labelOf("chat-attachment-1"), { timeout: 20_000 }).toBe("Picture 1");
+    expect(await paste({ filePath: files[1]! })).toBe(true);
+    await expect.poll(() => labelOf("chat-attachment-2"), { timeout: 20_000 }).toBe("Picture 2");
+    expect(await paste({ text: "compare these" })).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          await clicked("chat-composer-send");
+          return labelOf("chat-attachment-1");
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(null);
+
+    // The agent's own transcript: the saved paths first, then the words.
+    const typedMessages = () => messagesTypedTo(home);
+    await expect.poll(() => typedMessages().length, { timeout: 20_000 }).toBe(1);
+    const message = z.string().parse(typedMessages()[0]);
+    const saved = /^'([^']+)' '([^']+)' compare these$/u.exec(message);
+    expect(saved, message).not.toBeNull();
+    expect(readFileSync(saved![1]!).equals(images[0]!)).toBe(true);
+    expect(readFileSync(saved![2]!).equals(images[1]!)).toBe(true);
+
+    // The bubble names the images instead of their paths.
+    const sentRow = async () =>
+      chatSnapshotSchema
+        .parse(await client.call("chat.snapshot", { paneId: "pane-claude" }))
+        .rows.find((row) => row.text === message);
+    await expect.poll(sentRow, { timeout: 20_000 }).toBeDefined();
+    const row = (await sentRow())!;
+    await expect
+      .poll(() => labelOf(`chat-message-images-${row.id}`), { timeout: 10_000 })
+      .toBe("Picture 1, Picture 2");
+  });
+
+  test("SIGO-1228: Tab in the empty message field takes the agent's suggestion, and Return sends it", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1228-");
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    core("keys", claude, "n", "enter");
+
+    /** Presses a key in the message field; it fails when the field does not have the keyboard. */
+    const pressInField = async (text: string, keyCode: number) =>
+      expect(
+        await client.call("test.window.keyDown", {
+          windowPaneId: "pane-claude",
+          expectedPaneId: "textInput",
+          text,
+          keyCode,
+          throughApplication: true,
+        }),
+      ).toEqual({ firstResponderPaneId: "textInput" });
+    // Until the suggestion shows, Tab moves the focus on, so Return does not reach the field.
+    await expect(async () => {
+      await clickView(client, "chat-composer-input");
+      await pressInField("\t", 48);
+      await pressInField("\r", 36);
+    }).toPass({ timeout: 60_000 });
+
+    await expect.poll(() => messagesTypedTo(home), { timeout: 20_000 }).toEqual(["run the tests"]);
   });
 });

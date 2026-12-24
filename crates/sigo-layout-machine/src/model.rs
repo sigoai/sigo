@@ -377,6 +377,14 @@ impl LayoutModel {
         None
     }
 
+    /// Finds the Space that holds the Tab `tab_id`.
+    #[must_use]
+    pub fn space_of_tab(&self, tab_id: &str) -> Option<&SpaceModel> {
+        self.spaces
+            .iter()
+            .find(|space| space.tabs.iter().any(|tab| tab.id == tab_id))
+    }
+
     /// Finds `(space_id, tab_id, pane)` for the first pane hosting `terminal_id`.
     #[must_use]
     pub fn locate_terminal(

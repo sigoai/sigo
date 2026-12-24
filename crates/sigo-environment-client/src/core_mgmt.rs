@@ -265,6 +265,19 @@ pub struct EnvironmentDirectoryInfo {
     pub cores: Vec<ProjectedCoreDirectoryInfo>,
 }
 
+/// An Explainer that a terminal of this Environment published just now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyExplainer {
+    pub explainer_id: String,
+    pub version: u32,
+    pub title: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub published_at_ms: i64,
+    /// `None` when the Sigo service does not say.
+    pub has_thumbnail: Option<bool>,
+}
+
 /// Typed event delivered by `EnvironmentStreamService/StreamEnvironment`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvironmentStreamEvent {
@@ -301,6 +314,7 @@ pub enum EnvironmentStreamEvent {
     CaughtUp {
         cursor: Option<EnvironmentStreamCursor>,
     },
+    ExplainerReady(ReadyExplainer),
 }
 
 /// Object-safe server stream port for `EnvironmentStreamService/StreamEnvironment`.

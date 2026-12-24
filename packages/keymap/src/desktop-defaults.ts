@@ -43,6 +43,7 @@ export const DESKTOP_DEFAULTS = {
   "reopen-closed": ["workbench", "Meta+Shift+t", "Ctrl+Shift+z", "Ctrl+Shift+z"],
   "end-terminal": ["pane", "", "", ""],
   "rename-pane": ["pane", "", "", ""],
+  "insert-file": ["pane", "Meta+Shift+o", "", ""],
   "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
   "previous-tab": [
     "space",
@@ -67,7 +68,6 @@ export const DESKTOP_DEFAULTS = {
   "focus-pane-up": ["tab", "Meta+Alt+ArrowUp", "Alt+ArrowUp", "Ctrl+Shift+ArrowUp"],
   "focus-pane-down": ["tab", "Meta+Alt+ArrowDown", "Alt+ArrowDown", "Ctrl+Shift+ArrowDown"],
   "toggle-pane-zoom": ["pane", "Meta+Shift+Enter", "Ctrl+Shift+Enter", "Ctrl+Shift+Enter"],
-  "move-tab": ["tab", "", "", ""],
   "resize-split": ["pane", "", "", ""],
   "rename-tab": ["tab", "", "", ""],
   "open-ready-explainer": ["terminal", "Meta+Shift+x", "Ctrl+Shift+x", "Ctrl+Shift+x"],

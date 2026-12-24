@@ -2,6 +2,7 @@
 //! Kitty graphics, file upload, and control-lease driver for `sigo-terminal-client`.
 
 use std::collections::{HashMap, HashSet};
+use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -141,6 +142,7 @@ pub struct TerminalPane {
     next_paste_id: AtomicU32,
     pending_pastes: Mutex<HashMap<u32, oneshot::Sender<PasteResult>>>,
     view_model_tx: watch::Sender<TerminalViewModel>,
+    typed_tx: watch::Sender<u64>,
 }
 
 impl TerminalPane {
@@ -209,6 +211,7 @@ impl TerminalPane {
             unmounted_reason: None,
             scrollback_rows_from_bottom: sb_snap.rows_from_bottom,
             at_bottom: sb_snap.at_bottom,
+            history_boundary: sb_snap.history_boundary,
             search: TerminalSearchSnapshot::default(),
             font_family: font.family.clone(),
             font_size_px: saturating_u16(font.size_px.round()),
@@ -270,6 +273,7 @@ impl TerminalPane {
             next_paste_id: AtomicU32::new(1),
             pending_pastes: Mutex::new(HashMap::new()),
             view_model_tx,
+            typed_tx: watch::Sender::new(0),
         };
         pane.sync_wheel_context_locked(&pane.lock_core());
         pane.dispatch_actions(actions);
@@ -359,17 +363,38 @@ impl TerminalPane {
         self.view_model_tx.subscribe()
     }
 
-    /// Attaches or clears the render-thread wake callback (`sigo-native` owns the render thread).
-    pub fn set_wake_sink(&self, sink: Option<Arc<dyn WakeSink>>) {
-        let mut guard = self
+    /// Follows how often a person typed, pasted or committed text here. Mouse reports, terminal
+    /// replies and output do not count.
+    #[must_use]
+    pub fn subscribe_typed(&self) -> watch::Receiver<u64> {
+        self.typed_tx.subscribe()
+    }
+
+    fn record_typed(&self) {
+        self.typed_tx.send_modify(|count| *count += 1);
+    }
+
+    /// Attaches the render-thread wake callback (`sigo-native` owns the render thread).
+    pub fn set_wake_sink(&self, sink: Arc<dyn WakeSink>) {
+        *self
+            .wake_sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sink);
+        self.notify_render_if_visible();
+    }
+
+    /// Detaches `sink` if it is still the attached one. A view that is replaced can be freed after
+    /// the next view of the same pane attached; it must not silence that one.
+    pub fn clear_wake_sink(&self, sink: &Arc<dyn WakeSink>) {
+        let mut attached = self
             .wake_sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = sink;
-        let should_wake = guard.is_some() && self.visible.load(Ordering::Acquire);
-        drop(guard);
-        if should_wake {
-            self.notify_render_if_visible();
+        if attached
+            .as_ref()
+            .is_some_and(|current| ptr::addr_eq(Arc::as_ptr(current), Arc::as_ptr(sink)))
+        {
+            *attached = None;
         }
     }
 
@@ -581,6 +606,7 @@ impl TerminalPane {
             self.publish_view_model_locked(&core);
             (len, snapped, actions)
         };
+        self.record_typed();
         self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
@@ -612,6 +638,14 @@ impl TerminalPane {
 
     /// Sends raw encoded input bytes to the terminal (snapping scrollback to bottom).
     pub fn send_raw_bytes(&self, bytes: &[u8]) -> usize {
+        let sent = self.send_input_bytes(bytes);
+        if sent > 0 {
+            self.record_typed();
+        }
+        sent
+    }
+
+    fn send_input_bytes(&self, bytes: &[u8]) -> usize {
         if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
@@ -687,6 +721,7 @@ impl TerminalPane {
         self.publish_view_model_locked(&core);
         drop(tx);
         drop(core);
+        self.record_typed();
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -947,7 +982,7 @@ impl TerminalPane {
         };
         if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
             if input.action == sigo_vt::MouseAction::Press {
-                let _ = self.send_raw_bytes(bytes);
+                let _ = self.send_input_bytes(bytes);
             } else {
                 self.send_pointer_bytes(bytes);
             }
@@ -1110,6 +1145,18 @@ impl TerminalPane {
         };
         self.mark_dirty_and_wake();
         Ok(snap)
+    }
+
+    /// Closes the search if it is open. Returns `false` when there is none, so the key that asked
+    /// can go to the program.
+    pub fn dismiss_search(&self) -> bool {
+        if !self.search_snapshot().open {
+            return false;
+        }
+        if let Err(error) = self.close_search() {
+            tracing::warn!(%error, "terminal search did not clear");
+        }
+        true
     }
 
     /// Runs `sigo-vt` search across scrollback + viewport and scrolls the first match into view.
@@ -1488,7 +1535,7 @@ impl TerminalPane {
         }
 
         // Capture final snapshot (if `kitty_image` ran, keep full flag so dirty rows are preserved).
-        let (result, sync_out, password_input, vt_modes) = {
+        let (result, sync_out, password_input, vt_modes, trimmed) = {
             let PaneCore {
                 vt,
                 selection,
@@ -1502,6 +1549,7 @@ impl TerminalPane {
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
             let vt_modes = InputModes::from_state(&state);
+            let trimmed = state.scrollback_trimmed;
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
             let (search_matches, active_search_match) =
@@ -1523,10 +1571,15 @@ impl TerminalPane {
                 alt_screen,
             };
             let result = f(&state, &extras);
-            (result, sync_out, password_input, vt_modes)
+            (result, sync_out, password_input, vt_modes, trimmed)
         };
 
         let mut vm_changed = false;
+        // Reflow after a resize can drop rows without any output.
+        core.scrollback.note_trimmed(trimmed);
+        if core.scrollback.snapshot().history_boundary != sb_snap.history_boundary {
+            vm_changed = true;
+        }
         if core.synchronized_output != sync_out {
             core.synchronized_output = sync_out;
             vm_changed = true;
@@ -1646,6 +1699,7 @@ impl TerminalPane {
         let reply_actions = {
             let mut core = self.lock_core();
             core.resume.on_output_bytes(bytes.len());
+            let scrollback_before = core.scrollback.snapshot();
             core.vt.feed(bytes);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1683,9 +1737,11 @@ impl TerminalPane {
                     state.cursor.password_input,
                     state.placements.len(),
                     InputModes::from_state(&state),
+                    state.scrollback_trimmed,
                 )
             });
-            if let Some((pwd, kitty_count, vt_modes)) = captured_flags {
+            if let Some((pwd, kitty_count, vt_modes, trimmed)) = captured_flags {
+                core.scrollback.note_trimmed(trimmed);
                 self.note_vt_modes_locked(&mut core, vt_modes);
                 if core.password_input != pwd {
                     core.password_input = pwd;
@@ -1697,6 +1753,17 @@ impl TerminalPane {
                 }
             }
             core.next_capture = CaptureScope::Full;
+            // Output can move the viewport to or off either end without a scroll: a program
+            // enters the alternate screen, or old rows are dropped. The row count alone changes
+            // with every line, so it does not publish.
+            let scrollback_after = core.scrollback.snapshot();
+            vm_changed |= (
+                scrollback_before.at_bottom,
+                scrollback_before.history_boundary,
+            ) != (
+                scrollback_after.at_bottom,
+                scrollback_after.history_boundary,
+            );
             if vm_changed {
                 self.publish_view_model_locked(&core);
             }
@@ -1719,6 +1786,7 @@ impl TerminalPane {
             if let Ok(mut fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
                 core.vt_modes = read_input_modes(&mut fresh_vt);
                 core.vt = fresh_vt;
+                core.scrollback.note_trimmed(false);
                 {
                     let PaneCore { vt, scrollback, .. } = &mut *core;
                     let _ = scrollback.sync(vt);
@@ -2064,6 +2132,7 @@ impl TerminalPane {
             unmounted_reason: core.unmounted_reason,
             scrollback_rows_from_bottom: sb.rows_from_bottom,
             at_bottom: sb.at_bottom,
+            history_boundary: sb.history_boundary,
             search: core.search.snapshot(),
             font_family: core.font.family.clone(),
             font_size_px: saturating_u16(core.font.size_px.round()),

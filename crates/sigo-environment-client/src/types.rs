@@ -30,11 +30,11 @@ pub enum EnvironmentClientError {
     #[error("protocol mismatch: {0}")]
     ProtocolMismatch(String),
 
-    /// Local version negotiation identified which peer needs an update.
+    /// Version negotiation, local or over Relay, identified which side needs an update.
     #[error(
-        "local protocol mismatch (update Desktop: {update_desktop}, daemon version: {daemon_version:?})"
+        "version mismatch (update Desktop: {update_desktop}, daemon version: {daemon_version:?})"
     )]
-    LocalProtocolMismatch {
+    VersionMismatch {
         update_desktop: bool,
         daemon_version: Option<String>,
     },
@@ -95,7 +95,7 @@ impl EnvironmentClientError {
             Self::PermissionDenied(_) | Self::DeviceRevoked | Self::SignInRequired => {
                 DisconnectReason::PermissionDenied
             }
-            Self::ProtocolMismatch(_) | Self::LocalProtocolMismatch { .. } => {
+            Self::ProtocolMismatch(_) | Self::VersionMismatch { .. } => {
                 DisconnectReason::ProtocolMismatch
             }
             Self::SocketRefused
@@ -203,9 +203,9 @@ pub enum TransportTarget {
     Relay(Box<RelayTarget>),
 }
 
-/// Local Hello version negotiation result carried on [`EnvironmentConnectionSnapshot`].
+/// `Hello` version negotiation result, local or over Relay, carried on [`EnvironmentConnectionSnapshot`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LocalProtocolMismatchInfo {
+pub struct VersionMismatchInfo {
     /// `true` when Desktop must be updated; `false` when the Host daemon/Computer must be updated.
     pub update_desktop: bool,
     /// Daemon version reported by the handshake, when available.
@@ -223,8 +223,8 @@ pub struct EnvironmentConnectionSnapshot {
     pub generation: u64,
     /// Last connection loss or failure reason, if disconnected/reconnecting/failed.
     pub failure_reason: Option<DisconnectReason>,
-    /// Local protocol mismatch details when negotiation requires an explicit update action.
-    pub local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
+    /// Which side is too old, when negotiation requires an explicit update action.
+    pub version_mismatch: Option<VersionMismatchInfo>,
     /// Active Host daemon PID (`0` when disconnected).
     pub daemon_pid: u64,
     /// Environment identifier reported by the Host daemon.
@@ -265,11 +265,6 @@ pub enum RelayAccessInfo {
     Revoked,
     /// The remote computer is offline (`Computer offline`).
     Offline,
-    /// This app and the remote computer speak different protocol versions.
-    UpdateRequired {
-        /// This app is the older side.
-        update_desktop: bool,
-    },
 }
 
 impl Default for EnvironmentConnectionSnapshot {
@@ -279,7 +274,7 @@ impl Default for EnvironmentConnectionSnapshot {
             connected: false,
             generation: 0,
             failure_reason: None,
-            local_protocol_mismatch: None,
+            version_mismatch: None,
             daemon_pid: 0,
             environment_id: String::new(),
             protocol_version: 0,
@@ -392,6 +387,17 @@ pub struct CatalogTargetInfo {
     pub status: String,
     pub spaces: Vec<CatalogSpaceInfo>,
     pub terminals: Vec<CatalogTerminalInfo>,
+}
+
+impl CatalogTargetInfo {
+    /// Whether this is a Remote machine reached through the Computer, not a core of its own.
+    ///
+    /// Only a Remote machine has a name. `socket_path` cannot tell: another Computer leaves out
+    /// the path of its own core.
+    #[must_use]
+    pub fn is_remote_machine(&self) -> bool {
+        !self.name.is_empty()
+    }
 }
 
 /// Domain view of `WorkbenchService/GetCatalog`.

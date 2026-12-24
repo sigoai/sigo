@@ -2,6 +2,7 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
   ComputerSnapshot,
+  CoreLogEntryVm,
   LayoutShellSnapshot,
   ShellSnapshot,
   SidebarInboxSliceVm,
@@ -11,7 +12,8 @@ import type {
 
 import { DesktopShell } from "../DesktopShell.tsx";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
-import type { CoreLostPhase } from "./DeskStateCoreLostView.tsx";
+import type { LoadCoreLog } from "./CoreLogDialog.tsx";
+import { type CoreLostPhase, DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
 import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
 /**
@@ -25,29 +27,70 @@ export const FIXTURE_WINDOW_ID = "fixture";
 export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
-  { platform: "desktop", phase: "connected" },
-  { platform: "desktop", phase: "grace" },
-  { platform: "desktop", phase: "reconnecting" },
-  { platform: "desktop", phase: "warning" },
+  { phase: "reconnecting" },
+  { phase: "warning", log: "closed" },
+  { phase: "warning", log: "entries" },
+  { phase: "warning", log: "loading" },
+  { phase: "warning", log: "empty" },
+  { phase: "warning", log: "failed" },
 ] as const;
 
-async function readFixturePhase(): Promise<CoreLostPhase> {
+const PHASES: readonly CoreLostPhase[] = ["connected", "grace", "reconnecting", "warning"];
+
+const entry = (
+  time: readonly [number, number, number],
+  fields: Partial<CoreLogEntryVm>,
+): CoreLogEntryVm => ({
+  atMs: new Date(2026, 11, 22, ...time).getTime(),
+  kind: "unreachable",
+  detail: "~/.local/state/herdr/core.sock",
+  scope: "local_core",
+  stage: "connect",
+  code: null,
+  durationMs: null,
+  attempt: null,
+  generation: null,
+  outcome: null,
+  ...fields,
+});
+
+/** The board's log, oldest first as the Host daemon returns it. */
+const LOG: readonly CoreLogEntryVm[] = [
+  entry([9, 12, 31], { stage: "rpc", code: "ok", outcome: "ok" }),
+  entry([9, 12, 40], { scope: "companion", code: "ok", outcome: "recovered" }),
+  entry([14, 3, 8], { stage: "heartbeat", code: "timeout", outcome: "failed", durationMs: 5000 }),
+  entry([14, 3, 9], {
+    scope: "terminal_host",
+    stage: "close",
+    code: "host_disconnected",
+    outcome: "reconnecting",
+    attempt: 1,
+  }),
+  entry([14, 3, 16], { code: "connect_failed", outcome: "failed", durationMs: 3 }),
+  entry([14, 3, 24], { code: "connect_failed", outcome: "failed", durationMs: 2 }),
+];
+
+const LOG_REPLIES: Readonly<Record<string, LoadCoreLog>> = {
+  entries: () => Promise.resolve(LOG),
+  loading: () => new Promise(() => {}),
+  empty: () => Promise.resolve([]),
+  failed: () => Promise.reject(new Error("local environment not connected")),
+};
+
+async function readFixtureState(): Promise<{
+  readonly phase: CoreLostPhase;
+  readonly log: LoadCoreLog | undefined;
+}> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
-    if (!raw) return "reconnecting";
-    const parsed = JSON.parse(raw) as { phase?: unknown };
-    if (
-      parsed.phase === "connected" ||
-      parsed.phase === "grace" ||
-      parsed.phase === "reconnecting" ||
-      parsed.phase === "warning"
-    ) {
-      return parsed.phase;
-    }
-    return "reconnecting";
+    const parsed = JSON.parse(raw ?? "{}") as { phase?: unknown; log?: unknown };
+    return {
+      phase: PHASES.find((known) => known === parsed.phase) ?? "reconnecting",
+      log: typeof parsed.log === "string" ? LOG_REPLIES[parsed.log] : undefined,
+    };
   } catch {
-    // Fall back to reconnecting phase when fixture storage is absent or malformed.
-    return "reconnecting";
+    // Fall back to the board's default state when fixture storage is malformed.
+    return { phase: "reconnecting", log: undefined };
   }
 }
 
@@ -55,7 +98,7 @@ async function readFixtureTheme(): Promise<"dark" | "light"> {
   return (await Storage.getItem("sigo_fixture_theme")) === "light" ? "light" : "dark";
 }
 
-const phase = await readFixturePhase();
+const { phase, log } = await readFixtureState();
 const theme = await readFixtureTheme();
 
 const shellSnap = signal<ShellSnapshot>({
@@ -78,9 +121,6 @@ const shellSnap = signal<ShellSnapshot>({
   terminalCopyOnSelect: false,
   secureKeyboardEntry: false,
   secureKeyboardEntryManual: false,
-  filePeekOpen: false,
-  filePeekPath: "",
-  filePeekCanOpenExternally: false,
   panes: [
     {
       paneId: "p1",
@@ -96,6 +136,7 @@ const shellSnap = signal<ShellSnapshot>({
       viewerPresenceLabel: "",
       scrollbackRowsFromBottom: 0,
       atBottom: true,
+      historyBoundary: "",
       searchOpen: false,
       searchQuery: "",
       searchCaseSensitive: false,
@@ -133,6 +174,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: false,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: "space-1",
   computers: [
     {
@@ -151,6 +193,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       spaces: [
         {
           environmentId: "local",
+          coreId: "core-fixture",
           spaceId: "space-1",
           displayName: "sigo",
           nested: false,
@@ -165,6 +208,9 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
+          isRemoteMachine: false,
+          machineName: null,
+          online: true,
         },
       ],
       remoteMachines: [],
@@ -187,13 +233,13 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 const layoutSnap = signal<LayoutShellSnapshot>({
   ...fixturePaneEditDefaults,
   connected: true,
+  environmentId: "local",
   coreId: "core-fixture",
   version: 1,
   revision: 1,
   windowTitle: "Sigo",
   theme,
   fullScreen: false,
-  sidebarCollapsed: false,
   sidebarToggleX: 78,
   searchIconX: 18,
   sidebarToggleAlignedWithSearch: false,
@@ -201,6 +247,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   activeTabId: "tab-1",
   focusedPaneId: "p1",
   zoomedPaneId: "",
+  focusDirections: [],
   spaces: [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }],
   tabs: [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }],
   activeTreeJson: "",
@@ -227,7 +274,6 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   worktreePicker: {
     open: false,
     mode: "open",
-    loading: false,
     query: "",
     error: "",
     sourceCommonDir: "",
@@ -290,6 +336,7 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedModules: [],
   openAtLogin: false,
   loginItemPolicy: "autoFollow",
+  loginItemIssue: "none",
   startedHidden: false,
   windowOpen: true,
   trayStatus: phase === "connected" ? "Online" : "Offline",
@@ -319,6 +366,18 @@ mount(() => (
                 <Text class="text-(--text-body) text-fg">claude</Text>
               </View>
             ),
+            // With a log state the dialog starts open over the board's entries; without one the
+            // shell's own notice reads the log through `SigoComputer`.
+            ...(log && {
+              coreLost: () => (
+                <DeskStateCoreLostView
+                  phase={phase}
+                  onReconnect={() => {}}
+                  onLoadCoreLog={log}
+                  defaultLogOpen
+                />
+              ),
+            }),
           },
         }}
       />

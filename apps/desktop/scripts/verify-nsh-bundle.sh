@@ -162,13 +162,22 @@ verify_bundle_dir() {
       "SIGO_AUTOMATION_SOCKET" \
       "SIGO_TEST_UPDATE_FEED_URL" \
       "SIGO_TEST_UPDATE_PUBLIC_KEY" \
+      "SIGO_TEST_IDLE_SECONDS_FILE" \
       "SIGO_DEV_LAUNCH" \
+      "SIGO_HOST_DAEMON_BIN" \
       "SIGO_WEB_INSPECTABLE"; do
       if LC_ALL=C grep -qF "$forbidden" "$main_bin"; then
         echo "$label release binary must not contain dev/test-only marker: $forbidden" >&2
         exit 1
       fi
     done
+    # A signed release must verify its bundled runtime before running it. The build decides that, and
+    # only such a build links the Team ID requirement from crates/sigo-host-core/src/service.rs.
+    if [[ "$SIGNED" == "true" ]] &&
+      ! LC_ALL=C grep -qF 'certificate leaf[subject.OU]' "$main_bin"; then
+      echo "$label signed release does not verify its bundled Host daemon; build it with SIGO_DESKTOP_SIGNED=true." >&2
+      exit 1
+    fi
   fi
 }
 

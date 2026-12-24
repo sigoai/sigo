@@ -1,16 +1,33 @@
+import { signal } from "nsh";
 import type {
   ComputerSnapshot,
-  InboxEntrySliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
+  SidebarChromeSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
+import { isPending } from "../inbox/index.ts";
+import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
+import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
+
+/** Stands in for the native owner of the sidebar and the Files rail. */
+export function makeFixtureSidebarChrome(initial: Partial<SidebarChromeSnapshot> = {}) {
+  const sidebarChrome = signal<SidebarChromeSnapshot>({ ...DEFAULT_SIDEBAR_CHROME, ...initial });
+  const change = (next: Partial<SidebarChromeSnapshot>) =>
+    sidebarChrome.set({ ...sidebarChrome(), ...next });
+  const chromeActions: ShellChromeActions = {
+    toggleSidebar: () => change({ sidebarCollapsed: !sidebarChrome().sidebarCollapsed }),
+    setFilesRailOpen: (filesRailOpen) => change({ filesRailOpen }),
+  };
+  return { sidebarChrome, chromeActions };
+}
 
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   return {
@@ -33,9 +50,6 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
     terminalCopyOnSelect: false,
     secureKeyboardEntry: false,
     secureKeyboardEntryManual: false,
-    filePeekOpen: false,
-    filePeekPath: "",
-    filePeekCanOpenExternally: false,
     panes: hasPane
       ? [
           {
@@ -52,6 +66,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             viewerPresenceLabel: "",
             scrollbackRowsFromBottom: 0,
             atBottom: true,
+            historyBoundary: "",
             searchOpen: false,
             searchQuery: "",
             searchCaseSensitive: false,
@@ -77,24 +92,24 @@ export const fixturePaneEditDefaults = {
   paneEditFrame: 0,
   paneEditNotice: "",
   paneEditNoticeId: 0,
+  paneResize: { paneId: "", dividers: [], stoppedId: 0, stoppedPaneId: "" },
 };
 
 export function makeFixtureLayoutSnapshot(
   theme: "dark" | "light",
-  sidebarCollapsed: boolean,
   fullScreen: boolean,
   hasSpace: boolean,
 ): LayoutShellSnapshot {
   return {
     ...fixturePaneEditDefaults,
     connected: true,
+    environmentId: "local",
     coreId: "core-fixture",
     version: 1,
     revision: 1,
     windowTitle: "Sigo",
     theme,
     fullScreen,
-    sidebarCollapsed,
     sidebarToggleX: 78,
     searchIconX: 18,
     sidebarToggleAlignedWithSearch: fullScreen,
@@ -102,6 +117,7 @@ export function makeFixtureLayoutSnapshot(
     activeTabId: hasSpace ? "tab-1" : "",
     focusedPaneId: hasSpace ? "p1" : "",
     zoomedPaneId: "",
+    focusDirections: [],
     spaces: hasSpace
       ? [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }]
       : [],
@@ -136,7 +152,6 @@ export function makeFixtureLayoutSnapshot(
     worktreePicker: {
       open: false,
       mode: "open",
-      loading: false,
       query: "",
       error: "",
       sourceCommonDir: "",
@@ -196,6 +211,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   return {
     signedIn: false,
     activeEnvironmentId: "local",
+    activeCoreId: "core-fixture",
     activeSpaceId: "space-1",
     computers: [
       {
@@ -214,6 +230,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
         spaces: [
           {
             environmentId: "local",
+            coreId: "core-fixture",
             spaceId: "space-1",
             displayName: "sigo",
             nested: false,
@@ -228,6 +245,9 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             active: true,
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
+            isRemoteMachine: false,
+            machineName: null,
+            online: true,
           },
         ],
         remoteMachines: [],
@@ -236,70 +256,32 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   };
 }
 
-export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
+export function makeFixtureSidebarInbox({
+  entries = [],
+  approvals = [],
+}: Partial<Pick<SidebarInboxSliceVm, "entries" | "approvals">> = {}): SidebarInboxSliceVm {
   return {
     connected: true,
     inboxCollapsed: false,
-    needsYouCount: 0,
+    // As the native projection counts: an agent that asks in two ways is one.
+    needsYouCount: new Set([
+      ...entries.filter(entryNeedsYou).map(({ target }) => inboxTargetKey(target)),
+      ...approvals.filter(isPending).map(approvalKey),
+    ]).size,
     hasFallback: false,
     fallback: [],
     groups: [],
-    entries: [],
-    approvals: [],
+    entries,
+    approvals,
     handoff: null,
   };
 }
 
-export function makeFixtureInboxEntry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
-  return {
-    environmentId: "local",
-    computerName: "MacBook Pro",
-    computerOffline: false,
-    spaceName: "sigo",
-    coreId: "core",
-    terminalId: "t1",
-    group: "Needs you",
-    state: "Needs you",
-    title: "Fix the login test",
-    agent: "claude",
-    kind: "",
-    message: null,
-    progress: null,
-    cwd: "",
-    parentCoreId: null,
-    parentTerminalId: null,
-    depth: 0,
-    unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
-    since: 0,
-    turn: 1,
-    request: null,
-    permission: null,
-    ...over,
-  };
-}
-
-/** An agent that waits for one of `options`, numbered from 1. */
-export function makeFixtureQuestion(
-  question: string,
-  options: readonly string[],
-  over: Partial<InboxEntrySliceVm>,
-): InboxEntrySliceVm {
-  const base = makeFixtureInboxEntry(over);
-  const { environmentId, coreId, terminalId } = base;
-  return {
-    ...base,
-    request: { environmentId, coreId, terminalId, createdAt: 1, turn: 1, blockedAt: 2 },
-    permission: {
-      question,
-      command: null,
-      options: options.map((text, index) => ({ key: String(index + 1), text })),
-      escape: null,
-    },
-  };
-}
+export {
+  makeFixtureApproval,
+  makeFixtureInboxEntry,
+  makeFixtureQuestion,
+} from "./inbox-fixtures.ts";
 
 export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
   return {
@@ -330,6 +312,7 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     degradedModules: [],
     openAtLogin: false,
     loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
     startedHidden: false,
     windowOpen: true,
     trayStatus: corePhase === "connected" ? "Online" : "Offline",
@@ -353,6 +336,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     theme,
     resolvedTheme: theme,
     density: "comfortable",
+    pageZoomPercent: 100,
     reducedMotion: true,
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",

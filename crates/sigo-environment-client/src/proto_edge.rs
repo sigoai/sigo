@@ -37,7 +37,7 @@ use crate::core_mgmt::{
     EnvironmentStreamEvent, HostDaemonStatusInfo, LinkedAccountSummary, LocalCoreStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
-    ProjectedTerminalScratchInfo,
+    ProjectedTerminalScratchInfo, ReadyExplainer,
 };
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
@@ -59,13 +59,13 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
             EnvironmentClientError::PermissionDenied(String::from("permission denied by daemon"))
         }
         LocalClientError::UpdateClient { daemon_version } => {
-            EnvironmentClientError::LocalProtocolMismatch {
+            EnvironmentClientError::VersionMismatch {
                 update_desktop: true,
                 daemon_version,
             }
         }
         LocalClientError::UpdateDaemon { daemon_version } => {
-            EnvironmentClientError::LocalProtocolMismatch {
+            EnvironmentClientError::VersionMismatch {
                 update_desktop: false,
                 daemon_version,
             }
@@ -169,8 +169,8 @@ pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
     }
 }
 
-/// Local Hello preserves the version negotiation direction and the reported daemon version.
-pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
+/// A refused Hello keeps the direction of the version negotiation and the reported daemon version.
+pub(crate) fn map_hello_error(err: RpcError) -> EnvironmentClientError {
     if let RpcError::Status {
         domain_code,
         status,
@@ -181,7 +181,7 @@ pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
             || domain_code == codes::UPDATE_DAEMON
             || *status == StatusCode::Unimplemented as i32)
     {
-        return EnvironmentClientError::LocalProtocolMismatch {
+        return EnvironmentClientError::VersionMismatch {
             update_desktop: domain_code == codes::UPDATE_CLIENT,
             daemon_version: details
                 .get("daemon_version")
@@ -879,6 +879,17 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                     seq: c.seq,
                 }),
             })
+        }
+        stream_environment_response::Event::ExplainerReady(ready) => {
+            Some(EnvironmentStreamEvent::ExplainerReady(ReadyExplainer {
+                explainer_id: ready.explainer_id,
+                version: ready.version,
+                title: ready.title,
+                core_id: ready.core_id,
+                terminal_id: ready.terminal_id,
+                published_at_ms: ready.published_at_ms,
+                has_thumbnail: ready.has_thumbnail,
+            }))
         }
     }
 }

@@ -53,6 +53,23 @@ test("flat SplitTree preserves pane instances across split, zoom, unzoom, web-ta
   expect(afterClose.mountItems - beforeClose.mountItems).toBeLessThan(baselineMounts / 2);
 });
 
+test("Resize mode shows the shares on the divider and takes no pane apart", async () => {
+  const app = await open("./SplitTree.fixture.tsx");
+  const baselineMounts = app.workCounts().mountItems;
+  await app.press("id:btn-split");
+  expect(app.shows("id:pane-resize-handle-row")).toBe(false);
+  const before = app.workCounts();
+
+  await app.press("id:btn-resizing");
+  expect(app.shows("id:pane-resize-handle-row")).toBe(true);
+  expect(app.shows("88%")).toBe(true);
+  expect(app.shows("12%")).toBe(true);
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(baselineMounts / 2);
+
+  await app.press("id:btn-divider-release");
+  expect(app.shows("id:pane-resize-handle-row")).toBe(false);
+});
+
 test("a narrow stage shows the focused pane alone, at the full size for every pane", async () => {
   const app = await open("./SplitTree.fixture.tsx");
   await app.press("id:btn-split");

@@ -1,14 +1,17 @@
 //! Shell view-model snapshots, typed intents, and test capability state for `sigo-native`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::EnvironmentClientError;
-use sigo_layout_client::LayoutClientError;
+use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::sync::watch;
+
+use crate::layout::refusal;
 
 use crate::terminal_keys::TerminalScrollTarget;
 
@@ -35,8 +38,8 @@ pub enum ShellError {
     #[error("invalid shell intent: {0}")]
     InvalidIntent(String),
 
-    /// An external URL failed scheme validation (`http` and `https` only per ADR-0087 section 5).
-    #[error("external URL must use http or https scheme: {0}")]
+    /// An external URL failed scheme validation (ADR-0087 section 5).
+    #[error("external URL scheme is not allowed: {0}")]
     InvalidExternalUrl(String),
 
     /// Requested pane is not currently mounted in the desktop shell.
@@ -58,7 +61,7 @@ pub enum ShellError {
         detail: String,
     },
 
-    /// A finished sentence that the shell shows as it is.
+    /// A finished sentence that the shell shows as it is. It names the next step.
     #[error("{0}")]
     Notice(String),
 
@@ -80,30 +83,21 @@ pub enum ShellError {
 }
 
 impl ShellError {
-    pub(crate) fn not_connected() -> Self {
-        Self::Notice(String::from("This computer is not connected."))
-    }
-
     /// Keeps the sentence the Host wrote, and says plainly when there was no answer.
-    pub(crate) fn from_environment(error: EnvironmentClientError) -> Self {
+    pub(crate) fn from_environment(computer: &str, error: EnvironmentClientError) -> Self {
         Self::Notice(match error {
             old if old.is_unknown_call() => String::from("Update Sigo on that computer first."),
-            EnvironmentClientError::Domain { message, .. } => message,
+            EnvironmentClientError::Domain { code, message } => match code.as_str() {
+                codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE => {
+                    refusal(computer, &code, &message)
+                }
+                _ => message,
+            },
             EnvironmentClientError::DeadlineExceeded => {
                 String::from("The computer did not answer in time. Look before you try again.")
             }
             EnvironmentClientError::DeviceRevoked | EnvironmentClientError::PermissionDenied(_) => {
                 String::from("The computer does not let this device do that.")
-            }
-            _ => String::from("The computer did not answer. Try again."),
-        })
-    }
-
-    pub(crate) fn from_layout(error: LayoutClientError) -> Self {
-        Self::Notice(match error {
-            LayoutClientError::Domain { message, .. } => message,
-            LayoutClientError::ConflictExhausted { .. } => {
-                String::from("The layout changed meanwhile. Try again.")
             }
             _ => String::from("The computer did not answer. Try again."),
         })
@@ -146,6 +140,9 @@ pub struct PaneSummarySnapshot {
     pub scrollback_rows_from_bottom: u64,
     /// True when the viewport is pinned to the live bottom.
     pub at_bottom: bool,
+    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
+    /// at the retention limit, or empty away from the top and without scrollable history.
+    pub history_boundary: String,
     /// Whether the in-pane search bar is open.
     pub search_open: bool,
     /// Current search query string.
@@ -216,12 +213,6 @@ pub struct ShellSnapshot {
     pub secure_keyboard_entry: bool,
     /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
     pub secure_keyboard_entry_manual: bool,
-    /// Whether File Peek is open (`DP-083`, `DP-084`).
-    pub file_peek_open: bool,
-    /// Resolved path currently shown in File Peek (empty when closed).
-    pub file_peek_path: String,
-    /// Whether File Peek permits "Open externally" (true only for local files, `DP-083`).
-    pub file_peek_can_open_externally: bool,
     /// Mounted terminal panes rendered by `sigo.pane` components.
     pub panes: Vec<PaneSummarySnapshot>,
 }
@@ -249,9 +240,6 @@ impl Default for ShellSnapshot {
             terminal_copy_on_select: false,
             secure_keyboard_entry: false,
             secure_keyboard_entry_manual: false,
-            file_peek_open: false,
-            file_peek_path: String::new(),
-            file_peek_can_open_externally: false,
             panes: Vec::new(),
         }
     }
@@ -283,15 +271,10 @@ pub enum ShellIntent {
         /// Target URL.
         url: String,
     },
-    /// Reveal a local Space folder in macOS Finder (`SIGO-1105`).
-    RevealInFinder {
-        /// Local filesystem path to reveal.
-        path: String,
-    },
-    /// Update login-item auto-launch preference.
-    SetLoginItem {
-        /// Whether Sigo opens at login.
-        open_at_login: bool,
+    /// Opens a link the user clicked (`http`, `https`, or `mailto`).
+    OpenLink {
+        /// Target URL.
+        url: String,
     },
     /// Request quitting the app (captured by quit dialog stub in test mode).
     RequestQuit {
@@ -424,8 +407,6 @@ pub enum ShellIntent {
     },
     /// Close active File Peek (`DP-083`).
     CloseFilePeek,
-    /// Open the active local File Peek target externally (`DP-083`).
-    OpenFilePeekExternally,
     /// Explicitly take write control of an `Observing` pane (`SIGO-1056`).
     TakeControl {
         #[serde(rename = "paneId")]
@@ -620,8 +601,12 @@ pub struct AutomationHooksState {
     pub web_surface_mounted: bool,
     /// Test-mode isolated keychain entries (never touches macOS Keychain).
     pub test_keychain: BTreeMap<String, String>,
-    /// Captured `openExternal` URLs in invocation order.
+    /// Captured `openExternal` and `openLink` URLs in invocation order.
     pub opened_urls: Vec<String>,
+    /// Captured `/usr/bin/open` arguments of local file actions in invocation order.
+    pub local_file_opens: Vec<Vec<String>>,
+    /// Answer of the file picker of `Insert file...`; `None` cancels it.
+    pub open_panel_file: Option<PathBuf>,
     /// Captured quit confirmation prompts.
     pub quit_dialogs: Vec<QuitDialogRecord>,
     /// Tray status and menu items probe state.
@@ -753,20 +738,10 @@ impl ShellStore {
                 guard.hooks.opened_urls.push(url.clone());
                 guard.snapshot.last_external_url = url;
             }
-            ShellIntent::RevealInFinder { path } => {
-                let normalized = validate_local_finder_path(&path)?;
-                let recorded = format!("file://{normalized}");
-                guard.hooks.opened_urls.push(recorded.clone());
-                guard.snapshot.last_external_url = recorded;
-                #[cfg(all(target_os = "macos", not(test)))]
-                if !guard.snapshot.automation_active {
-                    let _ = std::process::Command::new("/usr/bin/open")
-                        .arg(normalized)
-                        .spawn();
-                }
-            }
-            ShellIntent::SetLoginItem { open_at_login } => {
-                guard.snapshot.open_at_login = open_at_login;
+            ShellIntent::OpenLink { url } => {
+                validate_link_url(&url)?;
+                guard.hooks.opened_urls.push(url.clone());
+                guard.snapshot.last_external_url = url;
             }
             ShellIntent::RequestQuit { reason } => {
                 guard.hooks.next_quit_dialog_id = guard.hooks.next_quit_dialog_id.saturating_add(1);
@@ -810,7 +785,6 @@ impl ShellStore {
             | ShellIntent::ScrollPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }
             | ShellIntent::CloseFilePeek
-            | ShellIntent::OpenFilePeekExternally
             | ShellIntent::TakeControl { .. }
             | ShellIntent::LeaveTerminalView => {
                 return Err(ShellError::InvalidIntent(String::from(
@@ -892,7 +866,8 @@ impl ShellStore {
     }
 }
 
-/// Validates that an external URL uses `http://` or `https://` only (ADR-0087 section 5).
+/// Validates a URL the app opens by itself, such as account sign-in and update pages: `http` and
+/// `https` only (ADR-0087 section 5). Links the user clicks use [`validate_link_url`].
 pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
     let trimmed = url.trim();
     if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
@@ -902,15 +877,14 @@ pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
     }
 }
 
-/// Validates a local filesystem path before revealing it in Finder (`SIGO-1105`).
-pub fn validate_local_finder_path(path: &str) -> Result<String, ShellError> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() || trimmed.contains('\0') {
-        return Err(ShellError::InvalidIntent(String::from(
-            "Finder path must be a non-empty local path",
-        )));
+/// Validates a link the user clicked in a terminal or Web surface: `http`, `https`, or `mailto`
+/// (ADR-0087 section 5).
+pub fn validate_link_url(url: &str) -> Result<(), ShellError> {
+    if sigo_terminal_client::is_allowed_link_url(url) {
+        Ok(())
+    } else {
+        Err(ShellError::InvalidExternalUrl(url.trim().to_owned()))
     }
-    Ok(trimmed.to_owned())
 }
 
 #[cfg(test)]
@@ -918,36 +892,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reveal_in_finder_records_local_path_in_automation_mode() {
+    fn only_clicked_links_may_open_mail() {
         let store = ShellStore::new();
-        let snap = store
-            .dispatch(ShellIntent::RevealInFinder {
-                path: String::from("/Users/dev/sigo"),
-            })
-            .expect("valid path should succeed");
-        assert_eq!(snap.last_external_url, "file:///Users/dev/sigo");
-        let urls = store
-            .with_hooks(|hooks| hooks.opened_urls.clone())
-            .expect("hooks readable");
-        assert_eq!(urls, vec![String::from("file:///Users/dev/sigo")]);
-    }
-
-    #[test]
-    fn reveal_in_finder_rejects_empty_or_nul_path() {
-        let store = ShellStore::new();
-        assert!(
-            store
-                .dispatch(ShellIntent::RevealInFinder {
-                    path: String::from("   "),
-                })
-                .is_err()
-        );
-        assert!(
-            store
-                .dispatch(ShellIntent::RevealInFinder {
-                    path: String::from("/Users/dev\0/bad"),
-                })
-                .is_err()
-        );
+        let mail = || String::from("mailto:a@b.c");
+        assert!(matches!(
+            store.dispatch(ShellIntent::OpenExternal { url: mail() }),
+            Err(ShellError::InvalidExternalUrl(_))
+        ));
+        store
+            .dispatch(ShellIntent::OpenLink { url: mail() })
+            .expect("clicked mail link opens");
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+        ] {
+            assert!(matches!(
+                store.dispatch(ShellIntent::OpenLink {
+                    url: url.to_owned()
+                }),
+                Err(ShellError::InvalidExternalUrl(_))
+            ));
+        }
+        let urls = store.with_hooks(|hooks| hooks.opened_urls.clone()).unwrap();
+        assert_eq!(urls, [mail()]);
     }
 }

@@ -10,15 +10,16 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use sigo_environment_machine::{ConnectionAction, ConnectionEvent, ConnectionState};
-use sigo_types::error::codes;
+use sigo_environment_machine::{
+    ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason,
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{EnvironmentClient, RelayStateDetail};
-use crate::transport::{BoxFuture, EnvironmentConnectionPort};
+use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
-    EnvironmentClientError, EnvironmentClientOptions, LocalProtocolMismatchInfo, RelayAccessInfo,
-    TransportTarget,
+    EnvironmentClientError, EnvironmentClientOptions, RelayAccessInfo, TransportTarget,
+    VersionMismatchInfo,
 };
 
 /// How long a replay-safe call that failed with a channel-class error waits for its own channel
@@ -113,8 +114,8 @@ impl EnvironmentClient {
         match tokio::time::timeout(CHANNEL_CLOSE_SETTLE, conn.wait_closed()).await {
             Err(_elapsed) => false,
             Ok(None) => true,
-            Ok(Some(reason)) => {
-                self.channel_closed(conn, &reason).await;
+            Ok(Some(closed)) => {
+                self.channel_closed(conn, closed).await;
                 true
             }
         }
@@ -158,18 +159,15 @@ impl EnvironmentClient {
     ///
     /// The single caller of [`sigo_environment_machine::EnvironmentMachine::channel_closed_for_generation`];
     /// a channel that is no longer current leaves the active generation untouched.
-    async fn channel_closed(&self, conn: &Arc<dyn EnvironmentConnectionPort>, reason_text: &str) {
+    async fn channel_closed(
+        &self,
+        conn: &Arc<dyn EnvironmentConnectionPort>,
+        closed: ChannelClose,
+    ) {
         if !self.close_connection_if_current(conn).await {
             return;
         }
-        let lower = reason_text.to_lowercase();
-        let err = if lower.contains("revoked") || lower.contains("permission_denied") {
-            EnvironmentClientError::DeviceRevoked
-        } else if matches!(self.inner.target, TransportTarget::Relay(_)) {
-            EnvironmentClientError::ComputerOffline(reason_text.to_owned())
-        } else {
-            EnvironmentClientError::Transport(reason_text.to_owned())
-        };
+        let err = self.close_error(closed);
         self.update_relay_detail_for_error(&err);
         let reason = err.connect_failure_reason();
         let now = self.inner.clock.now();
@@ -187,13 +185,67 @@ impl EnvironmentClient {
         }
     }
 
+    fn close_error(&self, closed: ChannelClose) -> EnvironmentClientError {
+        match closed {
+            ChannelClose::DeviceRevoked => EnvironmentClientError::DeviceRevoked,
+            ChannelClose::Lost(reason)
+                if matches!(self.inner.target, TransportTarget::Relay(_)) =>
+            {
+                EnvironmentClientError::ComputerOffline(reason)
+            }
+            ChannelClose::Lost(reason) => EnvironmentClientError::Transport(reason),
+        }
+    }
+
+    /// Keeps the channel of a remote computer that refused this version, and connects again once
+    /// it closes: an update restarts the Host daemon. Until then there is nothing to retry.
+    fn watch_refused_channel(&self, conn: Arc<dyn EnvironmentConnectionPort>) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        let superseded = self
+            .inner
+            .attempt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .refused
+            .clone();
+        drop(self.inner.tracker.spawn(async move {
+            let closed = tokio::select! {
+                () = shutdown.cancelled() => None,
+                () = superseded.cancelled() => None,
+                reason = conn.wait_closed() => reason,
+            };
+            conn.close();
+            let Some(closed) = closed else {
+                return;
+            };
+            let err = client.close_error(closed);
+            let now = client.inner.clock.now();
+            let seed = client.next_jitter_seed();
+            {
+                let mut machine = client.inner.machine.lock().await;
+                let refused = ConnectionState::Failed {
+                    reason: DisconnectReason::ProtocolMismatch,
+                };
+                if superseded.is_cancelled() || *machine.state() != refused {
+                    return;
+                }
+                client.update_relay_detail_for_error(&err);
+                let reason = err.connect_failure_reason();
+                let _ = machine.transition(ConnectionEvent::ChannelClosed { reason }, now, seed);
+                client.publish_snapshot(&machine);
+            }
+            client.inner.wakeup.notify_one();
+        }));
+    }
+
     fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
         let mut detail = self
             .inner
             .relay_detail
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        detail.local_protocol_mismatch = None;
+        detail.version_mismatch = None;
         match err {
             EnvironmentClientError::ApprovalPending {
                 verification_code,
@@ -207,21 +259,16 @@ impl EnvironmentClient {
             EnvironmentClientError::DeviceRevoked => {
                 detail.access = RelayAccessInfo::Revoked;
             }
-            EnvironmentClientError::LocalProtocolMismatch {
+            EnvironmentClientError::VersionMismatch {
                 update_desktop,
                 daemon_version,
             } => {
-                detail.local_protocol_mismatch = Some(LocalProtocolMismatchInfo {
+                // The computer answered, so it is neither offline nor waiting for approval.
+                detail.access = RelayAccessInfo::Clear;
+                detail.version_mismatch = Some(VersionMismatchInfo {
                     update_desktop: *update_desktop,
                     daemon_version: daemon_version.clone(),
                 });
-            }
-            EnvironmentClientError::Domain { code, .. }
-                if code == codes::UPDATE_CLIENT || code == codes::UPDATE_DAEMON =>
-            {
-                detail.access = RelayAccessInfo::UpdateRequired {
-                    update_desktop: code == codes::UPDATE_CLIENT,
-                };
             }
             EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
                 detail.access = if matches!(self.inner.target, TransportTarget::Relay(_)) {
@@ -263,6 +310,8 @@ impl EnvironmentClient {
         attempt.epoch = attempt.epoch.wrapping_add(1);
         attempt.cancel.cancel();
         attempt.cancel = CancellationToken::new();
+        attempt.refused.cancel();
+        attempt.refused = CancellationToken::new();
         (attempt.epoch, attempt.cancel.clone())
     }
 
@@ -453,7 +502,12 @@ impl EnvironmentClient {
                 Ok(())
             }
             Err(err) => {
-                conn.close();
+                // The daemon supervisor follows the local daemon through its own update.
+                let watch = matches!(err, EnvironmentClientError::VersionMismatch { .. })
+                    && matches!(self.inner.target, TransportTarget::Relay(_));
+                if !watch {
+                    conn.close();
+                }
                 self.update_relay_detail_for_error(&err);
                 let reason = err.connect_failure_reason();
                 let now = self.inner.clock.now();
@@ -466,6 +520,10 @@ impl EnvironmentClient {
                         machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
                     self.publish_snapshot(&machine);
                 }
+                drop(machine);
+                if watch {
+                    self.watch_refused_channel(conn);
+                }
                 Err(err)
             }
         }
@@ -475,13 +533,13 @@ impl EnvironmentClient {
         let client = self.clone();
         let shutdown = self.inner.shutdown.clone();
         drop(self.inner.tracker.spawn(async move {
-            let reason = tokio::select! {
+            let closed = tokio::select! {
                 () = shutdown.cancelled() => return,
-                res = conn.wait_closed() => res,
+                closed = conn.wait_closed() => closed,
             };
             // `None` means this client closed the channel itself and already moved on.
-            if let Some(reason_text) = reason {
-                client.channel_closed(&conn, &reason_text).await;
+            if let Some(closed) = closed {
+                client.channel_closed(&conn, closed).await;
             }
         }));
     }

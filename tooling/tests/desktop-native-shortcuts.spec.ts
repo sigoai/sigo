@@ -49,7 +49,6 @@ const shortcutsSnapshotSchema = z.object({
   scratchOpen: z.boolean(),
   newTerminalDialogOpen: z.boolean(),
   newTerminalTargetSpaceId: z.string(),
-  pageZoomSteps: z.number(),
   diagnosticOpen: z.boolean(),
   diagnosticFocused: z.boolean(),
   diagnosticContext: z.string(),
@@ -197,7 +196,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(sidebarCollapsed.action).toBe("toggle-sidebar");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
 
     // Held/repeated `Cmd+B` must be ignored (`repeat: false`).
     const repeatedSidebar = await dispatchShortcutKey(session, {
@@ -208,7 +207,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(repeatedSidebar.handledBy).toBe("keymap-repeat-ignored");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
     expect((await core.probe()).keys).toBe(beforeSidebar.keys);
 
     // Wait for TSX bootstrap to update native menu title to `Expand sidebar  ⌘B`.
@@ -230,7 +229,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(editorCmdB.handledBy).toBe("editor");
     expect(editorCmdB.consumed).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
 
     // Clicking live native menu item expands sidebar back; stale handle is rejected.
     const liveMenuSnap = await getShortcutsSnapshot(session);
@@ -240,7 +239,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       expectedGeneration: staleGen,
     });
     expect(expandedMenu.outcome).toBe("executed");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(false);
 
     await expect
       .poll(async () => (await getShortcutsSnapshot(session!)).menuGeneration, { timeout: 10_000 })
@@ -251,7 +250,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(staleToggle.outcome).toBe("stale");
     expect(staleToggle.executed).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(false);
 
     // DP-109: `Cmd+T` (New tab), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
     // `Shift+Cmd+Enter` (Zoom pane) route through the unified workbench creation flow.
@@ -410,6 +409,15 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     const [probeAfterScratch] = await waitForStablePaneGrids(session.client, mainPane);
     expect(probeAfterScratch!.grid).toEqual(probeBeforeScratch!.grid);
     expect(probeAfterScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
+
+    // The pane got a new view when its Space came back. It still draws after the old view is freed.
+    const { renderCount } = await session.client.paneMetrics("p-main");
+    await session.client.dispatchIntent({ type: "sendPaneInput", paneId: "p-main", text: "q" });
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("p-main")).renderCount, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(renderCount);
   });
 
   test("DP-113, DP-114, DP-115, DP-117: 0600 backup persistence across restart, reset menu sync, terminal pass-through PTY bytes, cross-scope confirmation, and diagnostic capture", async () => {
@@ -515,7 +523,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(toggleViaNew.action).toBe("toggle-sidebar");
     expect(toggleViaNew.sentToPty).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
     expect((await core.probe()).keys).toBe(beforeKeys);
 
     const oldCmdB = await dispatchShortcutKey(session, {
@@ -646,8 +654,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         },
       });
 
-    // DP-117: Shortcut Diagnostic records `Shift+Escape`, `Ctrl+Tab`, and `Cmd+=` without zooming
-    // or navigating; blurring clears result; leaving focus executes `Cmd+=` zoom exactly once!
+    // DP-117: Shortcut Diagnostic records `Shift+Escape` and `Cmd+=` without running them.
     await session.client.call("shortcuts.syncDiagnosticState", {
       open: true,
       focused: true,
@@ -661,7 +668,6 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(diagExit.handledBy).toBe("diagnostic");
     expect(diagExit.snapshot.diagnosticLastAction).toBe("Back to output area");
-    expect(diagExit.snapshot.pageZoomSteps).toBe(0);
 
     await session.client.call("shortcuts.syncDiagnosticState", {
       open: true,
@@ -677,9 +683,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     expect(diagZoom.handledBy).toBe("diagnostic");
     expect(diagZoom.snapshot.diagnosticLastOwner).toBe("host");
     expect(diagZoom.snapshot.diagnosticLastAction).toBe("Handled by host");
-    expect(diagZoom.snapshot.pageZoomSteps).toBe(0);
 
-    // Blur clears diagnostic result immediately; subsequent `Cmd+=` outside diagnostic zooms once.
+    // Blur clears the diagnostic result immediately. `desktop-native-page-zoom.spec.ts` presses the
+    // real key during and after capture.
     const blurredDiag = shortcutsSnapshotSchema.parse(
       await session.client.call("shortcuts.syncDiagnosticState", {
         open: true,
@@ -688,15 +694,5 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       }),
     );
     expect(blurredDiag.diagnosticLastChord).toBe("");
-
-    const zoomedOnce = await dispatchShortcutKey(session, {
-      key: "=",
-      code: "Equal",
-      meta: true,
-      focus: "settings",
-    });
-    expect(zoomedOnce.handledBy).toBe("host");
-    expect(zoomedOnce.action).toBe("page-zoom");
-    expect(zoomedOnce.snapshot.pageZoomSteps).toBe(1);
   });
 });

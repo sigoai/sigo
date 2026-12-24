@@ -11,8 +11,8 @@
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166, 0168 and 0181: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 1320px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(3, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="12">
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 1740px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(4, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="14">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -39,7 +39,7 @@
             <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" style="{{m.style}}">
               <sc-if value="{{m.icon}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{m.icoStyle}}"><path d="{{m.icon}}"></path></svg></sc-if><sc-if value="{{m.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{m.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if>
               <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
-              <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span>
+              <span style="flex: none; margin-left: 16px; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
               <sc-if value="{{m.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
             </button>
           </sc-if>
@@ -61,13 +61,13 @@
         </div>
       </sc-if>
       <sc-if value="{{c.notice}}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="position: absolute; left: 0; top: 318px; box-sizing: border-box; width: 372px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit">End them…</button><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 500">Undo</button></div>
+        <div role="status" style="position: absolute; left: 0; top: 346px; box-sizing: border-box; width: 372px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit">End them…</button><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 500">Undo</button></div>
       </sc-if>
     </section>
   </sc-for>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":1320}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":1740}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -94,7 +94,7 @@ class Component extends DCLogic {
     const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, dots: o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
       style: 'position: relative; height: ' + (o.computer ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 ' + (o.nested ? 34 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; font-weight: 600; color: ' + (o.tone ?? 'var(--fg-muted)') + ';' : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
-    const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label, note: o.note ?? '', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
+    const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : o.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o.on ? 'var(--fill-strong)' : 'transparent') + ';',
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : o.danger ? 'var(--danger)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, head: '', label: '' }, head = (text) => ({ sep: false, head: text, label: '' });
@@ -117,6 +117,11 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
         ]),
+        cell('Another computer', 'No settings row; offline, the footer says since when', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
+        ], [92, 72], [
+          item('plus', 'New Space', offline), sep, item('laptop', 'Show in My computers', { on: true })
+        ], 'Offline 12 min'),
         cell('Remote machine', 'As small as a computer. Offline, a click opens the same menu', [
           row('This computer', { icon: I.laptop, computer: true, add: true }), row('build-box', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
         ], [92, 98], [
@@ -126,7 +131,7 @@ class Component extends DCLogic {
           row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
         ], [92, 72], [
           item('pencil', 'Rename', { on: true }), item('dots', 'Icon\u2026'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
-        ], '', '', { notice: 'Closed sigo. 3 agents still run.' }),
+        ], 'main \u00b7 3 commits behind remote', '', { notice: 'Closed sigo. 3 agents still run.' }),
         cell('Icon of a Space', 'From Icon\u2026 in its menu. The row changes at once', [
           row('sigo', { space: 'ring', color: 'var(--label-teal)', add: true, on: true })
         ], [0, 0], [], '', '', { picker: true }),
@@ -135,11 +140,11 @@ class Component extends DCLogic {
         ], [92, 102], [
           item('pencil', 'Rename', { on: true }), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('close', 'Close Space'), item('trash', 'Remove worktree\u2026', { danger: true })
         ], 'Worktree of edgex-web'),
-        cell('Space on another computer', 'Offline: what it can\u2019t do stays, with the reason', [
+        cell('Space on another computer', 'Offline, or on a Remote machine: what is off says why', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { space: 0, off: true, on: true })
         ], [92, 102], [
           item('pencil', 'Rename', offline), item('dots', 'Icon\u2026', { on: true }), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline), sep, item('close', 'Close Space', offline)
-        ], 'Offline 12 min'),
+        ]),
         cell('+ of a Space', 'Click. The same as the + after the tabs', [
           row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
         ], [140, 88], [
@@ -164,7 +169,17 @@ class Component extends DCLogic {
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [
           item('gear', 'Settings', { note: '⌘,', on: true }), item('phone', 'Add phone…'), item('page', 'Explainers'), sep, item('out', 'Sign out')
-        ])
+        ]),
+        cell('A computer that is too old', 'The footer says where to update; a click on the row tries again too', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Needs an update', on: true })
+        ], [92, 72], [
+          item('again', 'Try again', { on: true }), sep, item('plus', 'New Space', { note: 'Needs an update', off: true }), sep, item('laptop', 'Show in My computers')
+        ], 'Update Sigo on vps-tokyo'),
+        cell('A computer newer than this app', 'Update Sigo\u2026 opens General in Settings, and so does a click on the row', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Update Sigo', on: true })
+        ], [92, 72], [
+          item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { note: 'Update Sigo first', off: true }), sep, item('laptop', 'Show in My computers')
+        ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer')
       ]
     };
   }

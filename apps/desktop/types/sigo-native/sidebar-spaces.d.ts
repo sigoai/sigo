@@ -18,6 +18,8 @@ export interface SidebarTerminalSliceVm {
 
 export interface SidebarSpaceSliceVm {
   readonly environmentId: string;
+  /** The core whose layout has it; Space IDs repeat across cores. */
+  readonly coreId: string;
   readonly spaceId: string;
   readonly displayName: string;
   readonly nested: boolean;
@@ -31,6 +33,11 @@ export interface SidebarSpaceSliceVm {
   readonly active: boolean;
   readonly folder: string;
   readonly checkoutPath: string | null;
+  /** Its layout belongs to a Remote machine, so `folder` is not on this computer's disk. */
+  readonly isRemoteMachine: boolean;
+  readonly machineName: string | null;
+  /** Its Computer and its Remote machine can be reached. */
+  readonly online: boolean;
   readonly terminals: readonly SidebarTerminalSliceVm[];
 }
 
@@ -44,6 +51,8 @@ export interface RemoteMachineGroupSliceVm {
   readonly online: boolean;
   readonly freshness: string;
   readonly terminalCount: number;
+  /** Spaces of this machine in the list of its Computer. */
+  readonly spaceCount: number;
   /** When it entered its present state, in Unix milliseconds; null while it is connected. */
   readonly sinceMs: number | null;
 }
@@ -68,6 +77,7 @@ export interface ComputerGroupSliceVm {
 export interface SidebarSpacesSliceVm {
   readonly signedIn: boolean;
   readonly activeEnvironmentId: string;
+  readonly activeCoreId: string;
   readonly activeSpaceId: string;
   readonly computers: readonly ComputerGroupSliceVm[];
 }

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use sigo_terminal_client::{
     DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, FileDropPlan, LinkTarget, OptionAsAlt,
-    TerminalFontSettings, TerminalImageType, TerminalPane, is_allowed_external_url, plan_file_drop,
+    TerminalFontSettings, TerminalImageType, TerminalPane, plan_file_drop,
 };
 
 use crate::state::{ShellError, ShellIntent, ShellStore};
@@ -54,7 +54,6 @@ pub struct DropOutcome {
 pub struct LinkActivationOutcome {
     pub kind: String,
     pub target: String,
-    pub is_local: bool,
 }
 
 /// Active File Peek state opened by `Cmd+clicking` a file path in terminal output (`DP-083..084`).
@@ -63,12 +62,14 @@ pub struct LinkActivationOutcome {
 pub struct FilePeekState {
     pub open: bool,
     pub pane_id: String,
+    /// Environment, core and terminal that printed the path.
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
     pub raw_path: String,
     pub resolved_path: String,
     pub line: Option<u32>,
     pub column: Option<u32>,
-    pub is_local: bool,
-    pub can_open_externally: bool,
 }
 
 /// Persisted terminal text, color, and input settings (`DP-080`, `DP-102`, `NT-08`, `NT-10`).
@@ -162,8 +163,6 @@ struct InteractionInner {
     settings_path: Option<PathBuf>,
     /// Active File Peek surface (`DP-083`, `DP-084`).
     file_peek: FilePeekState,
-    /// Recorded local file paths opened via File Peek's "Open externally" action (`DP-083`).
-    opened_external_files: Vec<String>,
     /// Last non-fatal clipboard/interaction alert shown to the user (`DP-095`).
     last_alert: Option<String>,
     /// Tracks whether a terminal pane currently has focus and whether password prompt is active.
@@ -213,7 +212,6 @@ impl TerminalInteractionController {
                 settings,
                 settings_path,
                 file_peek: FilePeekState::default(),
-                opened_external_files: Vec::new(),
                 last_alert: None,
                 pane_focused: false,
                 password_prompt_active: false,
@@ -529,11 +527,8 @@ impl TerminalInteractionController {
     ) -> Result<LinkActivationOutcome, ShellError> {
         match target {
             LinkTarget::ExternalUrl(url) => {
-                if !is_allowed_external_url(&url) {
-                    return Err(ShellError::InvalidExternalUrl(url));
-                }
-                let _ = store.dispatch(ShellIntent::OpenExternal { url: url.clone() })?;
-                // In non-automation builds, also launch the system browser on macOS.
+                store.dispatch(ShellIntent::OpenLink { url: url.clone() })?;
+                // In non-automation builds, also launch the default browser or mail app on macOS.
                 #[cfg(all(target_os = "macos", not(feature = "automation")))]
                 {
                     let _ = std::process::Command::new("open").arg(&url).spawn();
@@ -541,7 +536,6 @@ impl TerminalInteractionController {
                 Ok(LinkActivationOutcome {
                     kind: String::from("externalUrl"),
                     target: url,
-                    is_local: false,
                 })
             }
             LinkTarget::FilePath {
@@ -550,52 +544,25 @@ impl TerminalInteractionController {
                 line,
                 column,
             } => {
-                let is_local = !pane.is_remote_machine();
+                let address = pane.address();
                 let peek = FilePeekState {
                     open: true,
                     pane_id: pane.pane_id().to_owned(),
+                    environment_id: address.environment_id.clone(),
+                    core_id: address.core_id.clone(),
+                    terminal_id: address.terminal_id.clone(),
                     raw_path: raw,
                     resolved_path: resolved_path.clone(),
                     line,
                     column,
-                    is_local,
-                    can_open_externally: is_local,
                 };
                 self.lock().file_peek = peek;
                 Ok(LinkActivationOutcome {
                     kind: String::from("filePeek"),
                     target: resolved_path,
-                    is_local,
                 })
             }
         }
-    }
-
-    /// Invokes File Peek's "Open externally" action (`DP-083`): strictly allowed ONLY on local files.
-    pub fn open_file_peek_externally(&self) -> Result<String, ShellError> {
-        let (path, is_local) = {
-            let guard = self.lock();
-            if !guard.file_peek.open {
-                return Err(ShellError::InvalidIntent(String::from(
-                    "file peek is not open",
-                )));
-            }
-            (
-                guard.file_peek.resolved_path.clone(),
-                guard.file_peek.is_local,
-            )
-        };
-        if !is_local {
-            return Err(ShellError::InvalidIntent(String::from(
-                "open externally is only available for local files",
-            )));
-        }
-        self.lock().opened_external_files.push(path.clone());
-        #[cfg(all(target_os = "macos", not(feature = "automation")))]
-        {
-            let _ = std::process::Command::new("open").arg(&path).spawn();
-        }
-        Ok(path)
     }
 
     /// Closes the active File Peek surface.
@@ -607,12 +574,6 @@ impl TerminalInteractionController {
     #[must_use]
     pub fn file_peek(&self) -> FilePeekState {
         self.lock().file_peek.clone()
-    }
-
-    /// Returns recorded paths opened via File Peek's Open externally action (`DP-083`).
-    #[must_use]
-    pub fn opened_external_files(&self) -> Vec<String> {
-        self.lock().opened_external_files.clone()
     }
 
     /// Returns and clears the most recent user-visible interaction alert (`DP-095`).

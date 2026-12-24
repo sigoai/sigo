@@ -98,6 +98,17 @@ test("blockersOf supports both English and legacy Chinese blocker headings", () 
   );
 });
 
+test("blockersOf ignores tickets mentioned after an explicit None", () => {
+  const blockers = (body) =>
+    blockersOf({ identifier: "SIGO-3", description: `## Blocked by\n\n${body}\n` });
+  assert.deepEqual(blockers("None. SIGO-4 depends on this ticket."), []);
+  assert.deepEqual(blockers("- None (coordinate with SIGO-4)"), []);
+  assert.deepEqual(blockers("\u65e0\u3002SIGO-4"), []);
+  assert.deepEqual(blockers("\u65e0\uff08SIGO-4\uff09"), []);
+  assert.deepEqual(blockers("SIGO-4. None of its siblings block."), ["SIGO-4"]);
+  assert.deepEqual(blockers("Nonetheless SIGO-4"), ["SIGO-4"]);
+});
+
 test("startProblems reports status, label, criteria, and blocker issues in English", () => {
   const met = new Map([
     ["SIGO-1", "done"],

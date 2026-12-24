@@ -3,32 +3,10 @@ import { Window } from "nsh/desktop";
 
 import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
 import { registerComponentCommand } from "../../shortcuts/command-handlers.ts";
+import type { ChatNoticeVm } from "../ChatNotice.tsx";
 import { ChatPane } from "../ChatPane.tsx";
-import type { ChatRowVm, ConversationSnapshotVm } from "../types.ts";
-
-function makeRow(partial: Partial<ChatRowVm> & { id: string }): ChatRowVm {
-  return {
-    kind: "message",
-    role: "assistant",
-    title: "",
-    what: "",
-    text: "",
-    output: "",
-    file: null,
-    diffPatch: null,
-    diffAdded: 0,
-    diffRemoved: 0,
-    toolKind: null,
-    status: "done",
-    streaming: false,
-    exitCode: null,
-    durationMs: null,
-    failedCount: 0,
-    groupedTools: [],
-    planTasks: [],
-    ...partial,
-  };
-}
+import type { ConversationSnapshotVm } from "../types.ts";
+import { makeRow } from "./chat-row-fixture.ts";
 
 export const FIXTURE_BOARD = "ChatThread";
 export const FIXTURE_WINDOW_ID = "fixture";
@@ -57,54 +35,72 @@ export const FIXTURE_STATES = [
   { status: "open", activity: "agents", plan: "none" },
   { status: "open", activity: "collapsed", plan: "none" },
   { status: "open", activity: "agents", plan: "done" },
+  { status: "open", notice: "none" },
+  { status: "open", notice: "stop" },
+  { status: "open", notice: "send" },
+  { status: "open", notice: "answer" },
+  { status: "open", notice: "setting" },
 ] as const;
+
+const NOTICES: Readonly<Record<string, Pick<ChatNoticeVm, "title" | "body">>> = {
+  stop: { title: "Stop did not take effect", body: "The agent is still working." },
+  send: {
+    title: "Your message may not have arrived",
+    body: "Check the terminal before you send it again.",
+  },
+  answer: {
+    title: "Your answer may not have arrived",
+    body: "Check the terminal before you answer again.",
+  },
+  setting: {
+    title: "The agent did not take that setting",
+    body: "You can change it in the terminal.",
+  },
+};
 
 interface ThreadState {
   readonly status: string;
   readonly requestMode: string;
   readonly activity: string;
   readonly plan: string;
+  readonly notice: string;
   /** What waits after an answer: `none` was given yet, `next` somebody, `last` nobody. */
   readonly next: string;
   readonly loadingOlder: boolean;
   readonly jumpToLatest: boolean;
 }
 
+const DEFAULT_STATE: ThreadState = {
+  status: "open",
+  requestMode: "options",
+  activity: "none",
+  plan: "none",
+  notice: "none",
+  next: "none",
+  loadingOlder: false,
+  jumpToLatest: false,
+};
+
 async function readState(): Promise<ThreadState> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
-    if (!raw) {
-      return {
-        status: "open",
-        requestMode: "options",
-        activity: "none",
-        plan: "none",
-        next: "none",
-        loadingOlder: false,
-        jumpToLatest: false,
-      };
-    }
+    if (!raw) return DEFAULT_STATE;
     const p = JSON.parse(raw) as Record<string, unknown>;
+    const word = (key: "status" | "requestMode" | "activity" | "plan" | "notice" | "next") =>
+      typeof p[key] === "string" ? p[key] : DEFAULT_STATE[key];
     return {
-      status: typeof p.status === "string" ? p.status : "open",
-      requestMode: typeof p.requestMode === "string" ? p.requestMode : "options",
-      activity: typeof p.activity === "string" ? p.activity : "none",
-      plan: typeof p.plan === "string" ? p.plan : "none",
-      next: typeof p.next === "string" ? p.next : "none",
+      status: word("status"),
+      requestMode: word("requestMode"),
+      activity: word("activity"),
+      plan: word("plan"),
+      notice: word("notice"),
+      next: word("next"),
       loadingOlder: p.loadingOlder === true || p.loadingOlder === "true",
       jumpToLatest: p.jumpToLatest === true || p.jumpToLatest === "true",
     };
   } catch {
-    // Fall back to default state when fixture storage is absent.
-    return {
-      status: "open",
-      requestMode: "options",
-      activity: "none",
-      plan: "none",
-      next: "none",
-      loadingOlder: false,
-      jumpToLatest: false,
-    };
+    // No fixture storage.
+    return DEFAULT_STATE;
   }
 }
 
@@ -114,6 +110,9 @@ const normalizedStatus =
 
 const isOpen = normalizedStatus === "connected";
 const isSent = normalizedStatus === "sent";
+const noticeCopy = NOTICES[st.notice];
+// The agent still works after a failed Stop.
+const isRunning = st.activity !== "none" || st.notice === "stop";
 
 const snapshot: ConversationSnapshotVm = {
   version: 1,
@@ -167,6 +166,7 @@ const snapshot: ConversationSnapshotVm = {
     st.plan !== "open" &&
     st.plan !== "done" &&
     st.activity === "none" &&
+    ["none", "answer"].includes(st.notice) &&
     st.next === "none"
       ? {
           entryId: "req-1",
@@ -288,11 +288,11 @@ const snapshot: ConversationSnapshotVm = {
         : [],
   liveActivity: isSent
     ? { step: "Thinking", elapsedLabel: "0s", agentCount: 0, calls: [] }
-    : st.activity === "agents" || st.activity === "collapsed"
+    : isRunning
       ? {
           step: "Reading chat-thread.tsx",
           elapsedLabel: "1m 02s",
-          agentCount: st.activity === "agents" ? 2 : 4,
+          agentCount: st.activity === "agents" ? 2 : st.activity === "collapsed" ? 4 : 0,
           calls: [
             { id: "c1", verb: "Read", what: "apps/desktop/src/chat/ChatPane.tsx" },
             { id: "c2", verb: "Started", what: "Explore · Audit transcripts", background: true },
@@ -342,7 +342,7 @@ const snapshot: ConversationSnapshotVm = {
     normalizedStatus === "error"
       ? "ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'"
       : null,
-  streaming: isSent || st.activity !== "none" || st.next !== "none",
+  streaming: isSent || isRunning || st.next !== "none",
   hasOlder: st.loadingOlder,
   loadingOlder: st.loadingOlder,
   reopenCount: 0,
@@ -360,8 +360,7 @@ const snapSignal = signal<ConversationSnapshotVm>(snapshot);
 
 const waiting =
   st.next === "next"
-    ? {
-        ...makeFixtureSidebarInbox(),
+    ? makeFixtureSidebarInbox({
         entries: [
           makeFixtureInboxEntry({
             terminalId: "t2",
@@ -370,7 +369,7 @@ const waiting =
             group: "Needs you",
           }),
         ],
-      }
+      })
     : undefined;
 
 /** Keeps what the pane sends, for the tests. */
@@ -385,7 +384,7 @@ mount(() => (
     <View class="flex-1 bg-surface-pane">
       <ChatPane
         paneId="thread-fixture"
-        terminalId={() => "t1"}
+        terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
         active={() => true}
         theme={() => "dark"}
         fontSizePx={() => 15}
@@ -396,6 +395,12 @@ mount(() => (
         initialAnswered={st.next !== "none"}
         initialJumpToLatest={st.jumpToLatest}
         initialLiveExpanded={st.activity === "agents"}
+        {...(noticeCopy !== undefined && {
+          initialNotice: {
+            ...noticeCopy,
+            action: { label: "Open terminal", onPress: () => {} },
+          },
+        })}
       />
     </View>
   </Window>
