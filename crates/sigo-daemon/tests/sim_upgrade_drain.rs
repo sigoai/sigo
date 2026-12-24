@@ -241,6 +241,7 @@ proptest! {
             last_evicted_cols: 0,
             last_evicted_rows: 0,
             control: None,
+            resume_scope: "local".to_owned(),
         };
         let mut adopted = ResumeRing::from_snapshot(capacity, snapshot_from_handoff(&stream));
         prop_assert_eq!(adopted.end_offset(), exported.end_offset);
