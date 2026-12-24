@@ -73,6 +73,8 @@ function ChatComposer({
 }: ChatComposerOptions & ChatComposerSlotProps) {
   const [kept] = useState(() => draftSlot?.read());
   const [draft, setDraft] = useState(kept?.text ?? "");
+  /** Send was pressed, and the message waits for its images. */
+  const [waiting, setWaiting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
@@ -168,7 +170,8 @@ function ChatComposer({
   }
 
   function send() {
-    if (refused) return;
+    // One message waits for its images at a time; a second Send would take the same images again.
+    if (refused || waiting) return;
     const typed = draft
       .trim()
       .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
@@ -179,7 +182,9 @@ function ChatComposer({
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
     // Without one of its images the message would say something else, so it comes back.
+    setWaiting(true);
     void images.settle().then((paths) => {
+      setWaiting(false);
       if (paths) deliver([...paths, typed].filter(Boolean).join(" "));
       else if (typed) giveBack(typed);
     });
@@ -280,10 +285,13 @@ function ChatComposer({
   }
 
   const blank = !draft.trim() && images.images.length === 0;
+  const uploading = `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"}`;
   const status =
-    images.uploading > 0
-      ? `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"} · sends when it finishes`
-      : "";
+    images.uploading === 0
+      ? ""
+      : waiting
+        ? `${uploading}. It is sent when that is done.`
+        : uploading;
   const focusDraft = (event: Event) => {
     event.preventDefault();
     input.current?.focus();

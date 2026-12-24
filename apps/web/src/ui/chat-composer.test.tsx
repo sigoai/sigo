@@ -136,14 +136,18 @@ describe("ChatComposer images", () => {
     expect(attachImage).toHaveBeenCalledOnce();
     expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
     expect(screen.getByRole("img", { name: "Pasted image 1, uploading" })).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Uploading 1 image · sends when it finishes",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^Uploading 1 image$/);
     fireEvent.change(input, { target: { value: "fix this" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Uploading 1 image. It is sent when that is done.",
+    );
+    // Pressing again while it waits does not send the image a second time.
+    fireEvent.keyDown(input, { key: "Enter" });
     await finish("'/tmp/sigo-chat.png'");
     await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/sigo-chat.png' fix this"));
+    expect(onSend).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: /attached/ })).toBeNull();
     expect(input.value).toBe("");
   });
