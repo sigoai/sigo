@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
@@ -105,10 +106,19 @@ async function signIn(page: Page) {
   await expect(sidebarOf(page)).toBeVisible({ timeout: 20_000 });
 }
 
-function pendingRequests(): unknown[] {
+function pendingRequests(): string[] {
   const listed = runSigoCapture(other.env, ["device", "list", "--json"]);
   expect(listed.code, listed.output).toBe(0);
-  return z.object({ pending: z.array(z.unknown()) }).parse(JSON.parse(listed.stdout)).pending;
+  return z
+    .object({ pending: z.array(z.object({ code: z.string() })) })
+    .parse(JSON.parse(listed.stdout))
+    .pending.map(({ code }) => code);
+}
+
+function expireRequests() {
+  using database = new DatabaseSync(join(other.env.SIGO_STATE_DIR ?? "", "access.sqlite"));
+  database.exec("PRAGMA busy_timeout = 5000");
+  database.exec("UPDATE pending_approvals SET expires_at = 1");
 }
 
 function wasmRequests(page: Page): string[] {
@@ -163,6 +173,9 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(computerRow(page, other)).toBeVisible();
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
+  // A computer that answered can be given a Bot from any page.
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(page.locator('[data-slot="bots-empty-new"]')).toBeVisible();
   expect(pendingRequests()).toEqual([]);
 
   await computerRow(page, other).click();
@@ -178,6 +191,38 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await expect(page).toHaveURL(new RegExp(home.target.environmentId));
 });
 
+test("a request that expires is asked again only while its computer is in front", async ({
+  page,
+}) => {
+  await signIn(page);
+  const before = pendingRequests();
+  const asked = () => pendingRequests().filter((code) => !before.includes(code));
+  await computerRow(page, other).click();
+  await expect.poll(asked, { timeout: 20_000 }).toHaveLength(1);
+  const first = asked();
+
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(homeHeading(page)).toBeVisible();
+  expireRequests();
+  // Longer than the polling interval and the reconnect after it.
+  await page.waitForTimeout(12_000);
+  expect(asked().filter((code) => !first.includes(code))).toEqual([]);
+
+  // The browser now holds a key for that computer, which is not yet trust.
+  await page.reload();
+  await expect(homeHeading(page)).toBeVisible();
+  await expect(branch(page, other)).toBeVisible();
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('[data-slot="bots-empty-new"]')).toHaveCount(0);
+  await expect(branch(page, other).getByRole("button")).toHaveCount(0);
+  expect(asked().filter((code) => !first.includes(code))).toEqual([]);
+
+  await computerRow(page, other).click();
+  await expect
+    .poll(() => asked().filter((code) => !first.includes(code)), { timeout: 20_000 })
+    .toHaveLength(1);
+});
+
 test("a last place that is gone leads to the first-use page", async ({ page }) => {
   await signIn(page);
   await computerRow(page, home).click();
@@ -189,6 +234,52 @@ test("a last place that is gone leads to the first-use page", async ({ page }) =
   await page.goto(site.entry);
   await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
   expect(new URL(page.url()).pathname).toBe("/");
+  await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
+});
+
+test("a last place on a core that is gone leads home, and its own link says so", async ({
+  page,
+}) => {
+  await signIn(page);
+  await computerRow(page, home).click();
+  await spaceRow(page, "beta").click({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "beta" })).toBeVisible();
+  const gone = new URL(page.url());
+  const coreId = gone.searchParams.get("core") ?? "";
+  expect(coreId).not.toBe("");
+
+  await page.goto("about:blank");
+  await page.goto(new URL("/about.html", site.entry).href);
+  await page.evaluate((id) => {
+    for (const [key, value] of Object.entries(localStorage))
+      if (key.startsWith("sigo:last-location"))
+        localStorage.setItem(key, value.replace(id, "gone"));
+  }, coreId);
+  await page.goto(site.entry);
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+
+  gone.searchParams.set("core", "gone");
+  await page.goto(gone.href);
+  await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
+});
+
+test("a Space that closes after the return says so instead of leading home", async ({ page }) => {
+  await signIn(page);
+  await computerRow(page, home).click();
+  await spaceRow(page, "beta").click({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "beta" })).toBeVisible();
+  await page.goto(site.entry);
+  await expect(page).toHaveURL(/space=beta/);
+  await expect(page.getByRole("heading", { name: "beta" })).toBeVisible({ timeout: 20_000 });
+  await expect(
+    page.getByRole("list", { name: "Terminals" }).getByRole("link"),
+    "live, not from the snapshot",
+  ).toHaveCount(1);
+
+  await writeSpaces(core.socketPath, [space("alpha", "t7")]);
+  await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/space=beta/);
   await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
 });
 
@@ -215,6 +306,13 @@ test("a narrow window shows one pane, and the sidebar opens over it", async ({ p
   await spaceRow(page, "alpha").click();
   await expect(sidebarOf(page)).toBeHidden();
   await expect(page.getByRole("heading", { name: "alpha" })).toBeVisible();
+  await expect(page.locator(".window-scene-slot")).toBeFocused();
+
+  // The row of the page already in front is a choice too.
+  await toggle.click();
+  await spaceRow(page, "alpha").click();
+  await expect(sidebarOf(page)).toBeHidden();
+  await expect(page.locator(".window-scene-slot")).toBeFocused();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBe(390);
 

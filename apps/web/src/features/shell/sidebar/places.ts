@@ -1,7 +1,8 @@
 import type { EnvironmentProjectionStatus } from "@sigo/environment/client";
-import type { ComputerSpace } from "@sigo/layout/client";
-import { nodeTerminals, type LayoutSpace } from "@sigo/layout/contract";
+import { machineStatusText } from "@sigo/layout/client";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
+
+import type { PlacedSpace } from "../../environment/use-computer-places.ts";
 
 // What the rows of the Spaces section say (DeskShell board, rules M3 and M4). Pure, so the words are
 // tested without a computer.
@@ -24,14 +25,19 @@ export function computerNote({
   return status === "approval" ? "Waiting for approval" : undefined;
 }
 
+/** The state of a remote machine, while it is not simply connected. */
+export function machineNote(machine: NonNullable<PlacedSpace["machine"]>): string | undefined {
+  return machine.state === "connected" ? undefined : machineStatusText(machine);
+}
+
 const DEFAULT_BRANCHES = new Set(["main", "master"]);
 
-export function spaceRowText(space: ComputerSpace): {
+export function spaceRowText(space: Omit<PlacedSpace, "terminals">): {
   readonly label: string;
   readonly note: string;
   readonly title: string;
 } {
-  const branch = space.repository?.branch ?? "";
+  const { branch, behind } = space;
   const place = space.machine?.name ?? space.core;
   if (space.nested) {
     // One label: the branch when it says the same as the folder, otherwise the folder.
@@ -42,7 +48,6 @@ export function spaceRowText(space: ComputerSpace): {
       title: [label, branch !== label && branch].filter(Boolean).join(", "),
     };
   }
-  const behind = space.repository?.behind;
   return {
     label: space.name,
     note: [!DEFAULT_BRANCHES.has(branch) && branch, behind && `↓${behind}`]
@@ -64,14 +69,16 @@ function agentOf(terminal: Core["terminals"][number] | undefined): string | null
 }
 
 /** The running terminals of a core, or of one of its Spaces in the order of its tabs and panes. */
-export function spaceTerminals(space: LayoutSpace | undefined, core: Core): SpaceTerminal[] {
+export function spaceTerminals(
+  space: Pick<PlacedSpace, "terminals"> | undefined,
+  core: Core,
+): SpaceTerminal[] {
   const live = new Map(
     core.terminals
       .filter(({ state }) => state === "live")
       .map((terminal) => [terminal.terminalId, terminal]),
   );
-  const ids = space ? space.tabs.flatMap(({ root }) => [...nodeTerminals(root)]) : live.keys();
-  return [...new Set(ids)]
+  return [...(space?.terminals ?? live.keys())]
     .filter((terminalId) => live.has(terminalId))
     .map((terminalId) => ({
       terminalId,

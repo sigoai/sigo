@@ -1,7 +1,7 @@
-import type { ComputerSpace } from "@sigo/layout/client";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, Cloud, GitBranch, Laptop } from "lucide-react";
+import { ChevronDown, ChevronRight, Cloud, GitBranch, Laptop, Server } from "lucide-react";
+import { Fragment } from "react";
 
 import { AgentMark, cn } from "../../../ui/index.ts";
 import { computerLink, terminalRouteLink } from "../../environment/computer-links.ts";
@@ -13,13 +13,13 @@ import { useEnvironmentTopology } from "../../environment/environment-projection
 import { useFollowLayouts } from "../../environment/layout-watch.ts";
 import {
   isComputerLive,
-  layoutSpace,
   spaceWithTerminal,
   useComputerPlaces,
+  type PlacedSpace,
   type SpaceAddress,
 } from "../../environment/use-computer-places.ts";
 import { useWebAccessState } from "../../security/access-scopes.ts";
-import { computerNote, spaceRowText, spaceTerminals } from "./places.ts";
+import { computerNote, machineNote, spaceRowText, spaceTerminals } from "./places.ts";
 import {
   computerRowClass,
   nestedRowClass,
@@ -76,7 +76,8 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
   const offline = note !== undefined;
   const chosen =
     inFront?.space ?? (inFront?.terminal && spaceWithTerminal(places, inFront.terminal));
-  const shown = open && places.spaces.length > 0;
+  const spaces = places.spaces ?? [];
+  const machines = places.cores.filter(({ machine }) => machine);
   const ComputerIcon = cloud ? Cloud : Laptop;
   const Chevron = open ? ChevronDown : ChevronRight;
 
@@ -116,33 +117,57 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
           </button>
         )}
       </div>
-      {shown &&
-        places.spaces.map((space, index) => {
+      {open &&
+        spaces.map((space, index) => {
           const selected = chosen?.coreId === space.coreId && chosen.spaceId === space.spaceId;
           return (
-            <SpaceBranch
-              key={`${space.coreId}:${space.spaceId}`}
-              environmentId={computer.id}
-              space={space}
-              index={index}
-              offline={offline}
-              current={selected && !inFront?.terminal}
-            >
-              {selected && (
-                <TerminalRows
-                  environmentId={computer.id}
-                  space={space}
-                  places={places}
-                  current={inFront?.terminal?.terminalId}
-                  offline={offline}
-                />
+            <Fragment key={`${space.coreId}:${space.spaceId}`}>
+              {space.machine && spaces[index - 1]?.coreId !== space.coreId && (
+                <MachineRow machine={space.machine} />
               )}
-            </SpaceBranch>
+              <SpaceBranch
+                environmentId={computer.id}
+                space={space}
+                index={index}
+                offline={offline}
+                current={selected && !inFront?.terminal}
+              >
+                {selected && (
+                  <TerminalRows
+                    environmentId={computer.id}
+                    space={space}
+                    places={places}
+                    current={inFront?.terminal?.terminalId}
+                    offline={offline}
+                  />
+                )}
+              </SpaceBranch>
+            </Fragment>
           );
         })}
-      {open && !offline && places.layouts && places.spaces.length === 0 && (
+      {open &&
+        machines
+          .filter(({ coreId }) => places.spaces && !spaces.some((space) => space.coreId === coreId))
+          .map(({ coreId, machine }) => machine && <MachineRow key={coreId} machine={machine} />)}
+      {open && !offline && places.layouts && spaces.length === 0 && machines.length === 0 && (
         <p className="m-0 flex h-7 items-center pl-8.5 text-body text-fg-subtle">No Spaces</p>
       )}
+    </div>
+  );
+}
+
+/** A remote machine is one more computer to work on, so its row looks the same (rule M3). */
+function MachineRow({ machine }: { machine: NonNullable<PlacedSpace["machine"]> }) {
+  const note = machineNote(machine);
+  return (
+    <div
+      data-slot="machine-row"
+      title={[machine.name, note].filter(Boolean).join(", ")}
+      className={cn(computerRowClass, "flex-none text-fg-subtle hover:bg-transparent")}
+    >
+      <Server aria-hidden="true" className="size-4 flex-none" />
+      <span className="min-w-0 flex-1 truncate">{machine.name}</span>
+      {note && <span className="flex-none text-label">{note}</span>}
     </div>
   );
 }
@@ -156,7 +181,7 @@ function SpaceBranch({
   children,
 }: {
   environmentId: string;
-  space: ComputerSpace;
+  space: PlacedSpace;
   index: number;
   offline: boolean;
   current: boolean;
@@ -199,14 +224,13 @@ function TerminalRows({
   offline,
 }: {
   environmentId: string;
-  space: ComputerSpace;
+  space: PlacedSpace;
   places: ReturnType<typeof useComputerPlaces>;
   current: string | undefined;
   offline: boolean;
 }) {
   const core = places.cores.find(({ coreId }) => coreId === space.coreId);
-  const document = layoutSpace(places, space);
-  const terminals = core && document ? spaceTerminals(document, core) : [];
+  const terminals = core ? spaceTerminals(space, core) : [];
   if (terminals.length === 0) return null;
   return (
     <ul aria-label={`Running in ${space.name}`} className="m-0 flex list-none flex-col gap-px p-0">

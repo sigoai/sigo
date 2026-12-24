@@ -1,19 +1,31 @@
 import { queryKeys } from "@sigo/state/react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { webSnapshotEnvironments } from "../security/offline-snapshot-db.ts";
 import { deviceKeyEnvironments } from "./device-key.ts";
 
 /**
- * Computers this browser holds a device key for. Connecting to one of them asks nobody for
- * approval; every other computer gets a request only when the person opens it.
+ * Computers that answered this browser in the last seven days and did not revoke it since. A device
+ * key alone is no proof: it is made before the computer is asked for approval.
  */
-export function useKeyedComputers(service: URL | undefined): readonly string[] {
-  const origin = service?.origin ?? "";
+export function useTrustedComputers(
+  service: URL,
+  accountId: string,
+  /** The computer in front. Leaving one is when another can have joined the list. */
+  inFront: string | undefined,
+): readonly string[] {
+  const { origin } = service;
   return (
     useQuery({
-      queryKey: queryKeys.service(origin, "device-key-computers"),
-      queryFn: () => deviceKeyEnvironments(origin),
-      enabled: service !== undefined,
+      queryKey: queryKeys.service(origin, "trusted-computers", accountId, inFront ?? ""),
+      async queryFn() {
+        const [keys, seen] = await Promise.all([
+          deviceKeyEnvironments(origin),
+          webSnapshotEnvironments(origin, accountId),
+        ]);
+        return keys.filter((id) => seen.includes(id));
+      },
+      placeholderData: keepPreviousData,
       staleTime: 0,
       retry: false,
     }).data ?? []

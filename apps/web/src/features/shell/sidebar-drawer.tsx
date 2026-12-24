@@ -27,6 +27,10 @@ export interface SidebarDrawer {
   readonly toggle: () => void;
   /** Closes the sidebar that lies over the page. */
   readonly close: () => void;
+  /** A row was chosen: the same, but the page goes on from here. */
+  readonly choose: () => void;
+  readonly sidebarRef: RefObject<HTMLElement | null>;
+  readonly pageRef: RefObject<HTMLDivElement | null>;
 }
 
 /** Folds the sidebar of a wide window, and opens it over the page of a narrow one (rule M15). */
@@ -58,6 +62,9 @@ export function useSidebarDrawer(
     setDrawer({ href, open: false });
     toggleRef.current?.focus();
   }
+  function choose() {
+    if (drawerOpen) setDrawer({ href, open: false });
+  }
   useShortcut("toggle-sidebar", toggle);
 
   const over = layout.sidebar === "over";
@@ -73,20 +80,39 @@ export function useSidebarDrawer(
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [over]);
 
-  return { layout, toggleRef, toggle, close };
+  // The row that was pressed is hidden with the drawer, so the focus moves on to the page. A dialog
+  // that opened, or the sidebar button, has it already.
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!over) return;
+    const sidebar = sidebarRef.current;
+    const page = pageRef.current;
+    return () => {
+      const { activeElement } = document;
+      if (activeElement === document.body || sidebar?.contains(activeElement)) page?.focus();
+    };
+  }, [over]);
+
+  return { layout, toggleRef, sidebarRef, pageRef, toggle, close, choose };
 }
 
 /** One button at a fixed place of each layout, so it keeps the focus when it is pressed. */
 export function SidebarToggle({
   ref,
   open,
+  needsYou,
   onToggle,
 }: {
   ref: RefObject<HTMLButtonElement | null>;
   open: boolean;
+  /** Something in the sidebar waits for the person; said here while it is folded (rule M15). */
+  needsYou: boolean;
   onToggle: () => void;
 }) {
-  const label = open ? "Hide sidebar" : "Show sidebar";
+  const waiting = needsYou && !open;
+  let label = open ? "Hide sidebar" : "Show sidebar";
+  if (waiting) label = "Show sidebar, something needs you";
   return (
     <button
       ref={ref}
@@ -99,6 +125,13 @@ export function SidebarToggle({
       className={cn(iconButtonClass, "workbench-sidebar-toggle")}
     >
       <PanelLeft aria-hidden="true" className="size-4" />
+      {waiting && (
+        <span
+          aria-hidden="true"
+          data-slot="sidebar-needs-you"
+          className="absolute top-1 right-1 size-1.5 rounded-capsule bg-status-attention"
+        />
+      )}
     </button>
   );
 }

@@ -22,9 +22,10 @@ import {
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import { useKeyedComputers } from "../environment/trusted-computers.ts";
+import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
+import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { BrowserCommandPalette, BrowserPaletteContext } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
@@ -146,6 +147,7 @@ function ShellFrame({
   const opened = environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
   const computers = list.data?.environments;
+  const trusted = useTrustedComputers(service, accountId, environmentId);
   useRecordedLocation(service, accountId, session);
 
   const activeBot =
@@ -153,7 +155,7 @@ function ShellFrame({
       ? { environmentId: inFront.environmentId, botId: params.botId }
       : undefined;
   const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(activeBot);
-  const { toggleRef: sidebarToggleRef, ...drawer } = useSidebarDrawer(href);
+  const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
 
   const [palette, setPalette] = useState<{ open: boolean; scope?: Scope | undefined }>({
@@ -163,8 +165,9 @@ function ShellFrame({
     () => ({ open: (scope?: Scope) => setPalette({ open: true, scope }) }),
     [],
   );
-  const bots = useBotsOfAccount(service, session, opened, computers, activeBot?.botId);
+  const bots = useBotsOfAccount(service, session, opened, computers, trusted, activeBot?.botId);
   const onSearch = () => paletteController.open();
+  const needsYou = useAccountWorkspaceInbox(true).items.length > 0;
 
   return (
     <BrowserPaletteContext value={paletteController}>
@@ -184,18 +187,32 @@ function ShellFrame({
             <SidebarToggle
               ref={sidebarToggleRef}
               open={sidebar !== "folded"}
+              needsYou={needsYou}
               onToggle={drawer.toggle}
             />
             {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
-            <aside aria-label="Sidebar" className="workbench-sidebar" hidden={sidebar === "folded"}>
+            <aside
+              ref={sidebarRef}
+              aria-label="Sidebar"
+              className="workbench-sidebar"
+              hidden={sidebar === "folded"}
+              onClick={(event) => {
+                // The router prevents the default of a link that it follows in this page.
+                if (event.defaultPrevented) drawer.choose();
+              }}
+            >
               <Sidebar
                 service={service}
                 computers={computers}
                 onRetryComputers={list.isError ? () => void list.refetch() : undefined}
                 visited={visited}
+                trusted={trusted}
                 inFront={inFront}
                 botsSection={bots.section}
-                onSearch={onSearch}
+                onSearch={() => {
+                  drawer.choose();
+                  onSearch();
+                }}
               />
             </aside>
             {sidebar === "over" && (
@@ -210,7 +227,12 @@ function ShellFrame({
                 <SearchButton onSearch={onSearch} />
               </div>
             )}
-            <div className="window-scene-slot" inert={sidebar === "over"}>
+            <div
+              ref={pageRef}
+              tabIndex={-1}
+              className="window-scene-slot outline-none"
+              inert={sidebar === "over"}
+            >
               {children}
             </div>
             <BrowserRightRailChrome
@@ -240,6 +262,7 @@ function useBotsOfAccount(
   session: EnvironmentSession | undefined,
   opened: string | undefined,
   computers: Parameters<typeof useSidebarBots>[2] | undefined,
+  trusted: readonly string[],
   selectedBotId: string | undefined,
 ) {
   const navigate = useNavigate();
@@ -247,10 +270,9 @@ function useBotsOfAccount(
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
   const { hidden, hide } = useBotsSidebarHidden();
-  const keyed = useKeyedComputers(service);
   const maker =
     computers?.find(({ id }) => id === opened) ??
-    computers?.find(({ id, online }) => online && keyed.includes(id));
+    computers?.find(({ id, online }) => online && trusted.includes(id));
   const makerId = opened ?? maker?.id;
   const anyId = makerId ?? computers?.[0]?.id;
   const reach = useWebAccessState(() =>

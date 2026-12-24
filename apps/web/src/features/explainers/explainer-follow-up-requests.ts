@@ -137,7 +137,7 @@ async function authorizeFollowUpLaunch(
     account: directory.relay,
     environmentId: computer.id,
   });
-  const release = client.retainRoute?.();
+  const release = client.retainCalls?.();
   try {
     const { capability } = await authorizeExplainerFollowUp(
       client.rpc,

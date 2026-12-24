@@ -86,7 +86,7 @@ export async function followUpDevice(
   signal.throwIfAborted();
   if (client.access?.signal.aborted) return undefined;
   if (!online) return readFollowUpTrust(scope, deviceId, now) ? keys : undefined;
-  const release = client.retainRoute?.();
+  const release = client.retainCalls?.();
   try {
     const result = await listTrustedDevices(
       client.rpc,

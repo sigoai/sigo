@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
-import { useRestoredFallback } from "../shell/restore-location.ts";
 import { BOT_STATUS_CARD } from "./bot-chat-cards.tsx";
 
 export interface BotChatFailure {
@@ -25,7 +24,6 @@ export function BotChatGate({
   readonly failure: BotChatFailure | undefined;
   readonly onRetry: () => void;
 }) {
-  useRestoredFallback(!loading && failure?.kind === "not_found");
   if (loading) {
     return (
       <main

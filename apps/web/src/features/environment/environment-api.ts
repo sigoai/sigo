@@ -24,7 +24,7 @@ import {
   webAccess,
   type WebAccessLease,
 } from "../security/access-scopes.ts";
-import { channelAccountId } from "./channel-port.ts";
+import { channelAccountId, type ChannelDemand } from "./channel-port.ts";
 import {
   attachWebChannel,
   isWebGateError,
@@ -55,11 +55,15 @@ export interface EnvironmentClient {
   readonly rpc: DaemonRpcClient;
   readonly connection: RemoteConnection | undefined;
   readonly access?: WebAccessLease | undefined;
+  /** Channel for a call. It asks for approval only while `retainRoute` holds the computer in front. */
   channel(): Promise<WebChannelAttachment>;
   /** Channel for background subscriptions that may share the bounded prewarm budget without taking foreground. */
   backgroundChannel?(signal: AbortSignal): Promise<WebChannelAttachment>;
   prewarm?(intent: PrewarmIntent): void;
+  /** A person has this computer in front until the returned release: only then may it ask for approval. */
   retainRoute?(): () => void;
+  /** Keeps the channel for a series of calls until the returned release, without asking for approval. */
+  retainCalls?(): () => void;
   readonly topic: WebChannelAttachment["topic"];
 }
 
@@ -87,7 +91,8 @@ function createClient(
   let attachment: Promise<WebChannelAttachment> | undefined;
   let attached: WebChannelAttachment | undefined;
   let foreground = false;
-  let routeReferences = 0;
+  let routes = 0;
+  let calls = 0;
   let session: DaemonRpcSession | undefined;
   const available = new Set<(next: WebChannelAttachment) => void>();
 
@@ -97,7 +102,12 @@ function createClient(
       throw new DOMException("Access scope is closed.", "AbortError");
   }
 
-  async function attach(warm?: PrewarmIntent): Promise<WebChannelAttachment> {
+  /** A verification client exists because the person pressed Reconnect or signs out. */
+  function wanted(): ChannelDemand {
+    return routes > 0 || verification ? "current" : "call";
+  }
+
+  async function attach(demand: ChannelDemand): Promise<WebChannelAttachment> {
     assertAccess();
     if (target.via === "local") {
       throw new EnvironmentUpdateRequired("update_client");
@@ -159,13 +169,13 @@ function createClient(
         }),
       },
       false,
-      warm,
+      demand,
     );
   }
 
-  function acquire(warm?: PrewarmIntent) {
+  function acquire(demand: ChannelDemand) {
     assertAccess();
-    attachment ??= attach(warm)
+    attachment ??= attach(demand)
       .then((next) => {
         if (lifetime?.aborted) {
           next.detach();
@@ -184,8 +194,8 @@ function createClient(
 
   async function channel() {
     foreground = true;
-    const next = await acquire();
-    if (foreground) next.demand?.("current");
+    const next = await acquire(wanted());
+    if (foreground) next.demand?.(wanted());
     return next;
   }
 
@@ -255,6 +265,17 @@ function createClient(
     ...(lifetime && { signal: lifetime }),
   });
 
+  function raise() {
+    foreground = true;
+    if (attached) attached.demand?.(wanted());
+    else if (available.size) void channel().catch(() => undefined);
+  }
+
+  function lower() {
+    foreground = routes + calls > 0;
+    if (target.via === "relay") attached?.demand?.(foreground ? wanted() : "recent");
+  }
+
   async function backgroundChannel(signal: AbortSignal) {
     if (target.via === "relay" && !foreground) return backgroundAttachment(signal);
     return channel();
@@ -269,14 +290,19 @@ function createClient(
     backgroundChannel,
     prewarm,
     retainRoute() {
-      routeReferences++;
-      foreground = true;
-      if (attached) attached.demand?.("current");
-      else if (available.size) void channel().catch(() => undefined);
+      routes++;
+      raise();
       return () => {
-        if (--routeReferences) return;
-        foreground = false;
-        if (target.via === "relay") attached?.demand?.("recent");
+        routes--;
+        lower();
+      };
+    },
+    retainCalls() {
+      calls++;
+      raise();
+      return () => {
+        calls--;
+        lower();
       };
     },
     async *topic(topic, signal, seed) {

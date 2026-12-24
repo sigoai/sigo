@@ -73,6 +73,13 @@ export const operationOutput = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/**
+ * How much an attachment wants its computer. `current`: a person has it in front, so it may ask for
+ * approval. `call`: requests run on it, but nobody asked to open it, so it never asks.
+ */
+const demandSchema = z.enum(["current", "call", "recent", "pointer", "focus", "notification"]);
+export type ChannelDemand = z.infer<typeof demandSchema>;
+
 const id = z.guid();
 export const channelPortPhaseSchema = z.enum([
   "carrier-connected",
@@ -133,13 +140,13 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
     id,
     scope: z.union([localScopeSchema, channelScopeSchema]),
     visible: z.boolean().optional(),
-    warm: z.enum(["recent", "pointer", "focus", "notification"]).optional(),
+    demand: demandSchema.optional(),
   }),
   z.object({ kind: z.literal("visibility"), id, visible: z.boolean() }),
   z.object({
     kind: z.literal("demand"),
     id,
-    demand: z.enum(["current", "recent", "pointer", "focus", "notification"]),
+    demand: demandSchema,
   }),
   z.object({
     kind: z.literal("topic-open"),

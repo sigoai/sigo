@@ -6,7 +6,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import { layoutSpace, useComputerPlaces } from "../environment/use-computer-places.ts";
+import { findSpace, useComputerPlaces } from "../environment/use-computer-places.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
@@ -67,7 +67,7 @@ function TerminalList({
 }
 
 function listed(
-  cores: TerminalDirectory["cores"],
+  cores: readonly TerminalDirectory["cores"][number][],
   terminalsOf: (core: TerminalDirectory["cores"][number]) => readonly SpaceTerminal[],
 ): ListedTerminal[] {
   return cores.flatMap((core) =>
@@ -94,11 +94,16 @@ export function ComputerIndexView() {
   const now = useNow(offline);
   const places = useComputerPlaces(client, directory);
   const wanted = coreId && spaceId ? { coreId, spaceId } : undefined;
-  const space = wanted && layoutSpace(places, wanted);
-  const listedSpace =
-    space && places.spaces.find((item) => item.coreId === coreId && item.spaceId === spaceId);
-  const layoutKnown = wanted !== undefined && places.layouts?.[wanted.coreId]?.value !== undefined;
-  useRestoredFallback(Boolean(directory && !offline && layoutKnown && !space));
+  const space = wanted && findSpace(places, wanted);
+  // Only live state decides: a snapshot can have a closed Space, and a listed core that cannot be
+  // read says nothing about its Spaces.
+  const coreGone = !places.cores.some((core) => core.coreId === coreId);
+  const layoutRead = places.layouts?.[coreId ?? ""]?.value !== undefined;
+  const live = directory !== undefined && !offline;
+  let target: "there" | "gone" | undefined;
+  if (live && (!wanted || (space && layoutRead))) target = "there";
+  else if (live && (coreGone || layoutRead)) target = "gone";
+  useRestoredFallback(target);
 
   const name = computer?.name || directory?.name || "Computer";
   const terminals = space
@@ -117,7 +122,7 @@ export function ComputerIndexView() {
     >
       <header data-slot="computer-title" className="flex h-11 flex-none items-center gap-2 px-3">
         <h1 className="m-0 min-w-0 truncate text-body font-semibold text-fg">
-          {listedSpace?.name ?? name}
+          {space?.name ?? name}
         </h1>
         {space && <span className="min-w-0 truncate text-body text-fg-subtle">{name}</span>}
       </header>
@@ -136,7 +141,7 @@ export function ComputerIndexView() {
                 : "Turn it on and start Sigo there; this page connects by itself."}
             </p>
           )}
-          {wanted && layoutKnown && !space && (
+          {target === "gone" && (
             <p className="m-0 border-b border-line-hair px-4 py-3 text-body text-fg-muted">
               This Space is closed. These are all terminals of the computer.
             </p>

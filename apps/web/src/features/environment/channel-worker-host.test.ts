@@ -13,6 +13,7 @@ import {
   type ProtoMessage,
   type ProtoMethodSpec,
 } from "@sigo/daemon-protocol";
+import { ChannelPendingTrust } from "@sigo/relay/channel-client";
 import { createMemoryCarrierPair, openLocalSession, type Session } from "@sigo/secure-channel";
 import { expect, test, vi } from "vitest";
 
@@ -117,6 +118,34 @@ test("each tab releases its hidden lease after five minutes and another tab can 
     second.close();
     for (const session of sessions) session.close();
     vi.useRealTimers();
+  }
+});
+
+test("only an attachment that a person has in front may ask the computer for approval", async () => {
+  const allowed: (() => boolean)[] = [];
+  const attach = createChannelWorkerHost((_scope, _read, _mark, enrollment) => {
+    allowed.push(() => enrollment.allowed());
+    return () => Promise.reject(new ChannelPendingTrust());
+  });
+  const { port1: client, port2: worker } = new MessageChannel();
+  attach(worker);
+  client.start();
+  const id = crypto.randomUUID();
+  const mayAsk = async (message: object) => {
+    client.postMessage({ id, ...message }, []);
+    await vi.waitFor(() => expect(allowed).toHaveLength(1));
+    // Messages of one port arrive in order, before this timer.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return allowed[0]?.();
+  };
+  try {
+    expect(await mayAsk({ kind: "attach", scope, demand: "call" })).toBe(false);
+    expect(await mayAsk({ kind: "demand", demand: "current" })).toBe(true);
+    expect(await mayAsk({ kind: "demand", demand: "call" })).toBe(false);
+    expect(await mayAsk({ kind: "demand", demand: "recent" })).toBe(false);
+  } finally {
+    client.close();
+    worker.close();
   }
 });
 

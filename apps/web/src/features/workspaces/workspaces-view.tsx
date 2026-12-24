@@ -166,7 +166,10 @@ function SignedInWorkspacesView({
     }
   }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
 
-  useRestoredFallback(isForeignLink || detailNotFound || trackedVanished);
+  let target: "there" | "gone" | undefined;
+  if (isForeignLink || detailNotFound || trackedVanished) target = "gone";
+  else if (current && workspaces.isSuccess && detail.isSuccess) target = "there";
+  useRestoredFallback(target);
 
   const {
     foreignTaskKey,
