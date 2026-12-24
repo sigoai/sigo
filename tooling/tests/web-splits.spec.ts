@@ -118,11 +118,29 @@ test("a divider moves with the pointer, and the program gets one new size at the
   const start = await width(left);
   await page.mouse.move(bar.x + bar.width / 2, bar.y + 200);
   await page.mouse.down();
+  // Where the divider is and the edge of the pane before it, read in the frames of the drag.
+  await page.evaluate(() => {
+    const gaps: number[] = [];
+    Object.assign(window, { dividerGaps: gaps });
+    const read = () => {
+      const divider = document.querySelector("[data-slot=split-divider]");
+      const pane = document.querySelector("[data-pane-id=work-pane-0]");
+      if (divider && pane)
+        gaps.push(divider.getBoundingClientRect().left - pane.getBoundingClientRect().right);
+      requestAnimationFrame(read);
+    };
+    read();
+  });
   for (let step = 1; step <= 20; step += 1)
     await page.mouse.move(bar.x + bar.width / 2 - step * 10, bar.y + 200);
   await expect.poll(async () => Math.round(start - (await width(left)))).toBe(200);
   await page.waitForTimeout(300);
   expect(first.sizes(), "no size on the way").toEqual(before);
+  const gaps = await page.evaluate(
+    () => (window as unknown as { dividerGaps: number[] }).dividerGaps,
+  );
+  expect(gaps.length).toBeGreaterThan(10);
+  expect(Math.max(...gaps.map(Math.abs)), "the divider stays between the panes").toBeLessThan(2);
   await page.mouse.up();
 
   await expect.poll(() => first.sizes().length).toBe(before.length + 1);

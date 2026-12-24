@@ -84,7 +84,7 @@ function Divider({
       tabIndex={0}
       data-slot="split-divider"
       className={cn(
-        "group absolute z-1 grid touch-none place-items-center outline-none",
+        "group absolute z-1 grid touch-none place-items-center transition-none outline-none",
         row ? "cursor-col-resize" : "cursor-row-resize",
       )}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
