@@ -19,11 +19,9 @@ use sigo_rpc::RpcError;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog};
-use crate::desktop_launch::{
-    DesktopOpenRecord, desktop_space_uri, desktop_terminal_uri, launch_desktop_uri,
-};
 use crate::failure::{FailureContext, rpc_failure};
 use crate::local_state::{cli_state_dir, read_active_account_link, read_environment_id_if_exists};
+use crate::open_place::{OpenFlags, Opened, Place, open_place};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{get_remote_workbench_catalog, read_remote_workbench_screen};
 use crate::table::format_table;
@@ -768,16 +766,14 @@ pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) 
     ExitCode::Success
 }
 
-/// Runs `sigo terminal view [reference] [--open]`.
+/// Runs `sigo terminal view [reference] [--open] [--web]`.
 pub fn run_terminal_view(
     reference: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     enum ViewOutcome {
-        Desktop {
-            url: String,
-        },
+        Opened(Opened),
         Screen {
             terminal: Box<TerminalRow>,
             text: String,
@@ -840,9 +836,16 @@ pub fn run_terminal_view(
         let comp = multi.computers.iter().find(|c| c.id == loc.computer_id);
         let is_local = comp.is_some_and(|c| c.local);
 
-        if open_desktop {
-            let url = desktop_terminal_uri(&loc.computer_id, target_id, address);
-            return Ok(ViewOutcome::Desktop { url });
+        if let Some(flags) = open {
+            let place = Place::Terminal {
+                environment_id: loc.computer_id.clone(),
+                core_id: target_id.to_owned(),
+                terminal_id: address.to_owned(),
+            };
+            let account = multi.account.as_ref();
+            return open_place(&place, &state_dir, account.map(|a| &a.service), flags)
+                .await
+                .map(ViewOutcome::Opened);
         }
 
         let req = ReadScreenRequest {
@@ -884,17 +887,8 @@ pub fn run_terminal_view(
     });
 
     match result {
-        Ok(ViewOutcome::Desktop { url }) => {
-            if let Err(err) = launch_desktop_uri(&url) {
-                return output.failure(&err);
-            }
-            output.result(
-                &DesktopOpenRecord {
-                    record_type: "open",
-                    url: &url,
-                },
-                &url,
-            );
+        Ok(ViewOutcome::Opened(opened)) => {
+            opened.report(output);
             ExitCode::Success
         }
         Ok(ViewOutcome::Screen { terminal, text }) => {
@@ -980,10 +974,10 @@ pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> 
     ExitCode::Success
 }
 
-/// Runs `sigo space open [reference] [--print]`.
+/// Runs `sigo space open [reference] [--web] [--print]`.
 pub fn run_space_open(
     reference: Option<&str>,
-    print: bool,
+    flags: OpenFlags,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo space open";
@@ -1037,15 +1031,18 @@ pub fn run_space_open(
             ));
         };
 
-        let url = desktop_space_uri(&loc.computer_id, target_id, space_id);
-        Ok::<_, CliError>((space.clone(), url))
+        let place = Place::Space {
+            environment_id: loc.computer_id.clone(),
+            core_id: target_id.to_owned(),
+            space_id: space_id.to_owned(),
+        };
+        let account = multi.account.as_ref();
+        let opened = open_place(&place, &state_dir, account.map(|a| &a.service), flags).await?;
+        Ok::<_, CliError>((space.clone(), opened))
     });
 
     match res {
-        Ok((space, url)) => {
-            if !print && let Err(err) = launch_desktop_uri(&url) {
-                return output.failure(&err);
-            }
+        Ok((space, Opened::Desktop(url))) => {
             output.result(
                 &SpaceOpenRecord {
                     record_type: "space_open",
@@ -1054,6 +1051,10 @@ pub fn run_space_open(
                 },
                 &url,
             );
+            ExitCode::Success
+        }
+        Ok((_, opened)) => {
+            opened.report(output);
             ExitCode::Success
         }
         Err(err) => output.failure(&err),
