@@ -40,6 +40,8 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterEach(async () => {
   for (const page of pages.splice(0)) await page.context().close();
+  // Without a Space an agent has a page of its own with Chat, not a peek over the panes.
+  await writeSpaces(core.socketPath, []);
 });
 
 test.afterAll(async () => {

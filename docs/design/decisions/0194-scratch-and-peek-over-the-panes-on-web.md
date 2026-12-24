@@ -17,6 +17,7 @@ On Desktop every page has the workbench behind it. In the browser the address na
 
 - **Address**: the address of a terminal (`/computers/…/terminals/…`) leads to the pane that shows it. Without one, it leads to the last Space of its core on this page, or its first Space, with the terminal in a peek over the panes. The peek is in the history entry: a reload and the back button show it again. A core without Spaces keeps the full page.
 - **Leaving a peek**: opening a Space, a tab or a terminal with a pane closes it, also when that place is already in front, and the keyboard goes to the terminal there. A change of the layout on another device does not close it. `Esc` closes it while it is Observing; after the first key it belongs to the program.
+- **Chat** is not in a peek, as on Desktop: `Open as pane` first, and the pane has it.
 - **What it covers**: a peek and an enlarged Scratch cover the panes and not the row of tabs, which also holds the buttons of the shell.
 - **Scratch** opens over the page of a Space only. On other pages the command is not available.
 - **Remote machines**: Scratch does not open in a Space of a remote machine, and says so. The computer finds the Files root on its own disk, so a folder of another machine would be missing or, worse, another folder of the same name.
