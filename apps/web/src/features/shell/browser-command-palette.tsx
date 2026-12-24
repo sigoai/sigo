@@ -84,8 +84,8 @@ interface BrowserCommandPaletteProps {
   readonly computers: AccountEnvironments["environments"] | undefined;
   /** The open computer and those that trust this browser. */
   readonly readable: readonly string[];
-  /** The place that shows now, which is not worth going to. */
-  readonly current: ItemRef | undefined;
+  /** What shows now, which is not worth going to. */
+  readonly current: readonly ItemRef[];
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly initialScope?: Scope | undefined;
@@ -223,7 +223,7 @@ function BrowserCommandPaletteBody({
     memory,
     now,
     isOwnerAuthorized,
-    current: current && itemRefKey(current),
+    current: current.map(itemRefKey),
     ...(tasks.workspaceId && { boostWorkspaceId: tasks.workspaceId }),
   });
   const results = groups.flatMap((group) => group.results);

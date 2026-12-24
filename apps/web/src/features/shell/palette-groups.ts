@@ -1,4 +1,5 @@
 import {
+  itemRefKey,
   itemsInScope,
   paletteHome,
   rankPaletteItems,
@@ -33,8 +34,8 @@ export function paletteGroups({
   readonly scope: Scope | undefined;
   readonly now: number;
   readonly memory: PaletteMemory;
-  /** The place that shows now. */
-  readonly current: string | undefined;
+  /** Item keys of what shows now. */
+  readonly current: readonly string[];
   readonly isOwnerAuthorized: IsOwnerAuthorized;
   readonly boostWorkspaceId?: string;
 }): PaletteGroup[] {
@@ -48,16 +49,18 @@ export function paletteGroups({
     return ranked.length > 0
       ? [{ label: scope ? scopeLabel(scope) : "Results", results: ranked }]
       : [];
-  const possible = items.filter(({ accessories }) => accessories?.unavailable === undefined);
+  // Neither what shows already nor what cannot be done now.
+  const possible = items.filter(
+    ({ ref, accessories }) =>
+      accessories?.unavailable === undefined && !current.includes(itemRefKey(ref)),
+  );
   const { groups } = paletteHome(possible, {
     memory,
-    current,
     isOwnerAuthorized: rank.isOwnerAuthorized,
   });
   const shown = new Set(groups.flatMap(({ results }) => results.map(({ id }) => id)));
-  const rest = ranked.filter(
-    ({ id, item }) => !shown.has(id) && item.accessories?.unavailable === undefined,
-  );
+  const offered = new Set(possible.map(({ ref }) => itemRefKey(ref)));
+  const rest = ranked.filter(({ id }) => offered.has(id) && !shown.has(id));
   return [
     ...groups,
     ...(rest.length > 0

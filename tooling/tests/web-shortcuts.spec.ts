@@ -6,6 +6,8 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+import { sidebarOf } from "./web-shell-page.ts";
 import {
   enterSpace,
   front,
@@ -125,7 +127,7 @@ for (const keys of KEYBOARDS)
 
     await page.keyboard.press(keys.splitRight);
     await expect(panes(page)).toHaveCount(2);
-    const added = page.locator('[data-slot="pane"][data-focused="true"]');
+    const added = page.locator('[data-slot="pane"][data-focused="true"]:visible');
     await expect(added).not.toHaveAttribute("data-pane-id", "work-tab-0-pane");
     await expect(input(added)).toBeFocused();
     await page.keyboard.press(keys.paneLeft);
@@ -231,6 +233,7 @@ test("the palette finds a terminal, runs a Command and gives the keyboard back",
   const recent = palette(page).getByRole("group", { name: "Recent" });
   await expect(recent.getByRole("option").first()).toBeVisible();
   await expect(recent.getByRole("option", { name: /Split right/ })).toBeVisible();
+  await expect(palette(page).locator('[data-kind="space"]')).toHaveText(/^work/);
   await recordDesignShot(page, {
     board: "DeskPalette",
     state: { view: "empty" },
@@ -247,21 +250,25 @@ test("the palette finds a terminal, runs a Command and gives the keyboard back",
   expect(second.received()).toBe("");
 });
 
-test("searching reads what the browser has and opens no connection", async ({ browser }) => {
+test("searching needs no connection: it finds what the browser saw last", async ({ browser }) => {
   const program = startProgram();
   await writeSpaces(core.socketPath, [space("work", program.address)]);
+  const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
   const page = await openPage(browser);
+  await useRelayProxy(page.context(), linked.site.service.origin, relay);
+  await page.reload();
   await enterSpace(page, "work");
-  await page.goto(new URL("/", linked.site.service.origin).href);
-  await expect(page.getByRole("main")).toBeVisible();
+  await expect.poll(() => relay.flights.length).toBeGreaterThan(0);
+  // The copy for the next visit is written a moment after the page has the places.
   await page.waitForTimeout(3_000);
-  const opened: string[] = [];
-  page.on("websocket", (socket) => opened.push(socket.url()));
+  relay.drop();
+  await page.goto(linked.site.entry);
+  await expect(sidebarOf(page)).toBeVisible();
   await page.keyboard.press(MAC.palette);
   await search(page).fill("work");
-  await expect(option(page, /work/)).toBeVisible();
-  await page.waitForTimeout(1_000);
-  expect(opened).toEqual([]);
-  await page.keyboard.press("Enter");
-  await expect(front(page)).toHaveAttribute("id", "layout-tab-work-tab", { timeout: 20_000 });
+  await expect(palette(page).locator('[data-kind="space"]')).toContainText("work");
+  await search(page).fill("program");
+  await expect(palette(page).locator('[data-kind="terminal"]').first()).toBeVisible();
+  await page.context().close();
+  await relay.close();
 });

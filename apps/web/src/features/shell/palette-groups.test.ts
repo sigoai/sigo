@@ -57,20 +57,20 @@ function titles(
     scope: undefined,
     now: NOW,
     memory,
-    current: current && itemRefKey(current.ref),
+    current: current ? [itemRefKey(current.ref)] : [],
     isOwnerAuthorized: authorizeOwners({ environmentIds: ["mac"], workspaceIds: [] }),
   }).map(({ label, results }) => [label, results.map(({ item }) => item.title)]);
 }
 
-test("without a query: Recent with the last one first, then Needs you, then what can be done now", () => {
-  const memory = [build, newTab, buildServer].reduce(
+test("without a query: Recent with the last one first, Needs you, then what else can be done now", () => {
+  const memory = [build, buildServer].reduce(
     (current, item, index) => visit(current, item, NOW - 1_000 + index),
     emptyPaletteMemory("me"),
   );
   expect(titles("", memory, buildServer)).toEqual([
-    ["Recent", ["New tab", "Build log"]],
+    ["Recent", ["Build log"]],
     ["Needs you", ["Fix the login"]],
-    ["Everything else", ["Build server"]],
+    ["Everything else", ["New tab"]],
   ]);
 });
 

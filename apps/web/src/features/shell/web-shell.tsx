@@ -37,7 +37,7 @@ import {
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
-import { placeInFront, useRecordedVisits } from "./palette-visits.ts";
+import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { BotRightRailBridgeContext, RightRailHostBridgeContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
@@ -185,8 +185,8 @@ function ShellFrame({
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
 
-  const place = placeInFront(inFront, params.botId);
-  useRecordedVisits(place, known);
+  const places = placesInFront(inFront, params.botId);
+  useRecordedVisits(places[0], known);
   const { palette, setPalette, controller: paletteController } = usePaletteState();
   const bots = useBotsOfAccount(service, session, opened, computers, trusted, activeBot?.botId);
   const onSearch = () => paletteController.open();
@@ -271,7 +271,7 @@ function ShellFrame({
                 service={service}
                 computers={computers}
                 readable={opened ? [opened, ...trusted] : trusted}
-                current={place}
+                current={places}
                 returnFocus={palette.focus}
                 onOpen={paletteController.open}
                 open={palette.open}

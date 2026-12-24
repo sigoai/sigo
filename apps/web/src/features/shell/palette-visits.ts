@@ -5,20 +5,19 @@ import { usePaletteAccount } from "../preferences/palette-account.ts";
 import { recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
 import type { PageInFront } from "./sidebar/sidebar.tsx";
 
-/** The place that shows, as the Palette item that leads to it. */
-export function placeInFront(inFront: PageInFront, botId: string | undefined): ItemRef | undefined {
-  if (inFront.kind !== "computer") return undefined;
+/** What shows now, as the Palette items that lead to it, the closest one first. */
+export function placesInFront(inFront: PageInFront, botId: string | undefined): readonly ItemRef[] {
+  if (inFront.kind !== "computer") return [];
   const { environmentId, terminal, space, computer } = inFront;
-  if (botId) return { kind: "bot", environmentId, botId };
-  if (terminal)
-    return {
-      kind: "terminal",
-      environmentId,
-      coreId: terminal.coreId,
-      address: terminal.terminalId,
-    };
-  if (space) return { kind: "space", environmentId, ...space };
-  return computer ? { kind: "computer", environmentId } : undefined;
+  if (botId) return [{ kind: "bot", environmentId, botId }];
+  const places: ItemRef[] = [];
+  if (terminal) {
+    const { coreId, terminalId } = terminal;
+    places.push({ kind: "terminal", environmentId, coreId, address: terminalId });
+  }
+  if (space) places.push({ kind: "space", environmentId, ...space });
+  if (places.length === 0 && computer) places.push({ kind: "computer", environmentId });
+  return places;
 }
 
 /** Keeps where the person was, for Recent and the order of the palette. Ids only, on this device. */
