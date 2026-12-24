@@ -13,6 +13,7 @@
         "$TURBO_ROOT$/rust-toolchain.toml",
         "$TURBO_ROOT$/.cargo/**",
         "$TURBO_ROOT$/crates/sigo-web-bindings/**",
+        "$TURBO_ROOT$/crates/sigo-layout-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-input/**",
         "$TURBO_ROOT$/crates/sigo-terminal-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-renderer/**",
@@ -20,7 +21,10 @@
       ],
       "outputs": ["wasm/**"],
       "env": ["CI"],
+      // sccache reads its R2 credentials from the AWS_* names, which SCCACHE_* does not cover.
       "passThroughEnv": [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
         "CARGO_BUILD_JOBS",
         "CARGO_HOME",
         "CARGO_INCREMENTAL",

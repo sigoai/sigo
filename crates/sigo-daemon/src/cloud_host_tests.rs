@@ -77,7 +77,7 @@ fn seed_scheduled_routine(state_dir: &Path, next_run_at_ms: i64) {
         }],
         ..Default::default()
     };
-    write_runtime_state(state_dir, &snapshot).unwrap();
+    write_runtime_state(state_dir, &snapshot, None).unwrap();
 }
 
 #[tokio::test]

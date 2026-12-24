@@ -30,6 +30,20 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
     ]
 }
 
+/// When `bots.sqlite` last changed. Every commit writes the WAL or the database file; the `-shm`
+/// index is left out because reading alone can touch it.
+pub(crate) fn store_modified(state_dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    ["bots.sqlite", "bots.sqlite-wal"]
+        .into_iter()
+        .filter_map(|name| {
+            std::fs::metadata(state_dir.join(name))
+                .ok()?
+                .modified()
+                .ok()
+        })
+        .max()
+}
+
 /// Connector degradations for Host daemon `SupervisionRegistry` probes: reads the fresh
 /// `runtime-state.pb` snapshot when available and otherwise inspects the Runtime store directly.
 pub fn connector_degradations(
@@ -38,27 +52,12 @@ pub fn connector_degradations(
     use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 
     let snapshot_path = sigo_protocol::runtime_state::runtime_state_path(state_dir);
-    let db_path = state_dir.join("bots.sqlite");
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(state_dir)
         .ok()
         .flatten();
     let snapshot_time = std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
-    let mut database_time: Option<std::time::SystemTime> = None;
-    for suffix in ["", "-wal", "-shm"] {
-        let path = if suffix.is_empty() {
-            db_path.clone()
-        } else {
-            state_dir.join(format!("bots.sqlite{suffix}"))
-        };
-        if let Ok(modified) = std::fs::metadata(path).and_then(|meta| meta.modified()) {
-            database_time = Some(match database_time {
-                Some(current) => current.max(modified),
-                None => modified,
-            });
-        }
-    }
-    let snapshot_is_fresh = match (snapshot_time, database_time) {
-        (Ok(snapshot), Some(database)) => snapshot >= database,
+    let snapshot_is_fresh = match (snapshot_time, store_modified(state_dir)) {
+        (Ok(snapshot), Some(store)) => snapshot >= store,
         (Ok(_), None) => true,
         _ => false,
     };
@@ -104,6 +103,49 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn a_change_made_while_the_snapshot_is_computed_is_reported() {
+        let state_dir = std::env::temp_dir().join(format!("sigo-runtime-race-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&state_dir).unwrap();
+        let db_path = state_dir.join("bots.sqlite");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conn_connections (
+                id TEXT PRIMARY KEY, environment_id TEXT, connector_id TEXT, display_name TEXT,
+                status TEXT, last_error TEXT, key_version INTEGER, wrapped_dek TEXT, dek_iv TEXT,
+                dek_tag TEXT, secret_ciphertext TEXT, secret_iv TEXT, secret_tag TEXT
+             );
+             INSERT INTO conn_connections (id, environment_id, connector_id, display_name, status)
+             VALUES ('conn-1', 'env', 'github', 'GitHub', 'connected');",
+        )
+        .unwrap();
+        // File times can be as coarse as a scheduler tick: keep the first write clearly older.
+        fs::File::options()
+            .write(true)
+            .open(&db_path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+
+        // The publisher reads a healthy store, the store changes, then the snapshot lands on disk.
+        let as_of = store_modified(&state_dir);
+        let snapshot = sigo_protocol::runtime::v1::RuntimeStateSnapshot {
+            has_configured_work: true,
+            ..Default::default()
+        };
+        conn.execute("UPDATE conn_connections SET status = 'reauth_required'", [])
+            .unwrap();
+        sigo_protocol::runtime_state::write_runtime_state(&state_dir, &snapshot, as_of).unwrap();
+
+        let modules: Vec<String> = connector_degradations(&state_dir)
+            .into_iter()
+            .map(|item| item.module)
+            .collect();
+        assert_eq!(modules, ["connector:conn-1"]);
+        drop(conn);
+        let _ = fs::remove_dir_all(&state_dir);
+    }
 
     #[tokio::test]
     async fn bots_crud_materials_and_internal_lifecycle_work_end_to_end() {

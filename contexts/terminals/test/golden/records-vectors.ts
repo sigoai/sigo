@@ -294,7 +294,8 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
   { name: "downstream-code-upstream", direction: "up", bytes: "050000004204000000" },
   { name: "upstream-code-downstream", direction: "down", bytes: "050000000201000000" },
   { name: "unassigned-upstream-code", direction: "up", bytes: "050000001201000000" },
-  { name: "unassigned-downstream-code", direction: "down", bytes: "050000004d04000000" },
+  { name: "unassigned-downstream-code", direction: "down", bytes: "050000004e04000000" },
+  { name: "moved-code-on-a-hello-body", direction: "down", bytes: "070000004d010001000000" },
   { name: "zero-mount-id", direction: "up", bytes: "050000000200000000" },
   { name: "trailing-field-bytes", direction: "up", bytes: "06000000020100000000" },
   {
