@@ -122,7 +122,7 @@ describe("one link per computer", () => {
     );
 
     const next = reinstalled(old);
-    assert.equal((await link(next, { name: "hostname.local" })).status, 200);
+    assert.equal((await link(next, { name: "Studio Mac" })).status, 200);
     assert.deepEqual(new Set(await ids()), new Set([other.id, next.id]));
     const replaced = await row(next);
     assert.equal(replaced.name, "Studio Mac");
@@ -138,6 +138,54 @@ describe("one link per computer", () => {
     // A different computer still needs a slot of its own.
     assert.equal((await link(createEnvironment())).status, 403);
     (await connect(service, next)).close();
+  });
+
+  test("a replacement keeps the name of the user with its number, and a default name follows the computer", async () => {
+    await start({ bindings: { SIGO_ENVIRONMENT_QUOTA: "9" } });
+    const rename = async (environment: TestEnvironment, name: string) => {
+      const response = await service.fetch(`/v1/account/environments/${environment.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+          "If-Match": `"${(await row(environment)).generation}"`,
+        },
+        body: JSON.stringify({ name }),
+      });
+      assert.equal(response.status, 204);
+    };
+    const shown = async (environment: TestEnvironment) => (await row(environment)).name;
+    /** Replace an offline link twice, so that the second one starts from what the first carried over. */
+    const replaceTwice = async (environment: TestEnvironment, reported: string) => {
+      const next = reinstalled(environment);
+      await linkOffline(next, reported);
+      const last = reinstalled(environment);
+      await linkOffline(last, reported);
+      return last;
+    };
+
+    const first = createEnvironment();
+    await linkOffline(first, "Studio");
+    const renamed = createEnvironment();
+    await linkOffline(renamed, "MacBook Pro");
+    await rename(renamed, "Studio");
+    assert.equal(await shown(renamed), "Studio 2");
+    const kept = await replaceTwice(renamed, "Ada's MacBook");
+    assert.equal(await shown(kept), "Studio 2");
+
+    // The number stays when the computer that caused it is gone.
+    assert.equal((await unlink(service, owner, first.id)).status, 204);
+    assert.equal(await shown(await replaceTwice(kept, "Ada's MacBook")), "Studio 2");
+
+    const plain = createEnvironment();
+    await linkOffline(plain, "MacBook Pro");
+    const numbered = createEnvironment();
+    await linkOffline(numbered, "MacBook Pro");
+    const again = await replaceTwice(numbered, "MacBook Pro");
+    assert.equal(await shown(again), "MacBook Pro 2");
+    assert.equal(await shown(await replaceTwice(again, "Mac mini")), "Mac mini");
+    // A replaced link does not count as another computer with that name.
+    assert.equal(await shown(await replaceTwice(plain, "MacBook Pro")), "MacBook Pro");
   });
 
   test("a new identity gets no access that was given to the old one", async () => {
@@ -470,7 +518,7 @@ test("the unique origin migration keeps duplicates that exist and marks the late
   try {
     const d1 = await mf.getD1Database("DB");
     const files = migrationFiles();
-    const index = files.indexOf("0031_environment_link_unique_origin.sql");
+    const index = files.indexOf("0032_environment_link_unique_origin.sql");
     assert.ok(index > 0);
     await applyMigrations(d1, files.slice(0, index));
     const insert = (id: string, linkedAt: number, kind: string, label: string | null) =>

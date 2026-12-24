@@ -6,17 +6,18 @@ import {
   environmentRenameSchema,
   readAccountEnvironmentPath,
   readAccountEnvironmentChannelKeyPath,
+  readAccountEnvironmentNamePath,
   readAccountEnvironmentOriginPath,
   readEnvironmentLinkETag,
   verifyChannelKeyCertificate,
   type AccountEnvironments,
   type EnvironmentLinkError,
+  type EnvironmentName,
   type EnvironmentOrigin,
   type ReportedEnvironmentOrigin,
 } from "@sigo/relay/contract";
 import {
   beginEnvironmentUnlink,
-  environmentDisplayName,
   findDuplicateOf,
   finishEnvironmentUnlink,
   findEnvironmentLinkState,
@@ -25,6 +26,7 @@ import {
   renameEnvironment,
   reportEnvironmentOrigin,
   rotateEnvironmentChannelKey,
+  shownName,
   verifyEnvironmentLinkProof,
   verifyEnvironmentRequest,
   type RelayDatabase,
@@ -47,7 +49,8 @@ export function isAccountEnvironmentPath(pathname: string): boolean {
     pathname === ACCOUNT_ENVIRONMENTS_PATH ||
     readAccountEnvironmentPath(pathname) !== undefined ||
     readAccountEnvironmentChannelKeyPath(pathname) !== undefined ||
-    readAccountEnvironmentOriginPath(pathname) !== undefined
+    readAccountEnvironmentOriginPath(pathname) !== undefined ||
+    readAccountEnvironmentNamePath(pathname) !== undefined
   );
 }
 
@@ -128,6 +131,28 @@ async function recordOrigin(
   }
 }
 
+/** Tells a computer the name that every client shows for it: the user may have changed it, or it may have a number. */
+async function readOwnName(
+  request: Request,
+  db: RelayDatabase,
+  environmentId: string,
+): Promise<Response> {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  const link = await findEnvironmentLinkState(db, environmentId);
+  const headers = { "Cache-Control": "no-store" };
+  if (!link || link.unlinking) return new Response(null, { status: 404, headers });
+  const signed = await verifyEnvironmentRequest({
+    publicKey: link.publicKey,
+    method: request.method,
+    path: new URL(request.url).pathname,
+    authorization: request.headers.get("Authorization"),
+    body: "",
+  });
+  if (!signed) return failure({ error: "invalid_proof" }, 401, {});
+  const body: EnvironmentName = { name: shownName({ environmentId, name: link.name }) };
+  return Response.json(body, { headers });
+}
+
 export async function handleAccountEnvironments(
   request: Request,
   accounts: AccountService,
@@ -140,9 +165,10 @@ export async function handleAccountEnvironments(
   const id = readAccountEnvironmentPath(pathname);
   const rotationFor = readAccountEnvironmentChannelKeyPath(pathname);
   const originFor = readAccountEnvironmentOriginPath(pathname);
+  const nameFor = readAccountEnvironmentNamePath(pathname);
   const cors = new WebCors(config.webOrigin);
   const headers = cors.headers(request);
-  if (request.method === "OPTIONS" && !rotationFor && !originFor)
+  if (request.method === "OPTIONS" && !rotationFor && !originFor && !nameFor)
     return cors.preflight(request, {
       methods: id ? "DELETE, PATCH" : "GET",
       headers: id ? "Authorization, Content-Type, If-Match" : "Authorization",
@@ -158,6 +184,7 @@ export async function handleAccountEnvironments(
   }
   if (rotationFor) return rotateChannelKey(request, db, rotationFor);
   if (originFor) return recordOrigin(request, db, originFor, options);
+  if (nameFor) return readOwnName(request, db, nameFor);
   if (
     id
       ? request.method !== "DELETE" && request.method !== "PATCH"
@@ -237,7 +264,7 @@ export async function handleAccountEnvironments(
             : undefined;
         const environment: AccountEnvironments["environments"][number] = {
           id: row.environmentId,
-          name: environmentDisplayName(row),
+          name: shownName(row),
           publicKey: row.publicKey,
           linkedAt: row.linkedAt,
           online: status?.online ?? false,

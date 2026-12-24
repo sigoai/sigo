@@ -13,6 +13,7 @@ import {
   type LinkInput,
   type LinkResult,
 } from "./environment-links.ts";
+import { shownName } from "./environment-names.ts";
 import type { PredecessorLink, RelayDatabase } from "./environment-places.ts";
 import { beginEnvironmentUnlink, finishEnvironmentUnlink } from "./environment-unlinks.ts";
 
@@ -192,14 +193,7 @@ async function isRunning(relay: RelayLinkControl, link: AccountEnvironment): Pro
 function toActiveComputer(link: AccountEnvironment): ActiveComputer {
   return {
     id: link.environmentId,
-    name: environmentDisplayName(link),
+    name: shownName(link),
     generation: link.generation,
   };
-}
-
-export function environmentDisplayName(link: {
-  environmentId: string;
-  name: string | null;
-}): string {
-  return link.name ?? link.environmentId.slice(0, 8);
 }

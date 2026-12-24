@@ -36,7 +36,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
     }
 
     fn environment_name(&self) -> String {
-        crate::account_link::resolve_environment_name()
+        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
     }
 
     fn active_link(&self) -> Option<EnvironmentLink> {

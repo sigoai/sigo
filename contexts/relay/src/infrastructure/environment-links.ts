@@ -7,7 +7,13 @@ import {
   type RelayLink,
 } from "../contract.ts";
 import {
-  linkGeneration,
+  MAX_NAME_ROUNDS,
+  nameIsFree,
+  namesAfterReport,
+  readLinkNames,
+  type LinkNames,
+} from "./environment-names.ts";
+import {
   placeTaken,
   releasedLink,
   replacedLink,
@@ -15,7 +21,7 @@ import {
   type PredecessorLink,
   type RelayDatabase,
 } from "./environment-places.ts";
-import { environmentLinks } from "./schema.ts";
+import { environmentLinks, linkGeneration } from "./schema.ts";
 
 export const MAX_ENVIRONMENTS = 32;
 
@@ -37,6 +43,7 @@ export interface LinkInput {
   environmentId: string;
   publicKey: string;
   origin: EnvironmentOrigin;
+  /** The default name that the daemon reports. */
   name?: string;
   channelKeyCertificate?: ChannelKeyCertificate;
   quota?: number;
@@ -46,22 +53,45 @@ export interface LinkInput {
 
 /**
  * Registers an environment-to-account link. Quota check and insert happen in a single statement,
- * combined with rename and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
- * Re-registering an environment already linked to this account with the same key updates the name, the origin, and any newer certificate without consuming new quota.
+ * combined with the update and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
+ * Re-registering an environment already linked to this account with the same key updates the reported name, the origin, and any newer certificate without consuming new quota.
  * The Account eligibility predicate is also checked in the batch so a previously authenticated request cannot register during deletion.
- * With a `predecessor`, the same batch removes that link, and a new link takes over its quota slot and its name.
+ * With a `predecessor`, the same batch removes that link, and a new link takes over its quota slot and its names.
  */
 export async function linkEnvironment(
   db: RelayDatabase,
-  input: LinkInput & { predecessor?: PredecessorLink | undefined },
+  input: ReplacingLinkInput,
   now: Date = new Date(),
 ): Promise<LinkResult> {
+  const { accountId, environmentId, predecessor } = input;
+  for (let round = 0; round < MAX_NAME_ROUNDS; round += 1) {
+    const { current, taken } = await readLinkNames(
+      db,
+      accountId,
+      environmentId,
+      predecessor?.environmentId,
+    );
+    const names = namesAfterReport(current, input.name ?? null, taken);
+    const result = await linkWithNames(db, input, current?.name ?? null, names, now);
+    if (result !== "name_taken") return result;
+  }
+  throw new Error("Could not settle on a name for the computer.");
+}
+
+type ReplacingLinkInput = LinkInput & { predecessor?: PredecessorLink | undefined };
+
+async function linkWithNames(
+  db: RelayDatabase,
+  input: ReplacingLinkInput,
+  currentName: string | null,
+  names: LinkNames,
+  now: Date,
+): Promise<LinkResult | "name_taken"> {
   const {
     accountId,
     environmentId,
     publicKey,
     origin,
-    name = null,
     channelKeyCertificate,
     quota = MAX_ENVIRONMENTS,
     accountCanLink = sql<boolean>`true`,
@@ -70,8 +100,9 @@ export async function linkEnvironment(
   } = input;
   const originColumns = toOriginColumns(origin);
   const released = predecessor && releasedLink(accountId, predecessor);
-  const predecessorName = db
-    .select({ name: environmentLinks.name })
+  const nameFree = nameIsFree(db, accountId, environmentId, names.name, predecessor?.environmentId);
+  const releasedRow = db
+    .select({ environmentId: environmentLinks.environmentId })
     .from(environmentLinks)
     .where(released);
   const used = db
@@ -89,7 +120,10 @@ export async function linkEnvironment(
     db
       .update(environmentLinks)
       .set({
-        name,
+        // A rename that arrives after the names were read stays.
+        name: sql`case when ${environmentLinks.name} is ${currentName} then ${names.name} else ${environmentLinks.name} end`,
+        defaultName: names.defaultName,
+        userName: sql`coalesce(${environmentLinks.userName}, ${names.userName})`,
         ...originColumns,
         originConflict: placeTaken(input, origin),
         ...(channelKeyCertificate && {
@@ -98,7 +132,7 @@ export async function linkEnvironment(
             else ${environmentLinks.channelKeyCertificate} end`,
         }),
       })
-      .where(owned),
+      .where(and(owned, nameFree)),
     db
       .insert(environmentLinks)
       .select(
@@ -107,9 +141,9 @@ export async function linkEnvironment(
             environmentId: sql`${environmentId}`.as("environment_id"),
             accountId: sql`${accountId}`.as("account_id"),
             publicKey: sql`${publicKey}`.as("public_key"),
-            name: (released ? sql`coalesce((${predecessorName}), ${name})` : sql`${name}`).as(
-              "name",
-            ),
+            name: sql`${names.name}`.as("name"),
+            defaultName: sql`${names.defaultName}`.as("default_name"),
+            userName: sql`${names.userName}`.as("user_name"),
             linkedAt: sql`${now.getTime()}`.as("linked_at"),
             generation: sql`${crypto.randomUUID()}`.as("generation"),
             unlinking: sql`false`.as("unlinking"),
@@ -123,7 +157,11 @@ export async function linkEnvironment(
           })
           .from(sql`(select 1)`)
           .where(
-            and(released ? exists(predecessorName) : sql`(${used}) < ${quota}`, accountCanLink),
+            and(
+              released ? exists(releasedRow) : sql`(${used}) < ${quota}`,
+              accountCanLink,
+              nameFree,
+            ),
           ),
       )
       // Also when another link has the place of this computer, which the unique indexes check.
@@ -142,11 +180,13 @@ export async function linkEnvironment(
     db
       .select({
         allowed: sql<number>`${accountCanLink}`.as("allowed"),
+        nameFree: sql<number>`${nameFree}`.as("name_free"),
         held: sql<number>`${placeTaken(input, origin)}`.as("held"),
       })
       .from(sql`(select 1)`),
   ]);
   if (!state?.allowed) return "account_unavailable";
+  if (!state.nameFree) return "name_taken";
   const link = rows[0];
   if (!link) {
     if (state.held) return "computer_active";
@@ -301,11 +341,19 @@ export async function findEnvironmentLinkState(
   db: RelayDatabase,
   environmentId: string,
 ): Promise<
-  { accountId: string; publicKey: string; generation: string; unlinking: boolean } | undefined
+  | {
+      accountId: string;
+      name: string | null;
+      publicKey: string;
+      generation: string;
+      unlinking: boolean;
+    }
+  | undefined
 > {
   const [row] = await db
     .select({
       accountId: environmentLinks.accountId,
+      name: environmentLinks.name,
       publicKey: environmentLinks.publicKey,
       generation: linkGeneration,
       unlinking: environmentLinks.unlinking,
@@ -314,29 +362,6 @@ export async function findEnvironmentLinkState(
     .where(eq(environmentLinks.environmentId, environmentId))
     .limit(1);
   return row;
-}
-
-/** Rename only the active link generation that the Account selected. */
-export async function renameEnvironment(
-  db: RelayDatabase,
-  accountId: string,
-  environmentId: string,
-  generation: string,
-  name: string,
-): Promise<boolean> {
-  const [updated] = await db
-    .update(environmentLinks)
-    .set({ name })
-    .where(
-      and(
-        eq(environmentLinks.accountId, accountId),
-        eq(environmentLinks.environmentId, environmentId),
-        eq(linkGeneration, generation),
-        eq(environmentLinks.unlinking, false),
-      ),
-    )
-    .returning({ environmentId: environmentLinks.environmentId });
-  return updated !== undefined;
 }
 
 /** Whether this Account can still use the link to authorize access. */

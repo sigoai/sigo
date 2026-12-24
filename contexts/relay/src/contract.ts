@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import { channelKeyCertificateSchema } from "./channel-key-certificate.ts";
+import { environmentLinkGenerationSchema } from "./environment-link-result.ts";
 import { environmentOriginSchema, reportedEnvironmentOriginSchema } from "./environment-origin.ts";
+import { isRelayId, RELAY_ID } from "./relay-id.ts";
 
 export {
   CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
@@ -22,6 +24,19 @@ export {
   type EnvironmentOriginReport,
   type ReportedEnvironmentOrigin,
 } from "./environment-origin.ts";
+
+export {
+  activeComputerSchema,
+  environmentLinkedSchema,
+  environmentLinkErrorSchema,
+  environmentLinkGenerationSchema,
+  environmentTakenReasonSchema,
+  type ActiveComputer,
+  type EnvironmentLinkError,
+  type EnvironmentTakenReason,
+} from "./environment-link-result.ts";
+
+export { isRelayId } from "./relay-id.ts";
 
 export const RELAY_PROTOCOL_V2 = "sigo-v2";
 export const RELAY_PAIRED = "paired";
@@ -46,12 +61,6 @@ export const RELAY_V2_CLOSE = {
 export const MAX_RELAY_CHANNELS = 64;
 export const MAX_RELAY_REQUEST_BODY = 4096;
 export { DEFAULT_MAX_STREAM_MESSAGE_BYTES, type StreamRoute } from "./stream-route.ts";
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-export function isRelayId(value: unknown): value is string {
-  return typeof value === "string" && uuid.test(value);
-}
 
 export function isEnvironmentKey(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{87}$/.test(value);
@@ -151,7 +160,10 @@ export function isAccountToken(value: unknown): value is string {
 // ---- Environments under an account (EnvironmentLink): Host daemon registers using an account session; Web lists them by account. ----
 
 export const ACCOUNT_ENVIRONMENTS_PATH = "/v1/account/environments";
+/** In code points, as the daemon and CLI count: one emoji is not two characters. */
 export const MAX_ENVIRONMENT_NAME = 64;
+const fitsEnvironmentName = (name: string): boolean =>
+  Array.from(name).length <= MAX_ENVIRONMENT_NAME;
 
 /** Status supplied by Relay for each persisted EnvironmentLink. */
 export interface EnvironmentStatus {
@@ -196,6 +208,23 @@ export function readAccountEnvironmentOriginPath(pathname: string): string | und
     return readAccountEnvironmentPath(pathname.slice(0, -ORIGIN_PATH_SUFFIX.length));
 }
 
+const NAME_PATH_SUFFIX = "/name";
+
+/** Environment-signed GET of the name that every client shows for an active link; 200 `environmentNameSchema`. */
+export function accountEnvironmentNamePath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + NAME_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentNamePath(pathname: string): string | undefined {
+  if (pathname.endsWith(NAME_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -NAME_PATH_SUFFIX.length));
+}
+
+export const environmentNameSchema: z.ZodObject<{ name: z.ZodString }> = z.object({
+  name: z.string().min(1),
+});
+export type EnvironmentName = z.infer<typeof environmentNameSchema>;
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -207,10 +236,6 @@ export function readEnvironmentLinkETag(etag: string | null): string | undefined
   const generation = etag.slice(1, -1);
   if (environmentLinkGenerationSchema.safeParse(generation).success) return generation;
 }
-
-export const environmentLinkGenerationSchema: z.ZodString = z
-  .string()
-  .refine((value) => isRelayId(value) || /^legacy-\d+$/.test(value));
 
 export const relayLinkSchema: z.ZodObject<{
   accountId: z.ZodString;
@@ -233,9 +258,10 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
   replaces: z.ZodOptional<typeof environmentLinkGenerationSchema>;
 }> = z.object({
-  environmentId: z.string().regex(uuid),
+  environmentId: z.string().regex(RELAY_ID),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-  name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
+  // The default name of the computer; a name that the user chose stays in front of it.
+  name: z.string().trim().min(1).refine(fitsEnvironmentName),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   origin: reportedEnvironmentOriginSchema,
@@ -246,99 +272,21 @@ export const environmentLinkRequestSchema: z.ZodObject<{
    */
   replaces: environmentLinkGenerationSchema.optional(),
 });
-/** Request body for renaming an existing EnvironmentLink by its generation. */
+/**
+ * Request body for renaming an existing EnvironmentLink by its generation. When another computer in the account shows
+ * the name already, the Service adds a number to this one; the list has the result.
+ */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
   name: z
     .string()
     .trim()
     .min(1)
-    .max(MAX_ENVIRONMENT_NAME)
+    .refine(fitsEnvironmentName)
     // oxlint-disable-next-line no-control-regex -- names are displayed in the terminal
     .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
 });
 
 export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema>;
-
-/** Registration succeeded: 200 `{ environmentId }`. */
-export const environmentLinkedSchema: z.ZodObject<{ environmentId: z.ZodString }> = z.object({
-  environmentId: z.string(),
-});
-
-/** The link that already has the place of the computer that wants to link. */
-export const activeComputerSchema: z.ZodObject<{
-  id: z.ZodString;
-  name: z.ZodString;
-  generation: typeof environmentLinkGenerationSchema;
-}> = z.object({
-  id: z.string(),
-  name: z.string(),
-  generation: environmentLinkGenerationSchema,
-});
-export type ActiveComputer = z.infer<typeof activeComputerSchema>;
-
-/** Why an Environment ID is unavailable: another Account owns it, or this Account holds it under an older identity key. */
-export const environmentTakenReasonSchema: z.ZodEnum<{
-  other_account: "other_account";
-  key_changed: "key_changed";
-}> = z.enum(["other_account", "key_changed"]);
-export type EnvironmentTakenReason = z.infer<typeof environmentTakenReasonSchema>;
-
-/**
- * Stable error codes for failed registration: `session_required` (401), `invalid_request` / `invalid_proof` (400),
- * `quota_reached` (403, includes the account's environment quota), `environment_taken` (409, with `reason`: the environment
- * belongs to another account, or this account's record holds an older key; older Services omit `reason`),
- * `computer_active` (409, with `computer`: another Environment on the same computer has its place and is running, or
- * `replaces` named a link that no longer has it; ask, then send the request again with `replaces: computer.generation`),
- * `rate_limited` (429, too many requests from the same IP; also applies to GET list).
- */
-export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
-  [
-    z.ZodObject<{ error: z.ZodLiteral<"quota_reached">; quota: z.ZodNumber }>,
-    z.ZodObject<{
-      error: z.ZodLiteral<"computer_active">;
-      computer: typeof activeComputerSchema;
-    }>,
-    z.ZodObject<{
-      error: z.ZodLiteral<"environment_taken">;
-      reason: z.ZodOptional<typeof environmentTakenReasonSchema>;
-    }>,
-    z.ZodObject<{
-      error: z.ZodEnum<{
-        session_required: "session_required";
-        credential_forbidden: "credential_forbidden";
-        invalid_request: "invalid_request";
-        invalid_proof: "invalid_proof";
-        rate_limited: "rate_limited";
-        link_changed: "link_changed";
-        link_precondition_required: "link_precondition_required";
-        unlink_pending: "unlink_pending";
-        link_pending: "link_pending";
-      }>;
-    }>,
-  ],
-  "error"
-> = z.discriminatedUnion("error", [
-  z.object({ error: z.literal("quota_reached"), quota: z.number().int().nonnegative() }),
-  z.object({ error: z.literal("computer_active"), computer: activeComputerSchema }),
-  z.object({
-    error: z.literal("environment_taken"),
-    reason: environmentTakenReasonSchema.optional(),
-  }),
-  z.object({
-    error: z.enum([
-      "session_required",
-      "credential_forbidden",
-      "invalid_request",
-      "invalid_proof",
-      "rate_limited",
-      "link_changed",
-      "link_precondition_required",
-      "unlink_pending",
-      "link_pending",
-    ]),
-  }),
-]);
-export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
 
 /**
  * `GET ACCOUNT_ENVIRONMENTS_PATH`: the account's environment quota and linked environments (ordered by link time).
@@ -401,7 +349,7 @@ export const environmentLinkStatusRequestSchema: z.ZodObject<{
   includeActive: z.ZodOptional<z.ZodBoolean>;
   publicKey: z.ZodOptional<z.ZodString>;
 }> = z.object({
-  environmentId: z.string().regex(uuid),
+  environmentId: z.string().regex(RELAY_ID),
   accountId: z.string().min(1).max(128),
   includeActive: z.boolean().optional(),
   publicKey: z
@@ -502,7 +450,7 @@ export const bootstrapGrantClaimsSchema: z.ZodObject<{
 }> = z.object({
   iss: z.string(),
   sub: z.string().min(1).max(128),
-  aud: z.string().regex(uuid),
+  aud: z.string().regex(RELAY_ID),
   jti: z.string().min(16).max(128),
   iat: z.number().int(),
   exp: z.number().int(),

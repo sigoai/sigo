@@ -2,7 +2,7 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { EnvironmentOrigin } from "../contract.ts";
-import { environmentLinks } from "./schema.ts";
+import { environmentLinks, linkGeneration } from "./schema.ts";
 
 // The place of a computer in an Account (ADR-0100): at most one active link has it per `installed` host key, and per
 // `development` host key and label. The unique indexes of `environment_links` enforce the same rule.
@@ -14,9 +14,6 @@ export interface PredecessorLink {
   environmentId: string;
   generation: string;
 }
-
-// Rows created before generation was introduced use the original persisted link timestamp.
-export const linkGeneration: SQL<string> = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;
 
 export function toOriginColumns(origin: EnvironmentOrigin): {
   originKind: EnvironmentOrigin["kind"];

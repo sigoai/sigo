@@ -152,6 +152,11 @@ struct EnvironmentLinkStatusBody {
     superseded: bool,
 }
 
+#[derive(Deserialize)]
+struct EnvironmentNameBody {
+    name: String,
+}
+
 #[derive(Serialize)]
 struct RenameBody<'a> {
     name: &'a str,
@@ -402,6 +407,34 @@ impl ServiceClient {
                     message: None,
                 })
             }
+        }
+    }
+
+    /// Reads the name that every client shows for a linked Environment
+    /// (`GET /v1/account/environments/:id/name`), signed with its identity key.
+    pub async fn read_environment_name(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+    ) -> ServiceResult<String> {
+        let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/name");
+        let response = self
+            .signed_environment_request(signer, reqwest::Method::GET, &path, Vec::new())
+            .await?;
+        match response.status().as_u16() {
+            200 => response
+                .json::<EnvironmentNameBody>()
+                .await
+                .map(|body| body.name)
+                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+            401 => Err(ServiceError::Unauthorized),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            }),
         }
     }
 

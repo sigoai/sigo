@@ -1,7 +1,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 
-import { linkGeneration, releasedLink, type RelayDatabase } from "./environment-places.ts";
-import { environmentLinks } from "./schema.ts";
+import { releasedLink, type RelayDatabase } from "./environment-places.ts";
+import { environmentLinks, linkGeneration } from "./schema.ts";
 
 /** Block admissions, close every linked generation, then release the links and their dependent rows. */
 export async function unlinkAccountEnvironments(

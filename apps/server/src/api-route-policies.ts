@@ -113,6 +113,7 @@ export const API_ROUTE_POLICIES = {
           mechanism: "environment_certificate",
         },
         "PUT /v1/account/environments/:id/origin": ENV_SIGNED,
+        "GET /v1/account/environments/:id/name": ENV_SIGNED,
       },
     },
   },

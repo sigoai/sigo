@@ -93,9 +93,14 @@ export type AccountLinkStatus = z.infer<typeof accountLinkStatusSchema>;
 /** Longest Computer name the Environment identity keeps; longer hostnames are truncated. */
 export const COMPUTER_NAME_MAX_LENGTH = 64;
 
+/** Counts code points, so an emoji at the limit is kept or dropped whole. */
+function firstCharacters(name: string): string {
+  return Array.from(name).slice(0, COMPUTER_NAME_MAX_LENGTH).join("");
+}
+
 /** Normalizes a raw hostname into the Computer name shown in "My computers" (truncated, never empty). */
 export function normalizeComputerName(rawHostname: string): string {
-  return rawHostname.slice(0, COMPUTER_NAME_MAX_LENGTH) || "Sigo";
+  return firstCharacters(rawHostname) || "Sigo";
 }
 
 /**
@@ -108,7 +113,7 @@ export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<s
   .min(1)
   // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point of this check
   .regex(/^[^\u0000-\u001f\u007f]+$/)
-  .transform((name) => name.slice(0, COMPUTER_NAME_MAX_LENGTH));
+  .transform(firstCharacters);
 
 /**
  * This Computer's Environment id and name (hostname shown in "My computers"). Local owner only:

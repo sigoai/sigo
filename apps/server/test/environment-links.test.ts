@@ -117,7 +117,7 @@ describe("environment_links on D1", () => {
       ),
     );
     assert.equal(results.filter((r) => r === "linked").length, 3);
-    const [first] = await listAccountEnvironments(db, "c");
+    const first = (await listAccountEnvironments(db, "c")).find(({ name }) => name === "box");
     assert.ok(first);
     assert.equal(
       await linkEnvironment(db, {
@@ -133,7 +133,7 @@ describe("environment_links on D1", () => {
     const names = (await listAccountEnvironments(db, "c")).map(({ name }) => name);
     assert.deepEqual(
       names.toSorted((a, b) => String(a).localeCompare(String(b))),
-      ["box", "box", "renamed"],
+      ["box 2", "box 3", "renamed"],
     );
   });
 });

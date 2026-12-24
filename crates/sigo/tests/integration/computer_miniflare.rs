@@ -278,6 +278,58 @@ async fn blackbox_device_code_link_and_unlink_without_a_cli_session() {
     fs::remove_dir_all(state).expect("remove temporary Sigo state dir");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking_again() {
+    let worker = RunningWorker::start().await;
+    let service = worker.fixture.service_origin.as_str();
+    let pat = worker.fixture.pat.as_str();
+    let first_dir = temp_dir("sigo-bb-name-1");
+    let second_dir = temp_dir("sigo-bb-name-2");
+    // Both report the name of this computer. Their directories have different names, so neither
+    // takes the place of the other.
+    let link = |dir: &Path| {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "link"]);
+        assert_eq!(code, 0, "link failed: {body}");
+    };
+    let names = || {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(&first_dir, service, &env, &["computer", "list"]);
+        assert_eq!(code, 0, "list failed: {body}");
+        let mut names: Vec<String> = body["computers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|computer| computer["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    // No daemon runs, so a computer renames itself without an approval.
+    let rename = |dir: &Path, name: &str| {
+        let env = [("SIGO_TOKEN", pat)];
+        let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "rename", name]);
+        assert_eq!(code, 0, "rename failed: {body}");
+        body["name"].as_str().unwrap().to_owned()
+    };
+
+    link(&first_dir);
+    let default_name = names().remove(0);
+    link(&second_dir);
+    assert_eq!(names(), [default_name.clone(), format!("{default_name} 2")]);
+
+    // The command says which name the computer really got.
+    assert_eq!(rename(&second_dir, "Studio"), "Studio");
+    assert_eq!(rename(&first_dir, "Studio"), "Studio 2");
+    link(&first_dir);
+    link(&second_dir);
+    assert_eq!(names(), ["Studio", "Studio 2"]);
+
+    let _ = fs::remove_dir_all(&first_dir);
+    let _ = fs::remove_dir_all(&second_dir);
+}
+
 #[tokio::test]
 #[ignore = "requires built apps/server and apps/relay Worker bundles"]
 async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() {

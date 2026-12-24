@@ -1,6 +1,5 @@
 export type { RelayDatabase } from "./infrastructure/environment-places.ts";
 export {
-  environmentDisplayName,
   findDuplicateOf,
   linkComputer,
   reportEnvironmentOrigin,
@@ -19,12 +18,12 @@ export {
   listAccountEnvironments,
   listEnvironmentLinks,
   recordEnvironmentOrigin,
-  renameEnvironment,
   rotateEnvironmentChannelKey,
   MAX_ENVIRONMENTS,
   type AccountEnvironment,
   type LinkResult,
 } from "./infrastructure/environment-links.ts";
+export { renameEnvironment, shownName } from "./infrastructure/environment-names.ts";
 export {
   verifyHostDaemonChallenge,
   verifyEnvironmentLinkProof,

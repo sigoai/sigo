@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "85fe7b43-590c-4c0c-afaf-31958ccf66bd",
+  "id": "c7a90a1c-ade9-4e3a-9121-635d47515c35",
   "prevId": "aeb24884-826d-46e5-b734-6c3b3887d16d",
   "tables": {
     "explainer_report_limits": {
@@ -264,6 +264,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "default_name": {
+          "name": "default_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_name": {
+          "name": "user_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "linked_at": {
           "name": "linked_at",
           "type": "integer",
@@ -313,14 +327,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "origin_conflict": {
-          "name": "origin_conflict",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         }
       },
       "indexes": {
@@ -330,25 +336,6 @@
             "account_id"
           ],
           "isUnique": false
-        },
-        "environment_links_installed_unique": {
-          "name": "environment_links_installed_unique",
-          "columns": [
-            "account_id",
-            "host_key"
-          ],
-          "isUnique": true,
-          "where": "origin_kind = 'installed' and not origin_conflict and not unlinking"
-        },
-        "environment_links_development_unique": {
-          "name": "environment_links_development_unique",
-          "columns": [
-            "account_id",
-            "host_key",
-            "origin_label"
-          ],
-          "isUnique": true,
-          "where": "origin_kind = 'development' and not origin_conflict and not unlinking"
         }
       },
       "foreignKeys": {},

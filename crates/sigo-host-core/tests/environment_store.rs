@@ -211,6 +211,37 @@ fn core_selection_and_account_link_lock_and_schema_plan_work() {
 }
 
 #[test]
+fn the_computer_name_is_the_listed_one_only_while_linked_to_that_account() {
+    let dir = temp_state_dir("sigo-hc-env-name");
+    let store = EnvironmentStore::new(&dir);
+    let default = store.computer_name();
+    assert_ne!(default, "");
+    store.load_or_create_environment_id().unwrap();
+
+    store
+        .save_account_link_at("https://sigo.test", "acct-1", 1, None, None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+    store
+        .save_listed_name("https://sigo.test", "acct-1", "Studio 2")
+        .unwrap();
+    assert_eq!(store.computer_name(), "Studio 2");
+    // It is on disk, so a restarted daemon has it before it reaches the Service.
+    assert_eq!(EnvironmentStore::new(&dir).computer_name(), "Studio 2");
+
+    store
+        .save_account_link_at("https://sigo.test", "acct-2", 2, None, None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+    store
+        .save_account_link_at("https://sigo.test", "acct-1", 3, Some(4), None)
+        .unwrap();
+    assert_eq!(store.computer_name(), default);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn corrupt_environment_database_reports_error_on_read() {
     let dir = temp_state_dir("sigo-hc-env-corrupt");
     fs::write(dir.join(ENVIRONMENT_DB_FILE), b"not-a-sqlite-database").unwrap();

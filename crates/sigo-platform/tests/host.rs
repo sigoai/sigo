@@ -4,7 +4,9 @@ use std::path::Path;
 use std::process::Command;
 use std::thread;
 
-use sigo_platform::host::{current_user, effective_user_id, hostname, platform_id, real_user_id};
+use sigo_platform::host::{
+    computer_name, current_user, effective_user_id, hostname, platform_id, real_user_id,
+};
 
 /// Output of a system command, used as a source of truth independent of this crate.
 fn command_output(program: &str, args: &[&str]) -> String {
@@ -78,4 +80,15 @@ fn current_user_is_consistent_across_threads() {
 #[test]
 fn hostname_matches_the_kernel_node_name() {
     assert_eq!(hostname().unwrap(), command_output("uname", &["-n"]));
+}
+
+#[test]
+fn computer_name_is_the_one_in_system_settings() {
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        computer_name().unwrap(),
+        command_output("scutil", &["--get", "ComputerName"])
+    );
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(computer_name(), None);
 }
