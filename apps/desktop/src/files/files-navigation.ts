@@ -9,6 +9,8 @@ export interface FilesNavigation {
   /** Shows the file in File Peek and selects it. */
   readonly openFile: (path: string, mode: "file" | "diff") => void;
   readonly closePeek: () => void;
+  /** The diff of a changed file, `null` when its computer could not be asked. */
+  readonly readChange: (path: string) => Promise<string | null>;
   /** Says why a file or folder of an offline computer does not open. */
   readonly refuseOffline?: (path: string) => void;
 }
@@ -26,6 +28,7 @@ export const nativeFilesNavigation: FilesNavigation = {
   toggleDir: (path) => run(() => SigoFiles.toggleDir(path)),
   openFile: (path, mode) => run(() => SigoFiles.openFilePeek(path, mode)),
   closePeek: () => run(() => SigoFiles.closeFilePeek()),
+  readChange: (path) => SigoFiles.readChange(path),
 };
 
 /** An offline computer cannot read a file, so its rows only select and say why. */

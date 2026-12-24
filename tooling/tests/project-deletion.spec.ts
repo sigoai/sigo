@@ -178,7 +178,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       }
       await deleted.getByRole("link", { name: "Back to Projects" }).click();
       await expect(
-        page.getByRole("heading", { name: "No Projects in Payments yet" }),
+        page.getByRole("heading", { name: "What are you working toward?" }),
       ).toBeVisible();
       await page.keyboard.press(OPEN_PALETTE);
       const palette = page.getByRole("dialog", { name: "Command palette" });

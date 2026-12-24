@@ -46,7 +46,6 @@ mount(() => (
       <FilePeekOverlay
         peek={peekSlice}
         windowWidth={() => FIXTURE_SIZE.width}
-        wide
         insertTarget={() => "SIGO-13 wrap-up"}
         initialSelectedRange={initialSelection}
         onClose={() => peekSlice.set({ ...peekSlice(), open: false })}

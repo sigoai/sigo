@@ -315,6 +315,7 @@ impl ModelAccessServiceState {
             self.tasks.clone(),
             move || async move {
                 let _ = refresh_state.refresh_host_runtimes(true).await;
+                refresh_state.notify_readiness_changed();
             },
         )
         .await

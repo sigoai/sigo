@@ -743,10 +743,10 @@ impl LayoutClient {
         name: Option<String>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let placement = match space_id.or_else(|| self.snapshot().active_space_id) {
-            // No source terminal: the agent works in the folder of the Space it was given.
+            // The host uses the folder of the Space when this terminal is not in it.
             Some(space_id) => CreateTerminalPlacement::TabCurrentDirectory {
                 space_id,
-                terminal: None,
+                terminal: self.active_copy_terminal_id(),
             },
             None => CreateTerminalPlacement::Space {
                 name: None,
@@ -2389,6 +2389,7 @@ mod tests {
         lose_reply_once: AtomicUsize,
         read_count: AtomicUsize,
         provide_create_proof: bool,
+        last_edit: std::sync::Mutex<Option<LayoutIntent>>,
         watch_tx: broadcast::Sender<LayoutWatchFrame>,
     }
 
@@ -2404,6 +2405,7 @@ mod tests {
                 lose_reply_once: AtomicUsize::new(0),
                 read_count: AtomicUsize::new(0),
                 provide_create_proof: false,
+                last_edit: std::sync::Mutex::new(None),
                 watch_tx,
             }
         }
@@ -2503,6 +2505,7 @@ mod tests {
             intent: LayoutIntent,
         ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
             let core_id = core_id.to_owned();
+            *self.last_edit.lock().unwrap() = Some(intent.clone());
             Box::pin(async move {
                 let barrier = self.next_edit_barrier.lock().unwrap().take();
                 if let Some(barrier) = barrier {
@@ -3102,6 +3105,35 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_agent_starts_in_the_folder_of_the_terminal_in_front_as_a_new_terminal_does() {
+        let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
+        let client = connect(&server).await;
+        let in_front = CreateTerminalPlacement::TabCurrentDirectory {
+            space_id: String::from("sp-1"),
+            terminal: Some(String::from("t2")),
+        };
+        let placed = || match server.last_edit.lock().unwrap().take() {
+            Some(LayoutIntent::CreateTerminal { placement, .. }) => placement,
+            other => panic!("no terminal was created: {other:?}"),
+        };
+        let space = || Some(String::from("sp-1"));
+
+        client.select_tab("sp-1", "tb-2");
+        client
+            .create_agent_tab(space(), AgentPreset::Claude, String::new(), None)
+            .await
+            .unwrap();
+        assert_eq!(placed(), in_front);
+
+        client.select_tab("sp-1", "tb-2");
+        client
+            .create_tab(space(), TerminalLaunch::Shell, None)
+            .await
+            .unwrap();
+        assert_eq!(placed(), in_front);
     }
 
     #[tokio::test]

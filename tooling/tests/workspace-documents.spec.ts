@@ -89,14 +89,13 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
     await expect(documentsTab).toBeVisible();
     await documentsTab.click();
 
+    await expect(leenPage.getByRole("heading", { name: "Write it down once" })).toBeVisible();
     await expect(
-      leenPage.getByRole("heading", { name: "No Documents in Payments yet" }),
+      leenPage.getByText("Plans, steps and decisions that everyone can edit and Bots read first."),
     ).toBeVisible();
-    await expect(
-      leenPage.getByText(
-        "Keep plans, runbooks, and decisions here. Everyone in Payments edits them together",
-      ),
-    ).toBeVisible();
+    // The empty page has the button, so the title row does not repeat it.
+    await expect(leenPage.locator('[data-slot="documents-empty-create"]')).toBeVisible();
+    await expect(leenPage.locator('[data-slot="workspace-new-document-button"]')).toHaveCount(0);
     await expect(leenPage.locator('[data-slot="document-tree-new"]')).toBeVisible();
     await expect(leenPage.locator('[data-slot="document-tree-trash"]')).toBeVisible();
     await captureDocumentDesign(leenPage, "empty");
@@ -113,6 +112,7 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
         .getByRole("tree", { name: "Document tree" })
         .getByRole("treeitem", { name: /Payments/ }),
     ).toBeVisible();
+    await expect(leenPage.locator('[data-slot="workspace-new-document-button"]')).toBeVisible();
 
     // Add child Document inside "Payments".
     await leenPage.getByRole("button", { name: "Add a Document inside Payments" }).click();

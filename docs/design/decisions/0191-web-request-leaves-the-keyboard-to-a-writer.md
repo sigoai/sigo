@@ -1,11 +1,11 @@
 ---
-id: 0186
+id: 0191
 title: "On Web a request never takes the keyboard: it shows, is announced, and waits for the user to move to it"
 group: Chat view (decided 2026-12-24)
 date: 2026-12-24
 ---
 
-# 0186 On Web a request never takes the keyboard: it shows, is announced, and waits for the user to move to it
+# 0191 On Web a request never takes the keyboard: it shows, is announced, and waits for the user to move to it
 
 > 2026-12-24, accepted for SIGO-1282 after an audit of Web Chat. It changes the keyboard rule of [0117](./0117-chat-task-board-and-status-line.md) section 3 for Web only. Corrected the same day (SIGO-1281): the first version still moved the focus when the message field was empty, against [0174](./0174-options-are-equal-and-answered-where-they-are-read.md).
 

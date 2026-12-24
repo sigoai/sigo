@@ -52,5 +52,7 @@ export interface SigoInboxModule {
   markTerminal(target: TerminalTargetVm, action: string): Promise<void>;
   /** Ends the program on the Computer that runs it, and takes its entry out of the list. */
   endTerminal(target: TerminalTargetVm): Promise<void>;
+  /** Deletes a Bot on the Computer that owns it, and closes its page. */
+  deleteBot(environmentId: string, botId: string): Promise<void>;
   handoffState(): Promise<HandoffStateVm>;
 }

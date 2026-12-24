@@ -3548,6 +3548,7 @@ dependencies = [
  "dispatch2",
  "libc",
  "nsh-core",
+ "nsh-platform-apple",
  "nsh-platform-macos",
  "objc2-core-foundation",
  "objc2-core-graphics",

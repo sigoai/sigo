@@ -404,8 +404,8 @@
 .workbench-stage[data-canvas-chrome] [data-slot="pane-card-head"] [data-chrome-paint] {
   opacity: 0;
 }
-/* The handover is a switch, never a fade (SIGO-366): under Reduce Motion every property transitions for 0.01ms (reduced-motion.css), so without
-   this the DOM ink would still read and paint at its old opacity until the next frame advances the transition -- a frame showing both copies when
+/* The handover is a switch, never a fade (SIGO-366): with any transition on its opacity,
+   the DOM ink would still read and paint at its old opacity until the next frame advances the transition -- a frame showing both copies when
    the canvas copy arrives late. The canvas draws this ink from published card content, so it has no DOM transition to keep. */
 .workbench-stage [data-slot="pane-card-head"] [data-chrome-paint] {
   transition-property: none;

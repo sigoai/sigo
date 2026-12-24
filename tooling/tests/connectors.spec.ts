@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-376 Playwright E2E covering:
@@ -43,12 +43,13 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
   test.setTimeout(90_000);
 
   test("authorizes GitHub via onboarding SettingsCard, manages per-Bot grants and remote MCP drift in Connected services, and shares Connection across Bots", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-connectors-e2e-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     let mcpToolDescription = "Search internal architecture docs";
 
@@ -106,7 +107,8 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
         scriptedCodingAgent: true,
@@ -126,7 +128,7 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
 
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botA.id}"]`).click();
-      await expect(page).toHaveURL(new RegExp(`/bots/${botA.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/bots/${botA.id}(?:\\?|$)`));
 
       // 2. First-run onboarding Connect services SettingsCard appears inline with GitHub & Linear.
       const onboardingCard = page.locator(
@@ -224,7 +226,7 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       const botB = ((await createBotB.json()) as { bot: { id: string } }).bot;
 
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botB.id}"]`).click();
-      await expect(page).toHaveURL(new RegExp(`/bots/${botB.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/bots/${botB.id}(?:\\?|$)`));
 
       const composer = page.getByLabel("Message Helper");
       await composer.fill("Please connect GitHub for this Bot");

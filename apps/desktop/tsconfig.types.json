@@ -1,0 +1,13 @@
+{
+  // `pnpm types:check`: only the checked-in declarations, as in CI. `tsconfig.json` prefers the
+  // gitignored `.nsh/types`, which `nsh check` compares with Rust and Turbo does not hash.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "nsh": ["./types/nsh/index.d.ts"],
+      "nsh/*": ["./types/nsh/*.d.ts"],
+      "fs/promises": ["./types/nsh/fs/promises.d.ts"],
+      "sigo-native": ["./types/sigo-native.d.ts"]
+    }
+  }
+}

@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:bad2c8bcfa7c1858`
+- Source hash: `sha256:a319cb0f6f67c359`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -44,7 +44,7 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, bots={{bots}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
+- **DeskShell** (theme={{theme}}, bots={{bots}}, inbox={{inbox}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
 
 ## Token
 
@@ -67,6 +67,7 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
+- “Mac mini”
 - “Put your agents to work”
 - “A Space is a folder where they keep working after you close Sigo.”
 - “New Space”

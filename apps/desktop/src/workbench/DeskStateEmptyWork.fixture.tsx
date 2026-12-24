@@ -18,6 +18,7 @@ import {
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../shell/fixture-tabs.ts";
+import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 
 /**
  * Component-state matrix fixture for `DeskStateEmptyWork` (`docs/design/DeskStateEmptyWork.dc.html`).
@@ -201,6 +202,7 @@ mount(() => (
         snapshot={shellSnap}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
+        sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
         {...(keptFiles && {

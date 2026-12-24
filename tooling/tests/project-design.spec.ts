@@ -176,7 +176,7 @@ async function captureProjectDesignStates(browser: Browser, platform: ProjectPla
           offline: "false",
         },
       );
-    await expect(page.getByRole("heading", { name: "No Projects in Payments yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await shot("empty");
     await seedDesignProjects(fixture);
     await expect(projectRow(page, "Payments v2")).toContainText("67%");

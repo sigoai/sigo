@@ -11,6 +11,8 @@ date: 2026-12-06
 
 > Revised by [0167](./0167-settings-window-on-s2.md) (2026-12-22): the account sits at the bottom of the Settings sidebar and opens Account. It is still the only place to sign in.
 
+> Updated 2026-12-24 by [0186](./0186-an-empty-sidebar-has-one-way-on.md): signed out, the `+` of `Bots` leads to signing in, in place of the row.
+
 > 2026-12-06, decided by the owner: the first launch opens the terminal workbench like herdr-app, and the account is entered from Settings like a launcher's settings window.
 
 ## Background

@@ -72,6 +72,8 @@ export interface SidebarActions {
   readonly setComputerOpen: (environmentId: string, open: boolean) => void;
   readonly hideBot: (botId: string) => void;
   readonly showHiddenBots: () => void;
+  /** Rejects with what to do when the Bot is still there. */
+  readonly deleteBot: (environmentId: string, botId: string) => Promise<void>;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
   readonly signOut: () => void;
   readonly openInFinder: (path: string) => void;
@@ -183,6 +185,7 @@ export const nativeSidebarActions: SidebarActions = {
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
   hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
+  deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),
   openSettings,
   signOut: () => void SigoAccount.signOut().catch(toastFailure("Could not sign out. Try again.")),
   openInFinder,

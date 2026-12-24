@@ -191,7 +191,7 @@ function ChatThread({
           onTerminal={onTerminal}
         />
       )}
-      {/* A request takes no focus, so it is announced (decision 0186). */}
+      {/* A request takes no focus, so it is announced (decision 0191). */}
       <span aria-live="polite" className="sr-only">
         {request && !request.settled ? `Waiting for reply: ${request.question}` : ""}
       </span>

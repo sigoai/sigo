@@ -2386,13 +2386,7 @@ impl LayoutController {
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ClosePeek => {
-                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
                 client.close_peek();
-                // The Peek held the keyboard; the terminal below gets it back.
-                #[cfg(target_os = "macos")]
-                if let Some(pane_id) = self.selected_pane() {
-                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
-                }
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CopyTerminalId { terminal_id } => {
@@ -2882,13 +2876,28 @@ impl LayoutController {
 
     /// Mounts and publishes only the latest scene. Mounting can yield while the user navigates.
     async fn reconcile_and_publish(&self) -> LayoutShellSnapshot {
-        let _reconcile = self.inner.reconcile_lock.lock().await;
+        let reconcile = self.inner.reconcile_lock.lock().await;
         while let Some(client) = self.current_client() {
             let view = client.snapshot();
             self.reconcile_mounted_panes(&view).await;
+            #[cfg(target_os = "macos")]
+            let mut uncovered = None;
             let published = client.with_current_view(|current| {
                 if current != &view {
                     return None;
+                }
+                if current.peek.is_none()
+                    && self.inner.workbench.terminal_pane(PEEK_PANE_ID).is_some()
+                {
+                    self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                    // A terminal that was not on screen takes the keyboard when it appears.
+                    #[cfg(target_os = "macos")]
+                    if let Some(shown) = self.inner.scene_tx.borrow().as_ref() {
+                        uncovered = current
+                            .focused_pane_id
+                            .clone()
+                            .filter(|id| shown.visible_pane_ids.contains(id));
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 self.drain_pending_input(current);
@@ -2904,6 +2913,12 @@ impl LayoutController {
                 })
             });
             if let Some(snapshot) = published {
+                drop(reconcile);
+                // The Peek held the keyboard; the terminal below gets it back.
+                #[cfg(target_os = "macos")]
+                if let Some(pane_id) = uncovered {
+                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
+                }
                 return snapshot;
             }
         }

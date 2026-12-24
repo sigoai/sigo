@@ -121,7 +121,7 @@ test("a permission of Claude Code is answered on the first page", async ({ brows
 
   await expect(card(page, agent)).toContainText("Run the tests?", { timeout: 20_000 });
   await expect(card(page, agent)).toContainText("pnpm test");
-  // It is announced and takes no focus, so a stray key answers nothing (decision 0186).
+  // It is announced and takes no focus, so a stray key answers nothing (decision 0191).
   await expect(page.locator('[data-slot="inbox-announcements"]')).toContainText("Run the tests?");
   await page.keyboard.press("1");
   await page.keyboard.press("Enter");

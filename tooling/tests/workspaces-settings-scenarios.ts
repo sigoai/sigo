@@ -163,9 +163,7 @@ export async function ownerChangesRolesScenario(
     await localEnv.signIn(memberPage);
     await signInAs(memberPage, service, mei.sessionToken);
     await memberPage.goto(workspacesUrl, { waitUntil: "domcontentloaded" });
-    await expect(
-      memberPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
-    ).toBeVisible();
+    await expect(memberPage.getByRole("heading", { name: "What needs to be done?" })).toBeVisible();
 
     // Leen opens Workspace settings > Members.
     await localEnv.signIn(page);
@@ -270,7 +268,7 @@ export async function ownerChangesRolesScenario(
     await leaveConfirm.getByRole("button", { name: "Leave Workspace" }).click();
     await expect(leaveConfirm).toBeHidden();
     await expect(
-      memberPage.getByRole("heading", { name: "Create your first Workspace" }),
+      memberPage.getByRole("heading", { name: "One place for your team’s work" }),
     ).toBeVisible();
     const samAfter = await deps.api(service, sam.sessionToken, `/v1/workspaces/${workspace.id}`);
     expect(samAfter.status).toBe(404);
@@ -440,9 +438,7 @@ export async function ownerInvitesByEmailScenario(
         animations: "disabled",
       });
     }
-    await expect(
-      inviteePage.getByRole("heading", { name: "No Tasks in Payments yet" }),
-    ).toBeVisible({
+    await expect(inviteePage.getByRole("heading", { name: "What needs to be done?" })).toBeVisible({
       timeout: 10_000,
     });
 

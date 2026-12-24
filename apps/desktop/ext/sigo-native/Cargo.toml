@@ -12,7 +12,7 @@ workspace = true
 [features]
 default = []
 # Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
-automation = ["tokio/net", "tokio/io-util"]
+automation = ["tokio/net", "tokio/io-util", "dep:nsh-platform-apple"]
 # Scenarios that need `appkit` and the main thread, run from `tests/`. On only through the
 # dev-dependency below, so no app build has it.
 test-support = []
@@ -53,6 +53,7 @@ webpki-roots = { workspace = true }
 block2 = { workspace = true }
 dispatch2 = { workspace = true }
 libc = { workspace = true }
+nsh-platform-apple = { workspace = true, optional = true }
 nsh-platform-macos = { workspace = true }
 read-fonts = { workspace = true }
 objc2-core-foundation = { workspace = true, features = [

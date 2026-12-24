@@ -1,16 +1,17 @@
 //! Bots client subset for Desktop native sidebar, Inbox, and Command palette (`ListBots`,
 //! `StreamBots`, `GetBotInbox`; ADR-0087, SIGO-1106).
 //!
-//! The one write is `mark_read` on a Bot task (SIGO-1203). Every other Bot write and all
-//! conversations stay in the Web surface.
+//! The writes are `mark_read` on a Bot task (SIGO-1203) and `DeleteBot`. Every other Bot write and
+//! all conversations stay in the Web surface.
 //! `sigo_protocol` types are strictly private to this module and never appear in the public API.
 
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
-    BotSummary as ProtoBotSummary, GetBotInboxRequest, GetBotInboxResponse, ListBotsRequest,
-    ListBotsResponse, StreamBotsRequest, StreamBotsResponse, UpdateBotTaskRequest,
+    BotSummary as ProtoBotSummary, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse,
+    ListBotsRequest, ListBotsResponse, StreamBotsRequest, StreamBotsResponse, UpdateBotTaskRequest,
 };
+use sigo_types::error::codes;
 
 use crate::EnvironmentClient;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
@@ -20,6 +21,7 @@ pub(crate) const BOTS_LIST_PATH: &str = "/sigo.bots.v1.BotsService/ListBots";
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
 pub(crate) const BOTS_UPDATE_TASK_PATH: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
+pub(crate) const BOTS_DELETE_PATH: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 
 /// Visual avatar seed and accent tone (`1..=5`) for a Bot dot-matrix avatar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -194,6 +196,23 @@ pub(crate) fn encode_mark_bot_task_read_request(bot_id: &str, task_id: &str) -> 
         ..Default::default()
     }
     .encode_to_vec()
+}
+
+pub(crate) fn encode_delete_bot_request(bot_id: &str) -> Vec<u8> {
+    DeleteBotRequest {
+        bot_id: bot_id.to_owned(),
+    }
+    .encode_to_vec()
+}
+
+/// A Bot that is gone already counts as deleted.
+pub(crate) fn deleted_bot(
+    result: Result<Vec<u8>, EnvironmentClientError>,
+) -> Result<(), EnvironmentClientError> {
+    match result {
+        Err(EnvironmentClientError::Domain { code, .. }) if code == codes::BOT_NOT_FOUND => Ok(()),
+        other => other.map(|_| ()),
+    }
 }
 
 pub(crate) fn decode_get_bot_inbox_response(
@@ -396,6 +415,20 @@ mod tests {
                 criteria_json: Vec::new(),
             }
         );
+    }
+
+    #[test]
+    fn a_bot_that_is_gone_already_counts_as_deleted() {
+        let refused = |code: &str| {
+            deleted_bot(Err(EnvironmentClientError::Domain {
+                code: code.to_owned(),
+                message: String::new(),
+            }))
+        };
+        assert!(deleted_bot(Ok(Vec::new())).is_ok());
+        assert!(refused("bot_not_found").is_ok());
+        assert!(refused("invalid_request").is_err());
+        assert!(deleted_bot(Err(EnvironmentClientError::DeadlineExceeded)).is_err());
     }
 
     #[test]

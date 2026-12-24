@@ -362,11 +362,7 @@ function WorkspaceDocumentsLoaded({
         <WorkspaceSyncProblem kind={syncProblem} />
       ) : view.isEmpty ? (
         <section aria-label="No Document open" className="flex min-w-0 flex-1 flex-col">
-          <DocumentEmptyState
-            workspaceName={workspace.name}
-            canMutate={canMutate}
-            onCreateDocument={() => createDocument()}
-          />
+          <DocumentEmptyState canMutate={canMutate} onCreateDocument={() => createDocument()} />
         </section>
       ) : selectedReference && !linkedDocumentAny && documentsQuery.isReady ? (
         <DocumentNotFoundState workspaceName={workspace.name} />

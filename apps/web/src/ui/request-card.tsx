@@ -278,7 +278,7 @@ const KEYS_WAIT_MS = 600;
 
 /**
  * The options as rows (decisions 0117, 0148). None stands out until the keyboard is on it, marked with fill-hover (A5).
- * A request that arrives moves no focus (decision 0186): the person goes to the options. There arrows move between
+ * A request that arrives moves no focus (decision 0191): the person goes to the options. There arrows move between
  * them, 1-9 pick the one with that key, and Enter picks one only after the arrows moved to it (A6).
  */
 function RequestOptions({

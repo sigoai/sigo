@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::bots::{BOTS_DELETE_PATH, deleted_bot, encode_delete_bot_request};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
@@ -391,6 +392,17 @@ impl EnvironmentClient {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         conn.end_terminal(environment_id, core_id, terminal_id, timeout)
             .await
+    }
+
+    /// Executes `BotsService/DeleteBot`, which first ends what the Bot runs. Never auto-replayed.
+    pub async fn delete_bot(&self, bot_id: &str) -> Result<(), EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
+        let request = encode_delete_bot_request(bot_id);
+        deleted_bot(
+            conn.unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
+                .await,
+        )
     }
 
     /// Executes `TerminalDirectoryService/ReconnectMachine`. Never auto-replayed.

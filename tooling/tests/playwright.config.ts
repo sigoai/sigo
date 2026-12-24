@@ -49,7 +49,7 @@ const softwareWebGl =
   !process.env.SIGO_TEST_HC;
 
 // Native NSH Desktop tests are tagged @desktop-native and run serially in their own project: a machine has only one
-// system keyboard focus, so parallel desktop windows steal focus and deliver native keypresses to the wrong window.
+// clipboard, and with SIGO_TEST_SHOW_WINDOWS=1 only one keyboard focus, which parallel windows would steal.
 // Web tests run in parallel as usual.
 export default defineConfig({
   // Optional worker limit for local reruns to reduce timing contention with other browsers.

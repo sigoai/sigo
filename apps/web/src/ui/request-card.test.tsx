@@ -173,7 +173,7 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledExactlyOnceWith("esc");
   });
 
-  test("a request that arrives takes the keyboard from nothing, in its thread or elsewhere (decision 0186)", () => {
+  test("a request that arrives takes the keyboard from nothing, in its thread or elsewhere (decision 0191)", () => {
     function Page({ asking }: { asking: boolean }) {
       return (
         <>

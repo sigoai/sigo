@@ -22,7 +22,7 @@ Unit tests run in Vitest (configured in root `vitest.config.ts` across `web`, `m
 | NSH Desktop      | `desktop-native` project, `@desktop-native` tag, `tooling/tests/desktop-native-fixture.ts` | Native terminals, takeover, input, PTY sizing, window lifecycle, menus, shortcuts, deep links | Requires a macOS graphical session             |
 | Physical device  | Manual or device-automation verification (`verify-mobile`)                                 | iOS/Android touch, OS IME, rotation, VoiceOver/TalkBack                                       | Outside automated CI                           |
 
-Web specs cover account, Workspaces, Bots, and settings pages, and the live terminal page (`web-terminal.spec.ts`, real core). That page only observes; takeover, input, and other terminal UI is tested through NSH Desktop or Mobile. Desktop specs launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP`, or build it with `pnpm --filter @sigo/desktop package:automation`, and drive it over its automation socket.
+Web specs cover account, Workspaces, Bots, and settings pages, and the live terminal page (`web-terminal.spec.ts`, real core). That page only observes; takeover, input, and other terminal UI is tested through NSH Desktop or Mobile. Desktop specs launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP`, or build it with `pnpm --filter @sigo/desktop package:automation`, and drive it over its automation socket. They run with no visible window and leave the keyboard alone; set `SIGO_TEST_SHOW_WINDOWS=1` to see them, and pass `needsActiveApp: true` to `launchNativeDesktop` only when a test needs an app macOS really activated ([details](../../../docs/agents/acceptance.md#real-core-vs-protocol-fixtures)).
 
 `pnpm dev` (daily core or `--dev-core`) is for interactive development only, never for acceptance evidence.
 
@@ -120,7 +120,7 @@ SIGO_TEST_HC="$(command -v hc)" pnpm test
 pnpm check:full                         # when reproducing the full suite locally
 ```
 
-Useful Playwright flags: `--headed`, `--ui`, `--debug`, `--workers=1`, `--trace=on`, and `SIGO_TEST_BROWSER=chrome`.
+Useful Playwright flags: `--headed`, `--ui`, `--debug`, `--workers=1`, `--trace=on`, and `SIGO_TEST_BROWSER=chrome`. For `desktop-native`, `SIGO_TEST_SHOW_WINDOWS=1` shows the app windows.
 
 ## False-Green Traps
 

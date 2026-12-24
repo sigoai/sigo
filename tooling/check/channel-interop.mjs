@@ -44,6 +44,7 @@ import {
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const SEED = Number(process.env.SIGO_FUZZ_SEED ?? 0x51600824) >>> 0;
 const ITERS = Number(process.env.SIGO_FUZZ_ITERS ?? 24);
+const CLEAN_EXIT_DRAIN_MS = 2_000;
 const PRIORITIES = ["control", "interactive-terminal", "metadata", "background-terminal", "bulk"];
 const P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
@@ -241,7 +242,12 @@ function spawnRustPeerCarrier(binPath, config, hooks = {}) {
   const exitPromise = new Promise((resolve) => {
     child.on("close", (code, signal) => {
       removeConfigFile();
-      close(new Error(`Rust peer exited (code=${code}, signal=${signal}): ${stderrText.trim()}`));
+      const reason = new Error(
+        `Rust peer exited (code=${code}, signal=${signal}): ${stderrText.trim()}`,
+      );
+      // Closing drops the frames that the TypeScript side has not decrypted yet, so a clean exit leaves time to read them.
+      if (code === 0) setTimeout(close, CLEAN_EXIT_DRAIN_MS, reason);
+      else close(reason);
       resolve({ code, signal, stderr: stderrText.trim() });
     });
   });

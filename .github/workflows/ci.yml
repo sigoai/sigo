@@ -149,8 +149,13 @@ jobs:
     # A PR checks the affected macOS-specific crates and ends after the plan step when there are none; main pushes,
     # nightly runs, and forced runs check all of them. The `rust` job keeps fmt, docs, invariants, and audits.
     # Required tier, so it uses the Intel runner to avoid the constrained arm64 hosted pool, like `cli-binary`.
+    # Clippy checks and nextest builds, so they share only build scripts and proc-macros: each has its own runner.
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-macos')
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [clippy, cargo-nextest]
     runs-on: macos-15-intel
     timeout-minutes: 60
     env:
@@ -161,10 +166,11 @@ jobs:
           # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
           fetch-depth: 2
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      # Node only runs the check scripts and the libghostty-vt build; no Rust crate or test here needs npm packages.
+      - uses: actions/setup-node@v4
         with:
-          terminal-vt: "false"
-          playwright-cache: "false"
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-rust
       # Before the plan step, so the xtask build that computes the macOS-specific set is cached too.
       - uses: ./.github/actions/setup-sccache
         with:
@@ -180,19 +186,24 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - if: steps.rust-plan.outputs.macos == 'true'
-        run: pnpm proto:gen
+      # sccache does not cover this Zig build, and every crate that uses sigo-vt waits for it.
+      - name: Cache the native libghostty-vt archive
+        if: steps.rust-plan.outputs.macos == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sigo/ghostty-native
+          key: ghostty-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tooling/ghostty/**') }}
       - if: steps.rust-plan.outputs.macos == 'true'
         uses: ./.github/actions/setup-herdr-core
-      - name: Run clippy and nextest on macOS-specific crates
+      - name: Run ${{ matrix.check }} on macOS-specific crates
         if: steps.rust-plan.outputs.macos == 'true'
-        run: node tooling/check/rust-check.mjs --macos --only clippy,cargo-nextest
+        run: node tooling/check/rust-check.mjs --macos --only ${{ matrix.check }}
       - name: Report sccache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
         shell: bash
         run: |
           {
-            echo "### sccache stats (macOS)"
+            echo "### sccache stats (macOS, ${{ matrix.check }})"
             echo '```text'
             sccache --show-stats || true
             echo '```'

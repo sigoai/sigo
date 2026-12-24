@@ -177,6 +177,8 @@ export interface DeskOverlayRootProps {
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
+  /** The open file is shown among all changes (Decision 0187). */
+  readonly changesSheet?: Accessor<boolean> | undefined;
   readonly shortcuts?: Accessor<ShortcutsSnapshot> | undefined;
   readonly account?: Accessor<AccountSnapshot> | undefined;
   readonly computerSnapshot?: Accessor<ComputerSnapshot> | undefined;
@@ -226,6 +228,8 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
             rail={props.filesRail}
             onFocusTerminal={() => focusTerminal(props.layout?.())}
             windowWidth={props.windowWidth}
+            stage={props.stageBounds}
+            changesSheet={props.changesSheet}
             insertTarget={() =>
               props.filePeek
                 ? insertTargetName(props.filePeek(), props.snapshot(), props.layout?.())

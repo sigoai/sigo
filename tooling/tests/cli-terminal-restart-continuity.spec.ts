@@ -525,6 +525,8 @@ test("cursor overflow falls back to snapshot and unconfirmed input is never repl
           message: "Terminal input was not confirmed. It will not be sent again.",
         }),
       );
+    // The Control grace (ADR-0095) keeps the size while the client is away.
+    expect(await core.probe()).toMatchObject({ grid: [101, 31], pid: before.pid });
     // The computer keeps control for the lost client for 10 s, and then gives the size back.
     await expect.poll(core.probe, { timeout: 20_000 }).toMatchObject({ grid: before.grid });
     proxy.resume();

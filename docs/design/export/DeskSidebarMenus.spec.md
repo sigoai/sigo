@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:e11a6b6dc92f4c5b`
+- Source hash: `sha256:ade9184dc882ea70`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2160
@@ -36,7 +36,7 @@ State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-ground`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-teal`, `--label-violet`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -101,6 +101,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“status”
           - “{{c.notice}}”
           - button type=“button” “Undo”
+      - if `{{c.ask}}`
+        - div role=“alertdialog” aria-label=“{{c.ask}}”
+          - h3 “{{c.ask}}”
+          - p “{{c.askWhy}}”
+          - button type=“button” “Cancel”
+          - button type=“button”
+            - “{{c.askDo}}”
+            - “⌘⏎”
 
 ## Copy
 
@@ -115,6 +123,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘⌫”
 - “Clear selection”
 - “Undo”
+- “Cancel”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
@@ -230,6 +240,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “New Bot”
 - “Hide from sidebar”
+- “Bot”
+- “Delete… asks once. While its computer is offline it is off and says so”
+- “Iris”
+- “Sentry on-call”
+- “PR acceptance”
+- “Delete Iris?”
+- “Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.”
+- “Delete Bot”
 - “Account”
 - “Click. Signed out, the row is Sign in with Settings beside it”
 - “Z”

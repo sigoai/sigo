@@ -32,6 +32,7 @@ import {
   resolveMainStageSlots,
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
+import { behindFile, watchChangesSheet } from "./files/index.ts";
 import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import {
@@ -230,17 +231,13 @@ export function DesktopShell(props: DesktopShellProps) {
     chromeActions.setFilesRailOpen(next, spaceId);
   };
 
+  // Files is the only right rail surface, so both commands toggle it.
   const handleToggleRightRail = () => {
     if (railArea()) setRightRailOpenState(!chrome().filesRailOpen);
-  };
-
-  // Files is the only right rail surface, so both commands toggle it.
-  const toggleRightRailCommand = () => {
-    handleToggleRightRail();
     return true;
   };
-  cleanup(registerComponentCommand("toggle-files", toggleRightRailCommand));
-  cleanup(registerComponentCommand("toggle-right-panel", toggleRightRailCommand));
+  cleanup(registerComponentCommand("toggle-files", handleToggleRightRail));
+  cleanup(registerComponentCommand("toggle-right-panel", handleToggleRightRail));
 
   const handleOpenSearch = () => {
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
@@ -339,6 +336,8 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const resolvedRightRailSlot = resolveRightRailSlot(props);
+  const changesSheet = watchChangesSheet(props.filesRail, props.filePeek);
+  const behind = behindFile(props.filePeek, changesSheet, webSurfaceActive);
 
   return (
     <View
@@ -349,7 +348,7 @@ export function DesktopShell(props: DesktopShellProps) {
         if (width > 0 && height > 0) shellSize.set({ width, height });
       }}
     >
-      <View class="flex-1 flex-col">
+      <View class="flex-1 flex-col" style={{ filter: behind.window() ? "blur(8px)" : "none" }}>
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -380,6 +379,7 @@ export function DesktopShell(props: DesktopShellProps) {
           </DeskSidebarDrawer>
 
           <DeskMainStage
+            blurred={behind.panes}
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
@@ -424,34 +424,35 @@ export function DesktopShell(props: DesktopShellProps) {
           </View>
         </View>
         <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
-
-        <DeskOverlayRoot
-          overlays={props.slots?.overlays}
-          snapshot={props.snapshot}
-          layout={props.layout}
-          scratch={props.scratch}
-          webSurface={props.webSurface}
-          sidebarSpaces={props.sidebarSpaces}
-          sidebarBots={props.sidebarBots}
-          sidebarInbox={props.sidebarInbox}
-          paletteIndex={props.paletteIndex}
-          filePeek={props.filePeek}
-          filesRail={props.filesRail}
-          shortcuts={props.shortcuts}
-          account={props.account}
-          computerSnapshot={props.computerSnapshot}
-          computers={props.computers}
-          updaterSnapshot={props.updaterSnapshot}
-          sidebarCollapsed={() => sidebarMode() !== "inline"}
-          rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
-          coreLost={dimWorkbench}
-          newTerminalOpen={newTerminalOpen}
-          onNewTerminalOpenChange={handleNewTerminalOpenChange}
-          resolvedTheme={resolvedTheme}
-          windowWidth={windowWidth}
-          stageBounds={stageBounds}
-        />
       </View>
+
+      <DeskOverlayRoot
+        overlays={props.slots?.overlays}
+        snapshot={props.snapshot}
+        layout={props.layout}
+        scratch={props.scratch}
+        webSurface={props.webSurface}
+        sidebarSpaces={props.sidebarSpaces}
+        sidebarBots={props.sidebarBots}
+        sidebarInbox={props.sidebarInbox}
+        paletteIndex={props.paletteIndex}
+        filePeek={props.filePeek}
+        filesRail={props.filesRail}
+        changesSheet={changesSheet}
+        shortcuts={props.shortcuts}
+        account={props.account}
+        computerSnapshot={props.computerSnapshot}
+        computers={props.computers}
+        updaterSnapshot={props.updaterSnapshot}
+        sidebarCollapsed={() => sidebarMode() !== "inline"}
+        rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
+        coreLost={dimWorkbench}
+        newTerminalOpen={newTerminalOpen}
+        onNewTerminalOpenChange={handleNewTerminalOpenChange}
+        resolvedTheme={resolvedTheme}
+        windowWidth={windowWidth}
+        stageBounds={stageBounds}
+      />
     </View>
   );
 }

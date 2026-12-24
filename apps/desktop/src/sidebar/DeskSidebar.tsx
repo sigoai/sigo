@@ -81,6 +81,14 @@ function without(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
 /** Minutes are what a row shows, so half of one is soon enough. */
 const CLOCK_MS = 30_000;
 
+/** What an empty group holds. Its `+` fills it, so no row repeats that (decision 0186). */
+const says = (empty: Accessor<boolean>, text: string) => () =>
+  empty() ? (
+    <Text class="px-[9px] pt-0.5 pb-1 text-(--text-body-sm) text-fg-subtle select-none">
+      {text}
+    </Text>
+  ) : null;
+
 /**
  * The sidebar under the Search strip (`DeskShell.dc.html`, decision 0179): the places (Bots, and
  * Spaces under their computers), then the agents that work there, and the account row. The two
@@ -153,6 +161,10 @@ export function DeskSidebar(props: DeskSidebarProps) {
     const bots = props.bots?.();
     return bots ? buildBotRows(bots, current()) : [];
   });
+  const noSpace = computed(() => {
+    const layout = props.layout?.();
+    return !layout || (layout.connected && layout.spaces.length === 0);
+  });
   const placeRows = computed(() =>
     buildPlaceRows({
       spaces: props.spaces(),
@@ -163,6 +175,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       reconnecting: reconnecting(),
       verificationCodes: verificationCodes(props.computers?.().computers ?? []),
       nowMs: now(),
+      noSpace: noSpace(),
     }),
   );
   const signedIn = computed(() => Boolean(props.bots?.().signedIn));
@@ -203,7 +216,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
     if (computer) {
       untracked(() => {
         retryUnreachable(computer);
-        revealRow({ key: computerKey(environmentId), focus: true }, environmentId);
+        const key = computerKey(environmentId);
+        // Without a row it would take the keyboard later, when its first Space is made.
+        if (placeRows().some((row) => row.key === key)) {
+          revealRow({ key, focus: true }, environmentId);
+        } else props.onReveal?.();
       });
     }
     return true;
@@ -242,7 +259,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
     actions,
     spaces: props.spaces,
     inbox: () => props.inbox?.(),
-    onNewBot: newBot,
     onRetry: retryUnreachable,
     onFold: foldRow,
     onMenu: menus.context,
@@ -319,17 +335,14 @@ export function DeskSidebar(props: DeskSidebarProps) {
                 onContextMenu={(event) => menus.bots(event.pagePosition)}
               >
                 <Text class={`flex-1 ${SIDEBAR_HEAD_NAME}`}>Bots</Text>
-                {() =>
-                  signedIn() ? (
-                    <SidebarHeadButton
-                      testID="sidebar-group-add-bots"
-                      icon="plus"
-                      label="New Bot"
-                      onPress={newBot}
-                    />
-                  ) : null
-                }
+                <SidebarHeadButton
+                  testID="sidebar-group-add-bots"
+                  icon="plus"
+                  label={signedIn() ? "New Bot" : "Sign in to create Bots"}
+                  onPress={newBot}
+                />
               </View>
+              {says(() => botRows().length === 0, "They work while you are away.")}
               {rows(botRows)}
             </View>
           ) : null}
@@ -348,6 +361,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
                 onPress={menus.addPlace}
               />
             </View>
+            {says(() => noSpace() && placeRows().length === 0, "The folders you work in.")}
             {rows(placeRows)}
           </View>
         </Scroll>

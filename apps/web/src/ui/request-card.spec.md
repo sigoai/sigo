@@ -35,7 +35,7 @@ Code derives the mode from whether `options` is passed and sets `data-request-mo
 
 ## Keyboard
 
-- No option is marked, and a request that arrives moves no focus: it shows and is announced, and the user moves to it with `Shift+Tab` or a click (decisions [0174](../../../../docs/design/decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0186](../../../../docs/design/decisions/0186-web-request-leaves-the-keyboard-to-a-writer.md)).
+- No option is marked, and a request that arrives moves no focus: it shows and is announced, and the user moves to it with `Shift+Tab` or a click (decisions [0174](../../../../docs/design/decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0191](../../../../docs/design/decisions/0191-web-request-leaves-the-keyboard-to-a-writer.md)).
 - ↑ ↓ move focus between the options, wrapping. `1`-`9` pick the option with that key: an option answered by `esc` (Codex's decline, decision [0131](../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md)) shows `esc` in its keycap and is picked only by clicking or Enter. ⏎ picks the focused one after the arrow keys moved to it. Keys do nothing in the first 600 ms, and a held key counts once. Esc does nothing here.
 - The options are one tab stop (roving `tabindex`).
 

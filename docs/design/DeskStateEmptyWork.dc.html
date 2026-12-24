@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px">
-  <dc-import name="DeskShell" theme="{{theme}}" bots="{{bots}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskShell" theme="{{theme}}" bots="{{bots}}" inbox="{{inbox}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
   <sc-if value="{{loading}}" hint-placeholder-val="{{ true }}">
     <!-- The page's own shape (rule M10): a title row and lines of text, in the split that was open last -->
     <div aria-hidden="true" style="position: absolute; z-index: 1; top: 8px; right: 8px; bottom: 8px; left: 264px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; background: var(--surface-ground)">
@@ -36,9 +36,9 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', loading = kind === 'loading' || kind === 'loadingLong';
     const bar = (w, first) => 'display: block; width: ' + w + '%; height: 10px; margin-bottom: ' + (first ? 28 : 9) + 'px; border-radius: var(--radius-capsule); background: var(' + (first ? '--fill-strong' : '--fill-regular') + ');';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: kind === 'noSpace' ? 'signedOut' : 'populated',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: kind === 'noSpace' ? 'signedOut' : 'populated', inbox: kind === 'noSpace' ? { without: ['Mac mini', 'vps-tokyo'] } : {},
       workEmpty: loading ? { title: '', spaces: ['sigo', 'edgex-web', 'acme-app'] }
-        : kind === 'noSpace' ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [], newSpace: true }
+        : kind === 'noSpace' ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [] }
         : kind === 'emptySpace' ? { shape: 'terminal', title: 'What’s next in sigo?', detail: 'Start an agent, or open a terminal.', space: 'sigo', spaces: ['sigo', 'edgex-web', 'acme-app'] }
         : { shape: 'computer', title: 'Get this computer ready for agents', detail: 'Your terminals will keep running when you close the window.', primary: 'Set up' },
       notice: kind === 'loadingLong' ? { title: 'Your terminals take longer than usual', detail: 'What is running is not affected.', primary: 'Try again' } : null,

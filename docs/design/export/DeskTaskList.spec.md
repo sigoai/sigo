@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:a8f8c1f445b4b0a1`
+- Source hash: `sha256:e5e14cb8623eb74f`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=project-group, platform=desktop | desktop | partial | 0 |
 | state=project-filter, platform=web, width=wide / narrow | web | partial | 1 |
 | state=project-group, platform=web | web | partial | 0 |
-| state=mine / all / empty, platform=desktop | desktop | partial | 1 |
-| state=mine / all / empty, platform=web | web | partial | 1 |
+| state=mine / all / empty, platform=desktop | desktop | partial | 2 |
+| state=mine / all / empty, platform=web | web | partial | 2 |
 | state=board, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=members / switcher / switcherDeleted / display, platform=desktop | desktop | not-started | 0 |
 | state=bulk, platform=desktop | desktop | partial | 0 |

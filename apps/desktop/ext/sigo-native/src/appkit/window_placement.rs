@@ -209,6 +209,7 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
     for window in &windows {
         // SAFETY: `level` is a standard `NSWindow` integer getter (`NSNormalWindowLevel == 0`).
         let level: isize = unsafe { msg_send![&*window, level] };
+        let level = nsh_platform_apple::headless::shown_level(level);
         // SAFETY: `styleMask` is a standard `NSWindow` bitmask getter.
         let style_mask: usize = unsafe { msg_send![&*window, styleMask] };
         // SAFETY: `canBecomeKeyWindow` is a standard `NSWindow` boolean getter.

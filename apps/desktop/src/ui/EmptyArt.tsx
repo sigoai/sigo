@@ -1,24 +1,27 @@
-import { createMotion, effect, Image, type ImageAsset, View } from "nsh";
+import { colorScheme, createMotion, effect, Image, type ImageAsset, View } from "nsh";
 
-import computerSvg from "./assets/empty/computer.svg";
-import markSvg from "./assets/empty/mark.svg";
-import terminalSvg from "./assets/empty/terminal.svg";
+import computerDark from "./assets/empty/computer-dark.svg";
+import computerLight from "./assets/empty/computer-light.svg";
+import markDark from "./assets/empty/mark-dark.svg";
+import markLight from "./assets/empty/mark-light.svg";
+import terminalDark from "./assets/empty/terminal-dark.svg";
+import terminalLight from "./assets/empty/terminal-light.svg";
 
 export type EmptyArtShape = "mark" | "terminal" | "computer";
 
-const ART: Readonly<Record<EmptyArtShape, ImageAsset>> = {
-  mark: markSvg,
-  terminal: terminalSvg,
-  computer: computerSvg,
+const ART: Readonly<Record<EmptyArtShape, Readonly<Record<"light" | "dark", ImageAsset>>>> = {
+  mark: { light: markLight, dark: markDark },
+  terminal: { light: terminalLight, dark: terminalDark },
+  computer: { light: computerLight, dark: computerDark },
 };
 
 /** One breath of the mark, as slow as a sleeping light. */
 const BREATH_MS = 4_800;
 
 /**
- * The picture of an empty page (`EmptyArt.dc.html`, decision 0179): the halftone of the Sigo mark
- * with what the page is for in the place of the S. The files are the board's own dots. Only the
- * mark, on the very first page, breathes.
+ * The picture of an empty page (`EmptyArt.dc.html`, decision 0185): the halftone of the Sigo mark
+ * in its own colors, with what the page is for in the place of the S. `pnpm brand:generate` writes
+ * the files. Only the mark, on the very first page, breathes.
  */
 export function EmptyArt(props: {
   readonly shape: EmptyArtShape;
@@ -40,10 +43,14 @@ export function EmptyArt(props: {
   return (
     <View
       accessibilityElementsHidden
-      class={props.shape === "mark" ? "w-80 h-80 -mt-[72px] -mb-[84px]" : "w-28 h-28"}
+      class={
+        props.shape === "mark"
+          ? "w-[480px] h-[480px] -mt-[108px] -mb-[128px]"
+          : "w-[184px] h-[184px]"
+      }
       style={{ ...motion.style, pointerEvents: "none" }}
     >
-      <Image src={ART[props.shape]} class="w-full h-full tint-fg" />
+      <Image src={ART[props.shape][colorScheme()]} class="w-full h-full" />
     </View>
   );
 }

@@ -50,7 +50,7 @@ export function fileViewTabs(
   if (!file.hasDiff) return [];
   return [
     { id: "file", label: "File" },
-    { id: "diff", label: "Diff" },
+    { id: "diff", label: "Changes" },
   ];
 }
 
