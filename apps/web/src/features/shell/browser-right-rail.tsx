@@ -1,3 +1,4 @@
+import { rightPanelCommandTitle } from "@sigo/commands";
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { PanelRight } from "lucide-react";
@@ -14,13 +15,16 @@ import {
 import { z } from "zod";
 
 import { Button } from "../../ui/index.ts";
+import { filesRailTab } from "../files/files-rail-store.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import {
   botHomeRailOpenStore,
+  filesRailOpenStore,
   matchesBotTarget,
   type BotRightRailController,
   type BotRightRailTarget,
+  type FilesRailController,
   type RightRailHostValue,
 } from "./right-rail-context.ts";
 import { ONE_PANE_BELOW_PX } from "./shell-layout.ts";
@@ -30,6 +34,8 @@ const DEFAULT_BOT_HOME_WIDTH = 340;
 const MIN_BOT_HOME_WIDTH = 280;
 const MAX_BOT_HOME_WIDTH = 480;
 const NARROW_BREAKPOINT_PX = 720;
+/** The 264px card of the DeskFiles board, and the space beside it. */
+const FILES_WIDTH = 272;
 
 const botHomeRailWidthStore = createPersistedStore({
   key: { name: "sigo:bot-home-rail-width", medium: "localStorage", retention: "device" },
@@ -47,7 +53,7 @@ const botHomeRailWidthStore = createPersistedStore({
 });
 
 export interface BrowserRightRailChromeState {
-  readonly profile: "bot-home" | "none";
+  readonly profile: "bot-home" | "files" | "none";
   readonly open: boolean;
   readonly overlay: boolean;
   readonly narrow: boolean;
@@ -55,6 +61,8 @@ export interface BrowserRightRailChromeState {
   readonly shellStyle: CSSProperties;
   readonly hostValue: RightRailHostValue;
   readonly botController: BotRightRailController;
+  readonly filesController: FilesRailController | null;
+  readonly toggle: () => void;
   readonly closeWithFocusReturn: () => void;
   readonly handleResizeStart: (event: PointerEvent<HTMLDivElement>) => void;
   readonly handleResizeKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -67,9 +75,12 @@ export interface BrowserRightRailState extends BrowserRightRailChromeState {
 
 export function useBrowserRightRail(
   activeBot: BotRightRailTarget | undefined,
+  /** A Space is in front, so its files can be beside it. */
+  files: boolean,
 ): BrowserRightRailState {
   const viewportWidth = useViewportWidth();
-  const savedOpen = useStore(botHomeRailOpenStore, (value) => value);
+  const openStore = files ? filesRailOpenStore : botHomeRailOpenStore;
+  const savedOpen = useStore(openStore, (value) => value);
   const savedWidth = useStore(botHomeRailWidthStore, (value) => value);
   const [hostElement, setHostElement] = useState<HTMLDivElement | null>(null);
   const [blockedTarget, setBlockedTarget] = useState<BotRightRailTarget | null>(null);
@@ -78,8 +89,9 @@ export function useBrowserRightRail(
   const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const isBlocked = activeBot !== undefined && matchesBotTarget(activeBot, blockedTarget);
-  const profile: "bot-home" | "none" = activeBot && !isBlocked ? "bot-home" : "none";
-  const open = profile === "bot-home" && savedOpen;
+  const botProfile = activeBot && !isBlocked ? "bot-home" : "none";
+  const profile = files ? "files" : botProfile;
+  const open = profile !== "none" && savedOpen;
   const overlay = viewportWidth < ONE_PANE_BELOW_PX;
   const narrow = viewportWidth <= NARROW_BREAKPOINT_PX;
 
@@ -92,7 +104,7 @@ export function useBrowserRightRail(
         document.activeElement instanceof Node &&
         hostElement.contains(document.activeElement);
       try {
-        botHomeRailOpenStore.setState(next);
+        openStore.setState(next);
       } catch {
         // Keep state in memory when storage is unavailable.
       }
@@ -102,19 +114,27 @@ export function useBrowserRightRail(
         });
       }
     },
-    [hostElement],
+    [hostElement, openStore],
   );
 
   const toggle = useCallback(() => {
-    setOpen(!botHomeRailOpenStore.getState());
-  }, [setOpen]);
+    setOpen(!openStore.getState());
+  }, [setOpen, openStore]);
 
   useShortcut(
     "toggle-right-panel",
     () => {
-      if (profile === "bot-home") toggle();
+      if (profile !== "none") toggle();
     },
-    { available: profile === "bot-home", rightPanel: { surface: profile, open } },
+    { available: profile !== "none", rightPanel: { surface: profile, open } },
+  );
+  useShortcut(
+    "show-changes",
+    () => {
+      filesRailTab.setState({ tab: "changes" });
+      setOpen(true);
+    },
+    { available: files, unavailableReason: "Open a Space first" },
   );
 
   const reportBlocked = useCallback((target: BotRightRailTarget, blocked: boolean) => {
@@ -145,9 +165,10 @@ export function useBrowserRightRail(
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, overlay, closeWithFocusReturn]);
 
-  const effectiveWidth = narrow
+  const botHomeWidth = narrow
     ? Math.min(DEFAULT_BOT_HOME_WIDTH, Math.max(260, viewportWidth - 48))
     : (dragWidth ?? savedWidth);
+  const effectiveWidth = files ? FILES_WIDTH : botHomeWidth;
 
   const handleResizeStart = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -211,6 +232,11 @@ export function useBrowserRightRail(
     [open, setOpen, toggle, reportBlocked],
   );
 
+  const filesController = useMemo<FilesRailController | null>(
+    () => (files ? { open, overlay, setOpen } : null),
+    [files, open, overlay, setOpen],
+  );
+
   const shellStyle = useMemo<CSSProperties>(
     () =>
       ({
@@ -233,6 +259,8 @@ export function useBrowserRightRail(
     shellStyle,
     hostValue,
     botController,
+    filesController,
+    toggle,
     setHostElement,
     toggleButtonRef,
     closeWithFocusReturn,
@@ -251,7 +279,8 @@ export function BrowserRightRailChrome({
   readonly toggleButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   if (rail.profile === "none") return null;
-  const label = rail.open ? "Hide Bot home" : "Show Bot home";
+  const files = rail.profile === "files";
+  const label = rightPanelCommandTitle(rail.profile, rail.open);
   return (
     <>
       <div data-slot="shell-right-anchor" className="workbench-anchor workbench-anchor-right">
@@ -265,7 +294,7 @@ export function BrowserRightRailChrome({
           title={label}
           data-right-rail-toggle=""
           className="size-7 p-0"
-          onClick={rail.botController.toggle}
+          onClick={rail.toggle}
         >
           <PanelRight className="size-4" />
         </Button>
@@ -278,7 +307,7 @@ export function BrowserRightRailChrome({
         />
       )}
       <div data-slot="right-rail-track" className="workbench-right-rail-track">
-        {!rail.narrow && (
+        {!files && !rail.narrow && (
           <div
             data-slot="right-rail-resize-handle"
             role="separator"
@@ -291,7 +320,7 @@ export function BrowserRightRailChrome({
           />
         )}
         <div
-          id="bot-home"
+          id={files ? undefined : "bot-home"}
           data-slot="right-rail-host"
           ref={setHostElement}
           className="workbench-right-rail-inner"

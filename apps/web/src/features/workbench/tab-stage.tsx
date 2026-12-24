@@ -3,7 +3,7 @@ import { useStore } from "@sigo/state/react";
 import type { SplitRules, SplitSizes } from "@sigo/terminal-engine/bindings";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
 import { Ellipsis } from "lucide-react";
-import { useEffect, useState, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type PointerEvent } from "react";
 
 import {
   Button,
@@ -27,6 +27,10 @@ import type { PaneDragging } from "./pane-drag.ts";
 import { SplitDividers } from "./split-dividers.tsx";
 import { withSizes } from "./split-sizes.ts";
 import { useStageSize } from "./use-stage-size.ts";
+
+const FilePane = lazy(() =>
+  import("../files/file-pane.tsx").then(({ FilePane: component }) => ({ default: component })),
+);
 
 type Core = TerminalDirectory["cores"][number];
 
@@ -177,6 +181,21 @@ function PaneBody({
         held={held}
         actions={actions}
       />
+    );
+  const path = pane.content?.file?.path;
+  if (path)
+    return (
+      // A tab behind the one in front reads and watches nothing.
+      shown && (
+        <Suspense fallback={null}>
+          <FilePane
+            reference={{ environmentId, coreId: core.coreId, path }}
+            title={title}
+            focused={focused}
+            actions={actions}
+          />
+        </Suspense>
+      )
     );
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col text-fg">

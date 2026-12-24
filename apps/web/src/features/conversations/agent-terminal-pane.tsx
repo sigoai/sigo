@@ -98,7 +98,7 @@ export function AgentTerminalPane({
   readonly title: string;
   /** More buttons of the page, after the switch. */
   readonly actions?: ReactNode;
-} & Omit<TerminalPaneSlots, "actions" | "overlay">) {
+} & Omit<TerminalPaneSlots, "actions" | "overlay" | "onInsert">) {
   const { client } = useEnvironmentContext();
   const reported = useTerminalInboxEntry(client, reference);
   const chat = useTerminalChat(
@@ -140,6 +140,7 @@ export function AgentTerminalPane({
           </>
         ) : undefined
       }
+      onInsert={chat.view === "chat" ? (text) => draftSlot.giveBack(text) : undefined}
       overlay={
         chat.view === "chat" ? (
           <TerminalChatView

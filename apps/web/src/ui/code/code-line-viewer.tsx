@@ -1,6 +1,6 @@
 import { buildCodeLineRows, type CodeLineRow, type TokenizedLine } from "@sigo/code-view";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
@@ -92,6 +92,19 @@ function LineText({ row }: { readonly row: CodeLineRow }) {
   );
 }
 
+const TAB_SIZE = 4;
+
+/** The width of a line in characters; the lines are placed one by one, so none of them widens the view. */
+function columnsOf(text: string): number {
+  let columns = text.length;
+  for (const character of text) {
+    if (character === "\t") columns += TAB_SIZE - 1;
+    // Han, kana and Hangul take two columns.
+    else if (character > "\u2e7f") columns += 1;
+  }
+  return columns;
+}
+
 /** Lines inside a scroll container that may hold more than them. */
 export function CodeRows({
   rows,
@@ -99,21 +112,26 @@ export function CodeRows({
   top = 0,
 }: {
   readonly rows: readonly CodeLineRow[];
-  readonly scroller: RefObject<HTMLElement | null>;
+  /** Null until it is in the page. */
+  readonly scroller: HTMLElement | null;
   /** Where the lines start in the scroll container. */
   readonly top?: number;
 }) {
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scroller,
     estimateSize: (index) => rowHeight(rows[index]),
     scrollMargin: top,
     overscan: 24,
   });
   useLayoutEffect(() => virtualizer.measure(), [virtualizer, rows]);
+  const columns = rows.reduce((longest, { text }) => Math.max(longest, columnsOf(text)), 0);
   return (
-    <div className="file-peek-code-canvas" style={{ height: codeRowsHeight(rows) }}>
+    <div
+      className="file-peek-code-canvas"
+      style={{ height: codeRowsHeight(rows), "--code-columns": columns } as CSSProperties}
+    >
       {virtualizer.getVirtualItems().map(({ index, key, start }) => {
         const row = rows[index];
         if (!row) return null;
@@ -150,7 +168,7 @@ export function CodeLineViewer({
   highlightClient,
   ariaLabel = "File content",
 }: CodeLineViewerProps) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const highlight = useSyntaxHighlight({
     code: text,
     pathOrLang: path,
@@ -165,18 +183,16 @@ export function CodeLineViewer({
   const place = targetLine ? `${path}\0${targetLine}` : undefined;
   const index = place ? rows.findIndex(({ lineNumber }) => lineNumber === targetLine) : -1;
   useLayoutEffect(() => {
-    const element = scroller.current;
-    if (index < 0 || !element || shown.current === place) return;
+    if (index < 0 || !scroller || shown.current === place) return;
     shown.current = place;
-    element.scrollTop = Math.max(
-      0,
-      codeRowsHeight(rows.slice(0, index)) - (element.clientHeight - LINE_HEIGHT) / 2,
-    );
-  }, [place, index, rows]);
+    scroller.scrollTo({
+      top: codeRowsHeight(rows.slice(0, index)) - (scroller.clientHeight - LINE_HEIGHT) / 2,
+    });
+  }, [scroller, place, index, rows]);
 
   return (
     <div
-      ref={scroller}
+      ref={setScroller}
       role="region"
       aria-label={ariaLabel}
       // A focusable region scrolls with the keyboard.

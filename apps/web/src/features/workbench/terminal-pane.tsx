@@ -1,7 +1,7 @@
 import { DESKTOP_TERMINAL_EXIT, matchesTerminalExit } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -24,6 +24,7 @@ import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import { TerminalImageStatus } from "./terminal-image-status.tsx";
 import type { KeyPolicy } from "./terminal-input.ts";
+import { acceptInserts } from "./terminal-inserts.ts";
 import type { WaitCause } from "./terminal-reconnect.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
@@ -189,10 +190,14 @@ export interface TerminalPaneSlots {
   readonly fresh?: boolean;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
   readonly overlay?: ReactNode;
+  /** Takes text for the terminal while the overlay shows, such as a path for a Chat message. */
+  readonly onInsert?: ((text: string) => void) | undefined;
 }
 
 function TerminalView({
   session,
+  reference,
+  onInsert,
   title,
   actions,
   overlay,
@@ -200,7 +205,7 @@ function TerminalView({
   focused = true,
   held = false,
   fresh = false,
-}: { session: TerminalSession; title: string } & TerminalPaneSlots) {
+}: { session: TerminalSession; reference: TerminalReference; title: string } & TerminalPaneSlots) {
   const { attach, setShown, setHeld } = session;
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
@@ -222,6 +227,21 @@ function TerminalView({
     if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
   }, [setShown, shown, focused]);
   useEffect(() => setHeld(held), [setHeld, held]);
+  const insert = useEffectEvent((text: string) => {
+    if (onInsert) onInsert(text);
+    else if (link.kind === "live") session.insert(text);
+    else return false;
+    const field = onInsert
+      ? section.current?.querySelector<HTMLElement>('[data-slot="terminal-overlay"] textarea')
+      : input.current;
+    field?.focus({ preventScroll: true });
+    return true;
+  });
+  const { environmentId, coreId, terminalId } = reference;
+  useEffect(
+    () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
+    [environmentId, coreId, terminalId],
+  );
   const retryNow = () => {
     session.retry();
     // The button goes away; the keys belong to the terminal.
@@ -316,7 +336,14 @@ function TerminalView({
             )}
           </div>
         </div>
-        {overlay && <div className="absolute inset-0 flex flex-col bg-surface-card">{overlay}</div>}
+        {overlay && (
+          <div
+            data-slot="terminal-overlay"
+            className="absolute inset-0 flex flex-col bg-surface-card"
+          >
+            {overlay}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -343,5 +370,7 @@ export function TerminalPane({
   if (current.client !== client) setCurrent(create());
   const { session } = current;
   useEffect(() => session.setLook(look), [session, look]);
-  return <TerminalView session={session} title={title} fresh={fresh} {...slots} />;
+  return (
+    <TerminalView session={session} reference={reference} title={title} fresh={fresh} {...slots} />
+  );
 }

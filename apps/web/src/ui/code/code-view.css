@@ -14,8 +14,9 @@
 
 .file-peek-code-canvas {
   position: relative;
-  min-width: 100%;
-  width: max-content;
+  /* The number and sign columns, the longest line, and the space after it. */
+  width: max(100%, calc(86px + var(--code-columns, 0) * 1ch));
+  tab-size: 4;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 22px;

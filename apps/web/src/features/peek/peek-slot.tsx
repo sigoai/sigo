@@ -25,7 +25,14 @@ export interface TerminalPeekTarget {
   readonly reference: TerminalReference;
 }
 
-export type PeekTarget = FilePeekTarget | TerminalPeekTarget;
+/** All changes in the folder that Files shows, one file under the other. */
+export interface ChangesTarget {
+  readonly kind: "changes";
+  /** The changed file to start at, by its path in the folder. */
+  readonly path?: string | undefined;
+}
+
+export type PeekTarget = FilePeekTarget | TerminalPeekTarget | ChangesTarget;
 
 export interface PeekSlot {
   readonly target: PeekTarget | undefined;

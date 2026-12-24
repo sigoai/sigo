@@ -745,6 +745,39 @@
   right: 8px;
   padding: 0;
 }
+/* Room at the end of the tabs of a Space for the buttons that lie over it. */
+.workbench-shell {
+  --tabs-end: 8px;
+}
+.workbench-shell:not([data-sidebar="inline"]) {
+  --tabs-end: 44px;
+}
+.workbench-shell[data-right-rail-profile="files"]:is(
+    [data-right-rail="closed"],
+    [data-right-rail-overlay]
+  ) {
+  --tabs-end: 44px;
+}
+.workbench-shell[data-right-rail-profile="files"]:not([data-sidebar="inline"]) {
+  --tabs-end: 80px;
+}
+.workbench-shell[data-right-rail-profile="files"]:not(
+    [data-sidebar="inline"]
+  )[data-right-rail="open"]:not([data-right-rail-overlay]) {
+  --tabs-end: 8px;
+}
+.workbench-shell[data-right-rail-profile="files"]:has([data-slot="tab-strip"]) > .workbench-strip {
+  right: 44px;
+}
+/* The Files rail is a card level with the panes, below the row of the tabs (DeskFiles board). */
+.workbench-shell[data-right-rail-profile="files"] .workbench-right-rail-track {
+  padding-top: 44px;
+}
+.workbench-shell[data-right-rail-profile="files"][data-right-rail-overlay="true"]
+  .workbench-right-rail-track {
+  background: transparent;
+  box-shadow: none;
+}
 /* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
 .workbench-anchor {
   position: absolute;

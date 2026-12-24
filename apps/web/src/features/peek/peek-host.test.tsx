@@ -1,9 +1,29 @@
+import { createFilesTreeModel, type FilesChannelClient } from "@sigo/files/client";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test } from "vitest";
 
+import { SpaceFilesContext, type SpaceFiles } from "../files/space-files.ts";
 import { PeekHost } from "./peek-host.tsx";
 import { PeekProvider, usePeek } from "./peek-slot.tsx";
+
+const tree = createFilesTreeModel();
+/** A computer that never answers. */
+const client: Partial<FilesChannelClient> = {
+  openRootForFile: () => new Promise(() => undefined),
+  getState: () => ({ status: "idle", endReason: undefined }),
+  subscribe: () => () => undefined,
+};
+const space: SpaceFiles = {
+  files: { client: client as FilesChannelClient, treeOf: () => tree, key: "e" },
+  tree,
+  environmentId: "e",
+  coreId: "c",
+  openAsPane: () => undefined,
+  insertPath: () => undefined,
+};
 
 function Page() {
   const peek = usePeek();
@@ -32,9 +52,13 @@ function Page() {
 
 test("the panes take no input under a peek, and another tab closes it", async () => {
   render(
-    <PeekProvider>
-      <Page />
-    </PeekProvider>,
+    <QueryClientProvider client={createTestQueryClient()}>
+      <PeekProvider>
+        <SpaceFilesContext value={space}>
+          <Page />
+        </SpaceFilesContext>
+      </PeekProvider>
+    </QueryClientProvider>,
   );
   const pane = screen.getByRole("button", { name: "Pane" });
   fireEvent.click(pane);
