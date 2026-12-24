@@ -25,6 +25,7 @@ Detached floating terminal peek covering the panes with no scrim (`Decision 0083
 - `peek`: observing / fitted / control / exited / loading / failed
 - In `observing`, `Esc` closes and `Up/Down` browse Inbox rows; in `control`, `Esc` and `Up/Down` belong to the terminal and the footer switches to `Click outside` `Close`.
 - The peeked screen takes the keyboard when it opens, and the terminal below gets it back when it closes. Searching never takes control.
+- Opening a Space, a tab or a terminal with a pane closes it, and so does deleting its agent. The click outside in `control` leaves the sidebar out, so one click on a row goes there.
 - While search is open, `Esc` closes it first and returns the keyboard to the screen. While the search field has the keyboard, `Up/Down` do not browse Inbox rows.
 
 ## Props mapping

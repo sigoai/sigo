@@ -313,13 +313,6 @@ impl InboxController {
                     .find(|p| p.terminal_id == terminal_id && p.focused)
                     .map(|p| p.pane_id.clone())
                     .unwrap_or_default();
-                if snap.peek.open {
-                    let _ = self
-                        .inner
-                        .layout
-                        .dispatch_intent_async(LayoutShellIntent::ClosePeek)
-                        .await;
-                }
                 self.inner.workbench.focus_pane_if_present(&focused_pane_id);
                 let _ = self.inner.workbench.sync_store_snapshot();
                 (focused_pane_id, false)
@@ -376,7 +369,8 @@ impl InboxController {
     }
 
     /// Ends the program of a terminal on the Computer that runs it and takes its entry out of the
-    /// list. A tab that shows it closes with it; a program that already ended counts as done.
+    /// list. A tab or a Peek that shows it closes with it; a program that already ended counts as
+    /// done.
     pub async fn end_terminal_async(&self, target: &TerminalTarget) -> Result<(), ShellError> {
         let layout = &self.inner.layout;
         let place = LayoutTarget {
@@ -395,6 +389,16 @@ impl InboxController {
                 .map_err(|error| ShellError::from_environment(&computer.name, error))?;
         }
         self.inner.projection.remove_inbox_entry(target);
+        let front = layout.snapshot();
+        if front.peek.open
+            && front.peek.terminal_id == target.terminal_id
+            && front.core_id == target.core_id
+            && front.environment_id == target.environment_id
+        {
+            let _ = layout
+                .dispatch_intent_async(LayoutShellIntent::ClosePeek)
+                .await;
+        }
         Ok(())
     }
 
