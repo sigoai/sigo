@@ -8,7 +8,6 @@ pub use sigo_host_core::{
     AccountLinkLock, AccountLinkRecord as LocalAccountLink,
     EnvironmentStoreError as LocalStateError,
     normalize_environment_name as normalize_computer_name,
-    resolve_environment_name as resolve_computer_name,
 };
 use sigo_host_core::{EnvironmentStore, LinkEnd};
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};

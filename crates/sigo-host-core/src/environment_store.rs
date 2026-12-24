@@ -30,12 +30,14 @@ use thiserror::Error;
 use url::Url;
 use uuid::Uuid;
 
+use crate::environment_origin::default_environment_name;
+
 /// Filename of the canonical per-Computer environment SQLite database inside `<state_dir>`.
 pub const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 
 const ACCOUNT_LINK_LOCK_FILE: &str = "account-link.lock";
 const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
-const COMPUTER_NAME_MAX_LEN: usize = 64;
+pub(crate) const COMPUTER_NAME_MAX_LEN: usize = 64;
 const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
 const P256_UNCOMPRESSED_POINT_SIZE: usize = 65;
 
@@ -681,7 +683,7 @@ impl EnvironmentStore {
         self.read_listed_name()
             .ok()
             .flatten()
-            .unwrap_or_else(resolve_environment_name)
+            .unwrap_or_else(|| default_environment_name(&self.state_dir))
     }
 
     fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
@@ -912,13 +914,8 @@ pub(crate) fn computer_name_override() -> Option<String> {
     Some(trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect())
 }
 
-/// Resolves the default name that this Computer reports when it links: a valid
-/// `SIGO_COMPUTER_NAME` override, else the name in the macOS System Settings, else the hostname.
-/// To show this Computer, use [`EnvironmentStore::computer_name`].
-pub fn resolve_environment_name() -> String {
-    if let Some(name) = computer_name_override() {
-        return name;
-    }
+/// The name in the macOS System Settings, else the hostname.
+pub(crate) fn system_computer_name() -> String {
     #[cfg(unix)]
     if let Some(name) = sigo_platform::host::computer_name() {
         return normalize_environment_name(&name);

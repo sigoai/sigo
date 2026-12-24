@@ -104,7 +104,7 @@ export function normalizeComputerName(rawHostname: string): string {
 }
 
 /**
- * Computer name override (`SIGO_COMPUTER_NAME`, set by `pnpm dev:desktop --agent` per worktree): trimmed, single line without
+ * Computer name override (`SIGO_COMPUTER_NAME`): trimmed, single line without
  * control characters, capped at COMPUTER_NAME_MAX_LENGTH. Anything else is ignored in favour of the hostname.
  */
 export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>> = z

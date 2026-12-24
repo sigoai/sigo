@@ -20,10 +20,8 @@ import {
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
 import {
   createDevInstanceStateDirectory,
-  devComputerName,
   devStateDirectory,
   readEnvLocal,
-  thisComputerName,
 } from "./dev-environment.ts";
 import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
 import { registerInstance, updateInstance, type DevInstance } from "./instances.ts";
@@ -207,7 +205,6 @@ async function main(): Promise<number> {
         coreSocket: core.socket,
       },
       {
-        computerName: devComputerName(repositoryRoot, thisComputerName()),
         onReady: (next) => {
           if (!instanceRecord) return;
           instanceRecord = {

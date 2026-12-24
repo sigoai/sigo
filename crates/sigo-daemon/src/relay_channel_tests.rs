@@ -648,7 +648,7 @@ async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
             AccountLinker::on_host(state_dir.to_path_buf(), RelayState::new(), shutdown, || {
                 Ok(OriginHost {
                     platform_id: None,
-                    computer_name: Some("studio".to_owned()),
+                    name_override: Some("studio".to_owned()),
                     ..OriginHost::current()?
                 })
             });
