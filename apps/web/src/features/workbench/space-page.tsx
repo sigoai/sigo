@@ -23,6 +23,8 @@ import { askBeforeClosing } from "./close-question.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
 import { layoutFailure } from "./layout-failure.ts";
 import { mountedTabs } from "./mounted-tabs.ts";
+import { PaneDragGhost } from "./pane-drag-view.tsx";
+import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
 import { TabStage, type PaneActions } from "./tab-stage.tsx";
 import { tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
@@ -170,6 +172,27 @@ function SpaceTabs({
     resize: (place, sizes) => run(() => layout.resizeSplit(place, sizes)),
   };
 
+  function dropPane(place: PanePlace, target: PaneDragTarget) {
+    if (target.kind === "stage") return run(() => layout.movePane(place, target.drop.target));
+    return run(async () => {
+      const moved = await layout.movePaneOut(
+        place,
+        target.kind === "tab" ? target.tabId : undefined,
+      );
+      if (moved) await show(moved.tabId);
+      else setFailure("The pane or the tab is gone, so nothing moved.");
+    });
+  }
+  const dragOptions = {
+    rules,
+    onDrop: (place: PanePlace, target: PaneDragTarget) => void dropPane(place, target),
+    onOvertaken: () =>
+      setFailure("The pane did not move, because its tab changed on the way. Try again."),
+  };
+  const [dragging] = useState(() => new PaneDragging(dragOptions));
+  useEffect(() => dragging.configure(dragOptions));
+  useEffect(() => () => dragging.stop(), [dragging]);
+
   const actions: TabStripActions = {
     select: (tabId) => void show(tabId),
     create: (what) => {
@@ -197,6 +220,7 @@ function SpaceTabs({
         tabs={tabs}
         creating={creating}
         coreId={coreId}
+        dragging={dragging}
         actions={actions}
       />
       {tabGone && (
@@ -226,12 +250,14 @@ function SpaceTabs({
             rules={rules}
             onePane={onePane}
             creating={creating}
+            dragging={dragging}
             actions={paneActions}
             focused={focused[tab.id]}
             shown={tab.id === front}
           />
         </div>
       ))}
+      <PaneDragGhost dragging={dragging} />
       {asked && (
         <CloseDialog
           what={"paneId" in asked.place ? "pane" : "tab"}

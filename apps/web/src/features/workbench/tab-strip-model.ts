@@ -40,6 +40,21 @@ export function tabItems(
   });
 }
 
+/** Where a dragged tab goes when it is let go over another; undefined when that is where it is. */
+export function tabDropIndex(
+  tabs: readonly Pick<TabItem, "tabId">[],
+  draggedId: string,
+  targetId: string,
+  after: boolean,
+): number | undefined {
+  const from = tabs.findIndex(({ tabId }) => tabId === draggedId);
+  const target = tabs.findIndex(({ tabId }) => tabId === targetId);
+  if (from < 0 || target < 0 || from === target) return undefined;
+  const slot = after ? target + 1 : target;
+  const index = from < slot ? slot - 1 : slot;
+  return index === from ? undefined : index;
+}
+
 /**
  * The tabs that fit at their smallest width, and the ones that wait behind the number. The front one
  * always shows: when it would not, it takes the last place.

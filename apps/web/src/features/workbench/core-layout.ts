@@ -4,6 +4,7 @@ import { applyLayoutEdit, type LayoutReceipt } from "@sigo/layout/client";
 import {
   closedSpaceSchema,
   layoutIds,
+  layoutIntentSchema,
   type AgentPreset,
   type LayoutIntent,
   type TerminalPlacement,
@@ -14,6 +15,7 @@ import type {
   ClosedPlace,
   CloseNotice,
   LayoutScene,
+  PaneDropTarget,
   SplitSizes,
 } from "@sigo/terminal-engine/bindings";
 
@@ -43,6 +45,11 @@ export interface ClosedNames {
   readonly space: string;
   /** By terminal id. */
   readonly terminals: Readonly<Record<string, string>>;
+}
+
+/** A pane shows in its new tab and could not be closed in the old one. */
+export class PaneMoveIncomplete extends Error {
+  override readonly name = "PaneMoveIncomplete";
 }
 
 export interface CoreLayoutState {
@@ -141,6 +148,41 @@ export class CoreLayout {
 
   readonly moveTab = ({ spaceId, tabId }: TabPlace, index: number): Promise<void> =>
     this.#change({ kind: "move-tab", spaceId, tabId, index });
+
+  /** Moves a pane beside another one of its tab, into its place, or along an edge of the tab. */
+  readonly movePane = (place: PanePlace, target: PaneDropTarget): Promise<void> =>
+    this.#change({
+      kind: "move-pane",
+      ...place,
+      id: crypto.randomUUID(),
+      target: { paneId: target.kind === "outer" ? "root" : target.paneId, zone: target.zone },
+    });
+
+  /**
+   * Moves a pane into another tab of its Space, or into a new one without a target. Undefined when
+   * the pane or the target is gone, and then nothing changed.
+   */
+  readonly movePaneOut = (
+    { spaceId, tabId, paneId }: PanePlace,
+    targetTabId?: string,
+  ): Promise<TabPlace | undefined> =>
+    this.#serial(async () => {
+      const id = crypto.randomUUID();
+      const move = this.#scene.planPaneMove(id, spaceId, tabId, paneId, targetTabId);
+      if (!move) return undefined;
+      const [open, ...rest] = move.intents.map((intent) => layoutIntentSchema.parse(intent));
+      if (!open || (await this.#edit(open)).obsolete) return undefined;
+      try {
+        for (const intent of rest) await this.#edit(intent);
+      } catch (cause) {
+        throw new PaneMoveIncomplete("The pane shows in both tabs.", { cause });
+      } finally {
+        this.#scene.selectTab(spaceId, move.tabId);
+        this.#scene.focusPane(move.paneId);
+        this.#publish();
+      }
+      return { spaceId, tabId: move.tabId };
+    });
 
   /** The terminals that no pane would show any more, so their programs would end. */
   readonly endedByClosing = (place: TabPlace | PanePlace): readonly string[] =>

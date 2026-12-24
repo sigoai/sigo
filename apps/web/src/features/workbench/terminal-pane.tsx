@@ -210,6 +210,7 @@ function TerminalView({
     >
       <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
         <h1
+          data-slot="pane-title"
           className={cn(
             "m-0 min-w-0 truncate text-body font-semibold",
             !focused && "text-fg-muted",

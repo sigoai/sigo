@@ -864,8 +864,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "Panes and tabs cannot be dragged, and there are no right-rail tools",
-          "reason": "Panes split, resize and close. Dragging is the next part of SIGO-1280.",
+          "what": "There are no right-rail tools, and a dropped pane is at its new place at once instead of moving there",
+          "reason": "docs/client-capabilities.md plans the rail for the Web. Without the move, a drop resizes each program once.",
           "ticket": "SIGO-1280"
         },
         {

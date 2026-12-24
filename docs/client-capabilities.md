@@ -19,7 +19,7 @@ Status comes from reading the code on 2026-12-23 (Web terminals and Inbox: 2026-
 
 | Capability                       | Web                  | Mobile            | Desktop       | Reason                                                |
 | -------------------------------- | -------------------- | ----------------- | ------------- | ----------------------------------------------------- |
-| Spaces, tabs, and splits editing | Wide window, no drag | No split editing  | Yes           | A phone shows one terminal at a time.                 |
+| Spaces, tabs, and splits editing | Yes, wide window     | No split editing  | Yes           | A phone shows one terminal at a time.                 |
 | Scratch, Peek, Files rail        | Planned              | Not required      | Yes           | These are large-screen tools.                         |
 | Local use without an account     | No                   | No                | Yes           | Only Desktop runs beside the local Host daemon.       |
 | Push notifications               | Not planned          | Yes               | Local notices | Mobile owns push delivery.                            |

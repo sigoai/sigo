@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
 
-import { splitTabs, tabItems, type TabItem } from "./tab-strip-model.ts";
+import { splitTabs, tabDropIndex, tabItems, type TabItem } from "./tab-strip-model.ts";
 
 const pane = (terminal: string) => ({ id: `p-${terminal}`, type: "block", content: { terminal } });
 
@@ -47,4 +47,13 @@ test("the tab in front takes the last place when it would be out of view", () =>
   expect(ids(hidden)).toEqual(["t2", "t3", "t5"]);
   expect(splitTabs(tabs, 2_000).hidden).toEqual([]);
   expect(ids(splitTabs(tabs, 0).shown)).toEqual(["t4"]);
+});
+
+test("a dragged tab goes to the side of the tab where it is let go", () => {
+  const tabs = ["a", "b", "c", "d"].map((tabId) => ({ tabId }));
+  expect(tabDropIndex(tabs, "a", "c", true)).toBe(2);
+  expect(tabDropIndex(tabs, "a", "c", false)).toBe(1);
+  expect(tabDropIndex(tabs, "d", "b", false)).toBe(1);
+  expect(tabDropIndex(tabs, "a", "b", false)).toBeUndefined();
+  expect(tabDropIndex(tabs, "a", "gone", true)).toBeUndefined();
 });
