@@ -63,6 +63,8 @@ export const operationOutput = z.discriminatedUnion("kind", [
     kind: z.literal("error"),
     error: z.enum([
       "closed",
+      // The page was hidden too long to hold a channel; ask again once it is visible.
+      "hidden",
       "update-required",
       "pending-approval",
       "local-owner-required",

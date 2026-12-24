@@ -24,6 +24,12 @@ export function failureCode(error: unknown) {
   return "closed";
 }
 
+/** Refuse a stream with its reason first: the page may never see the peer port close. */
+export function refuseTerminalRecords(peer: MessagePort, error: "hidden" | "closed"): void {
+  peer.postMessage({ kind: "error", error }, []);
+  peer.close();
+}
+
 /** Relay a pull-controlled revision-7 terminal records stream between the channel Worker and terminal Worker. */
 export function serveTerminalRecords(
   manager: Pick<ChannelManager, "openRawStream">,

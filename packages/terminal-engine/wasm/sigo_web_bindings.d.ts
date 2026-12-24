@@ -139,9 +139,14 @@ export class TerminalRenderer {
      */
     draw(): boolean;
     /**
-     * Resizes the canvas. It is blank until the next `draw()`, so draw in the same task.
+     * Resizes the canvas, up to the largest side the GPU can draw. It is blank until the next
+     * `draw()`, so draw in the same task.
      */
     resize(width: number, height: number): void;
+    /**
+     * Sets the colors, as `0xRRGGBB`. `palette` holds the 16 ANSI colors.
+     */
+    setTheme(foreground: number, background: number, cursor: number, palette: Uint32Array): void;
     readonly cellHeight: number;
     readonly cellWidth: number;
 }

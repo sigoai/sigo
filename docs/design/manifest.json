@@ -3189,6 +3189,27 @@
     {
       "board": "TerminalViewport",
       "state": {
+        "state": "latest|history|earliest|trimmed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal.spec.ts#a burst of output keeps the page responsive and ends on the right lines",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
+        "state": "fit|original|fullscreen"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TerminalViewport",
+      "state": {
         "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
       },
       "platform": "desktop",

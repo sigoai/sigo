@@ -22,6 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| state=latest / history / earliest / trimmed | web | partial | 0 |
+| state=fit / original / fullscreen | web | not-started | 0 |
 | state=latest / history / earliest / trimmed / fit / original / fullscreen | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/export/TerminalViewport/`, 2×, not committed):

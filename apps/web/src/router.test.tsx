@@ -207,7 +207,7 @@ async function loadAt(path: string, context: RouterContext) {
 
 const OTHER = "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
 
-describe("retired browser workbench routes and unknown paths", () => {
+describe("browser workbench routes and unknown paths", () => {
   test("unknown path shows Page not found with Back to home preserving service", async () => {
     const router = renderAt(
       `/nope/deeper?service=${encodeURIComponent(SERVICE)}`,
@@ -228,12 +228,21 @@ describe("retired browser workbench routes and unknown paths", () => {
     expect(await screen.findByRole("complementary", { name: "Sidebar" })).toBeVisible();
   });
 
-  test("retired terminal bookmark URL shows Page not found", async () => {
+  test("a terminal address renders the browser computer shell", async () => {
     renderAt(
       `/computers/${OTHER}/terminals/c1/t7?service=${encodeURIComponent(SERVICE)}`,
       seededClient(ADA),
     );
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeVisible();
+    expect(await screen.findByRole("complementary", { name: "Sidebar" })).toBeVisible();
+  });
+
+  test("unauthenticated terminal address redirects to sign-in with return URL", async () => {
+    const path = `/computers/${OTHER}/terminals/c1/t7`;
+    const location = await loadAt(`${path}?${new URLSearchParams({ service: SERVICE })}`, {
+      queryClient: seededClient(null),
+    });
+    expect(location.pathname).toBe("/login");
+    expect(new URL(String(location.search.redirect), "http://web.test").pathname).toBe(path);
   });
 
   test("unauthenticated Bot route redirects to sign-in with return URL", async () => {

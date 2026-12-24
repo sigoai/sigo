@@ -5,6 +5,7 @@ import { cwd } from "node:process";
 
 import { test } from "vitest";
 
+import { findWebWorkbench } from "../../apps/desktop/scripts/check-no-web-workbench.mjs";
 import { assertShellScriptsExternal } from "../../apps/web/shell-csp-plugin.ts";
 
 // Read the Vite manifest produced by `pnpm build`; `pnpm test` builds first and then runs vitest.
@@ -102,6 +103,13 @@ test("the production build has no terminal engine test page, and pages without a
     );
     assert.doesNotMatch(readFileSync(resolve(dist, file), "utf8"), /[\w-]+\.wasm\b/, key);
   }
+});
+
+test("the Desktop build has the app without the Web workbench that the browser build carries", () => {
+  const desktop = resolve(cwd(), "apps/web/dist-desktop");
+  assert.ok(existsSync(resolve(desktop, "index.html")), "run `turbo run build:desktop` first");
+  assert.deepEqual(findWebWorkbench(desktop), []);
+  assert.notDeepEqual(findWebWorkbench(dist), [], "the check no longer recognizes the workbench");
 });
 
 test("SPA 壳 index.html 没有内联脚本（CSP 只放行同源 script-src 'self'）", () => {

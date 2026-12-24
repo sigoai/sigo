@@ -2,14 +2,14 @@
 
 What each Sigo client must do under [ADR-0098](./adr/0098-web-workbench-through-the-relay.md). Core capabilities are required on all three clients. The rest may differ, and this list records the reason.
 
-Status comes from reading the code on 2026-12-23, not from running the apps. `Present` means an implementation exists.
+Status comes from reading the code on 2026-12-23 (Web terminals: 2026-12-24), not from running the apps. `Present` means an implementation exists.
 
 ## Core
 
 | Capability                                 | Web     | Mobile  | Desktop |
 | ------------------------------------------ | ------- | ------- | ------- |
 | Inbox: see and answer what needs you       | Missing | Present | Present |
-| View a live terminal                       | Missing | Present | Present |
+| View a live terminal                       | Present | Present | Present |
 | Take control and type, including CJK input | Missing | Present | Present |
 | Chat: read a conversation and reply        | Missing | Present | Present |
 | Review code changes                        | Missing | Present | Present |
