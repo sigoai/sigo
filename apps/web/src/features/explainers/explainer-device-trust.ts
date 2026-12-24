@@ -1,7 +1,7 @@
 import { listTrustedDevices } from "@sigo/environment/client";
 
 import { WebApprovalPending } from "../environment/channel-worker-bridge.ts";
-import { loadDeviceKey } from "../environment/device-key.ts";
+import { deviceKeyScope, loadDeviceKey } from "../environment/device-key.ts";
 import { environmentClient, type EnvironmentClient } from "../environment/environment-api.ts";
 import { remoteRefusal } from "../environment/remote-access.ts";
 import { canUseWebLease, type WebAccessLease } from "../security/access-scopes.ts";
@@ -79,7 +79,7 @@ export async function followUpDevice(
   signal: AbortSignal,
 ): Promise<CryptoKeyPair | undefined> {
   if (client.target.via !== "relay") return undefined;
-  const keys = await loadDeviceKey(`device:${scope.origin}:${scope.environmentId}`);
+  const keys = await loadDeviceKey(deviceKeyScope(scope.origin, scope.environmentId));
   if (!keys) return undefined;
   const deviceId = await fingerprint(keys.publicKey);
   const now = Date.now();

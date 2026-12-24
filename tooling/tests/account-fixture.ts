@@ -140,6 +140,7 @@ export async function startAccountSite(
     github?: ReturnType<typeof fakeGitHub>;
     bindings?: Record<string, string>;
     persistRoot?: string;
+    email?: "recording";
     rejectStandbyRegistration?: boolean;
     restoreRetiredHost?: boolean;
   } = {},

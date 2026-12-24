@@ -3,7 +3,11 @@ import {
   type DaemonRpcClient,
   type DaemonRpcSession,
 } from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired, readEnvironmentDirectory } from "@sigo/environment/client";
+import {
+  endDeviceTrust,
+  EnvironmentUpdateRequired,
+  readEnvironmentDirectory,
+} from "@sigo/environment/client";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
@@ -67,7 +71,12 @@ export function environmentKey(target: EnvironmentTarget): string {
   });
 }
 
-function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
+function createClient(
+  target: EnvironmentTarget,
+  verification?: AbortSignal,
+  /** Called instead of enrolling when the computer does not trust this browser. */
+  untrusted?: () => void,
+): EnvironmentClient {
   const access =
     target.via === "relay" && !verification
       ? getWebAccessLease({ origin: target.service.origin, environmentId: target.environmentId })
@@ -137,8 +146,13 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
             certificate: current.channelKeyCertificate,
           };
         },
-        readGrant: (key, signal) =>
-          connection.grant(key, lifetime ? AbortSignal.any([lifetime, signal]) : signal),
+        readGrant(key, signal) {
+          if (untrusted) {
+            untrusted();
+            return Promise.reject(new Error("Signing out never enrolls this browser."));
+          }
+          return connection.grant(key, lifetime ? AbortSignal.any([lifetime, signal]) : signal);
+        },
         ...(access && {
           onRevoked: () =>
             void clearWebEnvironment(access, new RemoteAccessRefused("device_revoked")),
@@ -341,6 +355,31 @@ export async function reconnectRemoteEnvironment(
   } finally {
     if (reusable) channel.detach();
     else channel.retire();
+  }
+}
+
+/**
+ * End this browser's trust on one computer while signing out. It uses its own attachment, so it also
+ * works for a computer that this page already disconnected from.
+ */
+export async function endRemoteDeviceTrust(
+  target: Extract<EnvironmentTarget, { via: "relay" }>,
+  signal: AbortSignal,
+): Promise<void> {
+  let trusted = true;
+  const client = createClient(target, signal, () => {
+    trusted = false;
+  });
+  const channel = await client.channel();
+  try {
+    await endDeviceTrust(client.rpc, signal);
+  } catch (error) {
+    // Never approved, already revoked, or no longer on the account: there is no trust to end.
+    if (!trusted || error instanceof WebApprovalPending || error instanceof RemoteAccessRefused)
+      return;
+    throw error;
+  } finally {
+    channel.retire();
   }
 }
 

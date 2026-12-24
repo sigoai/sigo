@@ -60,6 +60,11 @@ export {
   setAccessPolicy,
 } from "./client/device-access.ts";
 export {
+  endDeviceTrust,
+  endTrustOnComputers,
+  type SignOutComputer,
+} from "./client/sign-out-devices.ts";
+export {
   applyOwnerAccessAction,
   cancelAddDeviceCode,
   getAddDeviceCodeStatus,

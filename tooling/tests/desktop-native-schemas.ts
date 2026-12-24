@@ -160,6 +160,7 @@ export const accountSnapshotSchema = z.object({
   canManagePersonalAccessTokens: z.boolean().optional(),
   serviceSwitchError: z.string().optional(),
   relayOrigin: z.string().optional(),
+  unreachedComputers: z.array(z.string()),
   hasCachedJwt: z.boolean(),
   jwtExpiresAtMs: z.number(),
   hasPendingConfirmation: z.boolean(),

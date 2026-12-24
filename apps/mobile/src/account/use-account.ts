@@ -1,6 +1,7 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import {
   accountProbeQueryOptions,
+  accountQueryKeys,
   accountSessionQueryOptions,
   clearServiceAccountQueries,
   useEndAccountSession,
@@ -10,6 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { endMobileTrust } from "../environment/sign-out-trust.ts";
 import { forgetGatewayInstallation } from "../push-credential.ts";
 import { unregisterAccountPush } from "../push-notifications.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
@@ -77,10 +79,16 @@ export function useAccount(service: URL) {
 
   const endSession = useEndAccountSession(service.origin, async () => {
     // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
+    const known = queryClient.getQueryData<
+      Awaited<ReturnType<typeof api.readEnvironments>> | undefined
+    >(accountQueryKeys.environments(service.origin));
     await unregisterAccountPush(service);
     await forgetGatewayInstallation(service);
+    const trust = await endMobileTrust(service, known?.environments ?? []);
     await signOut(service);
     await clearMobileService(service.origin);
+    await trust.deleteKeys();
+    return trust.unreached;
   });
 
   const removeAccount = useEndAccountSession(
@@ -103,6 +111,7 @@ export function useAccount(service: URL) {
     signingIn,
     signInFailed,
     signIn: startSignIn,
+    /** Resolves with the computers that could not be told and may still list this phone. */
     signOut: () => endSession.mutateAsync(undefined, { onError: reload }),
     reload,
   };

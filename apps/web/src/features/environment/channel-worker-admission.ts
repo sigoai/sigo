@@ -30,6 +30,7 @@ import {
 } from "./channel-port.ts";
 import {
   channelDeviceSigner,
+  deviceKeyScope,
   devicePublicKey,
   getOrCreateDeviceKey,
   loadDeviceKey,
@@ -187,7 +188,7 @@ export type ScopeConnect = (
 ) => ChannelManagerOptions["connect"];
 
 export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
-  const keyScope = `device:${scope.service}:${scope.environmentId}`;
+  const keyScope = deviceKeyScope(scope.service, scope.environmentId);
   let connector: ReturnType<typeof createCertifiedChannelConnector> | undefined;
   let configuredCertificate: ChannelScope["certificate"];
   let configuredForForeground = false;

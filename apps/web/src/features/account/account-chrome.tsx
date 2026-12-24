@@ -1,4 +1,3 @@
-import { useEndAccountSession } from "@sigo/accounts/headless";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -11,8 +10,9 @@ import {
   cn,
 } from "../../ui/index.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { signOut } from "./account-api.ts";
+import { signedOutState } from "./account-session.ts";
 import { SigoMark } from "./brand-icons.tsx";
+import { useSignOut } from "./sign-out.ts";
 
 // Shared chrome for account pages: brand mark, account avatar with initial fallback, signed-in account with sign-out (WebEnvironments board header), and line icons.
 
@@ -65,13 +65,9 @@ export function AccountHeader({
 }) {
   const navigate = useNavigate();
   const desktopHost = useDesktopHost();
-  const leave = useEndAccountSession(
-    service.origin,
-    () => signOut(service, desktopHost),
-    () => {
-      if (!desktopHost) void navigate({ to: "/login" });
-    },
-  );
+  const leave = useSignOut(service, (unreached) => {
+    if (!desktopHost) void navigate({ to: "/login", state: signedOutState(unreached) });
+  });
   return (
     <>
       <header>

@@ -42,6 +42,10 @@ class DeviceKeyModule : Module() {
       synchronized(lock) { describe(find(alias) ?: create(alias)) }
     }
 
+    AsyncFunction("deleteKey") { alias: String ->
+      synchronized(lock) { keyStore.deleteEntry(alias) }
+    }
+
     AsyncFunction("sign") { alias: String, message: String ->
       val entry = synchronized(lock) { find(alias) } ?: throw DeviceKeyException("missing key")
       val bytes = try {

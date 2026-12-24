@@ -1,6 +1,7 @@
 import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
 import {
   type AccountSnapshot,
+  SigoAccount,
   type ComputerSnapshot,
   type ComputersSnapshot,
   type FilePeekSliceVm,
@@ -24,6 +25,7 @@ import {
 } from "sigo-native";
 
 import { watchDeviceApprovals } from "./account/device-approvals.ts";
+import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
 import { hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
 import {
@@ -266,6 +268,8 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
   };
+
+  watchUnreachedComputers(props.account, () => SigoAccount.dismissUnreachedComputers());
 
   // Devices are let in on the Devices page of Settings; the account row leads there.
   const devices = watchDeviceApprovals(props.loadDeviceApprovals);
