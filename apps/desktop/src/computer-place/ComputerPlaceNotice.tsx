@@ -15,7 +15,7 @@ function ignore() {
 
 /**
  * Says once in the main window that another Sigo took the place of this computer in the account, also across restarts
- * (decision 0185). Signing in on a computer whose place is taken opens Devices instead, where the question is.
+ * (decision 0190). Signing in on a computer whose place is taken opens Devices instead, where the question is.
  */
 export function ComputerPlaceNotice(props: {
   readonly computers: Accessor<ComputersSnapshot>;

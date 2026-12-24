@@ -892,7 +892,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### iOS · Computers (IOSSpaces)
 
 - The page is the present Spaces page: its title, tab bar, status dot and the header row above the Spaces, not the Computers page around it. Reason: Removing a computer ships before the redesign of decision 0177 (SIGO-1294) (iOS platform=ios, state=offlineMenu / remove / removeFailed, Android platform=android, state=offlineMenu / remove / removeFailed)
-- The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses. Reason: Decision 0185 asks for the system's alert, and the app has one action menu per platform (iOS platform=ios, state=offlineMenu / remove / removeFailed, Android platform=android, state=offlineMenu / remove / removeFailed)
+- The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses. Reason: Decision 0190 asks for the system's alert, and the app has one action menu per platform (iOS platform=ios, state=offlineMenu / remove / removeFailed, Android platform=android, state=offlineMenu / remove / removeFailed)
 
 ### iOS · Scan to connect (IOSPair)
 

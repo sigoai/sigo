@@ -48,7 +48,7 @@ export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const MAX_COMPUTER_NAME = 64;
 
 /**
- * The name of every dev Environment (decision 0185): this computer and the worktree, `main` for the primary checkout.
+ * The name of every dev Environment (decision 0190): this computer and the worktree, `main` for the primary checkout.
  * A long computer name gives way, so that two worktrees always read differently.
  */
 export function devComputerName(root: string, computer: string): string {

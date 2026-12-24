@@ -17,7 +17,7 @@ import {
   type TwoComputersEnv,
 } from "./two-computers-fixture.ts";
 
-// Two Sigos on one computer (SIGO-1298, ADR-0100, Decision 0185): Desktop and a CLI Host daemon with the same development
+// Two Sigos on one computer (SIGO-1298, ADR-0100, Decision 0190): Desktop and a CLI Host daemon with the same development
 // label share one place in the account.
 
 const COMPUTER = "Studio MacBook";

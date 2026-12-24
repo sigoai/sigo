@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:c08db11975466d24`
+- Source hash: `sha256:83de722aa443924c`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900

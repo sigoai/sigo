@@ -1,11 +1,11 @@
 ---
-id: 0185
+id: 0190
 title: "One row per computer: a reinstall takes over its row, two running ones are asked about, and development instances are apart"
 group: Settings (decided 2026-12-10)
 date: 2026-12-24
 ---
 
-# 0185 One row per computer: a reinstall takes over its row, two running ones are asked about, and development instances are apart
+# 0190 One row per computer: a reinstall takes over its row, two running ones are asked about, and development instances are apart
 
 > 2026-12-24. The rules are [ADR-0100](../../adr/0100-one-installed-environment-per-computer.md), accepted by the owner. Boards: [DeskDevices](../DeskDevices.dc.html) (`view` = `development`, `updateBy`, `listedTwice`, `notInAccount`, and the `replace` axis) and [IOSSpaces](../IOSSpaces.dc.html) (`offlineMenu`, `remove`, `removeFailed`).
 

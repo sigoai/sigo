@@ -35,7 +35,7 @@ export interface ComputersGroupProps {
 }
 
 /**
- * Every computer linked to your account, with development instances in a group of their own (decision 0185). Only one that
+ * Every computer linked to your account, with development instances in a group of their own (decision 0190). Only one that
  * is offline can be removed.
  */
 export function ComputersGroup(props: ComputersGroupProps) {

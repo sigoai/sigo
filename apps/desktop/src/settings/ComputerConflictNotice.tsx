@@ -31,7 +31,7 @@ function whatHappened(conflict: ComputerConflictSnapshot): string {
 }
 
 /**
- * Two Sigos on this computer and one place in the account (decision 0185). Only the computer concerned shows it, and
+ * Two Sigos on this computer and one place in the account (decision 0190). Only the computer concerned shows it, and
  * nothing is replaced without an answer to the question.
  */
 export function ComputerConflictNotice(props: {
