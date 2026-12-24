@@ -74,6 +74,21 @@ test("a longer loss is reported once, and again when its cause becomes known", (
   expect(reported).toEqual(["unknown", "offline"]);
 });
 
+test("a page that is shown again says it when its first try hangs", () => {
+  const reported: WaitCause[] = [];
+  const reconnect = new Reconnect((cause) => reported.push(cause));
+  live.push(reconnect);
+  const hang = vi.fn<() => void>();
+  reconnect.hold(hang);
+  vi.advanceTimersByTime(300_000);
+  expect(hang).not.toHaveBeenCalled();
+  expect(reported).toEqual([]);
+  reconnect.now();
+  expect(hang).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(3_100);
+  expect(reported).toEqual(["unknown"]);
+});
+
 test("a browser without a network does not say that the computer is offline", () => {
   vi.stubGlobal("navigator", { onLine: false });
   const { reconnect, reported } = failing();

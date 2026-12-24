@@ -597,6 +597,24 @@ test("compiled Relay attach honors both write gates and resumes exact NDJSON byt
           grid: [124, 38],
         });
         expect(await readyProbe(sourceProbe)).toMatchObject({ keys: "" });
+
+        // Both attachments reach the destination as this one computer. Only the instance id in each
+        // mount tells them apart: without it the first one, on the older connection, could not take
+        // control back from the second.
+        const second = attach(clientEnv(from), selector, true);
+        try {
+          await expect
+            .poll(second.records)
+            .toContainEqual(
+              expect.objectContaining({ type: "terminal_attach_status", state: "observing" }),
+            );
+          second.send("y");
+          await expect.poll(destinationProbe).toMatchObject({ keys: first + "6b7879" });
+          client.send("z");
+          await expect.poll(destinationProbe).toMatchObject({ keys: first + "6b78797a" });
+        } finally {
+          await second.stop();
+        }
         expect(await client.stop()).toEqual({ code: 0, stderr: "" });
       } finally {
         await cleanUp(

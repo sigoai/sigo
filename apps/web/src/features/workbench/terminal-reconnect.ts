@@ -61,10 +61,7 @@ export class Reconnect {
     this.#lostAt ??= performance.now();
     const inGrace = performance.now() - this.#lostAt < GRACE_MS;
     this.#delay = Math.min(this.#delay * 2, inGrace ? LONGEST_IN_GRACE_MS : RETRY_MS.longest);
-    this.#quiet ??= setTimeout(() => {
-      this.#shown = true;
-      this.#report(this.#cause);
-    }, QUIET_MS);
+    this.#watch();
   }
 
   /** Something waits to be tried again. */
@@ -117,7 +114,16 @@ export class Reconnect {
     clearTimeout(this.#timer);
     const next = this.#next;
     this.#next = undefined;
+    // The try itself can hang, also the first one after `hold`.
+    this.#watch();
     next?.();
+  }
+
+  #watch(): void {
+    this.#quiet ??= setTimeout(() => {
+      this.#shown = true;
+      this.#report(this.#cause);
+    }, QUIET_MS);
   }
 
   #settle(): void {
