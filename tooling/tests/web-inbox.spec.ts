@@ -182,7 +182,7 @@ test("agents of every trusted computer appear live, and one is answered on the f
   await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
   await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
   await card(page, "delta").getByRole("button", { name: "Open in terminal" }).click();
-  await expect(page).toHaveURL(new RegExp(`/terminals/[^/]+/${addresses.get("delta")}`));
+  await expect(page).toHaveURL(/layoutTab=delta-tab/);
   tell("delta", "working");
   await page.context().close();
 });
@@ -218,8 +218,16 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await expect(group(first, "Needs you")).toContainText("gamma");
 
   await row(first, "gamma").click();
-  await expect(first).toHaveURL(new RegExp(`/terminals/[^/]+/${addresses.get("gamma")}`));
+  await expect(first).toHaveURL(/layoutTab=gamma-tab/);
   await expect(row(first, "gamma")).toHaveAttribute("aria-current", "page");
+  // Another row of the same Space changes the tab: the page, and what it is connected to, stay.
+  const spacePage = first.locator('[data-slot="space-page"]');
+  await spacePage.evaluate((element) => Reflect.set(element, "__sameSpace", true));
+  await row(first, "alpha").click();
+  await expect(first).toHaveURL(/layoutTab=alpha-tab/);
+  await expect(row(first, "alpha")).toHaveAttribute("aria-current", "page");
+  await expect(row(first, "gamma")).not.toHaveAttribute("aria-current", "page");
+  expect(await spacePage.evaluate((element) => Reflect.get(element, "__sameSpace"))).toBe(true);
   tell("gamma", "working");
   await first.context().close();
   await second.context().close();
