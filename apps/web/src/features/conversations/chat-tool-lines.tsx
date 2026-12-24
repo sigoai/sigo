@@ -1,6 +1,7 @@
+import { ChatToolLines } from "../../ui/chat-tool-row.tsx";
 import { renderTokenizedLine } from "../../ui/code/code-line-viewer.tsx";
 import { useSyntaxHighlight } from "../../ui/code/syntax-highlight-client.ts";
-import { ChatToolLines, type ChatToolLine } from "../../ui/index.ts";
+import type { ChatToolLine } from "../../ui/index.ts";
 
 /** A file excerpt in an expanded tool row, coloured by the shared highlighter once it answers (ADR-0039). */
 export function HighlightedToolLines({

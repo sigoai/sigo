@@ -22,7 +22,6 @@ export type {
   ChatThreadProps,
 } from "./chat-thread.tsx";
 export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-subagent-group.tsx";
-export { ChatToolLines } from "./chat-tool-row.tsx";
 export type {
   ChatTool,
   ChatToolLine,
@@ -90,4 +89,3 @@ export type { SelectOption, SelectProps } from "./select.tsx";
 export { MessageActions } from "./chat-thread-message.tsx";
 export { useCopied } from "./use-copied.ts";
 export type { CopyAction } from "./use-copied.ts";
-export { ViewSwitch } from "./view-switch.tsx";

@@ -2,7 +2,8 @@ import { chatAgentName } from "@sigo/conversations/headless";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { ViewSwitch, type ChatNotice } from "../../ui/index.ts";
+import type { ChatNotice } from "../../ui/index.ts";
+import { ViewSwitch } from "../../ui/view-switch.tsx";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
