@@ -345,7 +345,7 @@ fn linked_scope(state_dir: &Path) -> Option<Scope> {
     read_environment_snapshot(state_dir)
         .ok()
         .flatten()
-        .filter(|link| link.unlinked_at.is_none())
+        .filter(|link| link.ended.is_none())
         .map(|link| Scope {
             service: link.service_origin,
             account: link.account_id,

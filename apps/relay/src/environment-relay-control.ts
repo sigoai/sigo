@@ -46,11 +46,16 @@ export class EnvironmentRelayControl extends EnvironmentRelayState {
     return applied;
   }
 
-  /** Close admission before the API marks the link unlinking in D1. */
-  async fenceLink(generation: string): Promise<void> {
+  /**
+   * Close admission before the API marks the link unlinking in D1. With `onlyOffline`, a connected Host daemon keeps the
+   * link open and the answer is false; nothing can connect between this check and the fence.
+   */
+  async fenceLink(generation: string, onlyOffline = false): Promise<boolean> {
+    if (onlyOffline && this.hostDaemon()) return false;
     this.fenceGeneration(generation, true);
     this.v2.unlink(generation);
     await this.ctx.storage.sync();
+    return true;
   }
   protected fenceGeneration(generation: string, admissionClosed = false) {
     if (!environmentLinkGenerationSchema.safeParse(generation).success)

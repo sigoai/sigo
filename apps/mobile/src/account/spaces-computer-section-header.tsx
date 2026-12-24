@@ -1,11 +1,11 @@
 import { Platform, StyleSheet, Text, View } from "react-native";
 
+import { androidMetrics } from "../platform/theme/shape.generated.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { ActionMenu, Icon, statusColor } from "../ui/index.ts";
+import { ActionMenu, Icon, MIN_HIT_TARGET, statusColor } from "../ui/index.ts";
 import type { ComputerRemoval } from "./use-computer-removal.ts";
 
-/** Touch size of the platform: 44 pt on iOS, 48 dp on Android. */
-const MORE_SIZE = Platform.OS === "android" ? 48 : 44;
+const MORE_SIZE = Platform.OS === "android" ? androidMetrics["hit-target"] : MIN_HIT_TARGET;
 
 export function ComputerSectionHeader({
   name,

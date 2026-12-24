@@ -343,6 +343,13 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .find(|e| e.id == env_id)
         .unwrap();
     assert!(env_online.online, "environment should be online on Relay");
+    let refused = client
+        .remove_offline_environment(&f.session_token, &env_id, &generation)
+        .await;
+    assert!(
+        matches!(refused, Err(ServiceError::PreconditionFailed)),
+        "an online computer is not removed from a list: {refused:?}"
+    );
 
     let mut standby_host = RelayHostConnection::connect(&relay_origin, &env_id, &signer, true)
         .await

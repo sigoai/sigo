@@ -26,7 +26,6 @@ use sigo_service_client::webhooks::{
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -41,7 +40,7 @@ use crate::relay_responder::{
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
 use sigo_host_core::{
-    EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
+    EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
 };
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
@@ -86,9 +85,7 @@ pub(crate) struct LinkedEnvironmentSnapshot {
     pub service_origin: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
-    /// `linked`, `unlinked`, or `superseded`.
-    pub state: &'static str,
+    pub ended: Option<EndedLink>,
     pub identity_pkcs8: Option<SecretBytes>,
     pub trusted_devices: u32,
 }
@@ -187,14 +184,12 @@ pub(crate) fn read_environment_snapshot(
     };
     let trusted_devices = read_trusted_device_count(state_dir);
 
-    let state = snapshot.state();
     Ok(Some(LinkedEnvironmentSnapshot {
-        state,
         environment_id: snapshot.environment_id,
         service_origin: snapshot.service_origin,
         account_id: snapshot.account_id,
         linked_at: snapshot.linked_at,
-        unlinked_at: snapshot.unlinked_at,
+        ended: snapshot.ended,
         identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
@@ -220,7 +215,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             }
 
             let snapshot = match read_environment_snapshot(&rpc_state.state_dir) {
-                Ok(Some(snap)) if snap.unlinked_at.is_none() => snap,
+                Ok(Some(snap)) if snap.ended.is_none() => snap,
                 Ok(_) => {
                     rpc_state.relay_state.set(RelayHealthState::Unconfigured);
                     rpc_state.supervision.recover("relay");
@@ -501,7 +496,7 @@ fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) ->
     let Ok(Some(current)) = read_environment_snapshot(state_dir) else {
         return false;
     };
-    current.unlinked_at.is_none()
+    current.ended.is_none()
         && current.environment_id == expected.environment_id
         && current.service_origin == expected.service_origin
         && current.account_id == expected.account_id
@@ -544,22 +539,21 @@ async fn verify_link_removed(
     };
     match res {
         Ok(status) if !status.linked => {
-            let end = if status.superseded {
+            let reason = if status.superseded {
                 LinkEnd::Superseded
             } else {
                 LinkEnd::Unlinked
             };
             tracing::info!(
                 environment_id = %snapshot.environment_id,
-                ?end,
+                ?reason,
                 "Service reported that this Computer is no longer linked"
             );
             let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
                 &snapshot.service_origin,
                 &snapshot.account_id,
                 snapshot.linked_at,
-                end,
-                SystemClock.now().0,
+                EndedLink::now(reason),
             );
             true
         }
@@ -1179,8 +1173,10 @@ mod tests {
             SERVICE,
             "acct-1",
             old.linked_at,
-            LinkEnd::Unlinked,
-            1,
+            EndedLink {
+                at: 1,
+                reason: LinkEnd::Unlinked,
+            },
         );
         assert!(link_still_matches(&dir, &old));
 
@@ -1189,8 +1185,10 @@ mod tests {
             SERVICE,
             "acct-1",
             current.linked_at,
-            LinkEnd::Unlinked,
-            1,
+            EndedLink {
+                at: 1,
+                reason: LinkEnd::Unlinked,
+            },
         );
         assert!(!link_still_matches(&dir, &old));
         let _ = std::fs::remove_dir_all(dir);

@@ -7,7 +7,10 @@ use sigo_service_client::environment_origin::{
 };
 use sigo_types::secret::SecretString;
 
-use crate::environment_store::{EnvironmentStore, EnvironmentStoreError, computer_name_override};
+use crate::environment_store::{
+    COMPUTER_NAME_MAX_LEN, EnvironmentStore, EnvironmentStoreError, computer_name_override,
+    system_computer_name,
+};
 use crate::paths::{DEFAULT_STATE_DIR_NAME, canonical_path, installed_state_dir};
 
 /// What the origin depends on besides the state directory and the link.
@@ -16,7 +19,10 @@ pub struct OriginHost {
     pub platform_id: Option<SecretString>,
     pub os_user_id: String,
     pub installed_state_dir: PathBuf,
-    pub computer_name: Option<String>,
+    /// The name in the system settings of this computer.
+    pub computer_name: String,
+    /// `SIGO_COMPUTER_NAME`, which is both the whole name and the label.
+    pub name_override: Option<String>,
 }
 
 impl OriginHost {
@@ -32,7 +38,8 @@ impl OriginHost {
             platform_id,
             os_user_id,
             installed_state_dir: account_state_dir()?,
-            computer_name: computer_name_override(),
+            computer_name: system_computer_name(),
+            name_override: computer_name_override(),
         })
     }
 }
@@ -61,7 +68,7 @@ pub fn resolve_environment_origin(
     service_origin: &str,
     account_id: &str,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
-    resolve_environment_origin_on(store, service_origin, account_id, OriginHost::current()?)
+    resolve_environment_origin_on(store, service_origin, account_id, &OriginHost::current()?)
 }
 
 /// [`resolve_environment_origin`] on a computer that the caller describes.
@@ -69,34 +76,99 @@ pub fn resolve_environment_origin_on(
     store: &EnvironmentStore,
     service_origin: &str,
     account_id: &str,
-    host: OriginHost,
+    host: &OriginHost,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
-    let platform_id = match host.platform_id {
-        Some(id) => id,
-        None => store.load_or_create_host_key_fallback()?,
+    let fallback;
+    let platform_id = if let Some(id) = &host.platform_id {
+        id
+    } else {
+        fallback = store.load_or_create_host_key_fallback()?;
+        &fallback
     };
-    let host_key = derive_host_key(&platform_id, service_origin, account_id, &host.os_user_id);
-    let state_dir = resolved(store.state_dir());
-    if state_dir == resolved(&host.installed_state_dir) {
+    let host_key = derive_host_key(platform_id, service_origin, account_id, &host.os_user_id);
+    let Some(home) = DevelopmentHome::of(store.state_dir(), host) else {
         return Ok(ReportedEnvironmentOrigin::Installed { host_key });
+    };
+    let label = normalize_label(host.name_override.as_deref().unwrap_or(&home.directory));
+    Ok(ReportedEnvironmentOrigin::Development { host_key, label })
+}
+
+/// The name that this Computer reports when it links, and shows until then: a valid
+/// `SIGO_COMPUTER_NAME`, else the name of the computer, to which a Development environment adds its
+/// worktree. To show this Computer, use [`EnvironmentStore::computer_name`].
+pub fn default_environment_name(state_dir: &Path) -> String {
+    OriginHost::current().map_or_else(
+        // Without the account database nobody knows the kind, and linking fails as well.
+        |_| computer_name_override().unwrap_or_else(system_computer_name),
+        |host| default_environment_name_on(state_dir, &host),
+    )
+}
+
+/// [`default_environment_name`] on a computer that the caller describes.
+pub fn default_environment_name_on(state_dir: &Path, host: &OriginHost) -> String {
+    if let Some(name) = &host.name_override {
+        return name.clone();
     }
-    let name = host
-        .computer_name
-        .unwrap_or_else(|| directory_name(&state_dir));
-    Ok(ReportedEnvironmentOrigin::Development {
-        host_key,
-        label: normalize_label(&name),
-    })
+    let Some(home) = DevelopmentHome::of(state_dir, host) else {
+        return host.computer_name.clone();
+    };
+    let worktree = if home.is_primary_checkout {
+        "main"
+    } else {
+        &home.directory
+    };
+    // A long computer name gives way, so that two worktrees always read differently.
+    let suffix = format!(
+        " ({})",
+        first_characters(worktree, COMPUTER_NAME_MAX_LEN - 4)
+    );
+    let room = COMPUTER_NAME_MAX_LEN - suffix.chars().count();
+    format!("{}{suffix}", first_characters(&host.computer_name, room))
+}
+
+fn first_characters(text: &str, count: usize) -> String {
+    let printable = text.chars().filter(|c| !c.is_control());
+    printable
+        .take(count)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+/// Where a Development environment keeps its state.
+struct DevelopmentHome {
+    /// See [`named_directory`].
+    directory: String,
+    /// `.git` is a directory only there; a linked worktree has a file.
+    is_primary_checkout: bool,
+}
+
+impl DevelopmentHome {
+    /// `None` for the Installed environment.
+    fn of(state_dir: &Path, host: &OriginHost) -> Option<Self> {
+        let state_dir = resolved(state_dir);
+        if state_dir == resolved(&host.installed_state_dir) {
+            return None;
+        }
+        let named = named_directory(&state_dir);
+        Some(Self {
+            directory: named
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            is_primary_checkout: named.join(".git").is_dir(),
+        })
+    }
 }
 
 fn resolved(path: &Path) -> PathBuf {
     canonical_path(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Name of the Git worktree that contains `state_dir`, else of `state_dir` itself, or of its parent
-/// when it has the default name and so says nothing.
-fn directory_name(state_dir: &Path) -> String {
-    let named = state_dir
+/// The Git worktree that contains `state_dir`, else `state_dir` itself, or its parent when it has
+/// the default name and so says nothing.
+fn named_directory(state_dir: &Path) -> &Path {
+    state_dir
         .ancestors()
         .find(|dir| dir.join(".git").exists())
         .or_else(|| {
@@ -104,11 +176,7 @@ fn directory_name(state_dir: &Path) -> String {
                 .parent()
                 .filter(|_| state_dir.ends_with(DEFAULT_STATE_DIR_NAME))
         })
-        .unwrap_or(state_dir);
-    named
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .unwrap_or(state_dir)
 }
 
 /// Shapes a name into a label that the Service accepts, which rejects a malformed one.
@@ -162,7 +230,8 @@ mod tests {
                 platform_id: platform_id.map(|id| SecretString::new(id.to_owned())),
                 os_user_id: "501".to_owned(),
                 installed_state_dir: self.0.join(".sigo-host"),
-                computer_name: None,
+                computer_name: "MacBook Pro".to_owned(),
+                name_override: None,
             }
         }
     }
@@ -192,7 +261,7 @@ mod tests {
         let root = Root::new();
         let origin = |path: &str| {
             let host = root.host(Some(PLATFORM_ID));
-            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", host).unwrap()
+            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", &host).unwrap()
         };
         let installed = origin(".sigo-host");
         // The value of the shared vector for the same input.
@@ -236,7 +305,7 @@ mod tests {
         let key = |service: &str, account: &str, user: &str| {
             let mut host = root.host(Some(PLATFORM_ID));
             host.os_user_id = user.to_owned();
-            host_key(&resolve_environment_origin_on(&store, service, account, host).unwrap())
+            host_key(&resolve_environment_origin_on(&store, service, account, &host).unwrap())
                 .to_owned()
         };
         let base = key(SERVICE, "acct-1", "501");
@@ -250,9 +319,13 @@ mod tests {
     fn a_computer_without_a_platform_id_keeps_one_key_per_state_directory() {
         let root = Root::new();
         let key = |path: &str, account: &str| {
-            let origin =
-                resolve_environment_origin_on(&root.store(path), SERVICE, account, root.host(None))
-                    .unwrap();
+            let origin = resolve_environment_origin_on(
+                &root.store(path),
+                SERVICE,
+                account,
+                &root.host(None),
+            )
+            .unwrap();
             host_key(&origin).to_owned()
         };
         let first = key(".sigo-host", "acct-1");
@@ -270,11 +343,42 @@ mod tests {
         let store = root.store("feat-1293/.scratch/dev/state");
         let resolve_label = |name: Option<&str>| {
             let mut host = root.host(Some(PLATFORM_ID));
-            host.computer_name = name.map(str::to_owned);
-            label(resolve_environment_origin_on(&store, SERVICE, "acct-1", host).unwrap()).unwrap()
+            host.name_override = name.map(str::to_owned);
+            label(resolve_environment_origin_on(&store, SERVICE, "acct-1", &host).unwrap()).unwrap()
         };
         assert_eq!(resolve_label(None), "feat-1293");
         assert_eq!(resolve_label(Some("Studio")), "Studio");
+    }
+
+    #[test]
+    fn a_development_environment_adds_its_worktree_to_the_name() {
+        let root = Root::new();
+        let state = root.0.join("feat-1293/.scratch/dev/state");
+        std::fs::create_dir_all(&state).unwrap();
+        let git = root.0.join("feat-1293/.git");
+        std::fs::write(&git, "gitdir: elsewhere").unwrap();
+        let mut host = root.host(None);
+        let name = |host: &OriginHost| default_environment_name_on(&state, host);
+        assert_eq!(name(&host), "MacBook Pro (feat-1293)");
+        assert_eq!(
+            default_environment_name_on(&host.installed_state_dir, &host),
+            "MacBook Pro"
+        );
+
+        // The primary checkout is `main`, whatever its directory is called.
+        std::fs::remove_file(&git).unwrap();
+        std::fs::create_dir(&git).unwrap();
+        assert_eq!(name(&host), "MacBook Pro (main)");
+        let store = EnvironmentStore::new(&state);
+        let origin = resolve_environment_origin_on(&store, SERVICE, "acct-1", &host).unwrap();
+        assert_eq!(label(origin).as_deref(), Some("feat-1293"));
+
+        host.computer_name = "\u{7535}\u{8111}".repeat(32);
+        let long = name(&host);
+        assert_eq!(long.chars().count(), COMPUTER_NAME_MAX_LEN);
+        assert!(long.ends_with(" (main)"));
+        host.name_override = Some("Studio".to_owned());
+        assert_eq!(name(&host), "Studio");
     }
 
     #[test]

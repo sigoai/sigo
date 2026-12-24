@@ -95,14 +95,13 @@ test("a release build leaves development instances out of My computers, but coun
   expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   expect(within(list).getByText("MacBook Pro")).toBeTruthy();
   expect(screen.getByText(/^3 \/ 3 computers/)).toBeTruthy();
-  expect(screen.getByText(/2 development instances .* Settings/)).toBeTruthy();
+  expect(screen.queryByText(/development/i)).toBeNull();
 });
 
 test("a development build shows them with their label", async () => {
   show(<MyComputersPage service={SERVICE} name="Ada" />);
   const list = await screen.findByRole("list", { name: "Computers" });
   expect(within(list).getByText("MacBook Pro (main)")).toBeTruthy();
-  expect(screen.queryByText(/development instances/)).toBeNull();
 });
 
 test("Settings lists them under Development, where an offline one can be removed", async () => {

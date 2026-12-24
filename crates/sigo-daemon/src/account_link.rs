@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub(crate) use sigo_host_core::resolve_environment_name;
 use sigo_host_core::{
-    EnvironmentStore, EnvironmentStoreError, OriginHost, resolve_environment_origin_on,
+    EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
+    resolve_environment_origin_on,
 };
 use sigo_protocol::environment::v1::{
     AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
@@ -392,9 +392,12 @@ impl AccountLinker {
         let Ok(identity) = store.load_or_create_relay_identity() else {
             return RegistrationResult::Failed;
         };
-        let Ok(environment_origin) = (self.inner.origin_host)().and_then(|host| {
-            resolve_environment_origin_on(&store, origin.as_str(), &account.id, host)
-        }) else {
+        let Ok(host) = (self.inner.origin_host)() else {
+            return RegistrationResult::Failed;
+        };
+        let Ok(environment_origin) =
+            resolve_environment_origin_on(&store, origin.as_str(), &account.id, &host)
+        else {
             return RegistrationResult::Failed;
         };
         let proof_msg = environment_link_message(
@@ -421,14 +424,13 @@ impl AccountLinker {
             return RegistrationResult::Failed;
         };
 
-        let computer_name = resolve_environment_name();
         let Ok(outcome) = client
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
                     environment_id: environment_id.clone(),
                     public_key: identity.public_key_b64u().to_owned(),
-                    name: computer_name,
+                    name: default_environment_name_on(&self.inner.state_dir, &host),
                     proof,
                     origin: environment_origin,
                     channel_key_certificate: Some(cert),
@@ -591,6 +593,39 @@ mod tests {
     fn origin_in(request: &str) -> serde_json::Value {
         let (_, body) = request.split_once("\r\n\r\n").unwrap();
         serde_json::from_str::<serde_json::Value>(body).unwrap()["origin"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_development_environment_links_with_its_worktree_in_its_name() {
+        let root = temp_dir("sigo-acct-worktree");
+        let state_dir = root.join("feat-1293/.scratch/dev/state");
+        fs::create_dir_all(&state_dir).unwrap();
+        fs::write(root.join("feat-1293/.git"), "gitdir: elsewhere").unwrap();
+        let (service, requests, server) =
+            spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::on_host(state_dir, RelayState::new(), shutdown_rx, || {
+            Ok(OriginHost {
+                computer_name: "MacBook Pro".to_owned(),
+                name_override: None,
+                ..OriginHost::current()?
+            })
+        });
+        // The recording Service signs no channel key, so only the request counts.
+        let _ = linker.link(&service, Some("token"), None).await;
+        server.abort();
+
+        let requests = requests.lock_unpoisoned();
+        let request = requests
+            .iter()
+            .find(|request| {
+                request.contains(r#""environmentId""#) && request.contains(r#""origin""#)
+            })
+            .expect("a link request");
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["name"], "MacBook Pro (feat-1293)");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

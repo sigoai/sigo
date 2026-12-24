@@ -15,8 +15,8 @@ export function createRelayControl(relays: DurableObjectNamespace<EnvironmentRel
       Promise.all(ids.map((id) => relays.getByName(id).status())),
     publishLink: (environmentId: string, link: RelayLink) =>
       relays.getByName(environmentId).publishLink(link),
-    fenceLink: (environmentId: string, generation: string) =>
-      relays.getByName(environmentId).fenceLink(generation),
+    fenceLink: (environmentId: string, generation: string, onlyOffline?: boolean) =>
+      relays.getByName(environmentId).fenceLink(generation, onlyOffline),
     disconnectLink: (environmentId: string, generation: string, superseded?: RelayLink) =>
       relays.getByName(environmentId).disconnectLink(environmentId, generation, superseded),
     isSuperseded: (environmentId: string, accountId: string) =>
@@ -60,8 +60,8 @@ export class RelayControl extends WorkerEntrypoint<{
     return this.#control().publishLink(environmentId, link);
   }
 
-  fenceLink(environmentId: string, generation: string) {
-    return this.#control().fenceLink(environmentId, generation);
+  fenceLink(environmentId: string, generation: string, onlyOffline?: boolean) {
+    return this.#control().fenceLink(environmentId, generation, onlyOffline);
   }
 
   disconnectLink(environmentId: string, generation: string, superseded?: RelayLink) {

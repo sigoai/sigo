@@ -25,6 +25,14 @@ import { startService, type ServiceOptions, type TestService } from "./service.t
 
 const SUPERSEDED = { code: 4409, reason: "superseded" };
 
+/** Each makes one D1 write of a replacement fail. */
+const triggers = {
+  "marking the old link":
+    "CREATE TRIGGER interrupt BEFORE UPDATE OF unlinking ON environment_links WHEN new.unlinking BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+  "writing the new link":
+    "CREATE TRIGGER interrupt BEFORE DELETE ON environment_links BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+};
+
 describe("one link per computer", () => {
   let service: TestService;
   let owner: TestAccount;
@@ -102,6 +110,23 @@ describe("one link per computer", () => {
       .run();
   }
 
+  async function rename(environment: TestEnvironment, name: string) {
+    const response = await service.fetch(`/v1/account/environments/${environment.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${owner.sessionToken}`,
+        "Content-Type": "application/json",
+        "If-Match": `"${(await row(environment)).generation}"`,
+      },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal(response.status, 204);
+  }
+
+  async function shown(environment: TestEnvironment) {
+    return (await row(environment)).name;
+  }
+
   /** Put the row back into the state that a link from before origins has. */
   function forgetOrigin(environment: TestEnvironment) {
     return run(
@@ -142,19 +167,6 @@ describe("one link per computer", () => {
 
   test("a replacement keeps the name of the user with its number, and a default name follows the computer", async () => {
     await start({ bindings: { SIGO_ENVIRONMENT_QUOTA: "9" } });
-    const rename = async (environment: TestEnvironment, name: string) => {
-      const response = await service.fetch(`/v1/account/environments/${environment.id}`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${owner.sessionToken}`,
-          "Content-Type": "application/json",
-          "If-Match": `"${(await row(environment)).generation}"`,
-        },
-        body: JSON.stringify({ name }),
-      });
-      assert.equal(response.status, 204);
-    };
-    const shown = async (environment: TestEnvironment) => (await row(environment)).name;
     /** Replace an offline link twice, so that the second one starts from what the first carried over. */
     const replaceTwice = async (environment: TestEnvironment, reported: string) => {
       const next = reinstalled(environment);
@@ -292,12 +304,6 @@ describe("one link per computer", () => {
   });
 
   describe("an interrupted replacement", () => {
-    const triggers = {
-      "marking the old link":
-        "CREATE TRIGGER interrupt BEFORE UPDATE OF unlinking ON environment_links WHEN new.unlinking BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
-      "writing the new link":
-        "CREATE TRIGGER interrupt BEFORE DELETE ON environment_links BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
-    };
     const steps: [string, ServiceOptions, string | undefined][] = [
       ["marking the old link", {}, triggers["marking the old link"]],
       ["closing the old connection", { relayCleanupUnavailable: true }, undefined],
@@ -493,6 +499,82 @@ describe("one link per computer", () => {
       const socketOfThird = await connect(service, third);
       assert.equal(activeComputer(await link(reinstalled(second))).id, third.id);
       socketOfThird.close();
+    });
+
+    test.each([
+      ["the first one", "closing the old connection"],
+      ["the first one", "writing the new link"],
+      ["the second one", "closing the old connection"],
+      ["the second one", "writing the new link"],
+    ] as const)(
+      "still asks after keeping %s failed at %s, and the same answer finishes it",
+      async (kept, step) => {
+        const { first, second } = await twoLinks();
+        const sockets = [await connect(service, first), await connect(service, second)];
+        assert.equal((await reportOrigin(service, second, owner.accountId)).status, 204);
+        const [stays, leaves] = kept === "the first one" ? [first, second] : [second, first];
+        const keep = { replaces: (await row(leaves)).generation };
+        if (step === "writing the new link") await run(triggers[step]);
+        else await service.reconfigure({ relayCleanupUnavailable: true });
+
+        assert.deepEqual(await link(stays, keep), {
+          status: 503,
+          body: { error: "link_pending" },
+        });
+        // Both rows still use a slot, so the list keeps the question and the generation that answers it.
+        assert.deepEqual(
+          (await list()).map(({ id, duplicateOf }) => ({ id, duplicateOf })),
+          [
+            { id: first.id, duplicateOf: undefined },
+            { id: second.id, duplicateOf: first.id },
+          ],
+        );
+        assert.equal((await row(leaves)).generation, keep.replaces);
+
+        if (step === "writing the new link") await run("DROP TRIGGER interrupt");
+        else await service.reconfigure({});
+        assert.equal((await link(stays, keep)).status, 200);
+        assert.deepEqual(await ids(), [stays.id]);
+        assert.equal((await row(stays)).duplicateOf, undefined);
+        for (const socket of sockets) socket.close();
+      },
+    );
+
+    test("takes the name that the user gave the link it replaces, unless it has its own", async () => {
+      const { first, second } = await twoLinks();
+      await rename(first, "Studio");
+      (await connect(service, first)).close();
+      await expectOffline(first);
+      assert.equal((await reportOrigin(service, second, owner.accountId)).status, 204);
+      assert.deepEqual(await ids(), [second.id]);
+      assert.equal(await shown(second), "Studio");
+      // It is the user's name from now on, whatever the daemon reports.
+      assert.equal((await link(second, { name: "Two" })).status, 200);
+      assert.equal(await shown(second), "Studio");
+
+      const third = { ...reinstalled(second), origin: createEnvironment().origin };
+      assert.equal((await link(third, { name: "Three" })).status, 200);
+      await rename(third, "Desk");
+      await expectOffline(second);
+      await run("UPDATE environment_links SET linked_at = linked_at - 60000");
+      assert.equal(
+        (await reportOrigin(service, third, owner.accountId, second.origin)).status,
+        204,
+      );
+      assert.deepEqual(await ids(), [third.id]);
+      assert.equal(await shown(third), "Desk");
+    });
+
+    test("takes the user's name of a running link that the user replaces with it", async () => {
+      const { first, second } = await twoLinks();
+      const sockets = [await connect(service, first), await connect(service, second)];
+      await rename(first, "Studio");
+      assert.equal((await reportOrigin(service, second, owner.accountId)).status, 204);
+      const { generation } = await row(first);
+      assert.equal((await link(second, { name: "Two", replaces: generation })).status, 200);
+      assert.deepEqual(await ids(), [second.id]);
+      assert.equal(await shown(second), "Studio");
+      for (const socket of sockets) socket.close();
     });
 
     test("continues after an interruption", async () => {

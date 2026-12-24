@@ -179,6 +179,23 @@ export function accountEnvironmentPath(environmentId: string): string {
   return `${ACCOUNT_ENVIRONMENTS_PATH}/${environmentId}`;
 }
 
+const REMOVAL_CONDITION = "when";
+
+/**
+ * DELETE of another computer from a list: only while it is offline. The link generation does not change when a computer
+ * reconnects, so the Service checks and answers `link_changed` for one that is online. A computer that unlinks itself
+ * is online and uses `accountEnvironmentPath`.
+ */
+export function offlineAccountEnvironmentPath(environmentId: string): string {
+  return `${accountEnvironmentPath(environmentId)}?${REMOVAL_CONDITION}=offline`;
+}
+
+/** Undefined for a condition that this Service does not know. */
+export function readRemovalCondition(query: URLSearchParams): "always" | "offline" | undefined {
+  const condition = query.get(REMOVAL_CONDITION) ?? "always";
+  return condition === "always" || condition === "offline" ? condition : undefined;
+}
+
 export function readAccountEnvironmentPath(pathname: string): string | undefined {
   const prefix = ACCOUNT_ENVIRONMENTS_PATH + "/";
   if (!pathname.startsWith(prefix)) return;
@@ -299,7 +316,8 @@ export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
  * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
- * Linking either one again with `replaces` set to the generation of the other keeps only that one.
+ * Linking either one again with `replaces` set to the generation of the other keeps only that one. The mark stays while
+ * that is unfinished, and the same request continues it.
  * `updateBy` is the day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo; absent while the
  * Service has no day set.
  */

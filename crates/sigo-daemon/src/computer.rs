@@ -10,10 +10,9 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
-use sigo_types::time::{Clock, SystemClock};
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use sigo_host_core::{EnvironmentStore, LinkEnd};
+use sigo_host_core::{EndedLink, EnvironmentStore, LinkEnd};
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -40,7 +39,7 @@ pub(crate) async fn handle_mutate_environment(
     let Some(link) = read_environment_snapshot(state_dir).ok().flatten() else {
         return error_response(codes::ACCOUNT_MISMATCH);
     };
-    if link.unlinked_at.is_some() || link.service_origin != req.service_origin {
+    if link.ended.is_some() || link.service_origin != req.service_origin {
         return error_response(codes::ACCOUNT_MISMATCH);
     }
 
@@ -83,7 +82,7 @@ pub(crate) async fn handle_mutate_environment(
     let Some(current) = read_environment_snapshot(state_dir).ok().flatten() else {
         return error_response(codes::LINK_CHANGED);
     };
-    if current.unlinked_at.is_some()
+    if current.ended.is_some()
         || current.service_origin != link.service_origin
         || current.account_id != link.account_id
         || current.linked_at != link.linked_at
@@ -125,8 +124,7 @@ pub(crate) async fn handle_mutate_environment(
                             &current.service_origin,
                             &current.account_id,
                             current.linked_at,
-                            LinkEnd::Unlinked,
-                            SystemClock.now().0,
+                            EndedLink::now(LinkEnd::Unlinked),
                         );
                         relay_state.notify_link_changed();
                     }
@@ -162,7 +160,7 @@ pub(crate) fn handle_refresh_link(
             service_origin: String::new(),
         },
         Some(snap) => RefreshLinkResponse {
-            link_state: snap.state.to_owned(),
+            link_state: EndedLink::link_state(snap.ended).to_owned(),
             environment_id: snap.environment_id,
             service_origin: snap.service_origin,
         },

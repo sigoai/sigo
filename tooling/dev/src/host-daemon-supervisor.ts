@@ -140,8 +140,6 @@ export function resolveRustBinary(root: string, options: ResolveRustBinaryOption
 }
 
 export interface DevHostDaemonOptions {
-  /** Computer name and origin label of this dev Environment: `devComputerName`. */
-  computerName: string;
   /** Called on every ready start/restart with the current PID, version, and socket for diagnostics. */
   onReady?: ((ready: HostDaemonReady) => void | Promise<void>) | undefined;
 }
@@ -210,7 +208,7 @@ export class DevHostDaemon {
   async #spawn(rebuild: boolean): Promise<HostDaemonReady> {
     const binary = resolveRustBinary(repositoryRoot, { rebuild });
     const childEnv = {
-      ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
+      ...hostDaemonChildEnvironment(process.env),
       SIGO_STATE_DIR: this.#config.stateDirectory,
       HC_SOCKET: this.#config.coreSocket,
     };

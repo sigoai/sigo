@@ -108,7 +108,6 @@ function EnvironmentList({ service }: { service: URL }) {
   const environments = useSuspenseQuery(accountEnvironmentsQuery(service, desktopHost));
   const { quota, environments: list } = environments.data;
   const shown = shownComputers(list);
-  const hidden = list.length - shown.length;
   const removal = useAccountComputerRemoval(service);
   return (
     <>
@@ -147,12 +146,6 @@ function EnvironmentList({ service }: { service: URL }) {
             );
           })}
         </ul>
-      )}
-      {hidden > 0 && (
-        <p className="m-0 text-body-sm text-fg-subtle">
-          {hidden === 1 ? "1 development instance uses" : `${hidden} development instances use`} a
-          slot too. See Development in Settings.
-        </p>
       )}
       <RemoveComputerDialog removal={removal} />
     </>

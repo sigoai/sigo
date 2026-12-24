@@ -456,7 +456,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     }
     let snap = read_environment_snapshot(&state_dir).unwrap().unwrap();
     assert!(
-        snap.unlinked_at.is_some(),
+        snap.ended.is_some(),
         "local account_link should be marked unlinked"
     );
 
@@ -648,7 +648,7 @@ async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
             AccountLinker::on_host(state_dir.to_path_buf(), RelayState::new(), shutdown, || {
                 Ok(OriginHost {
                     platform_id: None,
-                    computer_name: Some("studio".to_owned()),
+                    name_override: Some("studio".to_owned()),
                     ..OriginHost::current()?
                 })
             });

@@ -1,4 +1,3 @@
-import type { EnvironmentRemovalResult } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,21 +11,6 @@ import type { Computer } from "./use-computers.ts";
 
 const BODY = "It leaves your account. Everything on it stays, and signing in there adds it again.";
 
-/**
- * The link generation guards against a computer that signed in again, but it does not change when the same link
- * reconnects. The list is therefore read once more, so a computer that is back online is kept.
- */
-async function removeOfflineComputer(
-  service: URL,
-  computer: Computer,
-  generation: string,
-): Promise<EnvironmentRemovalResult> {
-  const api = accountApi(service);
-  const { environments } = await api.readEnvironments();
-  if (environments.find(({ id }) => id === computer.id)?.online) return "link_changed";
-  return api.removeEnvironment(computer.id, generation);
-}
-
 export interface ComputerRemoval {
   readonly removing: boolean;
   /** Asks, then removes. Absent for a computer that cannot be removed: online, or listed by an older Service. */
@@ -39,7 +23,7 @@ export function useComputerRemoval(service: URL, computer: Computer): ComputerRe
   const { id, name, online, generation } = computer;
 
   const removal = useMutation({
-    mutationFn: (linked: string) => removeOfflineComputer(service, computer, linked),
+    mutationFn: (linked: string) => accountApi(service).removeEnvironment(id, linked),
     retry: false,
     networkMode: "always",
     async onSuccess(outcome, linked) {

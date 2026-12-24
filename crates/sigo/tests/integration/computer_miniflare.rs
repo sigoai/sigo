@@ -284,10 +284,16 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
     let worker = RunningWorker::start().await;
     let service = worker.fixture.service_origin.as_str();
     let pat = worker.fixture.pat.as_str();
-    let first_dir = temp_dir("sigo-bb-name-1");
-    let second_dir = temp_dir("sigo-bb-name-2");
-    // Both report the name of this computer. Their directories have different names, so neither
-    // takes the place of the other.
+    let root = temp_dir("sigo-bb-name");
+    let clone = |name: &str| {
+        let state = root.join(name).join("state");
+        fs::create_dir_all(root.join(name).join(".git")).expect("create a clone");
+        sigo_store::ensure_private_dir(&state).expect("create a state dir");
+        state
+    };
+    // Two clones both report `main`. Their directories have different names, so neither takes the
+    // place of the other.
+    let (first_dir, second_dir) = (clone("first"), clone("second"));
     let link = |dir: &Path| {
         let env = [("SIGO_TOKEN", pat)];
         let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "link"]);
@@ -316,6 +322,7 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
 
     link(&first_dir);
     let default_name = names().remove(0);
+    assert!(default_name.ends_with(" (main)"), "{default_name}");
     link(&second_dir);
     assert_eq!(names(), [default_name.clone(), format!("{default_name} 2")]);
 
@@ -326,8 +333,7 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
     link(&second_dir);
     assert_eq!(names(), ["Studio", "Studio 2"]);
 
-    let _ = fs::remove_dir_all(&first_dir);
-    let _ = fs::remove_dir_all(&second_dir);
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]

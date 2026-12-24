@@ -27,19 +27,48 @@ export function toOriginColumns(origin: EnvironmentOrigin): {
   };
 }
 
+/** A place as values, or as the columns of a row in the same query. */
+interface PlaceColumns {
+  accountId: string | SQL;
+  originKind: string | SQL;
+  hostKey: string | SQL | null;
+  originLabel: string | SQL | null;
+}
+
+/** The place of the row with this alias. */
+export function placeOf(alias: string): PlaceColumns {
+  const row = sql.raw(alias);
+  return {
+    accountId: sql`${row}.account_id`,
+    originKind: sql`${row}.origin_kind`,
+    hostKey: sql`${row}.host_key`,
+    originLabel: sql`${row}.origin_label`,
+  };
+}
+
+/** Whether the row with this alias is a link of that computer, with or without its place. */
+export function isAtPlace(alias: string, place: PlaceColumns): SQL<boolean> {
+  const row = placeOf(alias);
+  // Cloud links have no host key, and `= null` matches nothing.
+  return sql<boolean>`(${row.accountId} = ${place.accountId} and ${row.originKind} = ${place.originKind}
+    and ${row.hostKey} = ${place.hostKey} and ${row.originLabel} is ${place.originLabel})`;
+}
+
+/** Whether the row with this alias is the one active link that has the place. */
+export function hasPlace(alias: string, place: PlaceColumns): SQL<boolean> {
+  const row = sql.raw(alias);
+  return sql<boolean>`(${isAtPlace(alias, place)} and not ${row}.origin_conflict and not ${row}.unlinking)`;
+}
+
 /** Whether another Environment has the place of `origin`. */
 export function placeTaken(
   self: { accountId: string; environmentId: string },
   origin: EnvironmentOrigin,
 ): SQL<boolean> {
-  const { originKind, hostKey, originLabel } = toOriginColumns(origin);
-  // Cloud links have no host key, and `= null` matches nothing.
+  const place = { accountId: self.accountId, ...toOriginColumns(origin) };
   return sql<boolean>`exists (
     select 1 from ${environmentLinks} as holder
-    where holder.account_id = ${self.accountId} and holder.environment_id <> ${self.environmentId}
-      and holder.origin_kind = ${originKind} and holder.host_key = ${hostKey}
-      and holder.origin_label is ${originLabel}
-      and not holder.origin_conflict and not holder.unlinking
+    where ${hasPlace("holder", place)} and holder.environment_id <> ${self.environmentId}
   )`;
 }
 

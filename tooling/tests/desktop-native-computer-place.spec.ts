@@ -200,6 +200,28 @@ test.describe("native NSH desktop on a computer with two Sigos @desktop-native",
     expect(await linkedIds(env)).toEqual([(await self())?.environmentId]);
   });
 
+  test("a computer that was replaced while it was closed asks instead of taking its place back", async () => {
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(180_000);
+    const env = (fixture = await setupTwoComputers({}));
+    let { desktop, computers } = await env.launchDesktop();
+    await signInNativeDesktop(desktop, env.site.service, env.github);
+    const self = async () => (await computers.refresh()).computers.find((entry) => entry.isSelf);
+    await expect.poll(async () => (await self())?.serviceOnline, { timeout: 20_000 }).toBe(true);
+    await desktop.close();
+
+    // The other one takes the place, and nobody else holds it online when this app starts again.
+    await runRivalHere(env);
+    await expect.poll(() => linkedIds(env), { timeout: 20_000 }).toEqual([env.remoteEnvId]);
+    await env.stopRemoteDaemon();
+
+    ({ desktop, computers } = await env.launchDesktop());
+    await desktop.client.call("shortcuts.setSettingsState", { open: true, section: "devices" });
+    await expectViewVisible(desktop.client, NOTICE);
+    expect(await textOf(desktop.client, NOTICE)).toContain("This computer is not in your account");
+    expect(await linkedIds(env)).toEqual([env.remoteEnvId]);
+  });
+
   test("without a network the dialog says why and stays open", async () => {
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(180_000);

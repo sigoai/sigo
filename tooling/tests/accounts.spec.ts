@@ -122,7 +122,7 @@ test("Web My computers removes an offline computer after confirming and refuses 
   const stale = page.getByRole("alertdialog", { name: "Remove studio-linux?" });
   await stale.getByRole("button", { name: "Remove computer" }).click();
   await expect(stale.getByRole("alert")).toContainText(
-    "studio-linux signed in again since this list loaded",
+    "studio-linux came back online just now, so it was not removed.",
   );
   await stale.getByRole("button", { name: "Cancel" }).click();
   await expect(computers.getByRole("listitem", { name: "studio-linux" })).toBeVisible();

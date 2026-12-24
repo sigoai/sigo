@@ -212,7 +212,6 @@ async function grantIssuer(accountId: string, environmentId: string, generation:
         user: {
           id: accountId,
           name: "Fixture",
-          origin: { kind: "development", hostKey: "h".repeat(43), label: "fixture" },
           email: "fixture@example.test",
         },
         session: {
