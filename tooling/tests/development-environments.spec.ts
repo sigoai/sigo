@@ -56,7 +56,9 @@ for (const theme of ["dark", "light"] as const)
       await expect(computers.getByRole("listitem")).toHaveText([/^Mac mini \(main\)/]);
       await expect(development.getByRole("listitem")).toHaveCount(2);
       await development.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: evidence(testInfo, `DeskDevices--web-development.${theme}.png`) });
+      await page.screenshot({
+        path: evidence(testInfo, `DeskDevices--web-development.${theme}.png`),
+      });
       await recordDesignShot(page, {
         board: "DeskDevices",
         state: { platform: "web", view: "development" },

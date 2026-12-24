@@ -15,7 +15,11 @@ import {
 import { LaptopIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { offlineState } from "./offline-for.ts";
-import { removableComputer, RemoveComputerDialog, type ComputerRemoval } from "./remove-computer.tsx";
+import {
+  removableComputer,
+  RemoveComputerDialog,
+  type ComputerRemoval,
+} from "./remove-computer.tsx";
 import { useAccountComputerRemoval } from "./use-account-computer-removal.ts";
 
 // `Computers` and `Development` of the Devices page (DeskDevices board, decision 0185). This is the only place where a
