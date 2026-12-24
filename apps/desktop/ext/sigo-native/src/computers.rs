@@ -581,6 +581,13 @@ pub struct ComputersManager {
     inner: Arc<ComputersInner>,
 }
 
+/// What happens to the Computers that a window beside the workbench uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeldComputers {
+    Keep,
+    Release,
+}
+
 /// See [`ComputersManager::hold_while_windowless`].
 pub(crate) struct ComputerHold {
     computers: ComputersManager,
@@ -700,12 +707,12 @@ impl ComputersManager {
             return;
         }
         self.replace_window_pause_token().cancel();
-        self.release_remote_clients().await;
+        self.release_remote_clients(HeldComputers::Keep).await;
         let _ = self.publish_snapshot();
     }
 
     /// Closes the terminals and channels of every remote computer, and leaves this computer alone.
-    async fn release_remote_clients(&self) {
+    async fn release_remote_clients(&self, held_computers: HeldComputers) {
         let (sessions, clients) = {
             let held = self.inner.held();
             let mut state = self
@@ -720,9 +727,9 @@ impl ComputersManager {
                     if let Some(session) = entry.terminal_session.take() {
                         sessions.push(session);
                     }
-                    if !held.contains_key(&entry.environment_id)
-                        && let Some(client) = entry.client.take()
-                    {
+                    let keep = held_computers == HeldComputers::Keep
+                        && held.contains_key(&entry.environment_id);
+                    if !keep && let Some(client) = entry.client.take() {
                         clients.push(client);
                     }
                 }
@@ -2531,6 +2538,29 @@ mod tests {
             assert!(connected("used"));
             drop(second);
             assert!(!connected("used"));
+        });
+    }
+
+    #[test]
+    fn signing_out_releases_a_computer_that_a_window_beside_the_workbench_uses() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.allow_local_connection(false);
+        let account =
+            AccountController::from_env_with_override(&runtime, store, None).expect("account");
+        let computers = ComputersManager::new(&runtime, account, workbench);
+        runtime.handle().block_on(async {
+            computers.add_remote_for_test(
+                "used",
+                ComputerStatus::Online,
+                Some(fake_environment().await),
+            );
+            let _hold = computers.hold_while_windowless("used");
+            computers
+                .release_remote_clients(HeldComputers::Release)
+                .await;
+            assert!(computers.remote_clients().is_empty());
         });
     }
 
