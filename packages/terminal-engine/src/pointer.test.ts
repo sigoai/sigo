@@ -56,7 +56,7 @@ it("selects words and lines across wraps, with wide characters", () => {
 
 it("finds web and mail links, and files with the folder they were printed in", () => {
   terminal.free();
-  terminal = runtime.createTerminal(60, 4);
+  terminal = runtime.createTerminal(60, 4, undefined, true);
   const osc8 = (url: string) => `\x1b]8;;${url}\x1b\\here\x1b]8;;\x1b\\`;
   write(`see https://sigo.dev/a, ok\r\n${osc8("javascript:alert(1)")}\r\n`);
   write(`${osc8("mailto:a@sigo.dev")} src/main.rs:3\r\n`);
