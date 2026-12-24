@@ -45,6 +45,7 @@ Manifest records (`docs/design/manifest.json`):
 | files=changed, titlebar=mac | web | partial | 0 |
 | files=clean / nogit, titlebar=mac, width=wide | web | partial | 0 |
 | files=menu, titlebar=mac | web | partial | 0 |
+| files=ready, titlebar=mac, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 

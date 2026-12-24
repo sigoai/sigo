@@ -8841,6 +8841,20 @@
       "status": "partial"
     },
     {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready",
+        "titlebar": "mac",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#on a narrow window the sheet has arrows instead of a list",
+      "status": "partial"
+    },
+    {
       "board": "DeskChanges",
       "state": {
         "changes": "ready|live",

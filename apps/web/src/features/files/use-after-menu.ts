@@ -10,7 +10,7 @@ export function useAfterMenu() {
     after: (run: () => void) => () => {
       next.current = run;
     },
-    onCloseAutoFocus(event: Event) {
+    onCloseAutoFocus: (event: Event) => {
       const run = next.current;
       next.current = undefined;
       if (!run) return;

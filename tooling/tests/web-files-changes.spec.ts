@@ -11,6 +11,7 @@ import {
   expectAccessible,
   filePane,
   rail,
+  row,
   showRail,
   useWebFiles,
 } from "./web-files-page.ts";
@@ -108,6 +109,15 @@ test("on a narrow window the sheet has arrows instead of a list", async ({ brows
   const program = files.startProgram(files.repo().repoDir);
   await writeSpaces(files.core().socketPath, [space("work", program.address)]);
   const page = await files.openSpace(browser, "work", { viewport: { width: 900, height: 700 } });
+  await showRail(page, "Files");
+  await expect(row(page, "README.md")).toBeVisible();
+  await recordDesignShot(page, {
+    board: "DeskFiles",
+    state: { files: "ready", titlebar: "mac", width: "narrow" },
+    theme: "light",
+  });
+  // The tabs stay in reach beside the rail.
+  await expect(page.getByRole("button", { name: "Hide files" })).toBeVisible();
   await showRail(page, "Changes");
   await changedFiles(page).filter({ hasText: "README.md" }).click();
   const sheet = changesSheet(page);
