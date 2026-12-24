@@ -1,0 +1,9 @@
+#!/bin/sh
+# First in PATH of every CLI test, as `open` and `xdg-open`, so that no test opens the real browser or
+# Desktop app. It refuses unless SIGO_TEST_OPENED names a file, where it records one launch a line.
+# SIGO_TEST_DESKTOP=missing refuses Desktop links, as a computer without the app does.
+[ -n "$SIGO_TEST_OPENED" ] || exit 1
+printf '%s\n' "$*" >>"$SIGO_TEST_OPENED"
+case "$SIGO_TEST_DESKTOP $*" in
+"missing "*sigo://*) exit 1 ;;
+esac

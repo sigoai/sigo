@@ -18,6 +18,11 @@ export class Reader {
     this.#need(1);
     return this.#view.getUint8(this.#offset++);
   }
+  hex(length: number): string {
+    let hex = "";
+    for (let at = 0; at < length; at++) hex += this.u8().toString(16).padStart(2, "0");
+    return hex;
+  }
   u16(): number {
     this.#need(2);
     const value = this.#view.getUint16(this.#offset, true);

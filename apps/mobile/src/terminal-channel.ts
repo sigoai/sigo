@@ -1,6 +1,7 @@
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { MountUplink } from "@sigo/terminals/client";
 import {
+  createClientInstanceId,
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
@@ -29,6 +30,8 @@ import { EnvironmentError, type EnvironmentConnection } from "./environment/conn
 // takeId, sequence numbers, and chunking are reconciled by `MountUplink` from `@sigo/terminals/client` (shared with Web's data channel worker).
 
 const MOUNT_ID = 1;
+/** This app process: a reopened channel resumes control only as the client that held it (ADR-0095). */
+const clientInstance = createClientInstanceId();
 
 /** Control state: who holds input ownership (`holder` when held elsewhere), plus the monotonic epoch assigned per mount by the server. */
 export interface ChannelControl {
@@ -219,6 +222,7 @@ export async function openTerminalChannel(
     await send({
       kind: "mount",
       mountId: MOUNT_ID,
+      clientInstance,
       visible,
       reference,
       resume: cursor ? { cursor } : {},

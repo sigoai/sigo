@@ -56,7 +56,9 @@ export type TerminalAction =
 | { readonly kind: "colors"; readonly foreground: number; readonly background: number; readonly cursor: number }
 | { readonly kind: "input"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
 | { readonly kind: "reply"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
-| { readonly kind: "unmount" };
+| { readonly kind: "unmount" }
+/** Not a record: tell the user that the input just given was not sent. */
+| { readonly kind: "inputRefused" };
 
 /** What the user can do with the pane now. `holder` is the other device in control, when known. */
 export type ControlState =
@@ -85,6 +87,103 @@ export interface TerminalLink {
 }
 
 
+
+/** What was just closed or opened again. `seq` changes whenever its text does. */
+export interface CloseNotice {
+    readonly seq: number;
+    readonly variant: "offer" | "several" | "space" | "fallback" | "partial" | "failed" | "stuck";
+    readonly text: string;
+    readonly detail: string | null;
+    readonly canUndo: boolean;
+}
+
+/** The body of the `restore-closed` layout intent. */
+export interface RestoreClosed {
+    readonly id: string;
+    readonly closedSpace: unknown;
+    readonly paneId?: string;
+    readonly spaceIndex: number;
+    readonly tabIndex: number;
+    readonly sharedTerminals: string[];
+}
+
+
+
+/**
+ * A tab or a pane as it was before it closed.
+ */
+export class ClosedPlace {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    restore(): RestoreClosed;
+    readonly terminalCount: number;
+    /**
+     * Terminals that no pane shows any more once it is closed.
+     */
+    readonly terminals: string[];
+}
+
+/**
+ * The Spaces of one core as this page shows them: which tab and pane are in front, and what was
+ * closed. The layout itself belongs to the core; `apply` brings each version of it.
+ */
+export class LayoutScene {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Returns false, and changes nothing, for an older version than the one it has.
+     */
+    apply(version: number, valueJson?: string | null): boolean;
+    /**
+     * Remembers a tab, or one of its panes, before it closes. `titlesJson` has the shown title of
+     * each terminal by its id; `restoreId` is a new UUID.
+     */
+    captureClose(restoreId: string, spaceId: string, tabId: string, paneId: string | null | undefined, titlesJson: string): ClosedPlace | undefined;
+    /**
+     * How many closes in a row made up the Space that `Undo` opens again, if it was a Space.
+     */
+    closedSpaceLength(): number | undefined;
+    /**
+     * The notice with this `seq` was shown for its full time. Nothing it offered can be undone
+     * from it any more, so `startEnding` has its programs.
+     */
+    dismissNotice(seq: number): void;
+    endingFailed(terminals: string[]): void;
+    /**
+     * Focuses a pane of the tab in front.
+     */
+    focusPane(paneId: string): boolean;
+    focusedPane(tabId: string): string | undefined;
+    frontTab(spaceId: string): string | undefined;
+    /**
+     * What `Undo` opens again next.
+     */
+    lastClosed(): ClosedPlace | undefined;
+    constructor();
+    /**
+     * The core answered the restore of `lastClosed()`; the next one can be restored.
+     */
+    popClosed(): void;
+    /**
+     * The core closed it. `apply` its answer first: with its last tab the whole Space is closed.
+     */
+    recordClosed(closed: ClosedPlace, spaceId: string, spaceName: string): void;
+    /**
+     * Says how the restore of one tab or pane went. `exited` counts programs that had ended.
+     */
+    recordRestored(closed: ClosedPlace, restored: boolean, moved: boolean, exited: number): void;
+    /**
+     * Says how the restore of a whole Space went, in terminals.
+     */
+    recordSpaceRestored(open: number, ended: number): void;
+    selectTab(spaceId: string, tabId: string): boolean;
+    /**
+     * Takes the terminals whose programs have to end now.
+     */
+    startEnding(): string[];
+    readonly notice: CloseNotice | undefined;
+}
 
 /**
  * Who gets the mouse and the wheel in one terminal.
@@ -248,10 +347,15 @@ export class TerminalRenderer {
      */
     applyScreen(info: Uint32Array, rows: Uint16Array, cells: Uint32Array, extras: Uint32Array): void;
     /**
+     * Underlines no link.
+     */
+    clearLink(): void;
+    /**
      * Creates a renderer for a canvas whose `width` and `height` are already set. A canvas that
      * once gave out a WebGPU context never gives out a WebGL2 one, so choose the backend first
      * (`preferredBackend`). `fontSize` is in CSS pixels; `dpr` is the device pixel ratio. Call
-     * `free()` when the pane closes.
+     * `free()` when the pane closes, and hold the renderer until then: garbage collection frees it
+     * too, and a freed renderer blanks its canvas.
      */
     static create(canvas: HTMLCanvasElement, backend: RendererBackend, fontFamily: string, fontSize: number, dpr: number): Promise<TerminalRenderer>;
     /**
@@ -270,10 +374,22 @@ export class TerminalRenderer {
      */
     setFocused(focused: boolean): void;
     /**
+     * Underlines a link on one row; both columns belong to it.
+     */
+    setLink(row: number, startCol: number, endCol: number): void;
+    /**
+     * Shows search matches, as `SearchMatches.visible` gives them.
+     */
+    setMatches(matches: Uint16Array): void;
+    /**
      * Shows the text an input method is composing at the cursor; empty text removes it. `start` and
      * `length` are its selected clause in UTF-16 units, or the caret when `length` is 0.
      */
     setPreedit(text: string, start: number, length: number): void;
+    /**
+     * Shows the selected cells, as `TerminalSelection.visible` gives them; none removes them.
+     */
+    setSelection(span: Uint16Array): void;
     /**
      * Sets the colors, as `0xRRGGBB`. `palette` holds the 16 ANSI colors.
      */

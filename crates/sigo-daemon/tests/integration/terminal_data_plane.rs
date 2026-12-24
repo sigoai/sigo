@@ -11,9 +11,10 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon}
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
-    ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, InputReceiptResult,
-    InputRejection, MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
-    TerminalGrid, TerminalImageType, TerminalReference, UpstreamRecord, encode_upstream,
+    ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
+    InputReceiptResult, InputRejection, MountMode, PasteResult, RecordDecoder,
+    TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType, TerminalReference,
+    UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::net::UnixStream;
@@ -314,6 +315,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
                                 mount_id: 1,
+                                client: ClientInstanceId([1; 16]),
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
@@ -525,6 +527,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     s1.send(
         encode_upstream(&UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([1; 16]),
             visible: false,
             screen_only: false,
             reference: reference.clone(),
@@ -824,6 +827,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     s2.send(
         encode_upstream(&UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([1; 16]),
             visible: true,
             screen_only: false,
             reference: reference.clone(),

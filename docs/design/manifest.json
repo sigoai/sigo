@@ -455,8 +455,116 @@
         "textSize": "12|14|18"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "A finished turn has no next steps above the field, and its changes card has no Undo or View changes",
+          "reason": "Opening files and diffs belongs to SIGO-1285, and the agents report no next steps to the browser",
+          "ticket": "SIGO-1282"
+        },
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "The text has one size",
+          "reason": "Chat follows the type scale of the Web pages; the browser has no Chat text size setting",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "question|terminalOnly"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#answers a permission request and a question with options, once each",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question|terminalOnly"
+          },
+          "what": "The question and its options are rows with keys inside the message box, not buttons above it, and the field takes no answer in other words",
+          "reason": "Web keeps the request card that its other pages and the Gallery already use; Other reply opens the terminal",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "sendFailed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a message that never arrived comes back to the field, and goes out only when sent again",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "newMessages|older"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a long conversation scrolls smoothly and keeps the reading position",
+      "status": "partial"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "markdown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/code/reply-markdown.tsx#ReplyMarkdown"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "done",
+        "expanded": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "image|imageWaiting"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#attaches images up to 8 MiB, and says why one was not attached",
+      "status": "partial"
     },
     {
       "board": "ChatThread",
@@ -756,32 +864,40 @@
           "state": {
             "platform": "web"
           },
-          "what": "The terminals of the open Space are listed under its row",
-          "reason": "The browser has no tabs yet, so the sidebar is the only way from one terminal to another. SIGO-1280 decides whether the list stays.",
-          "ticket": "SIGO-1276"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "There are no tabs, splits or right-rail tools around a terminal",
-          "reason": "The board draws the finished workbench. Tabs and splits come with SIGO-1280.",
+          "what": "A tab with splits shows its focused pane, with the others as names in its title row, and there are no right-rail tools",
+          "reason": "Splits and dragging are the second part of SIGO-1280. Until then every width looks as rule M15 has it for a narrow window.",
           "ticket": "SIGO-1280"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "The sidebar has an Inbox section where the board has Agents, and it holds what Workspaces ask but no agents",
-          "reason": "SIGO-1281 adds the agents of all trusted computers to it.",
+          "what": "Tabs have no mark for the state of their agent",
+          "reason": "The Inbox of SIGO-1281 brings that state to the browser. The marks come with the second part of SIGO-1280.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A button beside + starts an agent, and the menu of a tab has Rename, Move and Close only",
+          "reason": "The browser has no New terminal dialog yet, and it keeps the shortcuts for new and closed tabs to itself.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
+          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
           "ticket": "SIGO-1281"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "Spaces have no create button and no context menu",
-          "reason": "The browser reads the layout and does not edit it before SIGO-1280.",
+          "what": "Spaces have no create button in the sidebar and no context menu",
+          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
           "ticket": "SIGO-1280"
         },
         {
@@ -797,7 +913,7 @@
             "platform": "web"
           },
           "what": "A closed sidebar leaves a 44px strip with its button above the page",
-          "reason": "The widths follow rule M15 (1080px and 820px). The pages beside the sidebar have their own title row and no tabs yet, so the button needs a line of its own. The tabs of SIGO-1280 share it.",
+          "reason": "The widths follow rule M15 (1080px and 820px). The tabs of a Space share that line with the button; pages without tabs have their own title row under it.",
           "ticket": "SIGO-1276"
         },
         {
@@ -833,6 +949,18 @@
           "ticket": "SIGO-1276"
         }
       ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "offer|several|space"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/close-notice.tsx#CloseNotice"
+      },
+      "fixture": "e2e:tooling/tests/web-tabs.spec.ts#a new tab takes the keyboard; closing it can be undone, and later ends its program",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -3694,7 +3822,19 @@
     {
       "board": "MainInboxPins",
       "state": {
-        "state": "pinned|rowMenu|reminder|closed"
+        "state": "pinned|rowMenu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+      },
+      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
+      "status": "partial"
+    },
+    {
+      "board": "MainInboxPins",
+      "state": {
+        "state": "reminder|closed"
       },
       "platform": "web",
       "target": {},

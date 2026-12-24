@@ -22,6 +22,7 @@ import {
   writable,
   type Viewer,
 } from "./terminal-observer-surface.ts";
+import { HeldPtyGrid } from "./terminal-pty-grid.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { viewportSize } from "./terminal-viewport.ts";
 
@@ -84,7 +85,12 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             new ReconnectInput((reason) => setOperationError(reconnectInputNotice[reason])),
           );
     resumeStateRef.current = retained;
-    const connection: Viewer = { attemptId, signal, firstFrameReceived: false };
+    const connection: Viewer = {
+      attemptId,
+      signal,
+      firstFrameReceived: false,
+      pty: new HeldPtyGrid(),
+    };
     initializeConnectionGrid(connection);
     viewerRef.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
@@ -196,6 +202,15 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         let sourceGrid: TerminalGrid | undefined;
         let parserGrid: TerminalGrid | undefined;
         let resetParser = attemptId !== 1;
+        /** A resume without a snapshot is live once the size and then the control state arrived. */
+        const confirmResume = () => {
+          if (!resumeConfirmed || connection.firstFrameReceived) return;
+          if (!sourceGrid || !connection.control) return;
+          connection.firstFrameReceived = true;
+          resumeKeys({ cols: sourceGrid.cols, rows: sourceGrid.rows });
+          retained.setUncertain(false);
+          setStatus("observing");
+        };
         for await (const event of channel.events) {
           if (signal.aborted) return;
           if (event.kind === "resume_started") {
@@ -206,19 +221,16 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             if (!snapshot) resetParser = false;
           } else if (event.kind === "control") {
             controlChanged(connection, event);
+            confirmResume();
           } else if (event.kind === "resize") {
             sourceGrid = event;
+            connection.pty.observe(event, connection.targetGrid);
             if (!fitsGrid(parserGrid, event)) parserGrid = undefined;
             if (!resetParser) {
               await resize(event);
               if (signal.aborted) return;
               if (connection.firstFrameReceived) setObservedGrid(metricsRef.current);
-              if (resumeConfirmed && !connection.firstFrameReceived) {
-                connection.firstFrameReceived = true;
-                resumeKeys({ cols: event.cols, rows: event.rows });
-                retained.setUncertain(false);
-                setStatus("observing");
-              }
+              confirmResume();
             }
           } else if (event.kind === "data") {
             if (!sourceGrid) throw new Error("Environment has not sent terminalRef size yet.");

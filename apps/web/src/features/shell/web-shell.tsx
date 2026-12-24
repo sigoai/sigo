@@ -23,11 +23,13 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
+import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { BrowserCommandPalette, BrowserPaletteContext } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
+import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { BotRightRailBridgeContext, RightRailHostBridgeContext } from "./right-rail-context.ts";
@@ -88,7 +90,12 @@ export function WebShell({
   return (
     <BrowserAccountServiceContext value={service}>
       <EnvironmentContext value={session}>
-        <ShellFrame service={service} accountId={accountId} session={session}>
+        <ShellFrame
+          key={JSON.stringify([service.origin, accountId])}
+          service={service}
+          accountId={accountId}
+          session={session}
+        >
           {children}
         </ShellFrame>
       </EnvironmentContext>
@@ -100,14 +107,17 @@ export function WebShell({
 function useRecordedLocation(
   service: URL,
   accountId: string,
-  session: EnvironmentSession | undefined,
+  /** Whether the computer in front has answered this browser. */
+  known: boolean,
 ) {
   const { params, search, environmentId } = useShellAddress();
   const queryClient = useQueryClient();
-  const known =
-    useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
   const location = lastLocationOf(environmentId ? params : {}, search);
-  const recorded = location && "environmentId" in location && !known ? "wait" : location;
+  const unknown =
+    location === undefined
+      ? params.environmentId !== undefined
+      : "environmentId" in location && !known;
+  const recorded = unknown ? "wait" : location;
   const record = useEffectEvent(() => {
     if (recorded !== "wait") recordLastLocation({ origin: service.origin, accountId }, recorded);
   });
@@ -148,7 +158,16 @@ function ShellFrame({
   const list = useQuery(accountEnvironmentsQuery(service));
   const computers = list.data?.environments;
   const trusted = useTrustedComputers(service, accountId, environmentId);
-  useRecordedLocation(service, accountId, session);
+  const known =
+    useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
+  useRecordedLocation(service, accountId, known);
+  const inbox = useCreateAccountInbox({
+    service,
+    computers,
+    trusted,
+    visited,
+    answering: known ? environmentId : undefined,
+  });
 
   const activeBot =
     inFront.kind === "computer" && params.botId
@@ -167,92 +186,96 @@ function ShellFrame({
   );
   const bots = useBotsOfAccount(service, session, opened, computers, trusted, activeBot?.botId);
   const onSearch = () => paletteController.open();
-  const needsYou = useAccountWorkspaceInbox(true).items.length > 0;
+  const workspaceItems = useAccountWorkspaceInbox(true).items.length;
+  const needsYou = workspaceItems + inbox.needsYou > 0;
 
   return (
-    <BrowserPaletteContext value={paletteController}>
-      <RightRailHostBridgeContext value={rail.hostValue}>
-        <BotRightRailBridgeContext value={rail.botController}>
-          <div
-            className="workbench-shell"
-            style={rail.shellStyle}
-            data-sidebar={sidebar}
-            data-one-pane={drawer.layout.onePane ? "true" : undefined}
-            data-right-rail-profile={rail.profile}
-            data-right-rail={rail.profile === "none" ? undefined : rail.open ? "open" : "closed"}
-            data-right-rail-phase={rail.hostValue.phase}
-            data-right-rail-overlay={rail.overlay ? "true" : undefined}
-            data-shell-dragging={rail.dragging ? "true" : undefined}
-          >
-            <SidebarToggle
-              ref={sidebarToggleRef}
-              open={sidebar !== "folded"}
-              needsYou={needsYou}
-              onToggle={drawer.toggle}
-            />
-            {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
-            <aside
-              ref={sidebarRef}
-              aria-label="Sidebar"
-              className="workbench-sidebar"
-              hidden={sidebar === "folded"}
-              onClick={(event) => {
-                // The router prevents the default of a link that it follows in this page.
-                if (event.defaultPrevented) drawer.choose();
-              }}
-            >
-              <Sidebar
-                service={service}
-                computers={computers}
-                onRetryComputers={list.isError ? () => void list.refetch() : undefined}
-                visited={visited}
-                trusted={trusted}
-                inFront={inFront}
-                botsSection={bots.section}
-                onSearch={() => {
-                  drawer.choose();
-                  onSearch();
-                }}
-              />
-            </aside>
-            {sidebar === "over" && (
-              <div
-                data-slot="sidebar-veil"
-                className="workbench-sidebar-veil"
-                onClick={drawer.close}
-              />
-            )}
-            {sidebar !== "inline" && (
-              <div data-slot="shell-strip" className="workbench-strip">
-                <SearchButton onSearch={onSearch} />
-              </div>
-            )}
+    <AccountInboxContext value={inbox}>
+      <BrowserPaletteContext value={paletteController}>
+        <RightRailHostBridgeContext value={rail.hostValue}>
+          <BotRightRailBridgeContext value={rail.botController}>
             <div
-              ref={pageRef}
-              tabIndex={-1}
-              className="window-scene-slot outline-none"
-              inert={sidebar === "over"}
+              className="workbench-shell"
+              style={rail.shellStyle}
+              data-sidebar={sidebar}
+              data-one-pane={drawer.layout.onePane ? "true" : undefined}
+              data-right-rail-profile={rail.profile}
+              data-right-rail={rail.profile === "none" ? undefined : rail.open ? "open" : "closed"}
+              data-right-rail-phase={rail.hostValue.phase}
+              data-right-rail-overlay={rail.overlay ? "true" : undefined}
+              data-shell-dragging={rail.dragging ? "true" : undefined}
             >
-              {children}
+              <SidebarToggle
+                ref={sidebarToggleRef}
+                open={sidebar !== "folded"}
+                needsYou={needsYou}
+                onToggle={drawer.toggle}
+              />
+              {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
+              <aside
+                ref={sidebarRef}
+                aria-label="Sidebar"
+                className="workbench-sidebar"
+                hidden={sidebar === "folded"}
+                onClick={(event) => {
+                  // The router prevents the default of a link that it follows in this page.
+                  if (event.defaultPrevented) drawer.choose();
+                }}
+              >
+                <Sidebar
+                  service={service}
+                  computers={computers}
+                  onRetryComputers={list.isError ? () => void list.refetch() : undefined}
+                  visited={visited}
+                  trusted={trusted}
+                  inFront={inFront}
+                  botsSection={bots.section}
+                  onSearch={() => {
+                    drawer.choose();
+                    onSearch();
+                  }}
+                />
+              </aside>
+              {sidebar === "over" && (
+                <div
+                  data-slot="sidebar-veil"
+                  className="workbench-sidebar-veil"
+                  onClick={drawer.close}
+                />
+              )}
+              {sidebar !== "inline" && (
+                <div data-slot="shell-strip" className="workbench-strip">
+                  <SearchButton onSearch={onSearch} />
+                </div>
+              )}
+              <div
+                ref={pageRef}
+                tabIndex={-1}
+                className="window-scene-slot outline-none"
+                inert={sidebar === "over"}
+              >
+                {children}
+              </div>
+              <BrowserRightRailChrome
+                rail={rail}
+                setHostElement={setHostElement}
+                toggleButtonRef={toggleButtonRef}
+              />
+              <CloseNotice />
+              <SettingsDialog />
+              <BrowserCommandPalette
+                open={palette.open}
+                onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
+                initialScope={palette.scope}
+                bots={bots.list}
+                {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
+              />
+              {bots.dialog}
             </div>
-            <BrowserRightRailChrome
-              rail={rail}
-              setHostElement={setHostElement}
-              toggleButtonRef={toggleButtonRef}
-            />
-            <SettingsDialog />
-            <BrowserCommandPalette
-              open={palette.open}
-              onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
-              initialScope={palette.scope}
-              bots={bots.list}
-              {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
-            />
-            {bots.dialog}
-          </div>
-        </BotRightRailBridgeContext>
-      </RightRailHostBridgeContext>
-    </BrowserPaletteContext>
+          </BotRightRailBridgeContext>
+        </RightRailHostBridgeContext>
+      </BrowserPaletteContext>
+    </AccountInboxContext>
   );
 }
 

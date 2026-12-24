@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Cloud, GitBranch, Laptop, Server } from "lucide-react";
 import { Fragment } from "react";
 
-import { AgentMark, cn } from "../../../ui/index.ts";
-import { computerLink, terminalRouteLink } from "../../environment/computer-links.ts";
+import { cn } from "../../../ui/index.ts";
+import { computerLink } from "../../environment/computer-links.ts";
 import {
   resolveEnvironmentSession,
   type EnvironmentSession,
@@ -19,7 +19,7 @@ import {
   type SpaceAddress,
 } from "../../environment/use-computer-places.ts";
 import { useWebAccessState } from "../../security/access-scopes.ts";
-import { computerNote, machineNote, spaceRowText, spaceTerminals } from "./places.ts";
+import { computerNote, machineNote, spaceRowText } from "./places.ts";
 import {
   computerRowClass,
   nestedRowClass,
@@ -130,18 +130,8 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
                 space={space}
                 index={index}
                 offline={offline}
-                current={selected && !inFront?.terminal}
-              >
-                {selected && (
-                  <TerminalRows
-                    environmentId={computer.id}
-                    space={space}
-                    places={places}
-                    current={inFront?.terminal?.terminalId}
-                    offline={offline}
-                  />
-                )}
-              </SpaceBranch>
+                current={selected}
+              />
             </Fragment>
           );
         })}
@@ -178,90 +168,34 @@ function SpaceBranch({
   index,
   offline,
   current,
-  children,
 }: {
   environmentId: string;
   space: PlacedSpace;
   index: number;
   offline: boolean;
   current: boolean;
-  children: React.ReactNode;
 }) {
   const { label, note, title } = spaceRowText(space);
   return (
-    <>
-      <Link
-        {...computerLink(environmentId, { core: space.coreId, space: space.spaceId })}
-        data-slot="space-row"
-        data-space-id={space.spaceId}
-        activeOptions={ownPageOnly}
-        aria-current={page(current)}
-        title={title}
-        className={cn(
-          space.nested ? nestedRowClass : spaceRowClass,
-          offline ? "text-fg-subtle!" : space.nested ? "text-fg-muted!" : "text-fg!",
-        )}
-      >
-        {space.nested ? (
-          <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-        ) : (
-          <SpaceMark index={index} />
-        )}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {note && <span className={rowNoteClass}>{note}</span>}
-      </Link>
-      {children}
-    </>
-  );
-}
-
-/** The running terminals of the Space in front. */
-function TerminalRows({
-  environmentId,
-  space,
-  places,
-  current,
-  offline,
-}: {
-  environmentId: string;
-  space: PlacedSpace;
-  places: ReturnType<typeof useComputerPlaces>;
-  current: string | undefined;
-  offline: boolean;
-}) {
-  const core = places.cores.find(({ coreId }) => coreId === space.coreId);
-  const terminals = core ? spaceTerminals(space, core) : [];
-  if (terminals.length === 0) return null;
-  return (
-    <ul aria-label={`Running in ${space.name}`} className="m-0 flex list-none flex-col gap-px p-0">
-      {terminals.map(({ terminalId, label, agent }) => {
-        const content = (
-          <>
-            <AgentMark agent={agent} fallback="shell" size="sm" />
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-          </>
-        );
-        return (
-          <li key={terminalId}>
-            {offline ? (
-              <span className={cn(nestedRowClass, "text-fg-subtle hover:bg-transparent")}>
-                {content}
-              </span>
-            ) : (
-              <Link
-                {...terminalRouteLink({ environmentId, coreId: space.coreId, terminalId })}
-                data-slot="terminal-row"
-                activeOptions={ownPageOnly}
-                aria-current={page(terminalId === current)}
-                title={label}
-                className={cn(nestedRowClass, "text-fg-muted! aria-[current=page]:text-fg!")}
-              >
-                {content}
-              </Link>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <Link
+      {...computerLink(environmentId, { core: space.coreId, space: space.spaceId })}
+      data-slot="space-row"
+      data-space-id={space.spaceId}
+      activeOptions={ownPageOnly}
+      aria-current={page(current)}
+      title={title}
+      className={cn(
+        space.nested ? nestedRowClass : spaceRowClass,
+        offline ? "text-fg-subtle!" : space.nested ? "text-fg-muted!" : "text-fg!",
+      )}
+    >
+      {space.nested ? (
+        <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
+      ) : (
+        <SpaceMark index={index} />
+      )}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {note && <span className={rowNoteClass}>{note}</span>}
+    </Link>
   );
 }

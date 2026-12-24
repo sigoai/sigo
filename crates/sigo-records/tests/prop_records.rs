@@ -239,9 +239,10 @@ fn file_upload() -> impl Strategy<Value = UpstreamRecord> {
 fn upstream() -> impl Strategy<Value = UpstreamRecord> {
     let color = || 0..=0x00ff_ffffu32;
     prop_oneof![
-        3 => (id(), any::<bool>(), any::<bool>(), reference(), mount_mode()).prop_map(
-            |(mount_id, visible, screen_only, reference, mode)| UpstreamRecord::Mount {
+        3 => (id(), any::<[u8; 16]>(), any::<bool>(), any::<bool>(), reference(), mount_mode()).prop_map(
+            |(mount_id, client, visible, screen_only, reference, mode)| UpstreamRecord::Mount {
                 mount_id,
+                client: ClientInstanceId(client),
                 visible,
                 screen_only,
                 reference,
@@ -411,6 +412,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
     let mount = |mode| {
         (reference(), mode).prop_map(|(reference, mode)| UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([7; 16]),
             visible: true,
             screen_only: false,
             reference,
@@ -421,6 +423,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
         reference.address = ch.to_string().repeat(MAX_STRING_BYTES + 1);
         UpstreamRecord::Mount {
             mount_id: 1,
+            client: ClientInstanceId([7; 16]),
             visible: true,
             screen_only: false,
             reference,

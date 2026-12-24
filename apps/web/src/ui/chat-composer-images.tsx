@@ -22,8 +22,8 @@ interface ComposerImage {
   /** Set once uploaded. */
   readonly text: string | undefined;
   readonly controller: AbortController;
-  /** Settles with the text once the upload ends; undefined when it failed or was removed. */
-  readonly done: Promise<string | undefined>;
+  /** Settles with the text once the upload ends, or how it ended without one. */
+  readonly done: Promise<{ readonly text: string } | "failed" | "removed">;
 }
 
 /**
@@ -70,21 +70,21 @@ function useComposerImages(
       const controller = new AbortController();
       const done = (attach?.(file, controller.signal) ?? Promise.resolve(undefined)).then(
         (text) => {
-          if (controller.signal.aborted) return undefined;
+          if (controller.signal.aborted) return "removed" as const;
           if (!text) {
             remove(key);
-            return undefined;
+            return "failed" as const;
           }
           const image = owned.current.get(key);
-          if (!image) return undefined;
+          if (!image) return "removed" as const;
           const uploaded = { ...image, text };
           owned.current.set(key, uploaded);
           setImages((current) => current.map((each) => (each.key === key ? uploaded : each)));
-          return text;
+          return { text };
         },
         () => {
           remove(key);
-          return undefined;
+          return "failed" as const;
         },
       );
       const image: ComposerImage = {
@@ -102,17 +102,19 @@ function useComposerImages(
 
   /**
    * Waits for the images in the composer now to finish uploading, takes them out of it and returns their texts in
-   * order; their files stay on the computer. Images added meanwhile stay for the next message.
+   * order; their files stay on the computer. Images added meanwhile stay for the next message. When an upload failed
+   * it returns nothing, and the images that did upload stay in the composer.
    */
-  async function settle(): Promise<string[]> {
+  async function settle(): Promise<string[] | undefined> {
     const batch = [...owned.current.values()];
-    const texts = await Promise.all(batch.map((image) => image.done));
+    const ends = await Promise.all(batch.map((image) => image.done));
+    if (ends.includes("failed")) return undefined;
     for (const image of batch) {
       if (owned.current.delete(image.key)) URL.revokeObjectURL(image.url);
     }
     const sent = new Set(batch.map((image) => image.key));
     setImages((current) => current.filter((image) => !sent.has(image.key)));
-    return texts.filter((text): text is string => text !== undefined);
+    return ends.flatMap((end) => (typeof end === "string" ? [] : [end.text]));
   }
 
   const uploading = images.filter((image) => image.text === undefined).length;

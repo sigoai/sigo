@@ -14,6 +14,7 @@ import {
 import { Reply } from "lucide-react";
 import type { RefObject } from "react";
 
+import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
@@ -21,7 +22,6 @@ import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
-import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 
 interface BotChatTimelineProps {
@@ -246,7 +246,7 @@ export function BotChatTimeline({
         }
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
-            <BotReplyMarkdown text={botReplyText(item.parts)} />
+            <ReplyMarkdown text={botReplyText(item.parts)} />
             {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
             <MessageActions
               text={botReplyText(item.parts)}

@@ -14,12 +14,12 @@ import {
   type ConversationsEndReason,
 } from "../contract.ts";
 import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
+import { createConversationSends } from "./conversation-sends.ts";
 import { openConversationsChannel } from "./conversations-channel.ts";
 import { createConversationReceiver } from "./conversations-client-receive.ts";
 import {
   conversationKey,
   LOADING,
-  type ConversationSendOutcome,
   type Subscription,
   type ConversationState,
   type ConversationsClient,
@@ -29,13 +29,8 @@ import {
   type ConversationsClientOptions,
   type ConversationsStoreOptions,
 } from "./conversations-client-types.ts";
+export { SEND_CONFIRM_MS } from "./conversation-sends.ts";
 export * from "./conversations-client-types.ts";
-
-const setState = (subscription: Subscription, state: ConversationState): void => {
-  delete subscription.opening;
-  subscription.state = state;
-  for (const listener of subscription.listeners) listener(state);
-};
 
 /** Chat client for one Environment, over its `ConversationsService/Channel` stream. */
 export function createConversationsClient(
@@ -64,7 +59,7 @@ export function createConversationsStore(
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let nextSeq = 1;
-  const sends = new Map<number, (outcome: ConversationSendOutcome) => void>();
+  const sends = createConversationSends();
   const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
   const answers = new Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>();
   const configs = new Map<number, (outcome: "set" | ConversationConfigFailure) => void>();
@@ -72,6 +67,13 @@ export function createConversationsStore(
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
   const suggestions = new Map<number, (text: string | undefined) => void>();
 
+  const setState = (subscription: Subscription, state: ConversationState): void => {
+    delete subscription.opening;
+    subscription.state = state;
+    // Without a channel this is the state from before the drop, which says nothing new.
+    if (channel) sends.review(subscription);
+    for (const listener of subscription.listeners) listener(state);
+  };
   const sendFrame = (frame: ConversationsChannelRequest): void => channel?.send(frame);
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
@@ -122,9 +124,9 @@ export function createConversationsStore(
     channel = undefined;
     connection += 1;
     closing?.close();
-    // A send in flight may or may not have reached the terminal: the user checks, nothing is replayed.
-    for (const settle of sends.values()) settle("unknown");
-    sends.clear();
+    // A send in flight may or may not have reached the terminal: the reopened transcript tells, nothing is replayed.
+    if (final || disposed) sends.abandon();
+    else sends.dropped();
     for (const settle of stops.values()) settle("unknown");
     stops.clear();
     for (const settle of answers.values()) settle("unknown");
@@ -148,7 +150,8 @@ export function createConversationsStore(
     }
     for (const subscription of subscriptions.values()) {
       delete subscription.opening;
-      if (subscription.state.status === "open" && subscription.cursor) {
+      // What was read stays on screen; the reopened conversation joins it or replaces it.
+      if (subscription.state.status === "open") {
         if (subscription.state.older === "loading")
           setState(subscription, { ...subscription.state, older: "available" });
       } else setState(subscription, { status: "loading" });
@@ -188,6 +191,9 @@ export function createConversationsStore(
     });
   };
 
+  const requestOlder = ({ id }: Subscription): void =>
+    sendFrame({ id, op: "older", seq: nextSeq++ });
+
   const receive = createConversationReceiver({
     onEnd: options.onEnd,
     sends,
@@ -200,6 +206,7 @@ export function createConversationsStore(
     disconnect,
     bySubscriptionId,
     setState,
+    requestOlder,
   });
 
   /** The subscription while a channel can carry its requests; between connections nothing is sent. */
@@ -240,6 +247,7 @@ export function createConversationsStore(
           delete joined.closeTimer;
           if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
           subscriptions.delete(key);
+          sends.abandon(joined);
           if (joined.state.status !== "closed") sendFrame({ id: joined.id, op: "close" });
         }, closeDelayMs);
       };
@@ -258,7 +266,7 @@ export function createConversationsStore(
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
       const seq = nextSeq++;
-      const outcome = new Promise<ConversationSendOutcome>((resolve) => sends.set(seq, resolve));
+      const outcome = sends.add(seq, subscription, text);
       sendFrame({
         id: subscription.id,
         op: "send",
@@ -312,7 +320,7 @@ export function createConversationsStore(
       if (!subscription || state?.status !== "open" || state.older !== "available") return;
       // One page at a time: the next waits until this one is in.
       setState(subscription, { ...state, older: "loading" });
-      sendFrame({ id: subscription.id, op: "older", seq: nextSeq++ });
+      requestOlder(subscription);
     },
     commands(reference) {
       const subscription = reachable(reference);

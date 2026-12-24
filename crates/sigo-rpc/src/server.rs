@@ -265,7 +265,7 @@ pub struct RpcCall {
 /// The running handler of one framed RPC call.
 pub type RpcHandlerFuture = BoxFuture<'static, Result<(), Trailer>>;
 
-/// The running handler of one raw binary stream (e.g. rev-7 terminal records).
+/// The running handler of one raw binary stream (e.g. terminal records).
 pub type RawStreamFuture = BoxFuture<'static, ()>;
 
 /// Dispatched stream outcome after authorization.

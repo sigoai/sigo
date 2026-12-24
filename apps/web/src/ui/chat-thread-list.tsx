@@ -1,6 +1,6 @@
 import type { ChatEntry } from "@sigo/conversations/headless";
 import { ArrowDown } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatEntryView } from "./chat-thread-entry.tsx";
@@ -11,6 +11,10 @@ import { Spinner } from "./spinner.tsx";
 const FOLLOW_SLACK = 16;
 /** How close to the top earlier messages are asked for, so they are usually in before the user gets there. */
 const OLDER_SLACK = 320;
+
+function isAtLatest(list: HTMLElement): boolean {
+  return list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
+}
 
 /**
  * Messages pinned to the bottom (decision 0091): new entries follow automatically at the bottom; scrolled up, the
@@ -46,10 +50,13 @@ export function ChatMessageList({
     ? 0
     : entries.length - 1 - entries.findIndex((entry) => entry.id === seenId);
 
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (following && list) list.scrollTop = list.scrollHeight;
-  }, [following, lastId]);
+  // Where the list last stood: only a move up from there is the user leaving the latest entries. A reply that grew
+  // since the list was put at its end is not.
+  const lastTop = useRef(0);
+  function toLatest(list: HTMLElement) {
+    list.scrollTop = list.scrollHeight;
+    lastTop.current = list.scrollTop;
+  }
 
   // Content that appears above (an earlier page, the loading row) moves the list down by its height, so what the
   // user was reading stays where it was. The browser's own scroll anchoring is off: not every engine has it.
@@ -61,24 +68,57 @@ export function ChatMessageList({
     const list = listRef.current;
     if (!list) return;
     const before = above.current;
-    if (before && (before.firstId !== firstId || before.loadingOlder !== loadingOlder))
+    if (following) toLatest(list);
+    else if (before && (before.firstId !== firstId || before.loadingOlder !== loadingOlder)) {
       list.scrollTop += list.scrollHeight - before.height;
+      lastTop.current = list.scrollTop;
+    }
     above.current = { firstId, loadingOlder, height: list.scrollHeight };
   });
+
+  // Heights also change with no render here: code gets its colours, an image loads, a tool row opens, the pane is
+  // resized.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const onResize = useEffectEvent(() => {
+    const list = listRef.current;
+    if (!list) return;
+    if (following) toLatest(list);
+    else if (isAtLatest(list)) setFollowing(true);
+    if (above.current) above.current.height = list.scrollHeight;
+  });
+  useEffect(() => {
+    const list = listRef.current;
+    const content = contentRef.current;
+    if (!list || !content) return;
+    const observer = new ResizeObserver(() => onResize());
+    observer.observe(list);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
 
   function onScroll() {
     const list = listRef.current;
     if (!list) return;
     if (list.scrollTop <= OLDER_SLACK) onLoadOlder?.();
-    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
-    if (atBottom === following) return;
+    const atBottom = isAtLatest(list);
+    const movedUp = list.scrollTop < lastTop.current;
+    lastTop.current = list.scrollTop;
+    if (atBottom === following || (following && !movedUp)) return;
     setFollowing(atBottom);
     if (!atBottom) setSeenId(lastId);
   }
 
+  // A row the user opens at the bottom is what they read next: it stays under the pointer instead of being pushed up.
+  function onClickCapture(event: React.MouseEvent) {
+    if (!following || !(event.target instanceof Element)) return;
+    if (!event.target.closest('[aria-expanded="false"]')) return;
+    setFollowing(false);
+    setSeenId(lastId);
+  }
+
   function jumpToLatest() {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
+    if (list) toLatest(list);
     setFollowing(true);
   }
 
@@ -102,7 +142,11 @@ export function ChatMessageList({
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
-        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-4 px-5 pt-5 pb-4 text-body-xl">
+        <div
+          ref={contentRef}
+          onClickCapture={onClickCapture}
+          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-4 px-5 pt-5 pb-4 text-body-xl"
+        >
           {loadingOlder && (
             <div
               role="status"

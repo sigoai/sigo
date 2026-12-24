@@ -362,6 +362,18 @@ pub enum FileUploadStatus {
     Unsupported,
 }
 
+/// One running client of an authenticated caller: a Desktop process, a browser page, a Mobile app
+/// process or a CLI attach. The client picks it at random and keeps it only in memory. It tells the
+/// clients of one device apart, so it means nothing without the caller's identity and proves none.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClientInstanceId(pub [u8; 16]);
+
+impl std::fmt::Debug for ClientInstanceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:032x}", u128::from_be_bytes(self.0))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountMode {
     Standard,
@@ -374,6 +386,7 @@ pub enum MountMode {
 pub enum UpstreamRecord {
     Mount {
         mount_id: u32,
+        client: ClientInstanceId,
         visible: bool,
         screen_only: bool,
         reference: TerminalReference,
@@ -748,6 +761,7 @@ pub fn encode_upstream_into(
             }
             UpstreamRecord::Mount {
                 mount_id,
+                client,
                 visible,
                 screen_only,
                 reference,
@@ -756,6 +770,9 @@ pub fn encode_upstream_into(
                 check_id(*mount_id, "mountId")?;
                 check_reference(reference)?;
                 w.u32(*mount_id);
+                for byte in client.0 {
+                    w.u8(byte);
+                }
                 w.u8(u8::from(*visible) | (u8::from(*screen_only) << 1));
                 w.str(&reference.environment_id, MAX_STRING_BYTES)?;
                 w.str(&reference.core_id, MAX_STRING_BYTES)?;
@@ -1348,6 +1365,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
         let mount_id = r.id("mountId")?;
         match code {
             0x01 | 0x0e | 0x10 => {
+                let client = ClientInstanceId(r.array()?);
                 let flags = r.u8()?;
                 if flags > 3 {
                     return Err(TerminalRecordError::out_of_range("mount flags"));
@@ -1371,6 +1389,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                 };
                 UpstreamRecord::Mount {
                     mount_id,
+                    client,
                     visible: (flags & 1) == 1,
                     screen_only: (flags & 2) == 2,
                     reference,

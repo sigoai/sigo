@@ -17,12 +17,8 @@ import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import type { KeyPolicy } from "./terminal-input.ts";
-import {
-  createTerminalSession,
-  type TerminalProblem,
-  type TerminalSession,
-  type TerminalSessionState,
-} from "./terminal-session.ts";
+import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
+import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import type { TerminalLook } from "./terminal-surface.ts";
 
 const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: boolean }> = {
@@ -152,6 +148,10 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
 export interface TerminalPaneSlots {
   /** Buttons at the end of the title row. */
   readonly actions?: ReactNode;
+  /** False for a pane behind the tab in front: it stays connected and gives up control. */
+  readonly shown?: boolean;
+  /** The person just created this terminal: it takes the keyboard and control. */
+  readonly fresh?: boolean;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
   readonly overlay?: ReactNode;
 }
@@ -161,8 +161,10 @@ function TerminalView({
   title,
   actions,
   overlay,
+  shown = true,
+  fresh = false,
 }: { session: TerminalSession; title: string } & TerminalPaneSlots) {
-  const { attach } = session;
+  const { attach, setShown } = session;
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
@@ -173,6 +175,12 @@ function TerminalView({
     if (host.current && input.current) return attach({ host: host.current, input: input.current });
     return undefined;
   }, [attach]);
+  useEffect(() => {
+    if (fresh) input.current?.focus({ preventScroll: true });
+  }, [fresh]);
+  useEffect(() => {
+    if (setShown(shown)) input.current?.focus({ preventScroll: true });
+  }, [setShown, shown]);
   return (
     <section
       aria-label={title}
@@ -234,8 +242,8 @@ function TerminalView({
 export function TerminalPane({
   reference,
   title,
-  actions,
-  overlay,
+  fresh = false,
+  ...slots
 }: {
   reference: TerminalReference;
   title: string;
@@ -244,12 +252,12 @@ export function TerminalPane({
   const look = useTerminalLook();
   const create = () => ({
     client,
-    session: createTerminalSession({ client, reference, look, keys }),
+    session: createTerminalSession({ client, reference, look, keys, take: fresh }),
   });
   const [current, setCurrent] = useState(create);
   // Signing out or reconnecting replaces the client; its streams end with it.
   if (current.client !== client) setCurrent(create());
   const { session } = current;
   useEffect(() => session.setLook(look), [session, look]);
-  return <TerminalView session={session} title={title} actions={actions} overlay={overlay} />;
+  return <TerminalView session={session} title={title} fresh={fresh} {...slots} />;
 }

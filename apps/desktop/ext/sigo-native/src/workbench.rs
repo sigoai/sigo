@@ -2505,6 +2505,14 @@ impl WorkbenchManager {
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
 
+    /// Whether a visible pane refused input since the last call.
+    pub(crate) fn take_input_refusal(&self, visible: &[String]) -> bool {
+        visible.iter().any(|id| {
+            self.terminal_pane(id)
+                .is_some_and(|pane| pane.take_input_refusal())
+        })
+    }
+
     /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when
     /// the layout has not changed. Row counts change with every line, so they do not publish.
     pub(crate) fn sync_visible_pane_input(&self, visible: &[String]) {

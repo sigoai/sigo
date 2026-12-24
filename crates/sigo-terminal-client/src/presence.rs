@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use sigo_records::records::ControlHolder;
 use sigo_terminal_machine::{PresenceRoster, ViewerPresence};
 
-/// Maps rev-7 `DownstreamRecord::Control.viewers` entries into pure [`ViewerPresence`] values.
+/// Maps `DownstreamRecord::Control.viewers` entries into pure [`ViewerPresence`] values.
 #[must_use]
 pub fn map_control_holders(holders: &[ControlHolder]) -> Vec<ViewerPresence> {
     let mut out = Vec::with_capacity(holders.len());

@@ -23,7 +23,7 @@ import {
   DEFAULT_PROTO_PROTOCOL_VERSIONS,
   isProtoTestBackend,
 } from "./proto-backend/index.ts";
-import { openRecordsChannel } from "./records-channel.ts";
+import { clientInstance, openRecordsChannel } from "./records-channel.ts";
 
 async function requireRustProtoDaemon(): Promise<string> {
   const executable = compiledSigo();
@@ -144,7 +144,14 @@ test("proto test-helper backend drives local terminal records over Rust Unix soc
         coreId: coreId!,
         terminalId: "t7",
       };
-      channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+      channel.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference,
+        resume: {},
+      });
 
       await expect
         .poll(() => channel.records.find((record) => record.kind === "hello"), { timeout: 10_000 })

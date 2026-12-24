@@ -51,11 +51,25 @@ test("round trips an empty upload and a landing path without adding a PTY write"
   );
 });
 
+const clientInstance = "00112233445566778899aabbccddeeff";
 const upstream: UpstreamRecord[] = [
-  { kind: "mount", mountId: 1, visible: true, reference },
-  { kind: "mount", mountId: 4, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
-  { kind: "mount", mountId: 2, visible: false, reference: { ...reference, terminalId: "dev/t3" } },
-  { kind: "mount", mountId: 3, visible: true, reference, screenOnly: true },
+  { kind: "mount", mountId: 1, clientInstance, visible: true, reference },
+  {
+    kind: "mount",
+    mountId: 4,
+    clientInstance,
+    visible: true,
+    reference,
+    initialGrid: { cols: 108, rows: 36 },
+  },
+  {
+    kind: "mount",
+    mountId: 2,
+    clientInstance,
+    visible: false,
+    reference: { ...reference, terminalId: "dev/t3" },
+  },
+  { kind: "mount", mountId: 3, clientInstance, visible: true, reference, screenOnly: true },
   { kind: "unmount", mountId: 1 },
   { kind: "visibility", mountId: 7, visible: false },
   { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 },
@@ -147,9 +161,21 @@ describe("往返编解码", () => {
   });
 
   test("线上字节与格式定义一致", () => {
-    // Length 0x19 = type 1 + mountId 4 + flags 1 + three str16 fields (2+5, 2+6, 2+2), hand-written field by field.
-    expect(hex(encodeTerminalRecord({ kind: "mount", mountId: 1, visible: true, reference }))).toBe(
-      wire("19000000 01 01000000 01 0500656e762d31 0600636f72652d31 02007437"),
+    // Length 0x29 = type 1 + mountId 4 + clientInstance 16 + flags 1 + three str16 fields (2+5, 2+6, 2+2), hand-written field by field.
+    expect(
+      hex(
+        encodeTerminalRecord({
+          kind: "mount",
+          mountId: 1,
+          clientInstance,
+          visible: true,
+          reference,
+        }),
+      ),
+    ).toBe(
+      wire(
+        "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437",
+      ),
     );
     // SIGO-294: flags bit1 = screen-only (mobile).
     expect(
@@ -157,12 +183,17 @@ describe("往返编解码", () => {
         encodeTerminalRecord({
           kind: "mount",
           mountId: 1,
+          clientInstance,
           visible: false,
           reference,
           screenOnly: true,
         }),
       ),
-    ).toBe(wire("19000000 01 01000000 02 0500656e762d31 0600636f72652d31 02007437"));
+    ).toBe(
+      wire(
+        "29000000 01 01000000 00112233445566778899aabbccddeeff 02 0500656e762d31 0600636f72652d31 02007437",
+      ),
+    );
     // SIGO-300: input carries client sequence number (after epoch).
     expect(
       hex(
@@ -366,6 +397,7 @@ describe("非法输入一律失败，不跳过继续", () => {
         encodeTerminalRecord({
           kind: "mount",
           mountId: 1,
+          clientInstance,
           visible: true,
           reference,
           resume: {},
@@ -418,13 +450,21 @@ describe("非法输入一律失败，不跳过继续", () => {
     [
       "mount 的未定义标志位",
       "up",
-      "19000000 01 01000000 04 0500656e762d31 0600636f72652d31 02007437",
+      "29000000 01 01000000 00112233445566778899aabbccddeeff 04 0500656e762d31 0600636f72652d31 02007437",
     ],
     ["可见性不是 0/1", "up", "06000000 03 01000000 02"],
     ["结束原因越界", "down", "02000000 48 ff"],
     ["卸载原因越界", "down", "06000000 43 01000000 ff"],
-    ["终端地址不是合法引用", "up", "17000000 01 01000000 01 0500656e762d31 0600636f72652d31 0000"],
-    ["字符串不是 UTF-8", "up", "19000000 01 01000000 01 0500656e762dff 0600636f72652d31 02007437"],
+    [
+      "终端地址不是合法引用",
+      "up",
+      "27000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 0000",
+    ],
+    [
+      "字符串不是 UTF-8",
+      "up",
+      "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762dff 0600636f72652d31 02007437",
+    ],
     ["定长记录尾部多余字节", "up", "06000000 02 01000000 00"],
     ["空的输出", "down", "05000000 44 01000000"],
     ["空的输入", "up", "0d000000 06 01000000 01000000 01000000"],

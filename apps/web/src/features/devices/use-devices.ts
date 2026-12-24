@@ -1,6 +1,6 @@
 import type { AccessPolicy } from "@sigo/access/contract";
 import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headless";
-import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { isDaemonRpcError, StatusCode, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import {
   confirmTrustedDevice,
   decideDeviceApproval,
@@ -16,10 +16,10 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
 const NOTICE_REFRESH_MS = 5_000;
 
-async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
+async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
   const none = { devices: [], approvals: [] };
   try {
-    const { currentDeviceId, devices, approvals } = await listTrustedDevices(client.rpc, signal);
+    const { currentDeviceId, devices, approvals } = await listTrustedDevices(rpc, signal);
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
       approvals,
@@ -31,21 +31,24 @@ async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
   }
 }
 
+/** One computer's new devices and pending approval requests, read through `rpc`. */
+export function newDevicesQuery(client: EnvironmentClient, rpc: DaemonRpcClient, enabled: boolean) {
+  return trustedAccessQueryOptions(
+    { kind: "environment", key: environmentKey(client.target) },
+    "notices",
+    (signal) => readNewDevices(rpc, signal),
+    NOTICE_REFRESH_MS,
+    enabled,
+  );
+}
+
 /**
  * Other devices auto-trusted via Account that have not yet been confirmed with "That's me", plus pending
  * approval requests; polled while this device is trusted (`enabled`).
  */
 export function useNewDevices(enabled: boolean) {
   const { client } = useEnvironmentContext();
-  return useQuery(
-    trustedAccessQueryOptions(
-      { kind: "environment", key: environmentKey(client.target) },
-      "notices",
-      (signal) => readNewDevices(client, signal),
-      NOTICE_REFRESH_MS,
-      enabled,
-    ),
-  );
+  return useQuery(newDevicesQuery(client, client.rpc, enabled));
 }
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */

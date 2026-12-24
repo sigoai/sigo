@@ -106,7 +106,7 @@ enum Command {
 
 /// What a control actor reports to its registry.
 pub(crate) struct ActorHooks {
-    /// Runs when active control goes to another app instance or program, before the take that
+    /// Runs when active control goes to another client or program, before the take that
     /// moved it is answered.
     pub(crate) on_control: Box<dyn Fn(&LastControl) + Send>,
     /// Runs once when the actor exits because the group became idle.

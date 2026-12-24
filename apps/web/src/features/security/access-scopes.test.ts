@@ -10,6 +10,7 @@ import { workspaceSyncDbName } from "@sigo/workspaces/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { readPaletteMemory, recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
 import {
   authorizeWebEnvironment,
@@ -26,6 +27,7 @@ import {
   eraseWorkspaceTaskStorage,
   webAccess,
 } from "./access-scopes.ts";
+import { reopenListedComputers } from "./reopen-listed-computers.ts";
 
 const reset = vi.hoisted(() => vi.fn());
 vi.mock("@sigo/bots/headless", () => ({ botCleanup: { resetEnvironment: reset } }));
@@ -329,5 +331,43 @@ test("sign-out erases Workspace and Account replicas and preserves a different S
     expect(await replicaNames()).toEqual([syncDbName(otherService)]);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+test("a computer that the account lists again is asked again, unless its device was refused", async () => {
+  const origin = "https://relinked.example";
+  const scope = (environmentId: string, at = origin) => ({ origin: at, environmentId });
+  const elsewhere = scope("back", "https://relinked.example:8443");
+  const refusals = [
+    [scope("broken"), "not_in_account"],
+    [scope("back"), "not_in_account"],
+    [scope("away"), "not_in_account"],
+    [elsewhere, "not_in_account"],
+    [scope("revoked"), "device_revoked"],
+    [scope("denied"), "approval_denied"],
+  ] as const;
+  const usable = () =>
+    refusals.filter(([at]) => canUseWebLease(getWebAccessLease(at))).map(([at]) => at);
+  // One computer whose local data cannot be erased does not hold up the others.
+  const broken = "sigo:snapshot-key-v2:" + remoteAccessStorageKey(scope("broken"));
+  localStorage.setItem(broken, "A".repeat(43));
+  const remove = localStorage.removeItem.bind(localStorage);
+  const failing = vi.spyOn(localStorage, "removeItem").mockImplementation((key) => {
+    if (key === broken) throw new Error("Storage failed.");
+    remove(key);
+  });
+  const stop = restoreWebAccessFences();
+  for (const [at, reason] of refusals)
+    await clearWebEnvironment(getWebAccessLease(at), new RemoteAccessRefused(reason));
+  await clearWebEnvironment(getWebAccessLease(scope("closed")));
+  try {
+    expect(usable()).toEqual([]);
+    await reopenListedComputers(origin, ["broken", "back", "revoked", "denied", "closed"]);
+    expect(usable()).toEqual([scope("back")]);
+    expect(canUseWebLease(getWebAccessLease(scope("closed")))).toBe(false);
+  } finally {
+    failing.mockRestore();
+    localStorage.removeItem(broken);
+    stop();
   }
 });

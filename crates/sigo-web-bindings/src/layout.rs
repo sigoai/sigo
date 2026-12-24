@@ -1,0 +1,245 @@
+//! `LayoutScene` for JavaScript.
+
+use std::collections::BTreeMap;
+
+use js_sys::JSON;
+use serde_json::json;
+use sigo_layout_machine as engine;
+use sigo_layout_machine::{VersionedLayoutDocument, WorkbenchSceneMachine};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(typescript_custom_section)]
+const TYPES: &str = r#"
+/** What was just closed or opened again. `seq` changes whenever its text does. */
+export interface CloseNotice {
+  readonly seq: number;
+  readonly variant: "offer" | "several" | "space" | "fallback" | "partial" | "failed" | "stuck";
+  readonly text: string;
+  readonly detail: string | null;
+  readonly canUndo: boolean;
+}
+
+/** The body of the `restore-closed` layout intent. */
+export interface RestoreClosed {
+  readonly id: string;
+  readonly closedSpace: unknown;
+  readonly paneId?: string;
+  readonly spaceIndex: number;
+  readonly tabIndex: number;
+  readonly sharedTerminals: string[];
+}
+"#;
+
+/// Plain JavaScript data, through JSON.
+fn data(value: &serde_json::Value) -> JsValue {
+    // `serde_json` writes valid JSON, so parsing it cannot fail.
+    JSON::parse(&value.to_string()).unwrap_or(JsValue::UNDEFINED)
+}
+
+/// A tab or a pane as it was before it closed.
+#[wasm_bindgen]
+pub struct ClosedPlace {
+    inner: engine::ClosedEntry,
+}
+
+#[wasm_bindgen]
+impl ClosedPlace {
+    /// Terminals that no pane shows any more once it is closed.
+    #[wasm_bindgen(getter)]
+    pub fn terminals(&self) -> Vec<String> {
+        self.inner.hidden_terminals()
+    }
+
+    #[wasm_bindgen(getter, js_name = terminalCount)]
+    pub fn terminal_count(&self) -> usize {
+        self.inner.terminal_count()
+    }
+
+    #[wasm_bindgen(unchecked_return_type = "RestoreClosed")]
+    pub fn restore(&self) -> JsValue {
+        let entry = &self.inner;
+        let space: serde_json::Value =
+            serde_json::from_str(&entry.closed_space_json).unwrap_or_default();
+        let mut intent = json!({
+            "id": entry.id,
+            "closedSpace": space,
+            "spaceIndex": entry.space_index,
+            "tabIndex": entry.tab_index,
+            "sharedTerminals": entry.shared_terminals,
+        });
+        if let Some(pane_id) = &entry.pane_id {
+            intent["paneId"] = json!(pane_id);
+        }
+        data(&intent)
+    }
+}
+
+/// The Spaces of one core as this page shows them: which tab and pane are in front, and what was
+/// closed. The layout itself belongs to the core; `apply` brings each version of it.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct LayoutScene {
+    inner: WorkbenchSceneMachine,
+}
+
+#[wasm_bindgen]
+impl LayoutScene {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns false, and changes nothing, for an older version than the one it has.
+    pub fn apply(
+        &mut self,
+        version: u32,
+        #[wasm_bindgen(js_name = valueJson)] value_json: Option<String>,
+    ) -> Result<bool, JsError> {
+        let version = u64::from(version);
+        if version < self.inner.document().version {
+            return Ok(false);
+        }
+        let document = VersionedLayoutDocument::from_json(version, value_json.as_deref())?;
+        self.inner.apply_document(document);
+        Ok(true)
+    }
+
+    #[wasm_bindgen(js_name = selectTab)]
+    pub fn select_tab(
+        &mut self,
+        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
+        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
+    ) -> bool {
+        self.inner.select_tab(space_id, tab_id)
+    }
+
+    #[wasm_bindgen(js_name = frontTab)]
+    pub fn front_tab(&self, #[wasm_bindgen(js_name = spaceId)] space_id: &str) -> Option<String> {
+        self.inner.front_tab_in_space(space_id).map(str::to_owned)
+    }
+
+    /// Focuses a pane of the tab in front.
+    #[wasm_bindgen(js_name = focusPane)]
+    pub fn focus_pane(&mut self, #[wasm_bindgen(js_name = paneId)] pane_id: &str) -> bool {
+        self.inner.focus_pane(pane_id)
+    }
+
+    #[wasm_bindgen(js_name = focusedPane)]
+    pub fn focused_pane(&self, #[wasm_bindgen(js_name = tabId)] tab_id: &str) -> Option<String> {
+        self.inner.focused_pane_in_tab(tab_id).map(str::to_owned)
+    }
+
+    /// Remembers a tab, or one of its panes, before it closes. `titlesJson` has the shown title of
+    /// each terminal by its id; `restoreId` is a new UUID.
+    #[wasm_bindgen(js_name = captureClose)]
+    pub fn capture_close(
+        &self,
+        #[wasm_bindgen(js_name = restoreId)] restore_id: String,
+        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
+        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
+        #[wasm_bindgen(js_name = paneId)] pane_id: Option<String>,
+        #[wasm_bindgen(js_name = titlesJson)] titles_json: &str,
+    ) -> Result<Option<ClosedPlace>, JsError> {
+        let titles: BTreeMap<String, String> = serde_json::from_str(titles_json)?;
+        let raw = self.inner.document().raw.as_ref();
+        let mut closed = raw.and_then(|raw| {
+            engine::capture_closed_entry(
+                raw,
+                restore_id,
+                space_id,
+                tab_id,
+                pane_id.as_deref(),
+                |terminal_id| titles.get(terminal_id).cloned(),
+            )
+        });
+        if let Some(entry) = closed.as_mut().filter(|entry| entry.is_tab) {
+            entry.focused_pane_id = self.focused_pane(tab_id);
+        }
+        Ok(closed.map(|inner| ClosedPlace { inner }))
+    }
+
+    /// The core closed it. `apply` its answer first: with its last tab the whole Space is closed.
+    #[wasm_bindgen(js_name = recordClosed)]
+    pub fn record_closed(
+        &mut self,
+        closed: ClosedPlace,
+        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
+        #[wasm_bindgen(js_name = spaceName)] space_name: &str,
+    ) {
+        self.inner.record_closed(closed.inner);
+        if self.inner.model().space(space_id).is_none() {
+            self.inner.note_space_closed(space_name);
+        }
+    }
+
+    /// What `Undo` opens again next.
+    #[wasm_bindgen(js_name = lastClosed)]
+    pub fn last_closed(&self) -> Option<ClosedPlace> {
+        let inner = self.inner.closed_history().last().cloned()?;
+        Some(ClosedPlace { inner })
+    }
+
+    /// How many closes in a row made up the Space that `Undo` opens again, if it was a Space.
+    #[wasm_bindgen(js_name = closedSpaceLength)]
+    pub fn closed_space_len(&self) -> Option<usize> {
+        self.inner.closed_space_len()
+    }
+
+    /// The core answered the restore of `lastClosed()`; the next one can be restored.
+    #[wasm_bindgen(js_name = popClosed)]
+    pub fn pop_closed(&mut self) {
+        let _ = self.inner.pop_closed();
+    }
+
+    /// Says how the restore of one tab or pane went. `exited` counts programs that had ended.
+    #[wasm_bindgen(js_name = recordRestored)]
+    pub fn record_restored(
+        &mut self,
+        closed: &ClosedPlace,
+        restored: bool,
+        moved: bool,
+        exited: u32,
+    ) {
+        self.inner
+            .record_restore_outcome(&closed.inner, restored, moved, exited);
+    }
+
+    /// Says how the restore of a whole Space went, in terminals.
+    #[wasm_bindgen(js_name = recordSpaceRestored)]
+    pub fn record_space_restored(&mut self, open: usize, ended: usize) {
+        self.inner.record_space_restore_outcome(open, ended);
+    }
+
+    #[wasm_bindgen(getter, unchecked_return_type = "CloseNotice | undefined")]
+    pub fn notice(&self) -> JsValue {
+        self.inner
+            .undo_toast()
+            .map_or(JsValue::UNDEFINED, |notice| {
+                data(&json!({
+                    "seq": notice.seq,
+                    "variant": notice.variant,
+                    "text": notice.text,
+                    "detail": notice.detail,
+                    "canUndo": notice.can_undo,
+                }))
+            })
+    }
+
+    /// The notice with this `seq` was shown for its full time. Nothing it offered can be undone
+    /// from it any more, so `startEnding` has its programs.
+    #[wasm_bindgen(js_name = dismissNotice)]
+    pub fn dismiss_notice(&mut self, seq: u32) {
+        self.inner.dismiss_undo_toast(Some(u64::from(seq)));
+    }
+
+    /// Takes the terminals whose programs have to end now.
+    #[wasm_bindgen(js_name = startEnding)]
+    pub fn start_ending(&mut self) -> Vec<String> {
+        self.inner.start_ending()
+    }
+
+    #[wasm_bindgen(js_name = endingFailed)]
+    pub fn ending_failed(&mut self, terminals: Vec<String>) {
+        self.inner.ending_failed(&terminals);
+    }
+}

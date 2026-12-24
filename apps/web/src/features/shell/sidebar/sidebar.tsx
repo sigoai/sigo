@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
 import { SigoMark } from "../../account/brand-icons.tsx";
 import { useCloudUsage } from "../../cloud/cloud-api.ts";
+import { rowKey } from "../../inbox/inbox-rows.tsx";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
 import { useInboxSection } from "./inbox-section.tsx";
@@ -54,7 +55,12 @@ export function Sidebar({
   botsSection: SplitSidebarSection | undefined;
   onSearch: () => void;
 }) {
-  const inbox = useInboxSection();
+  const terminal = inFront.kind === "computer" ? inFront.terminal : undefined;
+  const inbox = useInboxSection(
+    inFront.kind === "computer" && terminal
+      ? rowKey({ environmentId: inFront.environmentId, ...terminal })
+      : undefined,
+  );
   return (
     <>
       <div data-slot="shell-left-anchor" className="workbench-sidebar-head">

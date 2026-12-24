@@ -18,16 +18,18 @@ mod shell;
 
 use std::time::Duration;
 
+use sigo_records::records::ClientInstanceId;
+
 pub(crate) use attach::HerdrAttach;
 pub(crate) use core::{Viewer, ViewerId};
 pub(crate) use registry::ControlRegistry;
 pub(crate) use shell::{ControlTake, TerminalControl, ViewerRuntime};
 
-/// How long control held by an app instance waits for that instance after its Secure channel
+/// How long control held by a client waits for that client after its Secure channel
 /// drops, and after a Host daemon restart (ADR-0095; the ADR-0083 reconnect grace).
 pub(crate) const CONTROL_GRACE: Duration = Duration::from_secs(10);
 
-/// One app instance that can hold control: the identity a Control grace waits for.
+/// The authenticated caller behind a client that can hold control.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ControllerId {
     /// A Trusted device over the Relay, for one enrollment of that device.
@@ -46,6 +48,14 @@ impl ControllerId {
     }
 }
 
+/// One running client that can hold control. A device can run several, such as two browser tabs, so
+/// returning to control takes the same caller and the same instance (ADR-0095).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Client {
+    pub(crate) caller: ControllerId,
+    pub(crate) instance: ClientInstanceId,
+}
+
 /// The program instance running in a terminal, used to refuse resuming control of a different
 /// program at the same terminal address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +68,7 @@ pub(crate) struct PtyInstance {
 /// that holder hides or leaves, so a returning device learns that someone took control meanwhile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LastControl {
-    pub(crate) controller: ControllerId,
+    pub(crate) client: Client,
     pub(crate) pty: Option<PtyInstance>,
 }
 
@@ -77,6 +87,6 @@ pub(crate) enum Departure {
 /// Control a Host daemon hands to its successor on a planned restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HandedOverControl {
-    pub(crate) controller: ControllerId,
+    pub(crate) client: Client,
     pub(crate) holder: sigo_records::records::ControlHolder,
 }

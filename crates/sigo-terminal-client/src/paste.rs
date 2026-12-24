@@ -31,7 +31,7 @@ pub const fn decide_ctrl_v(is_remote_machine: bool, composing_ime: bool) -> Ctrl
     }
 }
 
-/// Splits a binary image payload into ordered rev-7 `UpstreamRecord::Image` frames (`DP-089`, `DP-097`).
+/// Splits a binary image payload into ordered `UpstreamRecord::Image` frames (`DP-089`, `DP-097`).
 ///
 /// Returns an empty `Vec` if `data` is empty or exceeds `u32::MAX`.
 #[expect(

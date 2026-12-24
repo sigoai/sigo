@@ -125,7 +125,8 @@ export interface ConversationsClient {
   retry(reference: TerminalReference): void;
   /**
    * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
-   * a first message; a dropped channel answers `unknown`, and nothing is ever resent. Returns a `has_draft` conflict
+   * a first message. Nothing is ever resent: after a dropped channel the outcome waits for the reopened transcript, which
+   * answers `sent` when it shows the message and `unknown` when it does not. Returns a `has_draft` conflict
    * with the terminal input text when the user has unsent typing in the terminal unless `replaceDraft: true` is set
    * (ADR-0086, SIGO-1037).
    */
