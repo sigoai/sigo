@@ -62,7 +62,7 @@ pub struct MouseModes {
     pub rows: u16,
 }
 
-/// One pointer event in surface pixels for [`MouseEncoder`].
+/// One pointer event in surface pixels for `MouseEncoder`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MouseInput {
     pub action: MouseAction,
