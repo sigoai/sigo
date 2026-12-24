@@ -104,6 +104,55 @@ pub fn hostname() -> io::Result<String> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+/// The name that the user gave this computer in System Settings. `None` where the system has no
+/// such name; use [`hostname`] there.
+pub fn computer_name() -> Option<String> {
+    read_computer_name().filter(|name| !name.trim().is_empty())
+}
+
+#[cfg(target_os = "macos")]
+fn read_computer_name() -> Option<String> {
+    use crate::apple::{CFIndex, CFTypeRef, CoreFoundation, K_CF_STRING_ENCODING_UTF8, Library};
+
+    const SYSTEM_CONFIGURATION: &CStr =
+        c"/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration";
+    /// The system limits the name to 63 UTF-8 bytes; a longer one is not read.
+    const NAME_BYTES: usize = 256;
+
+    let core = CoreFoundation::load().ok()?;
+    let library = Library::open(SYSTEM_CONFIGURATION).ok()?;
+    // SAFETY: the type matches the signature in SCDynamicStoreCopySpecific.h.
+    let copy_name: unsafe extern "C" fn(CFTypeRef, *mut u32) -> CFTypeRef =
+        unsafe { library.function(c"SCDynamicStoreCopyComputerName") }.ok()?;
+    // SAFETY: the type matches the signature in CFString.h.
+    let get_c_string: unsafe extern "C" fn(CFTypeRef, *mut c_char, CFIndex, u32) -> u8 =
+        unsafe { core.library.function(c"CFStringGetCString") }.ok()?;
+    // SAFETY: a null store selects a temporary one, and a null encoding is not written.
+    let name = unsafe { copy_name(ptr::null(), ptr::null_mut()) };
+    // SAFETY: a `Copy` result is owned by this function and released only by the `CfObject`.
+    let name = unsafe { core.own(name, c"SCDynamicStoreCopyComputerName") }.ok()?;
+    let mut buffer = [0_u8; NAME_BYTES];
+    // SAFETY: `name` is a live CFString, and `buffer` is writable for the length passed.
+    let copied = unsafe {
+        get_c_string(
+            name.as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len().cast_signed(),
+            K_CF_STRING_ENCODING_UTF8,
+        )
+    };
+    if copied == 0 {
+        return None;
+    }
+    let name = CStr::from_bytes_until_nul(&buffer).ok()?;
+    name.to_str().ok().map(str::to_owned)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_computer_name() -> Option<String> {
+    None
+}
+
 /// Identifier of this computer that survives a reinstall of Sigo: `IOPlatformUUID` on macOS and
 /// `/etc/machine-id` on Linux. `None` where it cannot be read, such as in a minimal container.
 ///

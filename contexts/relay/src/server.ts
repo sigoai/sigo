@@ -8,7 +8,6 @@ export {
   listAccountEnvironments,
   listEnvironmentLinks,
   recordEnvironmentOrigin,
-  renameEnvironment,
   rotateEnvironmentChannelKey,
   MAX_ENVIRONMENTS,
   unlinkAccountEnvironments,
@@ -16,6 +15,7 @@ export {
   type LinkResult,
   type RelayDatabase,
 } from "./infrastructure/environment-links.ts";
+export { renameEnvironment, shownName } from "./infrastructure/environment-names.ts";
 export {
   verifyHostDaemonChallenge,
   verifyEnvironmentLinkProof,

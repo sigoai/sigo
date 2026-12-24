@@ -114,10 +114,15 @@ pub(crate) async fn handle_mutate_environment(
                 .rename_environment(&req.bearer, &req.environment_id, &req.generation, &req.name)
                 .await
             {
-                Ok(()) => MutateEnvironmentResponse {
-                    outcome: EnvironmentMutationOutcome::Renamed as i32,
-                    error_code: String::new(),
-                },
+                Ok(()) => {
+                    if is_local {
+                        relay_state.notify_link_changed();
+                    }
+                    MutateEnvironmentResponse {
+                        outcome: EnvironmentMutationOutcome::Renamed as i32,
+                        error_code: String::new(),
+                    }
+                }
                 Err(ServiceError::Unauthorized) => error_response(codes::SIGN_IN_REQUIRED),
                 Err(ServiceError::PreconditionFailed) => error_response(codes::LINK_CHANGED),
                 Err(ServiceError::Status {
