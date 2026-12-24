@@ -1,4 +1,4 @@
-import type { ComputerEntrySnapshot, OwnerDevice } from "sigo-native";
+import type { ComputerEntrySnapshot, ComputersSnapshot, OwnerDevice } from "sigo-native";
 
 import { resolveComputerUpdate } from "../sidebar/spaces-model.ts";
 import type { IconName } from "../ui/index.ts";
@@ -40,6 +40,13 @@ export function deviceState(device: OwnerDevice, nowMs: number): string {
 export function deviceOrigin(device: OwnerDevice): string {
   const how = device.addedWithTicket ? "Added with a QR code" : "Signed in";
   return device.addedAtMs == null ? how : `${how}, ${shortDay(device.addedAtMs)}`;
+}
+
+/** Every computer linked to the account: what Settings lists and what the quota counts. */
+export function linkedComputers(
+  snapshot: ComputersSnapshot | undefined,
+): readonly ComputerEntrySnapshot[] {
+  return snapshot ? [...snapshot.computers, ...snapshot.settingsOnly] : [];
 }
 
 /** One word or two about a computer. One that is online has none (Decision 0167). */

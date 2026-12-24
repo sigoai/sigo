@@ -142,11 +142,13 @@ const computersSnap = signal<ComputersSnapshot>({
   canGoForward: false,
   removeConfirmEnvironmentId: "",
   removeConfirmName: "",
+  settingsOnly: [],
   computers: [
     {
       environmentId: "env-local",
       name: "MacBook Pro",
       isSelf: true,
+      development: false,
       status: "online",
       serviceOnline: true,
       generation: "1",

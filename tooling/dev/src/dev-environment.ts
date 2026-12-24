@@ -1,5 +1,7 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { hostname } from "node:os";
+import { basename, join } from "node:path";
 import { parseEnv } from "node:util";
 
 // Desktop PAT sign-in reads the worktree's gitignored .env.local without adding its values to process.env.
@@ -42,14 +44,44 @@ export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
+/** The daemon and the Service both cut a computer name at this length. */
+const MAX_COMPUTER_NAME = 64;
+
 /**
- * Host daemon child environment: no SIGO_TOKEN, plus SIGO_COMPUTER_NAME when the dev runner names this computer (agent mode
- * names it after the worktree). Built for the fork, so neither this process's nor the child's environment is mutated.
+ * The name of every dev Environment (decision 0185): this computer and the worktree, `main` for the primary checkout.
+ * A long computer name gives way, so that two worktrees always read differently.
+ */
+export function devComputerName(root: string, computer: string): string {
+  // `.git` is a directory only in the primary checkout; a linked worktree has a file.
+  const primary = statSync(join(root, ".git"), { throwIfNoEntry: false })?.isDirectory() === true;
+  const suffix = ` (${characters(primary ? "main" : basename(root), MAX_COMPUTER_NAME - 4)})`;
+  return `${characters(computer, MAX_COMPUTER_NAME - Array.from(suffix).length).trimEnd()}${suffix}`;
+}
+
+function characters(text: string, count: number) {
+  return Array.from(text).slice(0, count).join("");
+}
+
+/** The name the owner gave this computer, as macOS shows it, or its hostname. */
+export function thisComputerName(): string {
+  if (process.platform === "darwin") {
+    try {
+      const name = execFileSync("scutil", ["--get", "ComputerName"], { encoding: "utf8" }).trim();
+      if (name) return name;
+    } catch {
+      // Not set on this Mac: use the hostname.
+    }
+  }
+  return hostname().replace(/\.local$/, "");
+}
+
+/**
+ * Host daemon child environment: no SIGO_TOKEN, and always the name of this dev Environment, whatever the shell exports.
+ * Built for the fork, so neither this process's nor the child's environment is mutated.
  */
 export function hostDaemonChildEnvironment(
   env: NodeJS.ProcessEnv,
-  computerName: string | undefined,
+  computerName: string,
 ): NodeJS.ProcessEnv {
-  const child = withoutToken(env);
-  return computerName ? { ...child, SIGO_COMPUTER_NAME: computerName } : child;
+  return { ...withoutToken(env), SIGO_COMPUTER_NAME: computerName };
 }

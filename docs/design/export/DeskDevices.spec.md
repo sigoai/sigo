@@ -27,16 +27,17 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, requireApproval=true / false | desktop | partial | 1 |
-| platform=desktop, view=devices / revoked / linkComputer | desktop | partial | 0 |
+| platform=desktop, view=devices / revoked / linkComputer / development | desktop | partial | 0 |
 | platform=desktop, view=menu | desktop | partial | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
 | platform=desktop, removal=menu | desktop | partial | 0 |
 | platform=desktop, removal=revokeDevice | desktop | partial | 1 |
 | platform=web, requireApproval=true / false | web | partial | 0 |
+| platform=web, view=development | web | partial | 0 |
 | platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
-| platform=desktop, view=offline / linkTyped / linkWrong / development / updateBy / listedTwice / notInAccount | desktop | not-started | 0 |
+| platform=desktop, view=offline / linkTyped / linkWrong / updateBy / listedTwice / notInAccount | desktop | not-started | 0 |
 | platform=desktop, replace=none / ask / replacing / failed | desktop | not-started | 0 |
-| platform=web, view=devices / offline / linkTyped / linkWrong / development / updateBy | web | not-started | 0 |
+| platform=web, view=devices / offline / linkTyped / linkWrong / updateBy | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -52,6 +53,8 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, view=revoked | light | `DeskDevices/platform-desktop__view-revoked.light.png` |
 | platform=desktop, view=linkComputer | dark | `DeskDevices/platform-desktop__view-linkComputer.dark.png` |
 | platform=desktop, view=linkComputer | light | `DeskDevices/platform-desktop__view-linkComputer.light.png` |
+| platform=desktop, view=development | dark | `DeskDevices/platform-desktop__view-development.dark.png` |
+| platform=desktop, view=development | light | `DeskDevices/platform-desktop__view-development.light.png` |
 | platform=desktop, view=menu | dark | `DeskDevices/platform-desktop__view-menu.dark.png` |
 | platform=desktop, view=menu | light | `DeskDevices/platform-desktop__view-menu.light.png` |
 | platform=desktop, removal=none | dark | `DeskDevices/platform-desktop__removal-none.dark.png` |
@@ -74,6 +77,8 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, requireApproval=true | light | `DeskDevices/platform-web__requireApproval-true.light.png` |
 | platform=web, requireApproval=false | dark | `DeskDevices/platform-web__requireApproval-false.dark.png` |
 | platform=web, requireApproval=false | light | `DeskDevices/platform-web__requireApproval-false.light.png` |
+| platform=web, view=development | dark | `DeskDevices/platform-web__view-development.dark.png` |
+| platform=web, view=development | light | `DeskDevices/platform-web__view-development.light.png` |
 | platform=web, view=menu | dark | `DeskDevices/platform-web__view-menu.dark.png` |
 | platform=web, view=menu | light | `DeskDevices/platform-web__view-menu.light.png` |
 | platform=web, view=linkComputer | dark | `DeskDevices/platform-web__view-linkComputer.dark.png` |
@@ -86,8 +91,6 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, view=linkTyped | light | `DeskDevices/platform-desktop__view-linkTyped.light.png` |
 | platform=desktop, view=linkWrong | dark | `DeskDevices/platform-desktop__view-linkWrong.dark.png` |
 | platform=desktop, view=linkWrong | light | `DeskDevices/platform-desktop__view-linkWrong.light.png` |
-| platform=desktop, view=development | dark | `DeskDevices/platform-desktop__view-development.dark.png` |
-| platform=desktop, view=development | light | `DeskDevices/platform-desktop__view-development.light.png` |
 | platform=desktop, view=updateBy | dark | `DeskDevices/platform-desktop__view-updateBy.dark.png` |
 | platform=desktop, view=updateBy | light | `DeskDevices/platform-desktop__view-updateBy.light.png` |
 | platform=desktop, view=listedTwice | dark | `DeskDevices/platform-desktop__view-listedTwice.dark.png` |
@@ -110,8 +113,6 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, view=linkTyped | light | `DeskDevices/platform-web__view-linkTyped.light.png` |
 | platform=web, view=linkWrong | dark | `DeskDevices/platform-web__view-linkWrong.dark.png` |
 | platform=web, view=linkWrong | light | `DeskDevices/platform-web__view-linkWrong.light.png` |
-| platform=web, view=development | dark | `DeskDevices/platform-web__view-development.dark.png` |
-| platform=web, view=development | light | `DeskDevices/platform-web__view-development.light.png` |
 | platform=web, view=updateBy | dark | `DeskDevices/platform-web__view-updateBy.dark.png` |
 | platform=web, view=updateBy | light | `DeskDevices/platform-web__view-updateBy.light.png` |
 

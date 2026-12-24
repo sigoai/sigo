@@ -61,6 +61,18 @@ pub(crate) struct ComputerView {
     pub(crate) latency_ms: Option<u64>,
     pub(crate) linked_at: String,
     pub(crate) last_seen_at: Option<String>,
+    /// A `pnpm dev` instance or any other state directory than the default one.
+    pub(crate) development: bool,
+}
+
+/// What a list row says about the computer itself, after its connection.
+const fn format_marks(computer: &ComputerView) -> &'static str {
+    match (computer.local, computer.development) {
+        (true, true) => "This computer, Development",
+        (true, false) => "This computer",
+        (false, true) => "Development",
+        (false, false) => "",
+    }
 }
 
 #[derive(Clone)]
@@ -377,6 +389,7 @@ fn map_account_api_error(err: ServiceError) -> CliError {
 
 fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> CatalogEntry {
     let local = local_id.is_some_and(|id| id == env.id);
+    let development = env.is_development();
     CatalogEntry {
         generation: env.generation,
         computer: ComputerView {
@@ -387,6 +400,7 @@ fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> Catal
             latency_ms: env.latency_ms,
             linked_at: format_timestamp_value(&env.linked_at),
             last_seen_at: format_optional_timestamp(env.last_seen_at.as_ref()),
+            development,
         },
     }
 }
@@ -667,11 +681,7 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
                 sanitize_computer_name(&c.name),
                 c.id.clone(),
                 format_connection(c),
-                if c.local {
-                    "This computer".to_owned()
-                } else {
-                    String::new()
-                },
+                format_marks(c).to_owned(),
             ]
         })
         .collect();
@@ -816,10 +826,11 @@ async fn view_async(
         return Ok(());
     }
 
-    let suffix = if computer.local {
-        " (This computer)"
+    let marks = format_marks(computer);
+    let suffix = if marks.is_empty() {
+        String::new()
     } else {
-        ""
+        format!(" ({marks})")
     };
     let text = [
         format!("{}{suffix}", sanitize_computer_name(&computer.name)),
@@ -1921,6 +1932,7 @@ mod tests {
                         latency_ms: Some(12),
                         linked_at: "2026-01-01T00:00:00.000Z".to_owned(),
                         last_seen_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
+                        development: false,
                     },
                 },
                 CatalogEntry {
@@ -1933,6 +1945,7 @@ mod tests {
                         latency_ms: None,
                         linked_at: "2026-01-02T00:00:00.000Z".to_owned(),
                         last_seen_at: None,
+                        development: true,
                     },
                 },
             ],
@@ -2041,5 +2054,32 @@ mod tests {
 
         crate::completion::clear_completion_scope(&dir, &service);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_origin_marks_a_development_environment_and_its_name_does_not() {
+        let environment = |origin: &str| {
+            let json = format!(
+                r#"{{"id":"env","name":"MacBook Pro (main)","publicKey":"key","linkedAt":0,"online":true{origin}}}"#
+            );
+            let environment = serde_json::from_str(&json).expect("environment");
+            convert_environment(environment, None).computer
+        };
+        let development = environment(
+            r#","origin":{"kind":"development","hostKey":"host","label":"MacBook Pro (main)"}"#,
+        );
+        assert_eq!(format_marks(&development), "Development");
+        assert!(
+            serde_json::to_string(&development)
+                .expect("json")
+                .contains(r#""development":true"#)
+        );
+        assert_eq!(format_marks(&environment("")), "");
+        assert_eq!(
+            format_marks(&environment(
+                r#","origin":{"kind":"installed","hostKey":"host"}"#
+            )),
+            ""
+        );
     }
 }

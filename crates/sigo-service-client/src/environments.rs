@@ -35,6 +35,17 @@ pub struct AccountEnvironment {
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
 }
 
+impl AccountEnvironment {
+    /// Whether the Service knows this as a development instance. One that has not reported an
+    /// origin yet is an ordinary computer.
+    #[must_use]
+    pub fn is_development(&self) -> bool {
+        self.origin
+            .as_ref()
+            .is_some_and(EnvironmentOrigin::is_development)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AccountEnvironments {
     pub quota: u64,

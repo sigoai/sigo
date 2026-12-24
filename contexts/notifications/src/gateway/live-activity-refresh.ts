@@ -65,14 +65,18 @@ type ReportRow = { source: string } & {
   [K in keyof typeof reportColumns]: (typeof liveActivityReports.$inferSelect)[K];
 };
 
-/** Active reports at this moment for each computer under the account (via EnvironmentLink). */
+/** Active reports at this moment for each computer under the account (via EnvironmentLink), with where the computer comes from. */
 function accountReports(
   db: PushGatewayDatabase,
   accountId: string,
   now: number,
-): Promise<ReportRow[]> {
+): Promise<(ReportRow & { originKind: string | null })[]> {
   return db
-    .select({ source: liveActivityReports.environmentId, ...reportColumns })
+    .select({
+      source: liveActivityReports.environmentId,
+      originKind: environmentLinks.originKind,
+      ...reportColumns,
+    })
     .from(liveActivityReports)
     .innerJoin(
       environmentLinks,
@@ -279,7 +283,15 @@ export async function refreshLiveActivities(
     .from(liveActivityInstallations)
     .where(eq(liveActivityInstallations.accountId, accountId));
   if (!rows.length) return;
-  await pushPlans(rows, summarize(await accountReports(options.db, accountId, now)), options, now);
+  const reports = await accountReports(options.db, accountId, now);
+  // A release build of the app counts what it shows: no development Environments (ADR-0100).
+  const release = summarize(reports.filter(({ originKind }) => originKind !== "development"));
+  const all = summarize(reports);
+  await pushPlans(
+    rows.map((row) => ({ row, summary: row.development ? all : release })),
+    options,
+    now,
+  );
 }
 
 /** Recompute Live Activity for an accountless installation (signed into a self-hosted service): counts come from its push credential reports. */
@@ -299,17 +311,21 @@ export async function refreshInstallationLiveActivity(
     );
   if (!rows.length) return;
   const reports = await installationReports(options.db, installation, now);
-  await pushPlans(rows, summarize(reports), options, now);
+  const summary = summarize(reports);
+  await pushPlans(
+    rows.map((row) => ({ row, summary })),
+    options,
+    now,
+  );
 }
 
 async function pushPlans(
-  rows: InstallationRow[],
-  summary: Summary,
+  installations: { row: InstallationRow; summary: Summary }[],
   options: LiveActivityGatewayOptions,
   now: number,
 ) {
   const { db, apns } = options;
-  for (const row of rows) {
+  for (const { row, summary } of installations) {
     const plan = planLiveActivity(row, summary, now);
     let next: Partial<InstallationRow> = plan.next;
     if (plan.push && apns) {

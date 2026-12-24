@@ -161,6 +161,28 @@ for (const [removal, problem] of [
   });
 }
 
+test("a release build lists development instances under Development, where an offline one can go", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({ view: "development" }));
+  await app.waitFor("id:desktop-development-list");
+  expect(app.shows("MacBook Pro (main)")).toBe(true);
+  expect(app.shows("Offline for 2 days")).toBe(true);
+  // They take a place in the account too.
+  expect(app.shows("4 of 10")).toBe(true);
+  expect(app.shows("id:computer-more-env-main")).toBe(false);
+
+  await app.press("id:computer-more-env-worktree");
+  await app.chooseMenuItem("Remove…");
+  await app.press("id:desktop-computer-remove-confirm");
+  await app.waitUntil(() => !app.shows("id:computer-row-env-worktree"));
+  expect(app.shows("id:computer-row-env-main")).toBe(true);
+});
+
+test("without a development instance there is no Development group", async () => {
+  const app = await open("./DeskDevices.fixture.tsx", at({}));
+  await app.waitFor("id:desktop-computers-list");
+  expect(app.shows("id:desktop-development-list")).toBe(false);
+});
+
 test("a computer that waits or refused says so on its own row", async () => {
   const app = await open("./DeskDevices.fixture.tsx", at({ computers: "other" }));
   await app.waitFor("Approve this computer there. The code is K7QM-2XFD");

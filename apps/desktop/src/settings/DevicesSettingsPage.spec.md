@@ -11,12 +11,13 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 
 - Header: `Add phone`, and dots with `Server without a screen…`, the only place with a command.
 - One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint.
-- `Computers` (`ComputersGroup.tsx`), then `Phones and browsers`.
+- `Computers` and, when there is one, `Development` (both `ComputersGroup.tsx`), then `Phones and browsers`.
 - `Disconnected` opens a page inside this one, and only shows when there is something in it.
 - `Ask before a new device connects` stands alone at the end.
 
 ## Variants
 
+- `view=development`: development instances (`pnpm dev`, by the origin that the Service returns) have their own group. A release build lists them nowhere else (`settingsOnly` of the snapshot). The count beside `Computers` includes them, because they take a place in the account.
 - `view=revoked`: one row for each revoked device, with `Restore`.
 
 ## States
@@ -27,7 +28,7 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 - `replace`: none / ask / replacing / failed
 - `platform`: desktop / web
 
-`linkTyped` and `linkWrong` are the code dialog with a code in it, and with one no server shows. `development`, `updateBy`, `listedTwice`, `notInAccount` and `replace` are decided (Decision 0185, ADR-0100) and not built yet. Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
+`linkTyped` and `linkWrong` are the code dialog with a code in it, and with one no server shows. `updateBy`, `listedTwice`, `notInAccount` and `replace` are decided (Decision 0185, ADR-0100) and not built yet. Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
 
 ## Props mapping
 

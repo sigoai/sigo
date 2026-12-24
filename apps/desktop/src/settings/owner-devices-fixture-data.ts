@@ -20,6 +20,7 @@ function computer(
     environmentId,
     name,
     isSelf: false,
+    development: false,
     status: "online",
     serviceOnline: true,
     generation: "g1",
@@ -76,8 +77,30 @@ export function makeComputersFixture(
     removeConfirmEnvironmentId: "",
     removeConfirmName: "",
     computers,
+    settingsOnly: [],
     inbox: [],
     revision: 1,
+  };
+}
+
+/** `view=development`: a release build next to the instances of two worktrees. */
+export function makeDevelopmentComputersFixture(): ComputersSnapshot {
+  return {
+    ...makeComputersFixture([
+      computer("env-local", "MacBook Pro", { isSelf: true }),
+      computer("env-tokyo", "vps-tokyo"),
+    ]),
+    quota: 10,
+    settingsOnly: [
+      computer("env-main", "MacBook Pro (main)", { development: true }),
+      computer("env-worktree", "MacBook Pro (feat-sigo-13)", {
+        development: true,
+        status: "offline",
+        serviceOnline: false,
+        canRemove: true,
+        lastSeenAtMs: Date.now() - 2 * DAY_MS,
+      }),
+    ],
   };
 }
 
@@ -168,8 +191,13 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
 
   const computers = signal(options.computers ?? makeComputersFixture());
   let removal = options.removal;
-  const update = (list: ComputerEntrySnapshot[]) => {
-    computers.set({ ...computers(), computers: list });
+  const update = (change: (list: readonly ComputerEntrySnapshot[]) => ComputerEntrySnapshot[]) => {
+    const now = computers();
+    computers.set({
+      ...now,
+      computers: change(now.computers),
+      settingsOnly: change(now.settingsOnly),
+    });
     return Promise.resolve(computers());
   };
 
@@ -217,12 +245,10 @@ export function createDevicesFixture(options: DevicesFixtureOptions = {}): Devic
         if (outcome === "pending") return Promise.reject(new Error("409: unlink_pending"));
         if (outcome === "failed") return Promise.reject(new Error("offline"));
         if (outcome === "linkChanged") {
-          void update(
-            computers().computers.map((c) => (c.environmentId === id ? signedInAgain(c) : c)),
-          );
+          void update((list) => list.map((c) => (c.environmentId === id ? signedInAgain(c) : c)));
           return Promise.reject(new Error("precondition failed"));
         }
-        return update(computers().computers.filter((c) => c.environmentId !== id));
+        return update((list) => list.filter((c) => c.environmentId !== id));
       },
     },
   };

@@ -54,6 +54,26 @@ export const environmentOriginSchema: z.ZodDiscriminatedUnion<
 ]);
 export type EnvironmentOrigin = z.infer<typeof environmentOriginSchema>;
 
+interface WithOrigin {
+  /** Missing while the Environment has not reported one; it then counts as an ordinary computer. */
+  readonly origin?: EnvironmentOrigin | undefined;
+}
+
+export function isDevelopmentEnvironment({ origin }: WithOrigin): boolean {
+  return origin?.kind === "development";
+}
+
+/**
+ * The computers that a client offers anywhere outside Settings > Devices: Inbox, filters, Spaces, and pickers. A release
+ * build leaves out development Environments, which still count toward the quota.
+ */
+export function workbenchComputers<T extends WithOrigin>(
+  computers: readonly T[],
+  developmentBuild: boolean,
+): T[] {
+  return computers.filter((computer) => developmentBuild || !isDevelopmentEnvironment(computer));
+}
+
 /**
  * Body of the environment-signed `PUT accountEnvironmentOriginPath(id)`. `accountId` is the Account that the host key
  * was derived for, so a delayed report cannot reach a later link to another Account.
