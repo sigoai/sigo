@@ -7,15 +7,15 @@ use std::time::Duration;
 use herdr_client::types::Display as CoreDisplay;
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult, TakeResult,
-    TerminalGrid,
+    TerminalGrid, TerminalReference,
 };
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
 use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo, GridFuture};
 use super::super::core::{ControlCore, Viewer, ViewerId};
-use super::super::{CONTROL_GRACE, ControllerId, Departure, PtyInstance};
-use super::{ControlTake, TerminalControl, ViewerRuntime};
+use super::super::{CONTROL_GRACE, ControlRegistry, ControllerId, Departure, PtyInstance};
+use super::{ActorHooks, ControlTake, TerminalControl, ViewerRuntime};
 use crate::terminal_images::{MountImages, MountLandingCallbacks};
 
 /// The size `herdr-core` gives a PTY once nobody controls it.
@@ -35,6 +35,8 @@ struct Counters {
     resizes: AtomicUsize,
     inputs: AtomicUsize,
     open: AtomicUsize,
+    /// How many times core will not say what the PTY's grid is.
+    silent_reads: AtomicUsize,
     pty: StdMutex<TerminalGrid>,
 }
 
@@ -45,6 +47,7 @@ impl Default for Counters {
             resizes: AtomicUsize::new(0),
             inputs: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            silent_reads: AtomicUsize::new(0),
             pty: StdMutex::new(UNCONTROLLED),
         }
     }
@@ -88,7 +91,15 @@ impl DynLeaseIo for FakeIo {
 
     fn actual_grid(&self) -> GridFuture {
         let counters = Arc::clone(&self.0);
-        Box::pin(async move { Some(counters.pty()) })
+        Box::pin(async move {
+            let silent = counters
+                .silent_reads
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok();
+            (!silent).then(|| counters.pty())
+        })
     }
 
     fn close(self: Box<Self>) {
@@ -133,6 +144,57 @@ fn desktop() -> ControllerId {
     }
 }
 
+fn mounting(
+    id: u64,
+    controller: ControllerId,
+    tasks: &TaskTracker,
+) -> (
+    Viewer,
+    ViewerRuntime,
+    mpsc::UnboundedReceiver<DownstreamRecord>,
+) {
+    let (control_tx, control_rx) = mpsc::unbounded_channel();
+    let holder = match controller {
+        ControllerId::Device { .. } => ControlHolder::Device {
+            name: Some("Phone".into()),
+        },
+        _ => ControlHolder::Computer,
+    };
+    let viewer = Viewer {
+        id: ViewerId(id),
+        controller,
+        holder,
+        visible: true,
+    };
+    let runtime = ViewerRuntime {
+        mount_id: u32::try_from(id).unwrap_or(0),
+        control_tx,
+        images: Arc::new(StdMutex::new(MountImages::new(
+            Arc::new(NoLanding),
+            tasks.clone(),
+        ))),
+    };
+    (viewer, runtime, control_rx)
+}
+
+fn control_take(
+    id: u64,
+    resume: bool,
+    grid: TerminalGrid,
+    attach: Box<dyn AttachTerminal>,
+) -> ControlTake {
+    ControlTake {
+        viewer: ViewerId(id),
+        mount_id: u32::try_from(id).unwrap_or(0),
+        take_id: 1,
+        grid,
+        resume,
+        pty: Some(PTY),
+        display: CoreDisplay::default(),
+        attach,
+    }
+}
+
 struct Harness {
     control: TerminalControl,
     counters: Arc<Counters>,
@@ -147,8 +209,11 @@ impl Harness {
         let flag = Arc::clone(&idle);
         let control = TerminalControl::spawn(
             &tasks,
-            ControlCore::new(),
-            Box::new(move || flag.store(true, Ordering::SeqCst)),
+            ControlCore::new(None),
+            ActorHooks {
+                on_control: Box::new(|_| {}),
+                on_idle: Box::new(move || flag.store(true, Ordering::SeqCst)),
+            },
         );
         Self {
             control,
@@ -163,30 +228,9 @@ impl Harness {
         id: u64,
         controller: ControllerId,
     ) -> mpsc::UnboundedReceiver<DownstreamRecord> {
-        let (control_tx, control_rx) = mpsc::unbounded_channel();
-        let holder = match controller {
-            ControllerId::Device { .. } => ControlHolder::Device {
-                name: Some("Phone".into()),
-            },
-            _ => ControlHolder::Computer,
-        };
+        let (viewer, runtime, control_rx) = mounting(id, controller, &self.tasks);
         self.control
-            .connect(
-                Viewer {
-                    id: ViewerId(id),
-                    controller,
-                    holder,
-                    visible: true,
-                },
-                ViewerRuntime {
-                    mount_id: u32::try_from(id).unwrap_or(0),
-                    control_tx,
-                    images: Arc::new(StdMutex::new(MountImages::new(
-                        Arc::new(NoLanding),
-                        self.tasks.clone(),
-                    ))),
-                },
-            )
+            .connect(viewer, runtime)
             .await
             .expect("the group is live");
         control_rx
@@ -209,16 +253,12 @@ impl Harness {
     ) -> (TakeResult, Option<TerminalGrid>) {
         let (result, record) = self
             .control
-            .take(ControlTake {
-                viewer: ViewerId(id),
-                mount_id: u32::try_from(id).unwrap_or(0),
-                take_id: 1,
-                grid,
+            .take(control_take(
+                id,
                 resume,
-                pty: Some(PTY),
-                display: CoreDisplay::default(),
-                attach: Box::new(FakeAttach(Arc::clone(&self.counters))),
-            })
+                grid,
+                Box::new(FakeAttach(Arc::clone(&self.counters))),
+            ))
             .await;
         let DownstreamRecord::Control { grid, .. } = record else {
             panic!("a take is answered by a control record");
@@ -368,25 +408,29 @@ impl AttachTerminal for LateAttach {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
+/// A refused resume moves the phone's PTY; returns the grid the phone is told, within a minute.
+async fn stated_after_a_refused_attach(
+    silent_reads: usize,
+) -> (Option<TerminalGrid>, TerminalGrid) {
     let h = Harness::new();
     let mut phone_rx = h.mount(2, phone()).await;
+    let _before = h.mount(3, desktop()).await;
+    assert_eq!(h.take(3, false).await, TakeResult::Taken);
+    h.control.leave(ViewerId(3), Departure::Unmounted).await;
     let _desktop = h.mount(1, desktop()).await;
     let open = Arc::new(tokio::sync::Notify::new());
-    let late = h.control.take(ControlTake {
-        viewer: ViewerId(1),
-        mount_id: 1,
-        take_id: 1,
-        grid: DESKTOP_GRID,
-        resume: true,
-        pty: Some(PTY),
-        display: CoreDisplay::default(),
-        attach: Box::new(LateAttach(Arc::clone(&h.counters), Arc::clone(&open))),
-    });
+    let late = h.control.take(control_take(
+        1,
+        true,
+        DESKTOP_GRID,
+        Box::new(LateAttach(Arc::clone(&h.counters), Arc::clone(&open))),
+    ));
     let race = async {
         assert_eq!(h.take_at(2, false, PHONE_GRID).await, TakeResult::Taken);
         let _ = last_owner(&mut phone_rx);
+        h.counters
+            .silent_reads
+            .store(silent_reads, Ordering::SeqCst);
         open.notify_one();
     };
     let ((late, _), ()) = tokio::join!(late, race);
@@ -396,7 +440,7 @@ async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
         DESKTOP_GRID,
         "the refused attach moved it"
     );
-    tokio::time::sleep(Duration::from_millis(1)).await;
+    tokio::time::sleep(Duration::from_mins(1)).await;
     let mut stated = None;
     while let Ok(record) = phone_rx.try_recv() {
         if let DownstreamRecord::Control {
@@ -409,9 +453,80 @@ async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
             stated = Some(grid);
         }
     }
+    (stated, h.counters.pty())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
+    let (stated, pty) = stated_after_a_refused_attach(0).await;
+    assert_eq!(stated, Some(pty), "the holder must learn where its PTY is");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_correction_core_did_not_answer_is_read_again() {
+    let (stated, pty) = stated_after_a_refused_attach(3).await;
+    assert_eq!(stated, Some(pty), "the holder must learn where its PTY is");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
+    let state_dir =
+        std::env::temp_dir().join(format!("sigo-control-registry-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&state_dir).unwrap();
+    let reference = TerminalReference {
+        environment_id: "local".into(),
+        core_id: "core".into(),
+        address: "t1".into(),
+    };
+    let counters = Arc::new(Counters::default());
+    let tasks = TaskTracker::new();
+    let mut next_viewer = 0;
+    let mut visit = async |registry: &ControlRegistry, controller, resume, grid| {
+        next_viewer += 1;
+        let (viewer, runtime, _records) = mounting(next_viewer, controller, &tasks);
+        let (control, _) = registry.connect(&reference, viewer, runtime).await;
+        let attach = Box::new(FakeAttach(Arc::clone(&counters)));
+        let (result, _) = control
+            .take(control_take(next_viewer, resume, grid, attach))
+            .await;
+        control
+            .leave(ViewerId(next_viewer), Departure::Unmounted)
+            .await;
+        tokio::task::yield_now().await;
+        assert!(registry.get(&reference).is_none(), "the group is idle");
+        result
+    };
+
+    let before = ControlRegistry::new(tasks.clone(), state_dir.clone());
     assert_eq!(
-        stated,
-        Some(h.counters.pty()),
-        "the holder must learn where its PTY is"
+        visit(&before, desktop(), false, DESKTOP_GRID).await,
+        TakeResult::Taken
     );
+    assert_eq!(
+        visit(&before, desktop(), true, DESKTOP_GRID).await,
+        TakeResult::Taken,
+        "nobody else took control"
+    );
+    assert_eq!(
+        visit(&before, phone(), false, PHONE_GRID).await,
+        TakeResult::Taken
+    );
+    assert_eq!(
+        visit(&before, desktop(), true, DESKTOP_GRID).await,
+        TakeResult::Conflict
+    );
+
+    let after = ControlRegistry::new(tasks.clone(), state_dir.clone());
+    let attaches = counters.attaches.load(Ordering::SeqCst);
+    assert_eq!(
+        visit(&after, desktop(), true, DESKTOP_GRID).await,
+        TakeResult::Conflict,
+        "a restarted Host daemon still knows the phone took control"
+    );
+    assert_eq!(counters.attaches.load(Ordering::SeqCst), attaches);
+    assert_eq!(
+        visit(&after, phone(), true, PHONE_GRID).await,
+        TakeResult::Taken
+    );
+    std::fs::remove_dir_all(state_dir).unwrap();
 }

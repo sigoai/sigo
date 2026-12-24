@@ -1,6 +1,6 @@
 [package]
 name = "sigo-records"
-description = "Sigo binary terminal records (revision 8) and ADR-0063 terminal reference parser/resolver."
+description = "Sigo binary terminal records and ADR-0063 terminal reference parser/resolver."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -2,6 +2,7 @@ import { createStore, type ManagedStore } from "@sigo/state";
 import {
   loadBindings,
   preferredBackend,
+  type Bindings,
   type RendererBackend,
   type TerminalAction,
   type TerminalMachine,
@@ -15,8 +16,19 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import {
+  TerminalInput,
+  typedBytes,
+  type KeyPolicy,
+  type TerminalElements,
+} from "./terminal-input.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
-import { TerminalSurface, type TerminalLook, type TerminalPosition } from "./terminal-surface.ts";
+import {
+  TerminalSurface,
+  type TerminalGrid,
+  type TerminalLook,
+  type TerminalPosition,
+} from "./terminal-surface.ts";
 
 /** Why the pane shows something else than a live screen. */
 export type TerminalProblem =
@@ -36,14 +48,18 @@ export interface TerminalSessionState extends TerminalPosition {
     | { readonly kind: "stopped"; readonly problem: TerminalProblem };
   /** The device or computer in control, when the computer names it. */
   readonly holder: string | undefined;
+  /** This page has control: typing goes to the program, and the program has this pane's size. */
+  readonly controlled: boolean;
+  /** `holder` took over a moment ago. */
+  readonly justTyped: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
 }
 
 export interface TerminalSession {
   readonly store: ManagedStore<TerminalSessionState>;
-  /** Show the terminal in a scroll container until the returned function runs. */
-  readonly attach: (host: HTMLElement | null) => () => void;
+  /** Show the terminal in a scroll container, and type through a textarea, until the returned function runs. */
+  readonly attach: (elements: TerminalElements) => () => void;
   readonly setLook: (look: TerminalLook) => void;
   readonly scrollToLatest: () => void;
   /** Start again after a problem. */
@@ -53,36 +69,41 @@ export interface TerminalSession {
 const INITIAL: TerminalSessionState = {
   link: { kind: "connecting" },
   holder: undefined,
+  controlled: false,
+  justTyped: false,
   atLatest: true,
   atEarliest: false,
   trimmed: false,
 };
 const RETRY_MS = { first: 100, longest: 1000 };
+/** How long the page says that another device just typed, as Mobile does. */
+const JUST_TYPED_MS = 10_000;
 
 export function createTerminalSession(options: {
   client: Pick<EnvironmentClient, "channel">;
   reference: TerminalReference;
   look: TerminalLook;
+  keys: KeyPolicy;
 }): TerminalSession {
   const store = createStore<TerminalSessionState>(() => INITIAL);
   let { look } = options;
-  let host: HTMLElement | undefined;
+  let elements: TerminalElements | undefined;
   let view: TerminalConnection | undefined;
 
   function start() {
     view?.dispose();
     view = undefined;
-    if (!host) return;
+    if (!elements) return;
     store.setState(INITIAL, true);
-    view = new TerminalConnection({ ...options, host, look, store });
+    view = new TerminalConnection({ ...options, elements, look, store });
   }
   return {
     store,
-    attach(element) {
-      host = element ?? undefined;
+    attach(next) {
+      elements = next;
       start();
       return () => {
-        host = undefined;
+        elements = undefined;
         start();
       };
     },
@@ -124,32 +145,47 @@ class TerminalConnection {
   readonly #client: Pick<EnvironmentClient, "channel">;
   readonly #reference: TerminalReference;
   readonly #store: ManagedStore<TerminalSessionState>;
+  readonly #elements: TerminalElements;
+  readonly #keys: KeyPolicy;
   readonly #abort = new AbortController();
   #worker: Worker | undefined;
   #machine: TerminalMachine | undefined;
+  #bindings: Bindings | undefined;
+  #input: TerminalInput | undefined;
+  /** Measured before the machine was ready. */
+  #grid: TerminalGrid | undefined;
   #opened = false;
   #retryMs = RETRY_MS.first;
   #retry: ReturnType<typeof setTimeout> | undefined;
   /** The stream ended while the page was hidden; showing the page opens a new one. */
   #waitingForPage = false;
+  /** The last control record of this mount. */
+  #record: ControlRecord | undefined;
+  #justTyped: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: {
     client: Pick<EnvironmentClient, "channel">;
     reference: TerminalReference;
-    host: HTMLElement;
+    elements: TerminalElements;
+    keys: KeyPolicy;
     look: TerminalLook;
     store: ManagedStore<TerminalSessionState>;
   }) {
     this.#client = options.client;
     this.#reference = options.reference;
     this.#store = options.store;
-    void this.#start(options.host, options.look);
+    this.#elements = options.elements;
+    this.#keys = options.keys;
+    void this.#start(options.look);
   }
 
   dispose(): void {
     this.#abort.abort();
     clearTimeout(this.#retry);
-    // The Worker closes itself after it has told the channel.
+    clearTimeout(this.#justTyped);
+    this.#input?.dispose();
+    this.#input = undefined;
+    // The Worker closes itself after it has told the channel, also when its parser did not load.
     this.#command({ kind: "close" });
     this.surface?.dispose();
     this.surface = undefined;
@@ -157,7 +193,8 @@ class TerminalConnection {
     this.#machine = undefined;
   }
 
-  async #start(host: HTMLElement, look: TerminalLook): Promise<void> {
+  async #start(look: TerminalLook): Promise<void> {
+    const { host } = this.#elements;
     const { signal } = this.#abort;
     const backend = await supportedBackend().catch(() => undefined);
     if (signal.aborted) return;
@@ -171,18 +208,47 @@ class TerminalConnection {
         drawn: () => this.#command({ kind: "drawn" }),
         redraw: () => this.#command({ kind: "redraw" }),
         moved: (position) => this.#update(position),
+        measured: (grid) => this.#measured(grid),
+        caret: (rect) => this.#input?.placeCaret(rect),
         failed: () => this.#stop("engine"),
       },
     });
     document.addEventListener("visibilitychange", () => this.#visibilityChanged(), { signal });
     try {
-      const { TerminalMachine } = await loadBindings();
+      const bindings = await loadBindings();
       if (signal.aborted) return;
-      this.#machine = new TerminalMachine();
+      this.#bindings = bindings;
+      this.#machine = new bindings.TerminalMachine();
+      if (this.#grid) this.#measured(this.#grid);
+      this.#startInput(bindings);
     } catch {
       return this.#stop("engine");
     }
     void this.#connect();
+  }
+
+  #startInput(rules: Bindings): void {
+    this.#input = new TerminalInput({
+      ...this.#elements,
+      rules,
+      policy: this.#keys,
+      typed: (typed) => this.#command({ kind: "type", input: typed }),
+      composing: (preedit) => {
+        // The cursor, where the composed text is drawn, may be out of view.
+        if (preedit.text) this.surface?.scrollToLatest();
+        this.surface?.setPreedit(preedit);
+      },
+      focused: (focused) => this.surface?.setFocused(focused),
+      entered: () => {
+        if (this.#machine) this.#send(this.#machine.take());
+      },
+    });
+  }
+
+  #measured(grid: TerminalGrid): void {
+    this.#grid = grid;
+    const { cols, rows, cellWidth, cellHeight } = grid;
+    if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
   }
 
   #startWorker(): void {
@@ -196,7 +262,15 @@ class TerminalConnection {
       ({ data }: MessageEvent<TerminalWorkerEvent>) => this.#receive(data),
       { signal },
     );
-    worker.addEventListener("error", () => this.#stop("engine"), { signal });
+    worker.addEventListener(
+      "error",
+      () => {
+        this.#stop("engine");
+        // Its script may never run, so it may never read the close command.
+        worker.terminate();
+      },
+      { signal },
+    );
     this.#worker = worker;
   }
 
@@ -214,6 +288,8 @@ class TerminalConnection {
     const next = { ...state, ...change };
     if (
       next.holder !== state.holder ||
+      next.controlled !== state.controlled ||
+      next.justTyped !== state.justTyped ||
       next.trimmed !== state.trimmed ||
       next.atLatest !== state.atLatest ||
       next.atEarliest !== state.atEarliest
@@ -222,6 +298,11 @@ class TerminalConnection {
   }
 
   #link(kind: "connecting" | "live" | "paused"): void {
+    if (kind !== "live") {
+      // Who types while this page is away is unknown until the next mount says it.
+      this.#record = undefined;
+      this.#update({ controlled: false });
+    }
     if (this.#store.getState().link.kind !== kind) this.#store.setState({ link: { kind } });
   }
 
@@ -244,8 +325,11 @@ class TerminalConnection {
   }
 
   #receive(event: TerminalWorkerEvent): void {
+    if (this.#abort.signal.aborted) return;
+    // The parser can fail before the bindings bring the machine.
+    if (event.kind === "failed") return this.#stop("engine");
     const machine = this.#machine;
-    if (this.#abort.signal.aborted || !machine) return;
+    if (!machine) return;
     switch (event.kind) {
       case "hello":
         if (!event.supported) return this.#stop("update-required");
@@ -260,6 +344,10 @@ class TerminalConnection {
         return;
       case "control":
         return this.#control(machine, event.record);
+      case "size":
+        return this.#send(machine.ptyResized(event.cols, event.rows));
+      case "typed":
+        return this.#typed(machine, event);
       case "unmounted":
         return this.#unmounted(machine, event.reason);
       case "closed":
@@ -268,14 +356,24 @@ class TerminalConnection {
       case "screen":
         this.surface?.show(event.screen);
         this.#update({ trimmed: event.screen.trimmed });
-        return;
-      case "failed":
-        this.#stop("engine");
     }
+  }
+
+  #typed(machine: TerminalMachine, event: Extract<TerminalWorkerEvent, { kind: "typed" }>): void {
+    if (!this.#bindings) return;
+    const bytes = typedBytes(this.#bindings, event);
+    if (bytes.byteLength === 0) return;
+    this.surface?.scrollToLatest();
+    this.#send(machine.input(bytes));
   }
 
   #control(machine: TerminalMachine, record: ControlRecord): void {
     const holder = holderName(record);
+    const changedHands =
+      record.owner === "other" &&
+      this.#record !== undefined &&
+      (this.#record.owner !== "other" || this.#record.epoch !== record.epoch);
+    this.#record = record;
     this.#send(
       machine.control(
         record.epoch,
@@ -287,7 +385,21 @@ class TerminalConnection {
         holder,
       ),
     );
-    this.#update({ holder });
+    const controlled = machine.state.kind === "controlled";
+    if (changedHands) this.#showJustTyped();
+    else if (record.owner !== "other") this.#hideJustTyped();
+    this.#update({ holder, controlled });
+  }
+
+  #showJustTyped(): void {
+    clearTimeout(this.#justTyped);
+    this.#update({ justTyped: true });
+    this.#justTyped = setTimeout(() => this.#hideJustTyped(), JUST_TYPED_MS);
+  }
+
+  #hideJustTyped(): void {
+    clearTimeout(this.#justTyped);
+    this.#update({ justTyped: false });
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {

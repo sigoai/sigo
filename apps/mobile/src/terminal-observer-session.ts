@@ -240,7 +240,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     sendPanelKeys,
   } = terminalInput;
 
-  const continueDirectInput = useEffectEvent(terminalInput.continueKeys);
+  const continueDirectInput = useEffectEvent(terminalInput.continueAfterResume);
   const controlChanged = useEffectEvent(receiveControl);
   // Observing stream tracks only the terminal address: reopening the same terminal may pass a new link object,
   // which must not trigger a reconnect or drop the take-control ack and in-flight send (SIGO-202 A3).

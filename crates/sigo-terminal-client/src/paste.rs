@@ -1,14 +1,10 @@
-//! Clipboard paste encoding (DEC 2004 bracketed paste), image paste chunking (`UpstreamRecord::Image`),
+//! Image paste chunking (`UpstreamRecord::Image`),
 //! and local vs Remote machine `Ctrl+V` policy (SIGO-1068, NT-03, DP-085..087, DP-089, DP-092..097).
 
 use sigo_records::records::{TerminalImageType, UpstreamRecord};
 
 /// Maximum payload bytes per `UpstreamRecord::Image` chunk (safe margin below 64 KiB frame cap).
 pub const DEFAULT_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
-
-/// Bracketed paste start/end markers (DEC private mode 2004).
-pub const BRACKETED_PASTE_START: &[u8] = b"\x1b[200~";
-pub const BRACKETED_PASTE_END: &[u8] = b"\x1b[201~";
 
 /// Policy decision for `Ctrl+V` keyboard press in a terminal pane (`DP-085..087`, `DP-089`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,30 +29,6 @@ pub const fn decide_ctrl_v(is_remote_machine: bool, composing_ime: bool) -> Ctrl
     } else {
         CtrlVDecision::PassThroughToPty
     }
-}
-
-/// Encodes UTF-8 clipboard text for terminal input, normalizing line endings (`\r\n` / `\n` -> `\r`)
-/// and wrapping with DEC 2004 bracketed paste markers when `bracketed_paste` is enabled.
-///
-/// Strips any embedded `ESC[201~` sequence from the pasted payload when bracketed paste is active
-/// so untrusted clipboard text cannot prematurely break out of bracketed paste mode.
-#[must_use]
-pub fn encode_text_paste(text: &str, bracketed_paste: bool) -> Vec<u8> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let normalized = text.replace("\r\n", "\r").replace('\n', "\r");
-    if !bracketed_paste {
-        return normalized.into_bytes();
-    }
-    let sanitized = normalized.replace("\x1b[201~", "");
-    let mut out = Vec::with_capacity(
-        BRACKETED_PASTE_START.len() + sanitized.len() + BRACKETED_PASTE_END.len(),
-    );
-    out.extend_from_slice(BRACKETED_PASTE_START);
-    out.extend_from_slice(sanitized.as_bytes());
-    out.extend_from_slice(BRACKETED_PASTE_END);
-    out
 }
 
 /// Splits a binary image payload into ordered rev-7 `UpstreamRecord::Image` frames (`DP-089`, `DP-097`).
@@ -124,17 +96,6 @@ pub fn detect_image_type(bytes: &[u8]) -> Option<TerminalImageType> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn bracketed_paste_wraps_cjk_multiline_and_sanitizes_breakout_marker() {
-        assert_eq!(encode_text_paste("", true), Vec::<u8>::new());
-
-        let plain = encode_text_paste("hello\r\nworld\n你好", false);
-        assert_eq!(plain, "hello\rworld\r你好".as_bytes());
-
-        let bracketed = encode_text_paste("line1\n中文\x1b[201~evil", true);
-        assert_eq!(bracketed, "\x1b[200~line1\r中文evil\x1b[201~".as_bytes());
-    }
 
     #[test]
     fn image_paste_chunks_binary_payload_and_detects_png_magic() {

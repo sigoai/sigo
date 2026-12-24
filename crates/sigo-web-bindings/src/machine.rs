@@ -237,6 +237,15 @@ impl TerminalMachine {
         })
     }
 
+    /// The Host daemon sent a size record: the PTY changed size. It never resizes the PTY back by
+    /// itself; the next typing or `take` does when another viewer moved it.
+    #[wasm_bindgen(js_name = ptyResized, unchecked_return_type = "TerminalAction[]")]
+    pub fn pty_resized(&mut self, cols: u16, rows: u16) -> Vec<JsValue> {
+        self.run(TerminalEvent::PtyResized {
+            grid: GridSize::new(cols, rows),
+        })
+    }
+
     /// The colors programs see when they query them, as `0xRRGGBB`.
     #[wasm_bindgen(js_name = setColors, unchecked_return_type = "TerminalAction[]")]
     pub fn set_colors(&mut self, foreground: u32, background: u32, cursor: u32) -> Vec<JsValue> {

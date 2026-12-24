@@ -2502,6 +2502,28 @@
       ]
     },
     {
+      "board": "DeskStatePanes",
+      "state": {
+        "state": "typedElsewhere"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#after another device types, this page observes and names it",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "typedElsewhere"
+          },
+          "what": "The page shows '<device> just typed' in the capsule for 10 seconds, then '<device> has control'. There is no card and no Continue here button.",
+          "reason": "A click, a key or a paste takes control back at once, so the button would repeat what typing does. Mobile follows the same 10 second rule.",
+          "ticket": "SIGO-1275"
+        }
+      ]
+    },
+    {
       "board": "DeskPaneName",
       "state": {
         "state": "renaming|typing|named"
@@ -3363,6 +3385,27 @@
           "ticket": "SIGO-309"
         }
       ]
+    },
+    {
+      "board": "TerminalKeyboardAccess",
+      "state": {
+        "state": "input"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#keys and chords give the bytes Desktop gives",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalKeyboardAccess",
+      "state": {
+        "state": "output"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "TerminalSearch",

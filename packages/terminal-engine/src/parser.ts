@@ -8,6 +8,7 @@ import {
   PLACEMENT_WORDS,
 } from "@sigo/terminal-vt/layout";
 
+import { KeyEncoder, type InputModes, type KeyPress } from "./key-encoder.ts";
 import type {
   ScreenUpdate,
   SearchMatch,
@@ -27,6 +28,7 @@ import {
 } from "./vt-wasm.ts";
 import { bindWasmExports } from "./wasm-exports.ts";
 
+export type { InputModes, KeyPress } from "./key-encoder.ts";
 export { frameCursor, packedLines } from "./vt-decode.ts";
 export { defaultScrollbackBytes } from "./vt-wasm.ts";
 export type {
@@ -68,6 +70,7 @@ export class VtRuntime {
   readonly #x: VtExports;
   readonly #scratch: number;
   readonly #terminals = new Set<VtTerminal>();
+  #keys: KeyEncoder | undefined;
 
   constructor(instance: WebAssembly.Instance) {
     this.#x = bindWasmExports<VtExports>(instance.exports, FUNCTIONS);
@@ -102,6 +105,7 @@ export class VtRuntime {
       this.#scratch,
       handle,
       () => this.#terminals.delete(terminal),
+      () => (this.#keys ??= new KeyEncoder(this.#x)),
       {
         cols: clampSize(cols),
         rows: clampSize(rows),
@@ -130,6 +134,7 @@ export class VtTerminal {
   readonly #x: VtExports;
   readonly #scratch: number;
   readonly #release: () => void;
+  readonly #keys: () => KeyEncoder;
   #handle: number;
   #title = "";
   #cols: number;
@@ -142,6 +147,7 @@ export class VtTerminal {
     scratch: number,
     handle: number,
     release: () => void,
+    keys: () => KeyEncoder,
     size: {
       readonly cols: number;
       readonly rows: number;
@@ -151,6 +157,7 @@ export class VtTerminal {
     this.#scratch = scratch;
     this.#handle = handle;
     this.#release = release;
+    this.#keys = keys;
     this.#cols = size.cols;
     this.#rows = size.rows;
   }
@@ -168,6 +175,16 @@ export class VtTerminal {
       new Uint8Array(this.#x.memory.buffer, this.#scratch, part.byteLength).set(part);
       this.#x.sigo_vt_write(handle, this.#scratch, part.byteLength);
     }
+  }
+
+  /** The bytes of a key press for the program's current modes. */
+  encodeKey(press: KeyPress): Uint8Array<ArrayBuffer> {
+    return this.#keys().encode(this.#x.sigo_vt_raw(this.#live()), press);
+  }
+
+  /** The program's current input modes, without a capture. */
+  inputModes(): InputModes {
+    return this.#keys().modes(this.#x.sigo_vt_raw(this.#live()));
   }
 
   resize(cols: number, rows: number): void {

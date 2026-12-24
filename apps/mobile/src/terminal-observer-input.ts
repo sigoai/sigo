@@ -104,6 +104,12 @@ export function useTerminalInput(ctx: {
       void runCommand({ kind: "resize", ...ptyGrid });
   }
 
+  /** After a resumed holder's keys: a grid stated while their receipts were pending is corrected first. */
+  function continueAfterResume(connection: Viewer) {
+    correctGrid(connection);
+    keyQueue.continueKeys(connection);
+  }
+
   function receiveControl(connection: Viewer, event: ChannelControl) {
     // Ignore late control events from a superseded or aborted observing attempt (SIGO-257).
     if (viewer.current !== connection || connection.signal.aborted) return;
@@ -395,7 +401,7 @@ export function useTerminalInput(ctx: {
     sendKeys: keyQueue.sendKeys,
     sendPanelKeys: keyQueue.sendPanelKeys,
     enqueueKeys: keyQueue.enqueueKeys,
-    continueKeys: keyQueue.continueKeys,
+    continueAfterResume,
     flushKeys: keyQueue.flushKeys,
     sendText,
   };

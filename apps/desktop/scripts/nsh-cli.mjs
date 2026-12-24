@@ -186,23 +186,20 @@ function ensureWebDist(env = process.env) {
     }
     return configured;
   }
+  // An existing directory can be stale. Turbo builds or restores the current one, and does not
+  // remove files of an older build.
   const distDir = join(REPO_ROOT, "apps", "web", "dist-desktop");
-  const indexPath = join(distDir, "index.html");
-  if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
-    const build = spawnSync(
-      "pnpm",
-      ["exec", "turbo", "run", "build:desktop", "--filter=@sigo/web"],
-      {
-        cwd: REPO_ROOT,
-        env,
-        stdio: "inherit",
-      },
-    );
-    if (build.error) throw build.error;
-    if ((build.status ?? 1) !== 0) {
-      throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
-    }
+  rmSync(distDir, { recursive: true, force: true });
+  const build = spawnSync("pnpm", ["exec", "turbo", "run", "build:desktop", "--filter=@sigo/web"], {
+    cwd: REPO_ROOT,
+    env,
+    stdio: "inherit",
+  });
+  if (build.error) throw build.error;
+  if ((build.status ?? 1) !== 0) {
+    throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
   }
+  const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath)) {
     throw new Error(`Expected built @sigo/web bundle at ${indexPath}`);
   }

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -26,6 +27,23 @@ const INSIDE_GRACE_MS = 3_000;
 const PAST_GRACE_MS = 13_000;
 /** The pane that `seedSinglePaneSpace` lays out for the probe terminal. */
 const PANE = "probe-pane";
+/** Runs `hc attach` in a 71x21 pseudo-terminal until it is killed. */
+const ATTACH_IN_PTY = `
+import fcntl, os, pty, signal, struct, sys, termios
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 21, 71, 0, 0))
+    os.execv(sys.argv[1], [sys.argv[1], "attach", sys.argv[2]])
+def stop(*_):
+    os.kill(pid, signal.SIGTERM)
+    os._exit(0)
+signal.signal(signal.SIGTERM, stop)
+while True:
+    try:
+        if not os.read(fd, 65536): break
+    except OSError:
+        break
+`;
 const hex = (text: string) => Buffer.from(text, "utf8").toString("hex");
 
 const controlSchema = z.object({
@@ -183,6 +201,34 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("AB"));
   });
 
+  test("a program that attaches to the core directly keeps its size until the user types in Desktop", async () => {
+    const before = await openControllingPane();
+    // Another controlling attach on the core's own socket, in a 71x21 terminal of its own.
+    const other = spawn("python3", ["-c", ATTACH_IN_PTY, hc!, "t7"], {
+      env: { ...process.env, HOME: root, HC_SOCKET: coreSocket, TERM: "xterm-256color" },
+      stdio: "ignore",
+    });
+    try {
+      await expect
+        .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+        .toEqual([71, 21]);
+      const moved = (await core!.probe()).winches;
+      await delay(2_000);
+      expect(await core!.probe()).toMatchObject({ grid: [71, 21], winches: moved });
+      expect((await paneControl())?.controlState).toBe("Controlled");
+
+      await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "B" });
+      await expect
+        .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
+        .toBe(hex("AB"));
+      await expect
+        .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+        .toEqual(before.grid);
+    } finally {
+      other.kill();
+    }
+  });
+
   test("the Host daemon stops for longer than the grace, and Desktop takes control again at the pane's size", async () => {
     const env = {
       PATH: process.env.PATH ?? "",
@@ -273,6 +319,60 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
         expect(after).toMatchObject({ grid: [72, 22], keys: hex(keys) });
         expect(after.winches).toBe(held!.winches);
       }
+    } finally {
+      phoneMount.close();
+    }
+  });
+
+  test("a phone that took control while Desktop was away keeps its size after it goes to the background", async () => {
+    const linked = await setupLinkedDesktopWithPhone(root, coreSocket, startGatedDesktop);
+    site = linked.site;
+    const { target, phone, session } = linked;
+    const coreId = await probeCore(target, phone, session);
+    const phoneMount = await openPhoneMount(target, phone, session, coreId);
+    try {
+      await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "D" });
+      await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("D"));
+      const [before] = await waitForStablePaneGrids(app!.client, [
+        { paneId: PANE, probe: core!.probe },
+      ]);
+      expect(await lastTake()).toBe("taken");
+
+      let winches: number | undefined;
+      await dropDesktopChannel(INSIDE_GRACE_MS, async () => {
+        phoneMount.records.send({ kind: "take", mountId: 1, takeId: 1, cols: 72, rows: 22 });
+        await expect
+          .poll(() => phoneMount.state.control, { timeout: 10_000 })
+          .toMatchObject({ takeId: 1, take: "taken", owner: "self" });
+        phoneMount.records.send({ kind: "visibility", mountId: 1, visible: false });
+        await expect
+          .poll(() => phoneMount.state.control, { timeout: 10_000 })
+          .toMatchObject({ owner: "none" });
+        await expect
+          .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+          .toEqual([72, 22]);
+        winches = (await core!.probe()).winches;
+      });
+
+      // Nobody is in control now, but the phone was since Desktop left, so the resume is refused.
+      await expect.poll(lastTake, { timeout: 20_000 }).toBe("conflict");
+      await expect
+        .poll(paneControl, { timeout: 5_000 })
+        .toMatchObject({ controlState: "Observing", otherHolder: "" });
+      await delay(1_000);
+      expect(await core!.probe()).toMatchObject({ grid: [72, 22], winches, keys: hex("D") });
+
+      // The user's own typing still takes control, at the pane's size.
+      await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "E" });
+      await expect
+        .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
+        .toBe(hex("DE"));
+      await expect
+        .poll(async () => (await paneControl())?.controlState, { timeout: 5_000 })
+        .toBe("Controlled");
+      await expect
+        .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+        .toEqual(before!.grid);
     } finally {
       phoneMount.close();
     }

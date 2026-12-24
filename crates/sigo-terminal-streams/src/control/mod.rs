@@ -7,9 +7,12 @@
 //! - [`shell`] is the single-owner actor that drives the core: it runs core attaches through the
 //!   [`attach::AttachTerminal`] port, sleeps until the next Control grace deadline, delivers control
 //!   broadcasts, and removes itself from the registry once idle.
+//! - [`last_control`] remembers who controlled each terminal last, for resumes after the group or
+//!   the Host daemon is gone.
 
 pub(crate) mod attach;
 pub(crate) mod core;
+mod last_control;
 mod registry;
 mod shell;
 
@@ -49,6 +52,14 @@ impl ControllerId {
 pub(crate) struct PtyInstance {
     pub(crate) pid: u32,
     pub(crate) created_ms: u64,
+}
+
+/// Who was granted active control of a terminal last, and of which program. It stays true after
+/// that holder hides or leaves, so a returning device learns that someone took control meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LastControl {
+    pub(crate) controller: ControllerId,
+    pub(crate) pty: Option<PtyInstance>,
 }
 
 /// Why a viewer left its control group.

@@ -7,9 +7,11 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+import { canvas, openTerminal, rows, screen, viewport } from "./web-terminal-page.ts";
 
 // A live terminal in the Web workbench (ADR-0098): a real isolated core, the local Relay, and the page
-// from `pnpm build:test`. The page only observes, so the probe must see no byte and no resize.
+// from `pnpm build:test`. The page only observes, so the probe must see no byte and no resize. Typing is
+// in web-terminal-input.spec.ts.
 
 const BURST_LINES = 200_000;
 /** Prints numbered lines once `argv[1]` exists, then waits, so the final screen is known exactly. */
@@ -60,35 +62,6 @@ async function openComputer(browser: Browser, prepare?: (page: Page) => Promise<
   await page.goto(linked.remoteHref);
   return page;
 }
-
-async function openTerminal(page: Page, address = "t7") {
-  await page.getByRole("list", { name: "Terminals" }).getByRole("link", { name: address }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
-    timeout: 20_000,
-  });
-}
-
-const viewport = (page: Page) => page.getByRole("region", { name: "Terminal screen" });
-const canvas = (page: Page) => viewport(page).locator("canvas");
-
-/** The text the renderer of the page's canvas has drawn, one string per row. */
-async function rows(page: Page): Promise<string[]> {
-  const text = await canvas(page)
-    .evaluate(async (element) => {
-      const host = Reflect.get(window, "sigoTerminalScreen") as
-        | { screenText(canvas: Element): Promise<string | undefined> }
-        | undefined;
-      if (!host) throw new Error("Rebuild with `pnpm build:test`: the page has no screen hook.");
-      return host.screenText(element);
-    })
-    .catch((error: unknown) => {
-      if (String(error).includes("build:test")) throw error;
-      return undefined;
-    });
-  return text?.split("\n") ?? [];
-}
-
-const screen = async (page: Page) => (await rows(page)).join("\n");
 
 /** Everything the origin stored, with bytes read as Latin-1 so terminal output stays searchable. */
 async function storedText(page: Page): Promise<string> {
@@ -189,8 +162,8 @@ for (const backend of ["webgpu", "webgl2"] as const)
     await expect.poll(() => screen(page)).toContain("KEYS[");
     await expect(page.getByRole("button", { name: "Back to latest" })).toHaveCount(0);
 
-    // Typing in the page reaches nobody while it only observes.
-    await viewport(page).click();
+    // Reading the terminal with the keyboard on its screen, not in it, reaches nobody.
+    await viewport(page).focus();
     await page.keyboard.type("zz");
     expect(await core.probe()).toMatchObject({ keys: before.keys, grid: before.grid });
     // Another client types, and its echo arrives here.

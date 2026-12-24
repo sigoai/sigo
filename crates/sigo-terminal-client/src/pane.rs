@@ -12,6 +12,7 @@ use sigo_records::records::{
     TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
     UnmountReason, UpstreamRecord,
 };
+use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
     ViewerPresence,
@@ -36,7 +37,6 @@ use crate::mouse::{MouseController, MouseRouteOutcome};
 use crate::numeric::saturating_u16;
 use crate::paste::{
     CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
-    encode_text_paste,
 };
 use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
@@ -316,7 +316,7 @@ impl TerminalPane {
         self.pending_key_echo.load(Ordering::Acquire)
     }
 
-    /// Returns the active rev-7 resume cursor for this pane, if one has been negotiated.
+    /// Returns the active resume cursor for this pane, if one has been negotiated.
     #[must_use]
     pub fn resume_cursor(&self) -> Option<TerminalResumeCursor> {
         self.lock_core().resume.cursor()
@@ -620,14 +620,13 @@ impl TerminalPane {
         self.send_key(input, opt)
     }
 
-    /// Sends a line-editing shortcut: `legacy` readline bytes while the program keeps the legacy
+    /// Sends a line-editing shortcut: readline bytes while the program keeps the legacy
     /// keyboard protocol, or the encoded key once it negotiated Kitty keyboard flags.
-    pub fn send_edit_key(&self, legacy: &[u8], input: &KeyInput<'_>) -> usize {
+    pub fn send_edit_key(&self, edit: LineEdit, input: &KeyInput<'_>) -> usize {
         let kitty_flags = self.lock_core().vt_modes.kitty_flags;
-        if kitty_flags == 0 {
-            self.send_raw_bytes(legacy)
-        } else {
-            self.send_key_with_pane_option(input)
+        match edit.legacy_bytes(kitty_flags) {
+            Some(bytes) => self.send_raw_bytes(bytes),
+            None => self.send_key_with_pane_option(input),
         }
     }
 
@@ -1824,6 +1823,15 @@ impl TerminalPane {
         self.dispatch_actions(actions);
     }
 
+    /// The PTY changed size. Never resizes it back: that waits for the user (ADR-0016).
+    pub(crate) fn on_pty_resized(&self, grid: GridSize) {
+        let actions = self
+            .lock_core()
+            .machine
+            .transition(TerminalEvent::PtyResized { grid });
+        self.dispatch_actions(actions);
+    }
+
     pub(crate) fn on_control(
         &self,
         epoch: u32,
@@ -1839,8 +1847,9 @@ impl TerminalPane {
         let take_outcome = map_take_result(take);
         let lease_owner = map_control_owner(owner);
         let mapped_viewers = map_control_holders(viewers);
-        let actions = {
+        let (actions, changed) = {
             let mut core = self.lock_core();
+            let before = core.machine.state().label();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
                 epoch,
                 take_id,
@@ -1852,9 +1861,14 @@ impl TerminalPane {
                 viewers: mapped_viewers,
             });
             self.publish_view_model_locked(&core);
-            actions
+            (actions, core.machine.state().label() != before)
         };
         self.dispatch_actions(actions);
+        if changed {
+            // The render loop only measures a viewport it lays out while the pane observes. It must
+            // look again to send that grid now that the pane holds control.
+            self.mark_dirty_and_wake();
+        }
     }
 
     pub(crate) fn on_paste_result(&self, paste_id: u32, result: PasteResult) {

@@ -25,6 +25,7 @@ Decompose the native Rust workspace (`crates/*`, excluding the isolated WASM `pa
 Layer 0 -- Foundation (ADR-0079):
   0a. sigo-types              Pure primitives (IDs, Secret*, UnixMs/Clock, ErrorKind/DomainError, MutexExt/RwLockExt, domain_codes)
   0b. sigo-platform           Sole production unsafe quarantine (default = [], 5 mockable traits, lazy macOS dlopen)
+  0c. sigo-terminal-input     (Desktop and Web client branch, ADR-0098) Sans-IO typing, line-edit, paste and key-name rules
 
 Layer 1 -- Transport, Framing, Storage, VT/Rendering, and External Clients:
   sigo-store                  Pure SQLite WAL engine, SchemaPlan rehearsal, InstanceLock

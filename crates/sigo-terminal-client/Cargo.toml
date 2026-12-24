@@ -1,6 +1,6 @@
 [package]
 name = "sigo-terminal-client"
-description = "Layer 3 desktop client for rev-7 terminal record streams, sigo-vt feed, and key encoding (ADR-0087)."
+description = "Layer 3 desktop client for terminal record streams, sigo-vt feed, and key encoding (ADR-0087)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 sigo-environment-client = { workspace = true }
 sigo-records = { workspace = true }
+sigo-terminal-input = { workspace = true }
 sigo-terminal-machine = { workspace = true }
 sigo-vt = { workspace = true }
 thiserror = { workspace = true }

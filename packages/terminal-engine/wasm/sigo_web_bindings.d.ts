@@ -1,6 +1,12 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
+ * Who handles a pressed key: a shortcut (never typed text), the key encoder, or the input method,
+ * which reports text.
+ */
+
+export type KeyRoute = "shortcut" | "key" | "text";
+/**
  * Who holds control, as reported in a control record.
  */
 
@@ -16,11 +22,24 @@ export type RendererBackend = "webgpu" | "webgl2";
 
 export type TakeOutcome = "none" | "taken" | "conflict" | "unavailable";
 /**
+ * What to send for produced text: nothing, the exact text once, or the pressed key.
+ */
+
+export type TextRoute = "nothing" | "commit" | "key";
+/**
  * Why the Host daemon ended a mount: `service_lost` for the wire's `core_unavailable` reason,
  * `ended` for every other one.
  */
 
 export type UnmountCause = "service_lost" | "ended";
+
+/** A physical key as Ghostty's encoder names it, and its US code point. Both are 0 when unknown. */
+export interface PhysicalKey {
+    readonly key: number;
+    readonly codepoint: number;
+}
+
+
 
 /** A record to send upstream. `epoch`, `seq` and `takeId` come only from the machine. */
 export type TerminalAction =
@@ -78,6 +97,11 @@ export class TerminalMachine {
      * Encoded wheel, hover or drag reports. Never takes control.
      */
     pointerInput(data: Uint8Array): TerminalAction[];
+    /**
+     * The Host daemon sent a size record: the PTY changed size. It never resizes the PTY back by
+     * itself; the next typing or `take` does when another viewer moved it.
+     */
+    ptyResized(cols: number, rows: number): TerminalAction[];
     /**
      * A new records stream replaced the old one. Resumes control only if this pane held it.
      */
@@ -144,12 +168,48 @@ export class TerminalRenderer {
      */
     resize(width: number, height: number): void;
     /**
+     * Whether typing goes to this pane: the cursor is solid, and hollow otherwise.
+     */
+    setFocused(focused: boolean): void;
+    /**
+     * Shows the text an input method is composing at the cursor; empty text removes it. `start` and
+     * `length` are its selected clause in UTF-16 units, or the caret when `length` is 0.
+     */
+    setPreedit(text: string, start: number, length: number): void;
+    /**
      * Sets the colors, as `0xRRGGBB`. `palette` holds the 16 ANSI colors.
      */
     setTheme(foreground: number, background: number, cursor: number, palette: Uint32Array): void;
     readonly cellHeight: number;
     readonly cellWidth: number;
 }
+
+/**
+ * Encodes pasted text, with the paste markers when the program asked for them.
+ */
+export function encodeTextPaste(text: string, bracketed: boolean): Uint8Array;
+
+/**
+ * The bytes of a line-editing shortcut (`word-left`, `delete-line`, ...), or `undefined` when the
+ * program should get the encoded key.
+ */
+export function lineEditBytes(action: string, kittyFlags: number): Uint8Array | undefined;
+
+/**
+ * The key of a `KeyboardEvent.code`.
+ */
+export function physicalKey(code: string): PhysicalKey;
+
+/**
+ * Routes a key press. `mods` uses Ghostty's bits: Shift 1, Control 2, Alt 4, Command 8.
+ */
+export function routeKey(mods: number, composing: boolean): KeyRoute;
+
+/**
+ * Routes produced text. `composed` means it ends a composition; `fromKey` means the key press being
+ * handled produced it.
+ */
+export function routeText(text: string, composed: boolean, fromKey: boolean): TextRoute;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 

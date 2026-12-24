@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use herdr_client::types::Display as CoreDisplay;
 use sigo_records::records::{
@@ -20,7 +20,7 @@ use super::attach::{AttachTerminal, BoxLeaseIo};
 use super::core::{
     Broadcast, ControlCore, TakeOutcome, TakeRequest, TakeStep, TakeToken, Viewer, ViewerId,
 };
-use super::{Departure, HandedOverControl, PtyInstance};
+use super::{Departure, HandedOverControl, LastControl, PtyInstance};
 use crate::terminal_images::MountImages;
 
 /// Where a mount receives `control` records and which file landings a control move cancels.
@@ -104,22 +104,36 @@ enum Command {
     },
 }
 
+/// What a control actor reports to its registry.
+pub(crate) struct ActorHooks {
+    /// Runs when active control goes to another app instance or program, before the take that
+    /// moved it is answered.
+    pub(crate) on_control: Box<dyn Fn(&LastControl) + Send>,
+    /// Runs once when the actor exits because the group became idle.
+    pub(crate) on_idle: Box<dyn FnOnce() + Send>,
+}
+
 /// Handle to one terminal's control actor.
 pub(crate) struct TerminalControl {
     tx: mpsc::Sender<Command>,
 }
 
 impl TerminalControl {
-    /// Spawns the actor; `on_idle` runs once when it exits because the group became idle.
     pub(crate) fn spawn(
         tasks: &TaskTracker,
         core: ControlCore<BoxLeaseIo>,
-        on_idle: Box<dyn FnOnce() + Send>,
+        hooks: ActorHooks,
     ) -> Self {
+        let ActorHooks {
+            on_control,
+            on_idle,
+        } = hooks;
         let (tx, rx) = mpsc::channel(64);
         let (attach_tx, attach_rx) = mpsc::unbounded_channel();
         let (grid_tx, grid_rx) = mpsc::unbounded_channel();
         let actor = ControlActor {
+            reported_control: core.last_control().cloned(),
+            on_control,
             core,
             runtimes: HashMap::new(),
             takes: HashMap::new(),
@@ -319,6 +333,10 @@ fn unavailable_record(mount_id: u32, take_id: u32, take: TakeResult) -> Downstre
     }
 }
 
+/// First and longest wait before a correction read is repeated.
+const CORRECTION_RETRY: Duration = Duration::from_secs(1);
+const MAX_CORRECTION_RETRY: Duration = Duration::from_secs(30);
+
 struct PendingTake {
     mount_id: u32,
     take_id: u32,
@@ -329,8 +347,9 @@ struct PendingTake {
 enum GridRead {
     /// Answers a granted take.
     Take(PendingTake),
-    /// Tells the holder where its PTY is after another viewer's attach disturbed it.
-    Correction,
+    /// Tells the holder where its PTY is after another viewer's attach disturbed it. A read that
+    /// core did not answer is repeated after `retry` for as long as the holder holds control.
+    Correction { retry: Duration },
 }
 
 /// The PTY's grid as core reported it, for the viewer that held the lease when it was read.
@@ -342,6 +361,8 @@ struct GridReport {
 
 struct ControlActor {
     core: ControlCore<BoxLeaseIo>,
+    on_control: Box<dyn Fn(&LastControl) + Send>,
+    reported_control: Option<LastControl>,
     runtimes: HashMap<ViewerId, ViewerRuntime>,
     takes: HashMap<TakeToken, (ViewerId, PendingTake)>,
     attach_tx: mpsc::UnboundedSender<(TakeToken, Option<BoxLeaseIo>)>,
@@ -538,14 +559,26 @@ impl ControlActor {
         let disturbed = outcome.disturbed;
         self.answer_take(viewer, pending, outcome);
         if disturbed && let Some(holder) = self.core.active_viewer() {
-            self.read_grid(holder, GridRead::Correction);
+            self.read_grid(
+                holder,
+                GridRead::Correction {
+                    retry: CORRECTION_RETRY,
+                },
+                Duration::ZERO,
+            );
         }
     }
 
     /// Answers a refused take at once, and a granted one after core confirmed the PTY's grid.
     fn answer_take(&mut self, viewer: ViewerId, pending: PendingTake, outcome: TakeOutcome) {
+        if let Some(last) = self.core.last_control()
+            && self.reported_control.as_ref() != Some(last)
+        {
+            (self.on_control)(last);
+            self.reported_control = Some(last.clone());
+        }
         if outcome.result == TakeResult::Taken {
-            self.read_grid(viewer, GridRead::Take(pending));
+            self.read_grid(viewer, GridRead::Take(pending), Duration::ZERO);
         } else {
             self.reply_take(viewer, pending, outcome.result, None);
         }
@@ -554,12 +587,19 @@ impl ControlActor {
         }
     }
 
-    /// Reads the PTY's grid through the lease, behind every attach, resize, and close already sent.
-    fn read_grid(&mut self, viewer: ViewerId, read: GridRead) {
+    /// Reads the PTY's grid through the lease after `delay`, behind every attach, resize, and close
+    /// already sent.
+    fn read_grid(&mut self, viewer: ViewerId, read: GridRead, delay: Duration) {
         let grid = self.core.lease_io().map(|io| io.actual_grid());
         let grid_tx = self.grid_tx.clone();
         self.grid_reads += 1;
         self.tasks.spawn(async move {
+            if !delay.is_zero() {
+                tokio::select! {
+                    () = grid_tx.closed() => return,
+                    () = tokio::time::sleep(delay) => {}
+                }
+            }
             let grid = match grid {
                 Some(grid) => grid.await,
                 None => None,
@@ -580,11 +620,20 @@ impl ControlActor {
                     self.broadcast(broadcast);
                 }
             }
-            GridRead::Correction => {
-                if grid.is_some()
-                    && self.core.active_viewer() == Some(viewer)
-                    && let Some(runtime) = self.runtimes.get(&viewer)
-                {
+            GridRead::Correction { retry } => {
+                if self.core.active_viewer() != Some(viewer) {
+                    return;
+                }
+                if grid.is_none() {
+                    tracing::warn!(
+                        retry_ms = retry.as_millis(),
+                        "core did not state the size of a terminal that another viewer moved; asking again"
+                    );
+                    let next = GridRead::Correction {
+                        retry: (retry * 2).min(MAX_CORRECTION_RETRY),
+                    };
+                    self.read_grid(viewer, next, retry);
+                } else if let Some(runtime) = self.runtimes.get(&viewer) {
                     let record = self.core.control_record(
                         viewer,
                         runtime.mount_id,

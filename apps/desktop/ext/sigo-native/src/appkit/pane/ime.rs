@@ -21,7 +21,10 @@ use nsh_platform_macos::objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSPoint, NSRange,
     NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
 };
-use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, TerminalPane, keys};
+use sigo_terminal_client::{
+    KeyAction, KeyInput, KeyMods, KeyRoute, OptionAsAlt, TerminalPane, TextRoute, keys, route_key,
+    route_text,
+};
 use sigo_terminal_renderer::preedit::{PreeditComposition, cell_at_utf16_offset};
 
 use crate::appkit::pane::render_thread::{CursorMetricsSnapshot, PaneRenderShared};
@@ -84,13 +87,11 @@ pub(crate) struct ImeSession {
 
 impl ImeSession {
     pub(crate) fn begin_key_down(&mut self, ctx: ImeKeyContext) -> KeyDownDecision {
-        if ctx.mods.contains(KeyMods::SUPER) {
-            return KeyDownDecision::ForwardToSuper;
-        }
         let composing = self.has_marked_text();
-        // Control and Option-as-Alt bypass the IME when no composition is active.
-        if !composing && (ctx.mods.contains(KeyMods::CTRL) || ctx.mods.contains(KeyMods::ALT)) {
-            return KeyDownDecision::SendKeyDirect(ctx);
+        match route_key(ctx.mods, composing) {
+            KeyRoute::Shortcut => return KeyDownDecision::ForwardToSuper,
+            KeyRoute::Key => return KeyDownDecision::SendKeyDirect(ctx),
+            KeyRoute::Text => {}
         }
         self.in_key_down = true;
         self.was_composing_at_key_down = composing;
@@ -148,28 +149,17 @@ impl ImeSession {
         if self.in_key_down {
             self.handled_in_key_down = true;
         }
-        if text.is_empty() {
-            return if was_composing {
-                ImeCommitAction::ClearPreeditOnly
-            } else {
-                ImeCommitAction::Noop
-            };
-        }
-        // Any IME commit, async insertion (candidate click/dictation/emoji picker), non-ASCII
-        // character, or multi-character string goes directly as UTF-8 bytes exactly once.
-        let direct_text =
-            was_composing || !self.in_key_down || !text.is_ascii() || text.chars().count() > 1;
-        if direct_text {
-            return ImeCommitAction::CommitText {
+        let from_key = self.current_key.filter(|_| self.in_key_down);
+        match (
+            route_text(&text, was_composing, from_key.is_some()),
+            from_key,
+        ) {
+            (TextRoute::Nothing, _) if was_composing => ImeCommitAction::ClearPreeditOnly,
+            (TextRoute::Nothing, _) => ImeCommitAction::Noop,
+            (TextRoute::Key, Some(key_ctx)) => ImeCommitAction::EncodeKey { key_ctx, text },
+            (TextRoute::Key | TextRoute::Commit, _) => ImeCommitAction::CommitText {
                 text,
                 clear_preedit: was_composing,
-            };
-        }
-        match self.current_key {
-            Some(key_ctx) => ImeCommitAction::EncodeKey { key_ctx, text },
-            None => ImeCommitAction::CommitText {
-                text,
-                clear_preedit: false,
             },
         }
     }
