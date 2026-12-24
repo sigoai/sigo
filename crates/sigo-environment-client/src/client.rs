@@ -38,6 +38,9 @@ use crate::types::{
 const END_TERMINAL_TIMEOUT: Duration = Duration::from_secs(15);
 /// The daemon lets a dial over SSH take half a minute.
 const RECONNECT_MACHINE_TIMEOUT: Duration = Duration::from_secs(40);
+/// Longer than the daemon takes at most (its lock and two Service requests), so that a slow network
+/// does not report a link that was made as one that failed.
+const LINK_ACCOUNT_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// Relay-side access state plus the last refused version, kept between snapshots.
 #[derive(Debug, Default, Clone)]
@@ -456,7 +459,7 @@ impl EnvironmentClient {
             service_origin,
             bearer,
             replaces,
-            self.inner.options.rpc_timeout,
+            self.inner.options.rpc_timeout.max(LINK_ACCOUNT_TIMEOUT),
         )
         .await
     }

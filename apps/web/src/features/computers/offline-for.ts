@@ -14,8 +14,23 @@ export function offlineFor(since: Date, now: number) {
   return `Offline ${elapsed(since, now)}`.trimEnd();
 }
 
-/** The same in the words of Settings > Devices (DeskDevices board): "Offline for 2 days". */
-export function offlineState(since: Date | null, now: number) {
-  const time = since && elapsed(since, now);
+/** The last day on which an old computer still works as before, "2027-01-24" in the words of the board. */
+function updateBy(day: string) {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const at = new Date(year, month - 1, date);
+  return `Update Sigo by ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}
+
+/**
+ * The state of a computer in Settings > Devices (DeskDevices board): "Offline for 2 days". One that is online has none,
+ * and one that is too old says only that.
+ */
+export function computerState(
+  computer: { online: boolean; lastSeenAt: Date | null; updateBy?: string | undefined },
+  now: number,
+) {
+  if (computer.updateBy) return updateBy(computer.updateBy);
+  if (computer.online) return "";
+  const time = computer.lastSeenAt && elapsed(computer.lastSeenAt, now);
   return time ? `Offline for ${time}` : "Offline";
 }

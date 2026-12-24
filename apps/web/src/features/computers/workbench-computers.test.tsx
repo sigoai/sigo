@@ -135,3 +135,18 @@ test("Settings has no Development group without a development instance", async (
   await screen.findByRole("region", { name: "Computers" });
   expect(screen.queryByRole("region", { name: "Development" })).toBeNull();
 });
+
+test("Settings says by when an old computer must be updated, instead of its state", async () => {
+  environments = [
+    LAPTOP,
+    computer("old", "home-mini", {
+      online: false,
+      lastSeenAt: new Date(Date.now() - 2 * DAY_MS),
+      updateBy: "2027-01-24",
+    }),
+  ];
+  show(<ComputersSettings service={SERVICE} />);
+  const computers = await screen.findByRole("region", { name: "Computers" });
+  expect(within(computers).getByText("Update Sigo by Jan 24")).toBeTruthy();
+  expect(within(computers).queryByText("Offline for 2 days")).toBeNull();
+});

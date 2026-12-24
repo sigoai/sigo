@@ -35,6 +35,9 @@ pub struct AccountEnvironment {
     /// keep one (ADR-0100).
     #[serde(default)]
     pub duplicate_of: Option<String>,
+    /// The day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo.
+    #[serde(default)]
+    pub update_by: Option<String>,
     #[serde(default)]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
 }

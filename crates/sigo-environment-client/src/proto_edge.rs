@@ -877,6 +877,7 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                 revision: hb.revision,
                 generation: hb.generation,
                 at_ms: hb.at_ms,
+                superseded: hb.superseded,
             })
         }
         stream_environment_response::Event::CaughtUp(cu) => {

@@ -15,11 +15,16 @@ import {
   SettingsRow,
   SettingsSection,
 } from "../ui/index.ts";
+import { ComputerConflictNotice } from "./ComputerConflictNotice.tsx";
 import { computerState, linkedComputers } from "./owner-devices-format.ts";
 
 export type ComputerActions = Pick<
   SigoComputersModule,
-  "refresh" | "retryComputer" | "requestRemoveComputer" | "confirmRemoveComputer"
+  | "refresh"
+  | "retryComputer"
+  | "requestRemoveComputer"
+  | "confirmRemoveComputer"
+  | "takeAccountPlace"
 >;
 
 export interface ComputersGroupProps {
@@ -56,6 +61,7 @@ export function ComputersGroup(props: ComputersGroupProps) {
 
   return (
     <>
+      <ComputerConflictNotice computers={props.computers} actions={actions} />
       <SettingsSection testID="desktop-computers-list" title="Computers" value={quota()}>
         <Each
           of={linked().filter((computer) => !computer.development)}

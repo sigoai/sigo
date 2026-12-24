@@ -33,8 +33,8 @@ describe("the origin of an EnvironmentLink", () => {
   let service: TestService;
   afterEach(() => service.dispose());
 
-  async function start() {
-    service = await startService();
+  async function start(bindings: Record<string, string> = {}) {
+    service = await startService({ bindings });
     return createTestAccount(await service.d1());
   }
 
@@ -44,6 +44,14 @@ describe("the origin of an EnvironmentLink", () => {
     });
     const { environments } = accountEnvironmentsSchema.parse(await response.json());
     return environments.find(({ id }) => id === environmentId)?.origin;
+  }
+
+  async function updateByOf(account: TestAccount, environmentId: string) {
+    const response = await service.fetch(PATH, {
+      headers: { Authorization: `Bearer ${account.sessionToken}` },
+    });
+    const { environments } = accountEnvironmentsSchema.parse(await response.json());
+    return environments.find(({ id }) => id === environmentId)?.updateBy;
   }
 
   /** Put the row back into the state that a link from before origins has. */
@@ -78,6 +86,32 @@ describe("the origin of an EnvironmentLink", () => {
     });
     return { status: response.status, body: (await response.json()) as unknown };
   }
+
+  test("a computer without an origin says by when it must be updated, until it reports one", async () => {
+    const account = await start({ SIGO_COMPUTER_UPDATE_BY: "2027-01-24" });
+    const old = createEnvironment();
+    const current = createEnvironment();
+    await link(service, account, old);
+    await link(service, account, current);
+    await forgetOrigin(old);
+
+    assert.equal(await updateByOf(account, old.id), "2027-01-24");
+    assert.equal(await updateByOf(account, current.id), undefined);
+
+    await reportOrigin(service, old, account.accountId, development);
+    assert.equal(await updateByOf(account, old.id), undefined);
+  });
+
+  test("no computer has a date while the Service has none, or one that is not a date", async () => {
+    for (const bindings of [{}, { SIGO_COMPUTER_UPDATE_BY: "soon" }]) {
+      const account = await start(bindings);
+      const old = createEnvironment();
+      await link(service, account, old);
+      await forgetOrigin(old);
+      assert.equal(await updateByOf(account, old.id), undefined);
+      if (!("SIGO_COMPUTER_UPDATE_BY" in bindings)) await service.dispose();
+    }
+  });
 
   test("is stored with the link, updated by linking again, and listed for the account", async () => {
     const owner = await start();
@@ -146,10 +180,10 @@ describe("the origin of an EnvironmentLink", () => {
   });
 
   test("is cloud for an Environment that the Service runs, whatever its daemon reports", async () => {
-    service = await startService({
-      bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
+    const owner = await start({
+      SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET,
+      SIGO_COMPUTER_UPDATE_BY: "2027-01-24",
     });
-    const owner = await createTestAccount(await service.d1());
     assert.equal((await setCloudPlan(service, owner.sessionToken, { plan: "pro" })).status, 200);
     const provision = (environment: TestEnvironment) =>
       service.fetch("/v1/cloud/environments", {
@@ -172,6 +206,10 @@ describe("the origin of an EnvironmentLink", () => {
     assert.equal((await provision(provisionedFirst)).status, 201);
     assert.equal((await link(service, owner, provisionedFirst)).status, 200);
     assert.deepEqual(await originOf(owner, provisionedFirst.id), { kind: "cloud" });
+
+    // Its user cannot update it, so one from before origins has no day either.
+    await forgetOrigin(provisionedFirst);
+    assert.equal(await updateByOf(owner, provisionedFirst.id), undefined);
   });
 
   test("is reported by a linked daemon with its environment key alone", async () => {

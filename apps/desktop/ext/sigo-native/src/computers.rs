@@ -22,7 +22,9 @@ use sigo_environment_client::{
     EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
     RelayCredentialPort, RelayTarget, TerminalStreamPriority,
 };
+use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments};
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -41,6 +43,11 @@ use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
 use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
+
+mod place;
+
+use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict};
+pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -100,6 +107,8 @@ pub struct ComputerEntrySnapshot {
     pub can_remove: bool,
     pub spaces: Vec<ComputerSpaceSnapshot>,
     pub terminal_count: u32,
+    /// The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it.
+    pub update_by: Option<String>,
 }
 
 /// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
@@ -129,6 +138,8 @@ pub struct ComputersSnapshot {
     /// This app does not connect to them.
     pub settings_only: Vec<ComputerEntrySnapshot>,
     pub inbox: Vec<ComputerInboxEntrySnapshot>,
+    /// Another Sigo on this computer has, or shares, its place in the Account.
+    pub conflict: Option<ComputerConflictSnapshot>,
     pub revision: u64,
 }
 
@@ -361,6 +372,7 @@ struct ComputerSessionEntry {
     name: String,
     is_self: bool,
     development: bool,
+    update_by: Option<String>,
     service_online: bool,
     last_seen_at_ms: Option<i64>,
     latency_ms: Option<u64>,
@@ -430,6 +442,7 @@ impl ComputerSessionEntry {
             can_remove: self.can_remove(),
             spaces,
             terminal_count,
+            update_by: self.update_by.clone(),
         }
     }
 }
@@ -460,6 +473,7 @@ struct ComputersState {
     history_index: usize,
     remove_confirm: Option<PendingRemoval>,
     computers: BTreeMap<String, ComputerSessionEntry>,
+    place: AccountPlace,
 }
 
 impl ComputersState {
@@ -530,6 +544,7 @@ impl ComputersState {
             computers: entries,
             settings_only,
             inbox,
+            conflict: self.place.to_snapshot(),
             revision,
         }
     }
@@ -575,6 +590,9 @@ struct ComputersInner {
     window_suspended: AtomicBool,
     /// Computers that a window beside the workbench uses, with how many use each.
     held: Mutex<BTreeMap<String, usize>>,
+    /// Held from reading the Account's list until its answer is in `state`, and while the person
+    /// takes the place of this Computer, so that a list read before that does not undo it.
+    account_sync: tokio::sync::Mutex<()>,
 }
 
 /// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
@@ -658,6 +676,7 @@ impl ComputersManager {
             history_index: 0,
             remove_confirm: None,
             computers: BTreeMap::new(),
+            place: AccountPlace::default(),
         };
         let initial_snapshot = initial_state.build_snapshot(0);
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
@@ -676,6 +695,7 @@ impl ComputersManager {
                 window_pause: Mutex::new(CancellationToken::new()),
                 window_suspended: AtomicBool::new(false),
                 held: Mutex::default(),
+                account_sync: tokio::sync::Mutex::default(),
             }),
         }
     }
@@ -779,6 +799,7 @@ impl ComputersManager {
         let mut environment_rx = self.inner.workbench.subscribe_environment();
         // The local Host may have connected before this subscription.
         environment_rx.mark_changed();
+        let mut superseded_rx = self.inner.workbench.subscribe_superseded();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
@@ -805,6 +826,18 @@ impl ComputersManager {
                         }
                         continue;
                     }
+                    res = superseded_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                        // Reopening the window refreshes too.
+                        if last_phase == "signedIn"
+                            && manager.inner.workbench.window_demand().is_open()
+                        {
+                            let _ = manager.refresh_computers().await;
+                        }
+                        continue;
+                    }
                     res = account_rx.changed() => {
                         if res.is_err() {
                             break;
@@ -821,6 +854,13 @@ impl ComputersManager {
                 }
                 last_phase = next.phase.clone();
                 if next.phase == "signedIn" {
+                    manager
+                        .inner
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .place
+                        .begin_sign_in();
                     if manager.inner.workbench.window_demand().is_open() {
                         if let Err(err) = manager.on_signed_in().await {
                             tracing::debug!(error = %err, "post-sign-in computer sync deferred");
@@ -891,6 +931,7 @@ impl ComputersManager {
             state.signed_in = false;
             state.listed = false;
             state.quota = 0;
+            state.place.sign_out();
             state.remove_confirm = None;
             state.opening = false;
             state.opening_environment_id.clear();
@@ -929,32 +970,178 @@ impl ComputersManager {
     /// so external CLI Host daemons and dev-mode daemons connect to the Relay immediately
     /// (`DP-037`, `DP-038`).
     pub async fn link_local_daemon_if_available(&self) -> Result<bool, ShellError> {
+        let _sync = self.inner.account_sync.lock().await;
+        Ok(self.link_local_daemon(None).await == LinkAnswer::Linked)
+    }
+
+    /// `replaces` is the generation of the link that the person agreed to replace.
+    async fn link_local_daemon(&self, replaces: Option<&str>) -> LinkAnswer {
         let Ok(bearer) = self.inner.account.session_bearer().await else {
-            return Ok(false);
+            return LinkAnswer::Failed;
         };
         let local_env = match self.inner.workbench.local_environment() {
             Some(env) => env,
             None => match self.inner.workbench.ensure_local_environment().await {
                 Ok(env) => env,
-                Err(_) => return Ok(false),
+                Err(_) => return LinkAnswer::Failed,
             },
         };
         let origin = self.inner.account.service_origin();
-        let res = local_env
-            .link_account(origin.as_str(), Some(bearer.expose_secret()), None)
+        match local_env
+            .link_account(origin.as_str(), Some(bearer.expose_secret()), replaces)
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        Ok(res.linked_account_id.is_some())
+        {
+            Ok(result) => result.into(),
+            Err(err) => {
+                tracing::debug!(error = %err, "linking this computer failed");
+                LinkAnswer::Failed
+            }
+        }
     }
 
-    /// Whether the local Host daemon considers itself linked on `service_origin`.
-    async fn local_daemon_is_linked(&self, service_origin: &str) -> bool {
-        let Some(env) = self.inner.workbench.local_environment() else {
-            return false;
+    /// The local daemon's own view of its link on `service_origin`, or `None` when it does not
+    /// answer.
+    async fn local_link(&self, service_origin: &str) -> Option<LocalLink> {
+        let local_env = match self.inner.workbench.local_environment() {
+            Some(env) => env,
+            None => self.inner.workbench.ensure_local_environment().await.ok()?,
         };
-        env.status().await.is_ok_and(|status| {
-            status.link_state == "linked" && status.service_origin == service_origin
+        let status = local_env.status().await.ok()?;
+        Some(match status.link_state.as_str() {
+            "linked" if status.service_origin == service_origin => LocalLink::Linked,
+            "superseded" if status.service_origin == service_origin => LocalLink::Superseded,
+            _ => LocalLink::Missing,
         })
+    }
+
+    /// Gives this Computer its place in the Account. `replaces` is the generation of the link that
+    /// the person agreed to replace, or empty when the place was free.
+    pub async fn take_account_place(&self, replaces: &str) -> TakePlaceResult {
+        let answer = {
+            let _sync = self.inner.account_sync.lock().await;
+            let answer = self
+                .link_local_daemon((!replaces.is_empty()).then_some(replaces))
+                .await;
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match &answer {
+                LinkAnswer::Linked => state.place.settle(None),
+                LinkAnswer::Occupied(other) => state.place.rename_other(other.clone()),
+                LinkAnswer::Full | LinkAnswer::Failed => {}
+            }
+            answer
+        };
+        self.publish_snapshot();
+        let refreshed = match self.refresh_computers().await {
+            Ok(_) => true,
+            Err(err) => {
+                tracing::debug!(error = %err, "computers refresh deferred");
+                false
+            }
+        };
+        match answer {
+            LinkAnswer::Linked => TakePlaceResult::new("done"),
+            LinkAnswer::Occupied(other) => TakePlaceResult::changed(other),
+            LinkAnswer::Full => TakePlaceResult::new("full"),
+            // The Service may have made the link although its answer was lost.
+            LinkAnswer::Failed if refreshed && self.snapshot().conflict.is_none() => {
+                TakePlaceResult::new("done")
+            }
+            LinkAnswer::Failed => TakePlaceResult::new("failed"),
+        }
+    }
+
+    /// Finds out whether this Computer has its place in the Account, and links it when nobody has
+    /// to be asked. Returns the list again when a link changed it.
+    async fn settle_place<F>(
+        &self,
+        listed: AccountEnvironments,
+        local_env_id: &str,
+        list: impl Fn() -> F,
+    ) -> Result<AccountEnvironments, ShellError>
+    where
+        F: Future<Output = Result<AccountEnvironments, ShellError>>,
+    {
+        let service_origin = self.inner.account.service_origin();
+        // Without an answer nobody knows whether this Computer was replaced, and linking it could
+        // take its place back unasked.
+        let Some(link) = self.local_link(service_origin.as_str()).await else {
+            return Ok(listed);
+        };
+        let settle = |conflict| {
+            self.inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .place
+                .settle(conflict);
+        };
+        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
+        // Linking is a write on the Service, so repeating it on every refresh runs into its rate
+        // limit.
+        if is_listed && link == LocalLink::Linked {
+            settle(PlaceConflict::listed_twice(
+                &listed.environments,
+                local_env_id,
+            ));
+            return Ok(listed);
+        }
+        let (signing_in, still_taken) = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                state.place.is_signing_in(),
+                state.place.is_still_taken(&listed.environments),
+            )
+        };
+        // A replaced Computer takes its place back only when the person says so. Signing in does.
+        if link == LocalLink::Superseded && !signing_in {
+            settle(Some(PlaceConflict::replaced(
+                &listed.environments,
+                self.local_origin(service_origin.as_str()).as_ref(),
+            )));
+            return Ok(listed);
+        }
+        if still_taken && !signing_in {
+            return Ok(listed);
+        }
+        match self.link_local_daemon(None).await {
+            LinkAnswer::Linked => {
+                let listed = list().await?;
+                settle(PlaceConflict::listed_twice(
+                    &listed.environments,
+                    local_env_id,
+                ));
+                Ok(listed)
+            }
+            LinkAnswer::Occupied(other) => {
+                settle(Some(PlaceConflict::NotInAccount {
+                    other: Some(other),
+                    // Signing in again on a computer that was replaced is no news.
+                    replaced: link != LocalLink::Missing && !signing_in,
+                }));
+                Ok(listed)
+            }
+            // No answer about the place: what this app knew still holds.
+            LinkAnswer::Full | LinkAnswer::Failed => Ok(listed),
+        }
+    }
+
+    /// What the local Environment is on this computer.
+    fn local_origin(&self, service_origin: &str) -> Option<ReportedEnvironmentOrigin> {
+        let store = EnvironmentStore::new(self.inner.workbench.state_dir());
+        let account_id = self.inner.account.snapshot().account_id;
+        resolve_environment_origin(&store, service_origin, &account_id)
+            .inspect_err(
+                |err| tracing::debug!(error = %err, "the origin of this computer is unknown"),
+            )
+            .ok()
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
@@ -1006,6 +1193,7 @@ impl ComputersManager {
                             name: local_name.clone(),
                             is_self: true,
                             development: false,
+                            update_by: None,
                             service_online: false,
                             last_seen_at_ms: None,
                             latency_ms: None,
@@ -1042,15 +1230,10 @@ impl ComputersManager {
                 .await
                 .map_err(|err| ShellError::Account(err.to_string()))
         };
-        let mut listed: AccountEnvironments = list().await?;
-        // Link this computer only when it is not linked yet. Linking is a write on the Service, so
-        // repeating it on every refresh runs into its rate limit.
-        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
-        if (!is_listed || !self.local_daemon_is_linked(service_origin.as_str()).await)
-            && self.link_local_daemon_if_available().await.unwrap_or(false)
-        {
-            listed = list().await?;
-        }
+        let sync = self.inner.account_sync.lock().await;
+        let listed = self
+            .settle_place(list().await?, &local_env_id, list)
+            .await?;
         let meta = service_client
             .discover()
             .await
@@ -1115,6 +1298,7 @@ impl ComputersManager {
                         name: local_name.clone(),
                         is_self: true,
                         development: false,
+                        update_by: None,
                         service_online: false,
                         last_seen_at_ms: None,
                         latency_ms: None,
@@ -1147,6 +1331,7 @@ impl ComputersManager {
                             name: env_info.name.clone(),
                             is_self: true,
                             development: env_info.is_development(),
+                            update_by: env_info.update_by.clone(),
                             service_online: env_info.online,
                             last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
                                 env_info.last_seen_at.as_ref(),
@@ -1165,6 +1350,7 @@ impl ComputersManager {
                     entry.is_self = true;
                     entry.name.clone_from(&env_info.name);
                     entry.development = env_info.is_development();
+                    entry.update_by.clone_from(&env_info.update_by);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
@@ -1192,6 +1378,7 @@ impl ComputersManager {
                 if let Some(entry) = existing {
                     entry.name.clone_from(&env_info.name);
                     entry.development = env_info.is_development();
+                    entry.update_by.clone_from(&env_info.update_by);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
@@ -1228,6 +1415,7 @@ impl ComputersManager {
                             name: env_info.name.clone(),
                             is_self: false,
                             development: env_info.is_development(),
+                            update_by: env_info.update_by.clone(),
                             service_online: env_info.online,
                             last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
                                 env_info.last_seen_at.as_ref(),
@@ -1247,6 +1435,8 @@ impl ComputersManager {
                 }
             }
         }
+
+        drop(sync);
 
         for (session, client) in removed_clients {
             if let Some(session) = session {
@@ -2278,6 +2468,7 @@ impl ComputersManager {
             name: environment_id.to_owned(),
             is_self: false,
             development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2572,6 +2763,7 @@ mod tests {
             name: "Studio MacBook".to_owned(),
             is_self: true,
             development: false,
+            update_by: None,
             service_online: false,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2593,6 +2785,7 @@ mod tests {
             name: "vps-tokyo".to_owned(),
             is_self: false,
             development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2614,6 +2807,7 @@ mod tests {
             name: "studio-linux".to_owned(),
             is_self: false,
             development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2635,6 +2829,7 @@ mod tests {
             name: "home-mini".to_owned(),
             is_self: false,
             development: false,
+            update_by: None,
             service_online: false,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2659,6 +2854,7 @@ mod tests {
             name: "vps-tokyo".to_owned(),
             is_self: false,
             development: false,
+            update_by: None,
             service_online: true,
             last_seen_at_ms: None,
             latency_ms: None,
@@ -2702,6 +2898,7 @@ mod tests {
                 name: "MacBook Pro (main)".to_owned(),
                 is_self,
                 development,
+                update_by: None,
                 service_online: true,
                 last_seen_at_ms: None,
                 latency_ms: None,
@@ -2736,6 +2933,7 @@ mod tests {
                 entry("studio", false, false),
                 entry("worktree", false, true),
             ]),
+            place: AccountPlace::default(),
         };
         let ids = |list: &[ComputerEntrySnapshot]| {
             list.iter()

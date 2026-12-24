@@ -14,7 +14,7 @@ import {
 } from "../../ui/index.ts";
 import { LaptopIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
-import { offlineState } from "./offline-for.ts";
+import { computerState } from "./offline-for.ts";
 import {
   removableComputer,
   RemoveComputerDialog,
@@ -37,6 +37,7 @@ function ComputerRow({
   removal: ComputerRemoval;
 }) {
   const removable = removableComputer(computer);
+  const state = computerState(computer, now);
   return (
     <SettingsRow
       role="listitem"
@@ -45,9 +46,7 @@ function ComputerRow({
       leading={<LaptopIcon className="text-fg-muted" />}
       label={<span className="block truncate">{computer.name}</span>}
     >
-      {!computer.online && (
-        <span className="text-body text-fg-subtle">{offlineState(computer.lastSeenAt, now)}</span>
-      )}
+      {state && <span className="text-body text-fg-subtle">{state}</span>}
       {removable && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

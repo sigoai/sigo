@@ -300,6 +300,8 @@ export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema
  * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
  * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
  * Linking either one again with `replaces` set to the generation of the other keeps only that one.
+ * `updateBy` is the day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo; absent while the
+ * Service has no day set.
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
   quota: z.ZodNumber;
@@ -315,6 +317,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
       origin: z.ZodOptional<typeof environmentOriginSchema>;
       duplicateOf: z.ZodOptional<z.ZodString>;
+      updateBy: z.ZodOptional<z.ZodISODate>;
       channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
@@ -332,6 +335,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       generation: environmentLinkGenerationSchema.optional(),
       origin: environmentOriginSchema.optional(),
       duplicateOf: z.string().optional(),
+      updateBy: z.iso.date().optional(),
       channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),

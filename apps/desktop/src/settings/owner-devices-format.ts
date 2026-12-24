@@ -42,25 +42,42 @@ export function deviceOrigin(device: OwnerDevice): string {
   return device.addedAtMs == null ? how : `${how}, ${shortDay(device.addedAtMs)}`;
 }
 
-/** Every computer linked to the account: what Settings lists and what the quota counts. */
+/**
+ * Every computer linked to the account: what Settings lists and what the quota counts. This computer is not one of them
+ * while another Sigo has its place.
+ */
 export function linkedComputers(
   snapshot: ComputersSnapshot | undefined,
 ): readonly ComputerEntrySnapshot[] {
-  return snapshot ? [...snapshot.computers, ...snapshot.settingsOnly] : [];
+  if (!snapshot) return [];
+  const all = [...snapshot.computers, ...snapshot.settingsOnly];
+  return snapshot.conflict?.kind === "notInAccount" ? all.filter(({ isSelf }) => !isSelf) : all;
+}
+
+/** `2027-01-24` as a day here, not as midnight in UTC. */
+function dayAt(day: string): number {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date).getTime();
 }
 
 /** One word or two about a computer. One that is online has none (Decision 0167). */
 export function computerState(computer: ComputerEntrySnapshot, nowMs: number): string {
   if (computer.isSelf) return "This computer";
   switch (computer.status) {
-    case "online":
     case "pending_approval":
     case "refused":
+      return "";
+    case "update_app":
+      return resolveComputerUpdate(computer)?.label ?? "";
+    default:
+  }
+  if (computer.updateBy) return `Update Sigo by ${shortDay(dayAt(computer.updateBy))}`;
+  switch (computer.status) {
+    case "online":
       return "";
     case "connecting":
       return "Connecting…";
     case "update_computer":
-    case "update_app":
       return resolveComputerUpdate(computer)?.label ?? "";
     default: {
       const since = computer.lastSeenAtMs ? elapsed(computer.lastSeenAtMs, nowMs) : "";

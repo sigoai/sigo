@@ -37,7 +37,7 @@ import {
 } from "@sigo/notifications/contract";
 import type { EmailSender } from "@sigo/notifications/email";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
-import { readEnvironmentQuota } from "@sigo/relay/server";
+import { readComputerUpdateBy, readEnvironmentQuota } from "@sigo/relay/server";
 import { isWorkspacesPath } from "@sigo/workspaces/contract";
 import type { WorkspaceEntitlement } from "@sigo/workspaces/server";
 
@@ -205,6 +205,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
       isCloud: async (id, accountId) =>
         (await findCloudEnvironment(db, id))?.accountId === accountId,
       quota: readEnvironmentQuota(env),
+      updateBy: readComputerUpdateBy(env),
     });
   }),
   accountRoute("environment_link_status", ({ request, url, db }, relay) =>
