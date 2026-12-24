@@ -3,7 +3,7 @@
 # Brand · Sigo mark component (BrandMark)
 
 - Source: [BrandMark.dc.html](../BrandMark.dc.html)
-- Source hash: `sha256:39416bd3afdb62c7`
+- Source hash: `sha256:2f453d143fd23f90`
 - Page title: Brand · Sigo mark component
 - Group: Brand
 - Preview size: 320 × 320

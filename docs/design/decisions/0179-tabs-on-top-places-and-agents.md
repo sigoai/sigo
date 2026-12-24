@@ -44,7 +44,7 @@ Home is gone from the desktop, with its row, its page and its message field.
 - **Needs you is a red dot, done a green dot, idle a gray ring.** Only what works moves: a narrow group of amber dots, 2 by 3, its light going up and down in 1.6 s. The word is `Working`; `In progress` stays the name of a Task or Project status.
 - **A Space is the 3 by 3 halftone of the mark**, growing towards a corner of its own. While an agent works in it the light goes left and right.
 - **What is folded shows a tail of dots** when something inside works or waits: red when something needs you, else amber. It flows while an agent works and stands still, at full strength, when it only waits. There is no dot after it.
-- **An empty page has a picture made of the same dots** ([EmptyArt](../EmptyArt.dc.html)), a title that invites, one line and the button that fills it.
+- **An empty page has a picture made of the same dots** ([EmptyArt](../EmptyArt.dc.html)), a title that invites, one line and the button that fills it. Its colors and sizes are in [0185](./0185-empty-pages-have-the-colors-of-the-mark.md).
 
 ## Rationale
 

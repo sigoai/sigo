@@ -7,6 +7,8 @@ date: 2026-12
 
 # 0042 The brand mark is a halftone-dot circle S, with black-and-white as the primary version
 
+> Updated 2026-12-24 by [Decision 0185](./0185-empty-pages-have-the-colors-of-the-mark.md): the picture of an empty page has the nebula colors, in dark and in light.
+
 ## Background
 
 Sigo never had an official mark. The desktop used the Electron default icon, the tray used a placeholder ring drawn in code, the Web had no favicon, and the phone had no app icon. On 2026-12-02 the mark was finalized on the design canvas after more than twenty rounds of exploration.

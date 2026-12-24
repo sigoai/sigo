@@ -235,9 +235,9 @@ body{margin:0}
       <!-- An empty page: one sentence, one line, the button that fills it (rule M9). It never blocks the sidebar -->
       <section aria-label="{{workEmpty.title}}" style="position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; padding: 32px 32px 72px">
         <div style="width: min(480px, 100%); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center">
-          <sc-if value="{{workEmpty.shape}}" hint-placeholder-val="{{ true }}"><div style="{{emptyArtStyle}}"><dc-import name="EmptyArt" theme="{{theme}}" shape="{{workEmpty.shape}}" hint-size="112px,112px"></dc-import></div></sc-if>
-          <h2 style="position: relative; margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance">{{workEmpty.title}}</h2>
-          <p style="position: relative; margin: 2px 0 0; font-size: 14px; line-height: 22px; color: var(--fg-muted); text-wrap: balance">{{workEmpty.detail}}</p>
+          <sc-if value="{{workEmpty.shape}}" hint-placeholder-val="{{ true }}"><div style="{{emptyArtStyle}}"><dc-import name="EmptyArt" theme="{{theme}}" shape="{{workEmpty.shape}}" hint-size="184px,184px"></dc-import></div></sc-if>
+          <h2 style="position: relative; margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance">{{workEmpty.title}}</h2>
+          <p style="position: relative; margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted); text-wrap: balance">{{workEmpty.detail}}</p>
           <div style="display: flex; align-items: center; gap: 4px; margin-top: 18px">
             <sc-if value="{{workEmpty.hasPrimary}}" hint-placeholder-val="{{ true }}">
               <button type="button" style="{{workEmpty.primaryStyle}}">{{workEmpty.primary}}</button>
@@ -693,7 +693,7 @@ class Component extends DCLogic {
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
       gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
       // The ground of the first page runs on behind its words
-      hasWorkEmpty: blank, emptyArtStyle: blank && this.props.workEmpty.shape === 'mark' ? 'flex: none; width: 320px; height: 320px; margin: -72px 0 -84px;' : 'flex: none; width: 112px; height: 112px; margin-bottom: 12px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
+      hasWorkEmpty: blank, emptyArtStyle: blank && this.props.workEmpty.shape === 'mark' ? 'flex: none; width: 480px; height: 480px; margin: -108px 0 -128px;' : 'flex: none; width: 184px; height: 184px; margin-bottom: 16px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
       workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!this.props.workEmpty.primary, hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },
       notice,
       showTrafficLights,

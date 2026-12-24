@@ -8013,6 +8013,13 @@
           "state": {
             "kind": "noCore"
           }
+        },
+        {
+          "state": {
+            "kind": "noCore"
+          },
+          "what": "The picture is smaller and in the text color, and the title and the line are larger",
+          "reason": "Boards first: the colors and sizes of decision 0185 are not in code yet."
         }
       ]
     },
@@ -8038,7 +8045,16 @@
         "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
       "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "noSpace|emptySpace"
+          },
+          "what": "The picture is smaller and in the text color, and the title and the line are larger",
+          "reason": "Boards first: the colors and sizes of decision 0185 are not in code yet."
+        }
+      ]
     },
     {
       "board": "DeskFiles",
@@ -10103,7 +10119,16 @@
         "component": "apps/desktop/src/ui/EmptyArt.tsx#EmptyArt"
       },
       "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "shape": "mark|terminal|computer"
+          },
+          "what": "The dots are in the text color, at 112px, and the mark at 320px",
+          "reason": "Boards first: the colors and sizes of decision 0185 are not in code yet."
+        }
+      ]
     },
     {
       "board": "EmptyArt",

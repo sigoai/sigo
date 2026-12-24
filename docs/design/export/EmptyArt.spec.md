@@ -1,12 +1,12 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Component · EmptyArt picture of an empty page (EmptyArt)
+# Brand · EmptyArt picture of an empty page (EmptyArt)
 
 - Source: [EmptyArt.dc.html](../EmptyArt.dc.html)
-- Source hash: `sha256:d7a1565a7fd6265e`
-- Page title: Component · Empty page art
-- Group: Shared components
-- Preview size: 320 × 320
+- Source hash: `sha256:c80e9fccc0324e46`
+- Page title: Brand · Picture of an empty page
+- Group: Brand
+- Preview size: 480 × 480
 - Theme: dark / light
 
 ## State table
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| shape=mark / terminal / computer | desktop | partial | 0 |
+| shape=mark / terminal / computer | desktop | partial | 1 |
 | shape=power / folder / tasks / page / design | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render EmptyArt` into `docs/design/export/EmptyArt/`, 2×, not committed):
@@ -52,7 +52,7 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`
+Does not reference tokens.
 
 ## Structure
 

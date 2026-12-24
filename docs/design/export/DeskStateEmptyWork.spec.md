@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | kind=loading | desktop | partial | 0 |
-| kind=noCore | desktop | partial | 1 |
+| kind=noCore | desktop | partial | 2 |
 | kind=loadingLong | desktop | partial | 0 |
-| kind=noSpace / emptySpace | desktop | partial | 0 |
+| kind=noSpace / emptySpace | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 
