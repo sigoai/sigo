@@ -2750,6 +2750,6 @@ mod tests {
         state.shows_development = true;
         let development = state.build_snapshot(2);
         assert_eq!(ids(&development.computers), ["self", "studio", "worktree"]);
-        assert!(development.settings_only.is_empty());
+        assert_eq!(ids(&development.settings_only), Vec::<String>::new());
     }
 }
