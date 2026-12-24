@@ -106,8 +106,8 @@ describe("DeviceAccessService client", () => {
   it("sends an approval decision to the matching method", async () => {
     const decided: string[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(DeviceAccessService.method.approveDevice, ({ deviceId }) => {
-        decided.push(`approve ${deviceId}`);
+      server.handleUnary(DeviceAccessService.method.approveDevice, (request) => {
+        decided.push(`approve ${request.deviceId} ${request.code} ${request.expiresAtMs}`);
         return { approved: true };
       });
       server.handleUnary(DeviceAccessService.method.denyDevice, ({ deviceId }) => {
@@ -115,9 +115,10 @@ describe("DeviceAccessService client", () => {
         return { denied: true };
       });
     });
-    await decideDeviceApproval(rpc, "one", "approve");
-    await decideDeviceApproval(rpc, "two", "deny");
-    expect(decided).toEqual(["approve one", "deny two"]);
+    const asked = (deviceId: string) => ({ deviceId, code: "ABCD-2345", expiresAt: 9 });
+    await decideDeviceApproval(rpc, asked("one"), "approve");
+    await decideDeviceApproval(rpc, asked("two"), "deny");
+    expect(decided).toEqual(["approve one ABCD-2345 9", "deny two"]);
   });
 });
 

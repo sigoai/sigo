@@ -37,10 +37,14 @@ it("sends each approval decision to its own method", async () => {
     calls.push(call);
     return {};
   });
-  await decideDeviceApproval(rpc, "tablet", "approve");
-  await decideDeviceApproval(rpc, "tablet", "deny");
+  const asked = { deviceId: "tablet", code: "ABCD-2345", expiresAt: 9_000 };
+  await decideDeviceApproval(rpc, asked, "approve");
+  await decideDeviceApproval(rpc, asked, "deny");
   expect(calls).toMatchObject([
-    { method: "ApproveDevice", input: { deviceId: "tablet" } },
+    {
+      method: "ApproveDevice",
+      input: { deviceId: "tablet", code: "ABCD-2345", expiresAtMs: 9_000 },
+    },
     { method: "DenyDevice", input: { deviceId: "tablet" } },
   ]);
 });

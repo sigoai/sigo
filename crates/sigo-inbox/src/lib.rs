@@ -66,4 +66,4 @@ pub use projection::{
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
 pub use proto::{entry_from_proto, entry_to_proto};
-pub use service::{InboxRpcService, InboxService};
+pub use service::{AnsweredRequest, InboxRpcService, InboxService};

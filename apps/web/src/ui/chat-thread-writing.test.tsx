@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import { ChatThread } from "./chat-thread.tsx";
 
-describe("a request that arrives while the user writes", () => {
+describe("a request that arrives while the keyboard is in the message field", () => {
   const request = {
     question: "Delete the branch?",
     waitedSince: null,
@@ -25,9 +26,9 @@ describe("a request that arrives while the user writes", () => {
   const field = () => screen.getByRole("textbox", { name: /^Message/ });
 
   test.each([
+    ["is empty", () => undefined],
     ["has text", () => fireEvent.change(field(), { target: { value: "please do not" } })],
     ["is composing", () => fireEvent.compositionStart(field())],
-    ["was typed in a moment ago", () => fireEvent.keyDown(field(), { key: "Backspace" })],
   ])("leaves the keyboard in a field that %s, and announces itself", (_state, write) => {
     const onKey = vi.fn();
     const { rerender } = render(thread(false, onKey));
@@ -36,6 +37,7 @@ describe("a request that arrives while the user writes", () => {
     rerender(thread(true, onKey));
     expect(field()).toHaveFocus();
     fireEvent.keyDown(field(), { key: "1" });
+    fireEvent.keyDown(field(), { key: "Enter" });
     expect(onKey).not.toHaveBeenCalled();
     expect(screen.getByText("Waiting for reply: Delete the branch?")).toHaveAttribute(
       "aria-live",
@@ -43,15 +45,17 @@ describe("a request that arrives while the user writes", () => {
     );
   });
 
-  test("takes the keyboard from an empty field nobody types in", () => {
-    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
-    const { rerender } = render(thread(false));
+  test("is answered from the keyboard once the person moved to its options", async () => {
+    const user = userEvent.setup();
+    const onKey = vi.fn();
+    const { rerender } = render(thread(false, onKey));
     field().focus();
-    fireEvent.compositionStart(field());
-    fireEvent.compositionEnd(field());
-    now.mockReturnValue(60_000);
-    rerender(thread(true));
+    rerender(thread(true, onKey));
+    await user.tab({ shift: true });
     expect(screen.getByRole("button", { name: /Yes/ })).toHaveFocus();
-    now.mockRestore();
+    await user.keyboard("{Enter}");
+    expect(onKey).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onKey).toHaveBeenCalledExactlyOnceWith("2");
   });
 });

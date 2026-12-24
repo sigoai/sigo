@@ -888,6 +888,14 @@
           "state": {
             "platform": "web"
           },
+          "what": "Closing the page while an answer is held asks first and then does not send it (decision 0173 sends it)",
+          "reason": "A browser cannot promise that a request leaves while its page closes, and an answer that may have arrived is worse than one that did not. The card is still there when the page opens again.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
           "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
           "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
           "ticket": "SIGO-1281"

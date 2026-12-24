@@ -71,8 +71,10 @@ export function DesktopDevices() {
               request={request}
               now={devices.dataUpdatedAt}
               pending={act.isPending}
-              onApprove={(deviceId) => act.mutate({ action: "approve", deviceId })}
-              onDeny={(deviceId) => act.mutate({ action: "deny", deviceId })}
+              onApprove={({ deviceId, code, expiresAt }) =>
+                act.mutate({ action: "approve", deviceId, approval: { code, expiresAt } })
+              }
+              onDeny={({ deviceId }) => act.mutate({ action: "deny", deviceId })}
             />
           ))}
         </div>

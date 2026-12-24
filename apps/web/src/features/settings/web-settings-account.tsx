@@ -111,8 +111,8 @@ function RelayDevices() {
             now={notices.dataUpdatedAt}
             pending={approve.isPending || deny.isPending}
             failed={approve.isError || deny.isError}
-            onApprove={(deviceId) => approve.mutate(deviceId)}
-            onDeny={(deviceId) => deny.mutate(deviceId)}
+            onApprove={(request) => approve.mutate(request)}
+            onDeny={(request) => deny.mutate(request)}
           />
         )}
         {notices.data && (

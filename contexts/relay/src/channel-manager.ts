@@ -118,7 +118,9 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         options.retryPendingTrust?.(target.environmentId) === false)
     )
       return;
-    target.retry = setTimeout(() => void start(target).catch(() => {}), target.delay);
+    // Spread out, so that every computer does not come back at the same moment.
+    const wait = target.delay * (0.5 + Math.random() / 2);
+    target.retry = setTimeout(() => void start(target).catch(() => {}), wait);
     target.delay = Math.min(RETRY_MAX_MS, target.delay * 2);
   }
 

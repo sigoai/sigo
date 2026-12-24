@@ -18,7 +18,7 @@ import { offlineFor } from "../computers/offline-for.ts";
 
 export type AccountComputerInbox = ComputerInbox<TerminalInbox>;
 
-/** Why a computer refused its Inbox. It is not asked again until the person opens it. */
+/** Why a computer refused its Inbox. It is asked again now and then, never for approval. */
 export type InboxRefusal = "approval" | "revoked" | "update";
 
 export type InboxListGroup = InboxGroup | "pinned" | "snoozed";
@@ -49,6 +49,20 @@ export interface AccountInboxView {
   readonly computerNames: ReadonlyMap<string, string>;
   /** Computers that are followed and have not answered yet. */
   readonly loading: boolean;
+}
+
+/**
+ * Computers to follow: those that trust this browser, and the one in front once it has answered. A
+ * cloud computer runs, and costs, while something is connected, so it is followed only in front; so
+ * is every computer while nobody can say which ones are in the cloud.
+ */
+export function followedComputers(
+  trusted: readonly string[],
+  cloud: readonly string[] | undefined,
+  answering: string | undefined,
+): ReadonlySet<string> {
+  const follow = cloud ? trusted.filter((id) => !cloud.includes(id)) : [];
+  return new Set(answering ? [...follow, answering] : follow);
 }
 
 const REFUSAL_TEXT: Readonly<Record<string, readonly [note: string, reason: string]>> = {
