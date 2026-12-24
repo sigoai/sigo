@@ -15,6 +15,7 @@ import {
 } from "../../../ui/index.ts";
 import { m, transitions } from "../../../ui/motion/index.ts";
 import { useShortcut, useShortcutHint } from "../../keyboard/shortcuts.ts";
+import { usePeek } from "../../peek/peek-slot.tsx";
 import { iconButtonClass } from "../../shell/sidebar/sidebar-row.ts";
 import { usePanesInFront } from "../panes-context.ts";
 import { TerminalScreen, useTerminalSession } from "../terminal-screen.tsx";
@@ -91,6 +92,7 @@ export function ScratchSheet({ control }: { control: ScratchControl }) {
   const { scratch, hide, sheet } = control;
   const { open, zoomed, session, phase, takes } = useStore(scratch.store, (state) => state);
   const { openAsPane } = usePanesInFront();
+  const { target } = usePeek();
   const { ref, size } = useStageSize();
   const saved = useStore(scratchHeightStore, (height) => height);
   const [preview, setPreview] = useState<number>();
@@ -111,6 +113,9 @@ export function ScratchSheet({ control }: { control: ScratchControl }) {
     unavailableReason: "Requires an open Scratch",
   });
   useShortcut("toggle-pane-zoom", scratch.toggleZoom, { available: open, viewport: sheet });
+  useEffect(() => {
+    if (target) scratch.unzoom();
+  }, [target, scratch]);
   useEffect(() => {
     // Without a shell in it yet, the sheet itself has the keyboard, so that Escape closes it.
     if (open && !session && takes) sheet.current?.focus({ preventScroll: true });
