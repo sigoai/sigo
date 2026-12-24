@@ -70,6 +70,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** The unit gate sets the test hooks flag, which also counts as a development build. */
+function stubReleaseBuild() {
+  vi.stubEnv("DEV", false);
+  vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
+}
+
 function show(page: ReactNode) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountEnvironmentsQuery(SERVICE).queryKey, { quota: 3, environments });
@@ -83,7 +89,7 @@ function show(page: ReactNode) {
 }
 
 test("a release build leaves development instances out of My computers, but counts them", async () => {
-  vi.stubEnv("DEV", false);
+  stubReleaseBuild();
   show(<MyComputersPage service={SERVICE} name="Ada" />);
   const list = await screen.findByRole("list", { name: "Computers" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(1);
@@ -100,7 +106,7 @@ test("a development build shows them with their label", async () => {
 });
 
 test("Settings lists them under Development, where an offline one can be removed", async () => {
-  vi.stubEnv("DEV", false);
+  stubReleaseBuild();
   show(<ComputersSettings service={SERVICE} />);
   const computers = await screen.findByRole("region", { name: "Computers" });
   expect(within(computers).getAllByRole("listitem")).toHaveLength(1);
