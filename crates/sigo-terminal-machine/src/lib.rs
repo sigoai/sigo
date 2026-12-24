@@ -2131,7 +2131,8 @@ mod tests {
                             prop_assert!(seq >= 1);
                             prop_assert_eq!(&state_before, &ControlState::Controlled { epoch });
                         }
-                        TerminalAction::SendMount { .. }
+                        TerminalAction::InputRefused
+                        | TerminalAction::SendMount { .. }
                         | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
                         | TerminalAction::SendUnmount => {}
