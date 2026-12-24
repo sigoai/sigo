@@ -4,6 +4,7 @@ import { createCodeViewJsEngine } from "./js-engine.ts";
 import {
   buildCodeLineRows,
   buildDiffLineRows,
+  changedWords,
   computeLineWindow,
   extractDiffTokenizationInputs,
   extractSelectedLinesText,
@@ -220,27 +221,21 @@ describe("line model: windows, selection, wrapping, diff & just-written ranges",
       selectedRange: { start: 2, end: 2 },
     });
 
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({
-      kind: "hunk",
-      lineNumber: null,
-      sign: "",
-      text: "@@ -1,3 +1,3 @@",
-    });
-    expect(rows[1]).toMatchObject({
       kind: "context",
       lineNumber: 1,
       oldLineNumber: 1,
       sign: "",
     });
-    expect(rows[2]).toMatchObject({
+    expect(rows[1]).toMatchObject({
       kind: "remove",
       lineNumber: null,
       oldLineNumber: 2,
       sign: "-",
       selected: false,
     });
-    expect(rows[3]).toMatchObject({
+    expect(rows[2]).toMatchObject({
       kind: "add",
       lineNumber: 2,
       oldLineNumber: null,
@@ -248,6 +243,49 @@ describe("line model: windows, selection, wrapping, diff & just-written ranges",
       selected: true,
       tokens: newTokens.get(2),
     });
+  });
+
+  test("says how many lines a patch leaves out, also before its first change", () => {
+    const line = (at: number) => ({
+      kind: "context" as const,
+      oldLine: at,
+      newLine: at,
+      text: "same",
+    });
+    const added = { kind: "add" as const, oldLine: null, newLine: 31, text: "new" };
+    const rows = buildDiffLineRows({
+      hunks: [
+        { header: "", oldStart: 2, oldLines: 1, newStart: 2, newLines: 1, lines: [line(2)] },
+        {
+          header: "",
+          oldStart: 30,
+          oldLines: 1,
+          newStart: 30,
+          newLines: 2,
+          lines: [line(30), added],
+        },
+      ],
+    });
+    expect(rows.map(({ kind, text }) => [kind, text])).toEqual([
+      ["hunk", "1 unchanged line"],
+      ["context", "same"],
+      ["hunk", "27 unchanged lines"],
+      ["context", "same"],
+      ["add", "new"],
+    ]);
+  });
+
+  test("marks the words that differ, and none between unlike lines", () => {
+    expect(changedWords("follow the tree.", "follow the tree; never.")).toEqual({
+      before: [15, 15],
+      after: [15, 22],
+    });
+    expect(changedWords("const gap = 6;", "const gap = 12;")).toEqual({
+      before: [12, 13],
+      after: [12, 14],
+    });
+    expect(changedWords("return null;", "throw new Error();")).toBeUndefined();
+    expect(changedWords("", "added")).toBeUndefined();
   });
 
   test("highlights both added/context and removed lines across multiple hunks via Shiki tokenizer", async () => {
@@ -301,17 +339,9 @@ describe("line model: windows, selection, wrapping, diff & just-written ranges",
         targetLine: 11,
       });
 
-      expect(rows).toHaveLength(8);
-      // Hunk headers stay plain (inheriting subtle color) with empty sign and null line numbers.
-      expect(rows[0]).toMatchObject({
-        kind: "hunk",
-        lineNumber: null,
-        oldLineNumber: null,
-        sign: "",
-        tokens: [{ text: "@@ -1,3 +1,3 @@", role: "plain" }],
-      });
+      expect(rows).toHaveLength(7);
       // Removed line keeps oldLineNumber, has sign "-", null new lineNumber, never selected/justWritten, and gets syntax tokens.
-      expect(rows[2]).toMatchObject({
+      expect(rows[1]).toMatchObject({
         kind: "remove",
         lineNumber: null,
         oldLineNumber: 2,
@@ -319,28 +349,28 @@ describe("line model: windows, selection, wrapping, diff & just-written ranges",
         selected: false,
         justWritten: false,
       });
-      expect(rows[2]?.tokens.some((tok) => tok.role === "keyword")).toBe(true);
-      expect(rows[2]?.tokens.some((tok) => tok.role === "string")).toBe(true);
+      expect(rows[1]?.tokens.some((tok) => tok.role === "keyword")).toBe(true);
+      expect(rows[1]?.tokens.some((tok) => tok.role === "string")).toBe(true);
 
       // Added line gets sign "+", new lineNumber 2, justWritten=true, and syntax tokens.
-      expect(rows[3]).toMatchObject({
+      expect(rows[2]).toMatchObject({
         kind: "add",
         lineNumber: 2,
         oldLineNumber: null,
         sign: "+",
         justWritten: true,
       });
-      expect(rows[3]?.tokens.some((tok) => tok.role === "keyword")).toBe(true);
-      expect(rows[3]?.tokens.some((tok) => tok.role === "string")).toBe(true);
+      expect(rows[2]?.tokens.some((tok) => tok.role === "keyword")).toBe(true);
+      expect(rows[2]?.tokens.some((tok) => tok.role === "string")).toBe(true);
 
       // Second hunk added comment line gets target=true and comment token.
-      expect(rows[7]).toMatchObject({
+      expect(rows[6]).toMatchObject({
         kind: "add",
         lineNumber: 11,
         sign: "+",
         target: true,
       });
-      expect(rows[7]?.tokens.some((tok) => tok.role === "comment")).toBe(true);
+      expect(rows[6]?.tokens.some((tok) => tok.role === "comment")).toBe(true);
     } finally {
       highlighter.dispose();
     }
@@ -368,7 +398,6 @@ describe("line model: windows, selection, wrapping, diff & just-written ranges",
     expect(
       deletedRows.map((row) => [row.kind, row.sign, row.lineNumber, row.oldLineNumber]),
     ).toEqual([
-      ["hunk", "", null, null],
       ["remove", "-", null, 1],
       ["remove", "-", null, 2],
     ]);

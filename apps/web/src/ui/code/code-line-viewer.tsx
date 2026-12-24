@@ -1,43 +1,33 @@
-import {
-  buildCodeLineRows,
-  resolveWrapMode,
-  type CodeLineRow,
-  type LineRange,
-  type TokenizedLine,
-} from "@sigo/code-view";
+import { buildCodeLineRows, type CodeLineRow, type TokenizedLine } from "@sigo/code-view";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
-import {
-  useSyntaxHighlight,
-  type SyntaxHighlightClient,
-  type SyntaxHighlightState,
-} from "./syntax-highlight-client.ts";
+import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
-// Virtualized read-only code and diff line viewer (ADR-0039, Decision 0081, SIGO-424):
-// - Paints plain text synchronously on frame 0 so large files (2,000+ lines) never block initial render.
-// - Swaps in Worker-produced `--syntax-*` tokens asynchronously; degrades silently to plain text on error.
-// - Horizontal scroll only (code never wraps).
-// - Ready for Stage 5 consumers: Diff rows (`rows`), agent just-written ranges, line selection, and target lines.
+// Read-only lines of a file or of a diff, as the DiffLines board draws them (decision 0187). Only the
+// lines near the view are in the page. Text shows at once; the Worker's colors arrive after it.
 
-export const CODE_LINE_HEIGHT = 20;
+const LINE_HEIGHT = 22;
+/** The row that stands for the unchanged lines between two changes. */
+const GAP_HEIGHT = 34;
+
+const rowHeight = (row: CodeLineRow | undefined) =>
+  row?.kind === "hunk" ? GAP_HEIGHT : LINE_HEIGHT;
+
+const NO_LINES: readonly string[] = [];
+
+export const codeRowsHeight = (rows: readonly CodeLineRow[]): number =>
+  rows.reduce((height, row) => height + rowHeight(row), 0);
 
 export interface CodeLineViewerProps {
   readonly path: string;
-  readonly text: string;
-  readonly lines: readonly string[];
-  /** Optional pre-built rows (e.g., server-parsed Diff hunks from `buildDiffLineRows` in SIGO-428). */
+  /** The text to color; `rows` of a diff bring their own colors. */
+  readonly text?: string | undefined;
+  readonly lines?: readonly string[] | undefined;
   readonly rows?: readonly CodeLineRow[] | undefined;
-  readonly gone?: boolean | undefined;
   readonly sensitive?: boolean | undefined;
-  readonly selectedRange?: LineRange | null | undefined;
-  readonly justWrittenRanges?: readonly LineRange[] | undefined;
   readonly targetLine?: number | null | undefined;
   readonly highlightClient?: SyntaxHighlightClient | undefined;
-  readonly highlightStateOverride?: SyntaxHighlightState | undefined;
-  readonly onLinePointerDown?: ((lineNumber: number, shiftKey: boolean) => void) | undefined;
-  readonly onLinePointerEnter?: ((lineNumber: number) => void) | undefined;
-  readonly onScrollChange?: ((scrollTop: number, clientHeight: number) => void) | undefined;
   readonly ariaLabel?: string | undefined;
 }
 
@@ -74,161 +64,128 @@ export function renderTokenizedLine(tokens: TokenizedLine, fallbackText: string)
   return nodes;
 }
 
-export function CodeLineViewer({
-  path,
-  text,
-  lines,
-  rows: externalRows,
-  gone = false,
-  sensitive = false,
-  selectedRange,
-  justWrittenRanges,
-  targetLine,
-  highlightClient,
-  highlightStateOverride,
-  onLinePointerDown,
-  onLinePointerEnter,
-  onScrollChange,
-  ariaLabel = "File content",
-}: CodeLineViewerProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+/** The part of a line's tokens from `start` to `end`. */
+function tokensWithin(tokens: TokenizedLine, start: number, end: number): TokenizedLine {
+  const within: TokenizedLine[number][] = [];
+  let at = 0;
+  for (const token of tokens) {
+    const text = token.text.slice(Math.max(0, start - at), Math.max(0, end - at));
+    if (text) within.push({ ...token, text });
+    at += token.text.length;
+  }
+  return within;
+}
 
-  const highlight = useSyntaxHighlight({
-    code: text,
-    pathOrLang: path,
-    enabled: !externalRows && !gone,
-    sensitive,
-    client: highlightClient,
-  });
+function LineText({ row }: { readonly row: CodeLineRow }) {
+  if (!row.changed || row.changed[0] === row.changed[1])
+    return renderTokenizedLine(row.tokens, row.text);
+  const [start, end] = row.changed;
+  return (
+    <>
+      {start > 0 && renderTokenizedLine(tokensWithin(row.tokens, 0, start), "")}
+      <mark className="file-peek-line-changed">
+        {renderTokenizedLine(tokensWithin(row.tokens, start, end), "")}
+      </mark>
+      {end < row.text.length &&
+        renderTokenizedLine(tokensWithin(row.tokens, end, row.text.length), "")}
+    </>
+  );
+}
 
-  const rows: readonly CodeLineRow[] =
-    externalRows ??
-    buildCodeLineRows({
-      lines,
-      tokensByLine: highlight.tokens,
-      selectedRange,
-      justWrittenRanges,
-      targetLine,
-    });
-
+/** Lines inside a scroll container that may hold more than them. */
+export function CodeRows({
+  rows,
+  scroller,
+  top = 0,
+}: {
+  readonly rows: readonly CodeLineRow[];
+  readonly scroller: RefObject<HTMLElement | null>;
+  /** Where the lines start in the scroll container. */
+  readonly top?: number;
+}) {
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => CODE_LINE_HEIGHT,
-    overscan: 16,
+    getScrollElement: () => scroller.current,
+    estimateSize: (index) => rowHeight(rows[index]),
+    scrollMargin: top,
+    overscan: 24,
   });
+  useLayoutEffect(() => virtualizer.measure(), [virtualizer, rows]);
+  return (
+    <div className="file-peek-code-canvas" style={{ height: codeRowsHeight(rows) }}>
+      {virtualizer.getVirtualItems().map(({ index, key, start }) => {
+        const row = rows[index];
+        if (!row) return null;
+        return (
+          <div
+            key={key}
+            className="file-peek-code-line"
+            data-kind={row.kind}
+            data-line-number={row.lineNumber ?? undefined}
+            data-target={row.target || undefined}
+            style={{ top: start - top }}
+          >
+            <span aria-hidden="true" className="file-peek-line-num">
+              {row.lineNumber ?? row.oldLineNumber}
+            </span>
+            <span className="file-peek-line-sign">{row.sign === "-" ? "\u2212" : row.sign}</span>
+            <span className="file-peek-line-text">
+              <LineText row={row} />
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
-  // Scroll to `targetLine` once when opened from a terminal `path:line` link (FilePeek `fromTerminal`, SIGO-429).
-  // Track the scrolled `(path, targetLine)` key so subsequent live edits do not snap the viewport back after the user scrolls.
-  const scrolledTargetKeyRef = useRef<string | null>(null);
-  const targetKey =
-    targetLine !== undefined && targetLine !== null && targetLine >= 1
-      ? `${path}\0${targetLine}`
-      : null;
-  const targetRowIndex =
-    targetKey !== null ? rows.findIndex((row) => row.lineNumber === targetLine) : -1;
+export function CodeLineViewer({
+  path,
+  text = "",
+  lines = NO_LINES,
+  rows: diffRows,
+  sensitive = false,
+  targetLine,
+  highlightClient,
+  ariaLabel = "File content",
+}: CodeLineViewerProps) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const highlight = useSyntaxHighlight({
+    code: text,
+    pathOrLang: path,
+    enabled: !diffRows,
+    sensitive,
+    client: highlightClient,
+  });
+  const rows = diffRows ?? buildCodeLineRows({ lines, tokensByLine: highlight.tokens, targetLine });
+
+  // Once for each place a link names, so an edit of the file does not take the reader back there.
+  const shown = useRef<string>(undefined);
+  const place = targetLine ? `${path}\0${targetLine}` : undefined;
+  const index = place ? rows.findIndex(({ lineNumber }) => lineNumber === targetLine) : -1;
   useLayoutEffect(() => {
-    if (targetKey === null) {
-      scrolledTargetKeyRef.current = null;
-      return;
-    }
-    if (targetRowIndex < 0 || scrolledTargetKeyRef.current === targetKey) return;
-    const scrollEl = scrollRef.current;
-    if (!scrollEl) return;
-    scrolledTargetKeyRef.current = targetKey;
-    const viewportHeight = scrollEl.clientHeight;
-    const centeredOffset = Math.max(
+    const element = scroller.current;
+    if (index < 0 || !element || shown.current === place) return;
+    shown.current = place;
+    element.scrollTop = Math.max(
       0,
-      Math.round(
-        targetRowIndex * CODE_LINE_HEIGHT - Math.max(0, (viewportHeight - CODE_LINE_HEIGHT) / 2),
-      ),
+      codeRowsHeight(rows.slice(0, index)) - (element.clientHeight - LINE_HEIGHT) / 2,
     );
-    scrollEl.scrollTop = centeredOffset;
-    virtualizer.scrollToOffset(centeredOffset);
-  }, [targetKey, targetRowIndex, virtualizer]);
-
-  const virtualItems = virtualizer.getVirtualItems();
-  const renderedItems =
-    virtualItems.length > 0
-      ? virtualItems
-      : rows.slice(0, 120).map((_, index) => ({
-          index,
-          start: index * CODE_LINE_HEIGHT,
-          key: index,
-        }));
-
-  const highlightState: SyntaxHighlightState =
-    highlightStateOverride ?? (gone ? "plain" : highlight.state);
-  const wrapMode = resolveWrapMode(externalRows ? "diff" : "code");
+  }, [place, index, rows]);
 
   return (
     <div
-      ref={scrollRef}
+      ref={scroller}
       role="region"
       aria-label={ariaLabel}
+      // A focusable region scrolls with the keyboard.
+      tabIndex={0}
       className="file-peek-code-scroll"
       data-slot="file-peek-code"
-      data-wrap={wrapMode}
-      data-highlight-state={highlightState}
-      data-language={highlight.language ?? undefined}
-      onScroll={
-        onScrollChange
-          ? (event) =>
-              onScrollChange(event.currentTarget.scrollTop, event.currentTarget.clientHeight)
-          : undefined
-      }
+      data-highlight-state={diffRows ? undefined : highlight.state}
     >
-      <div
-        className="file-peek-code-canvas"
-        style={{
-          height: Math.max(virtualizer.getTotalSize(), renderedItems.length * CODE_LINE_HEIGHT),
-        }}
-      >
-        {renderedItems.map((item) => {
-          const row = rows[item.index];
-          if (!row) return null;
-          const lineNumber = row.lineNumber;
-          return (
-            <div
-              key={item.key}
-              className="file-peek-code-line"
-              data-kind={row.kind}
-              data-line-number={lineNumber ?? undefined}
-              data-gone={gone || undefined}
-              data-selectable={Boolean(onLinePointerDown && lineNumber !== null) || undefined}
-              data-selected={row.selected || undefined}
-              data-just-written={row.justWritten || undefined}
-              data-target={row.target || undefined}
-              style={{ top: item.start }}
-              onPointerDown={
-                onLinePointerDown && lineNumber !== null
-                  ? (event) => onLinePointerDown(lineNumber, event.shiftKey)
-                  : undefined
-              }
-              onPointerEnter={
-                onLinePointerEnter && lineNumber !== null
-                  ? () => onLinePointerEnter(lineNumber)
-                  : undefined
-              }
-            >
-              <span aria-hidden="true" className="file-peek-line-num">
-                {lineNumber !== null ? lineNumber : ""}
-              </span>
-              <span
-                aria-hidden="true"
-                className="file-peek-line-sign"
-                data-sign={row.sign || undefined}
-              >
-                {row.sign || " "}
-              </span>
-              <span className="file-peek-line-text">
-                {gone ? row.text || " " : renderTokenizedLine(row.tokens, row.text)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      <CodeRows rows={rows} scroller={scroller} />
     </div>
   );
 }
