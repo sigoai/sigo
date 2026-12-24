@@ -112,6 +112,7 @@ export const API_ROUTE_POLICIES = {
           kind: "non_account",
           mechanism: "environment_certificate",
         },
+        "PUT /v1/account/environments/:id/origin": ENV_SIGNED,
       },
     },
   },

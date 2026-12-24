@@ -24,7 +24,7 @@ use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
-use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
@@ -41,10 +41,13 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, resolve_environment_origin};
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+const ORIGIN_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+/// Wait after a Service that does not know the route yet, or no longer knows the link.
+const ORIGIN_UNKNOWN_RETRY_INTERVAL: Duration = Duration::from_hours(1);
 const LINK_POLL_INTERVAL: Duration = Duration::from_mins(5);
 const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
@@ -307,6 +310,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
 /// - Verifies Account link status (`POST /v1/environment-link`) and automatically marks local
 ///   state unlinked if the Service removed this link.
 /// - Publishes/rotates the signed channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
+/// - Reports the origin of this Environment once (`PUT /v1/account/environments/:id/origin`).
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
@@ -354,6 +358,14 @@ async fn run_linked_relay_loop(
     link_tracker.spawn(publish_channel_keys_loop(
         rpc_state.state_dir.clone(),
         snapshot.environment_id.clone(),
+        Arc::clone(&signer),
+        client.clone(),
+        link_token.clone(),
+    ));
+    link_tracker.spawn(report_origin(
+        rpc_state.state_dir.clone(),
+        service_origin,
+        snapshot.clone(),
         Arc::clone(&signer),
         client.clone(),
         link_token.clone(),
@@ -529,6 +541,62 @@ async fn verify_link_removed(
             true
         }
         _ => false,
+    }
+}
+
+/// Tells the Service what this Environment is on its computer (ADR-0100) and retries until the
+/// Service has it. A computer linked before origins has no other way to state one, because the
+/// daemon holds no Account credential.
+pub(crate) async fn report_origin(
+    state_dir: PathBuf,
+    service_origin: ServiceOrigin,
+    snapshot: LinkedEnvironmentSnapshot,
+    identity: Arc<EnvironmentSigner>,
+    client: ServiceClient,
+    link_token: CancellationToken,
+) {
+    let store = EnvironmentStore::new(state_dir);
+    let LinkedEnvironmentSnapshot {
+        environment_id,
+        account_id,
+        ..
+    } = snapshot;
+    loop {
+        let retry = match resolve_environment_origin(&store, service_origin.as_str(), &account_id) {
+            Ok(origin) => {
+                let report = client.report_environment_origin(
+                    &identity,
+                    &environment_id,
+                    &account_id,
+                    &origin,
+                );
+                let reported = tokio::select! {
+                    biased;
+                    () = link_token.cancelled() => return,
+                    res = report => res,
+                };
+                match reported {
+                    Ok(()) => return,
+                    Err(err) => {
+                        tracing::debug!(error = %err, "environment origin report will retry");
+                        if matches!(err, ServiceError::NotFound) {
+                            ORIGIN_UNKNOWN_RETRY_INTERVAL
+                        } else {
+                            ORIGIN_RETRY_INTERVAL
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "environment origin will be resolved again");
+                ORIGIN_RETRY_INTERVAL
+            }
+        };
+        tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            () = tokio::time::sleep(retry) => {}
+        }
     }
 }
 

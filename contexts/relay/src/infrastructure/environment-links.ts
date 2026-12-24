@@ -1,7 +1,12 @@
 import { and, count, eq, or, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { ChannelKeyCertificate, RelayLink } from "../contract.ts";
+import {
+  environmentOriginSchema,
+  type ChannelKeyCertificate,
+  type EnvironmentOrigin,
+  type RelayLink,
+} from "../contract.ts";
 import { environmentLinks } from "./schema.ts";
 
 export const MAX_ENVIRONMENTS = 32;
@@ -20,7 +25,7 @@ export type LinkResult =
 /**
  * Registers an environment-to-account link. Quota check and insert happen in a single statement,
  * combined with rename and read-back in one D1 batch (implicit transaction) so concurrent registrations cannot exceed quota.
- * Re-registering an environment already linked to this account with the same key updates the name and any newer certificate without consuming new quota.
+ * Re-registering an environment already linked to this account with the same key updates the name, the origin, and any newer certificate without consuming new quota.
  * The Account eligibility predicate is also checked in the batch so a previously authenticated request cannot register during deletion.
  */
 export async function linkEnvironment(
@@ -29,6 +34,7 @@ export async function linkEnvironment(
     accountId: string;
     environmentId: string;
     publicKey: string;
+    origin: EnvironmentOrigin;
     name?: string;
     channelKeyCertificate?: ChannelKeyCertificate;
     quota?: number;
@@ -41,12 +47,14 @@ export async function linkEnvironment(
     accountId,
     environmentId,
     publicKey,
+    origin,
     name = null,
     channelKeyCertificate,
     quota = MAX_ENVIRONMENTS,
     accountCanLink = sql<boolean>`true`,
     publishLink,
   } = input;
+  const originColumns = toOriginColumns(origin);
   const used = db
     .select({ value: count() })
     .from(environmentLinks)
@@ -63,6 +71,7 @@ export async function linkEnvironment(
       .update(environmentLinks)
       .set({
         name,
+        ...originColumns,
         ...(channelKeyCertificate && {
           channelKeyCertificate: sql`case when ${newerCertificate(channelKeyCertificate)}
             then ${JSON.stringify(channelKeyCertificate)}
@@ -85,6 +94,9 @@ export async function linkEnvironment(
             channelKeyCertificate: sql`${
               channelKeyCertificate ? JSON.stringify(channelKeyCertificate) : null
             }`.as("channel_key_certificate"),
+            originKind: sql`${originColumns.originKind}`.as("origin_kind"),
+            hostKey: sql`${originColumns.hostKey}`.as("host_key"),
+            originLabel: sql`${originColumns.originLabel}`.as("origin_label"),
           })
           .from(sql`(select 1)`)
           .where(and(sql`(${used}) < ${quota}`, accountCanLink)),
@@ -116,6 +128,53 @@ export async function linkEnvironment(
     }
   }
   return "linked";
+}
+
+function toOriginColumns(origin: EnvironmentOrigin) {
+  return {
+    originKind: origin.kind,
+    hostKey: origin.kind === "cloud" ? null : origin.hostKey,
+    originLabel: origin.kind === "development" ? origin.label : null,
+  };
+}
+
+/** Replace the origin columns of a selected row with the EnvironmentOrigin that they hold. */
+function withOrigin<Row extends object>({
+  originKind,
+  hostKey,
+  originLabel,
+  ...row
+}: Row & { originKind: string | null; hostKey: string | null; originLabel: string | null }) {
+  const origin =
+    originKind === null
+      ? undefined
+      : environmentOriginSchema.parse({
+          kind: originKind,
+          ...(hostKey !== null && { hostKey }),
+          ...(originLabel !== null && { label: originLabel }),
+        });
+  return { ...row, origin };
+}
+
+/** Record the origin of an active, still-current link. Returns false when that generation is gone or unlinking. */
+export async function recordEnvironmentOrigin(
+  db: RelayDatabase,
+  link: { accountId: string; environmentId: string; generation: string },
+  origin: EnvironmentOrigin,
+): Promise<boolean> {
+  const updated = await db
+    .update(environmentLinks)
+    .set(toOriginColumns(origin))
+    .where(
+      and(
+        eq(environmentLinks.environmentId, link.environmentId),
+        eq(environmentLinks.accountId, link.accountId),
+        eq(linkGeneration, link.generation),
+        eq(environmentLinks.unlinking, false),
+      ),
+    )
+    .returning({ environmentId: environmentLinks.environmentId });
+  return updated.length > 0;
 }
 
 export async function listEnvironmentLinks(
@@ -166,14 +225,16 @@ export interface AccountEnvironment {
   /** Persisted link instance; its strong ETag guards DELETE. */
   generation: string;
   unlinking: boolean;
+  /** Undefined for a link from before origins that has not reported one yet. */
+  origin: EnvironmentOrigin | undefined;
 }
 
 /** List environments linked to an account, ordered by link time. */
-export function listAccountEnvironments(
+export async function listAccountEnvironments(
   db: RelayDatabase,
   accountId: string,
 ): Promise<AccountEnvironment[]> {
-  return db
+  const rows = await db
     .select({
       environmentId: environmentLinks.environmentId,
       name: environmentLinks.name,
@@ -182,10 +243,14 @@ export function listAccountEnvironments(
       channelKeyCertificate: environmentLinks.channelKeyCertificate,
       generation: linkGeneration,
       unlinking: environmentLinks.unlinking,
+      originKind: environmentLinks.originKind,
+      hostKey: environmentLinks.hostKey,
+      originLabel: environmentLinks.originLabel,
     })
     .from(environmentLinks)
     .where(eq(environmentLinks.accountId, accountId))
     .orderBy(environmentLinks.linkedAt);
+  return rows.map(withOrigin);
 }
 
 /** Look up a link by environment ID: owning account and registered environment public key. The Relay uses this to identify Host daemon's key and the browser's account. */

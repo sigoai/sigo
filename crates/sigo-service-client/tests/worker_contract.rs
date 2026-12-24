@@ -12,13 +12,15 @@ use sigo_service_client::account::{AccountProvider, SERVICE_METADATA_VERSION};
 use sigo_service_client::documents::{
     ConflictChoice, DocumentConflictDecision, SaveDocumentEditInput, SaveDocumentEditResult,
 };
+use sigo_service_client::environment_origin::{
+    EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message,
+};
 use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
 };
 use sigo_service_client::relay::RelayHostConnection;
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
-    environment_link_message,
 };
 use sigo_service_client::workspaces::{
     CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceMutateInput, WorkspacePullOutput,
@@ -179,7 +181,11 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         cert_not_after,
     )
     .unwrap();
-    let proof_msg = environment_link_message(service_origin.as_str(), &f.account_id, &env_id);
+    let reported = ReportedEnvironmentOrigin::Installed {
+        host_key: "h".repeat(43),
+    };
+    let proof_msg =
+        environment_link_message(service_origin.as_str(), &f.account_id, &env_id, &reported);
     let proof = signer.sign_b64u(proof_msg.as_bytes()).unwrap();
 
     let linked = client
@@ -190,6 +196,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
                 public_key: signer.public_key_b64u().to_owned(),
                 name: "Rust Contract Host".to_owned(),
                 proof,
+                origin: reported,
                 channel_key_certificate: Some(initial_cert.clone()),
             },
         )
@@ -212,6 +219,46 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     assert_eq!(env.public_key, signer.public_key_b64u());
     assert_eq!(env.channel_key_certificate.as_ref(), Some(&initial_cert));
     let generation = env.generation.clone().expect("generation missing");
+    assert_eq!(
+        env.origin,
+        Some(EnvironmentOrigin::Installed {
+            host_key: "h".repeat(43)
+        })
+    );
+
+    // A linked daemon reports its origin with the identity key alone.
+    let development = ReportedEnvironmentOrigin::Development {
+        host_key: "d".repeat(43),
+        label: "终端".to_owned(),
+    };
+    client
+        .report_environment_origin(&signer, &env_id, &f.account_id, &development)
+        .await
+        .unwrap();
+    let stranger = EnvironmentSigner::generate().unwrap();
+    let forged = client
+        .report_environment_origin(&stranger, &env_id, &f.account_id, &development)
+        .await;
+    assert!(matches!(
+        forged,
+        Err(ServiceError::Status { status: 401, .. })
+    ));
+    let other_account = client
+        .report_environment_origin(&signer, &env_id, "another-account", &development)
+        .await;
+    assert!(matches!(other_account, Err(ServiceError::NotFound)));
+    let reported = client.list_environments(&f.session_token).await.unwrap();
+    assert_eq!(
+        reported
+            .environments
+            .into_iter()
+            .find(|e| e.id == env_id)
+            .and_then(|e| e.origin),
+        Some(EnvironmentOrigin::Development {
+            host_key: "d".repeat(43),
+            label: "终端".to_owned(),
+        })
+    );
 
     let status = client
         .environment_link_status(&EnvironmentLinkStatusRequest {

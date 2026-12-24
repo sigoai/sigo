@@ -150,7 +150,75 @@ export const environmentLinks: SQLiteTableWithColumns<{
         length: number | undefined;
       }
     >;
-
+    originKind: SQLiteColumn<
+      {
+        name: "origin_kind";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
+    hostKey: SQLiteColumn<
+      {
+        name: "host_key";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
+    originLabel: SQLiteColumn<
+      {
+        name: "origin_label";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
     unlinking: SQLiteColumn<{
       name: "unlinking";
       tableName: "environment_links";
@@ -200,6 +268,10 @@ export const environmentLinks: SQLiteTableWithColumns<{
     generation: text("generation"),
     unlinking: integer("unlinking", { mode: "boolean" }).notNull().default(false),
     channelKeyCertificate: text("channel_key_certificate"),
+    // EnvironmentOrigin (ADR-0100), read and written only as a whole; all null until a link from before origins reports one.
+    originKind: text("origin_kind"),
+    hostKey: text("host_key"),
+    originLabel: text("origin_label"),
   },
   (table) => [index("environment_links_account_id_idx").on(table.accountId)],
 );

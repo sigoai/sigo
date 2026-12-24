@@ -25,6 +25,7 @@ import {
   readWebhookRoutePath,
   WEBHOOK_ROUTES_PATH,
 } from "@sigo/cloud-environments/contract";
+import { findCloudEnvironment } from "@sigo/cloud-environments/server";
 import { isExplainersPath } from "@sigo/explainers/contract";
 import {
   EMAIL_TEST_PATH,
@@ -198,6 +199,8 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
       fenceLink: (id, generation) => relay.fenceLink(id, generation),
       disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
       publishLink: (id, link) => relay.publishLink(id, link),
+      isCloud: async (id, accountId) =>
+        (await findCloudEnvironment(db, id))?.accountId === accountId,
       quota: readEnvironmentQuota(env),
     });
   }),
