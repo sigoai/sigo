@@ -7,6 +7,7 @@ import { accountEnvironmentsQuery, accountSessionQuery } from "../account/accoun
 import { botLink } from "../bots/bot-links.ts";
 import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { readLastLocation, type LastLocation } from "./last-location.ts";
 
 // Returns a new page to where the person was (ADR-0098). Only the first page of a document is
@@ -68,6 +69,8 @@ export async function restoreLastLocation(queryClient: QueryClient, service: URL
   if (!session) return;
   const location = readLastLocation({ origin: service.origin, accountId: session.user.id });
   if (!location) return;
+  if ((location.kind === "computer" || location.kind === "terminal") && webWorkbenchClosed())
+    return;
   const allowed = await canReturn(queryClient, service, location).catch(() => {
     // The home page reports an unreadable account itself.
     return false;
