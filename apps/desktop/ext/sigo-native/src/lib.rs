@@ -621,6 +621,8 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
 #[native_module("sigo-native")]
 fn native(registry: &mut Registry) {
     runtime::install_panic_hook();
+    #[cfg(all(target_os = "macos", feature = "automation"))]
+    appkit::headless::enable_from_env();
     // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
     // the native module loads so Playwright can connect immediately on app launch.
     let _ = root();

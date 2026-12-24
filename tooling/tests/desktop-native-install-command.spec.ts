@@ -40,8 +40,13 @@ test.describe("native install of the sigo command @desktop-native", () => {
     });
     const { client } = session;
     await expect.poll(() => client.applicationMenuItem(ITEM)).toBe(true);
-    expect(await client.applicationMenuItem(ITEM, true)).toBe(true);
-    await expect.poll(async () => (await client.alerts()).length).toBe(1);
+    // A click can get lost while the app starts. Once one arrives, the item ignores the next ones.
+    await expect
+      .poll(async () => {
+        await client.applicationMenuItem(ITEM, true);
+        return (await client.alerts()).length;
+      })
+      .toBe(1);
     return existsSync(runs) ? readFileSync(runs, "utf8") : "";
   }
 

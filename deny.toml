@@ -73,6 +73,7 @@ deny = [
   ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
   { crate = "nsh-platform-apple", wrappers = [
     "nsh-platform-macos",
+    "sigo-native",
   ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
   { crate = "nsh-macros", wrappers = [
     "nsh-core",

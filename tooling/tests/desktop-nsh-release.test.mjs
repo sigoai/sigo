@@ -579,6 +579,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       nsh: "=0.10.1",
       rust: "ext/sigo-native",
       window: { title: "Sigo" },
+      macos: { infoPlist: { LSMinimumSystemVersion: "14.0" } },
     };
     const staged = automationNshConfig(release, "/repo/apps/desktop");
     assert.deepEqual(staged, {
@@ -591,6 +592,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
           features: ["automation"],
         },
       },
+      macos: { infoPlist: { LSMinimumSystemVersion: "14.0", LSBackgroundOnly: true } },
     });
     assert.throws(
       () => automationNshConfig({ name: "Sigo" }, "/repo/apps/desktop"),

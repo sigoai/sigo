@@ -100,9 +100,14 @@ SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 # The smoke spec CI runs in .github/workflows/desktop-e2e.yml
 pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
 
+# The same specs with their windows on screen (they take the keyboard)
+SIGO_TEST_SHOW_WINDOWS=1 pnpm test:e2e --project=desktop-native desktop-native-smoke.spec.ts
+
 # Headless NSH unit tests (no GUI session needed)
 pnpm --filter @sigo/desktop test:nsh
 ```
+
+By default the specs show no window and leave the keyboard alone, so they can run while someone works on the Mac. [Acceptance](../../../docs/agents/acceptance.md#real-core-vs-protocol-fixtures) lists the exceptions and what a headless run cannot prove.
 
 Focused suites: `desktop-native-local-terminal.spec.ts` and `desktop-native-terminal-interactions.spec.ts` (terminals, takeover, input), `desktop-native-workbench-layout.spec.ts` (tabs, splits, Peek, resize), `desktop-native-host-daemon.spec.ts` (managed Host daemon, planned restart, login item), `desktop-native-account.spec.ts` (sign-in), `desktop-native-handoff.spec.ts`, `desktop-native-cross-computer.spec.ts`, and `desktop-native-web-surface.spec.ts` (`sigo-app://web` surfaces).
 

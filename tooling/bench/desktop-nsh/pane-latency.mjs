@@ -252,7 +252,8 @@ zshexit_functions+=(bench_exit)
           SHELL: "/bin/zsh",
           SIGO_HOST_DAEMON_BIN: hostBinary,
           SIGO_MANAGE_HOST_DAEMON: "1",
-          SIGO_AUTOMATION_NO_FRONT: "1",
+          // The benchmark measures a shown window and brings it to the front itself.
+          SIGO_AUTOMATION_HEADLESS: undefined,
           ...(nativeTrace && { SIGO_BENCH_APPKIT_TRACE: "1" }),
         },
       });
