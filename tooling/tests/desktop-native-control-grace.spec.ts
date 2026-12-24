@@ -111,8 +111,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await expect.poll(() => gate!.connections(), { timeout: 20_000 }).toBeGreaterThan(0);
   }
 
-  /** Words at the end of a sidebar row; a row that says nothing there has no such view. */
-  const sidebarEndWords = async () => {
+  const visibleIds = async (prefix: string) => {
     const [ids] = z.tuple([z.array(z.string())]).parse(
       Object.values(
         z
@@ -121,8 +120,12 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
           .parse(await app!.client.call("test.ui.visibleIds")),
       ),
     );
-    return ids.filter((id) => id.startsWith("sidebar-extra-"));
+    return ids.filter((id) => id.startsWith(prefix));
   };
+  /** Words at the end of a sidebar row; a row that says nothing there has no such view. */
+  const sidebarEndWords = () => visibleIds("sidebar-extra-");
+  /** The bar that says "<device> is typing here". */
+  const typingBars = () => visibleIds("terminal-pane-observing-");
 
   async function openControllingPane() {
     await startGatedDesktop({
@@ -211,15 +214,13 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 30_000 })
       .toBe("Controlled");
-    // Sizes only, for the same reason as the past-grace reconnect above: the workbench can come back
-    // blank, and its hidden pane then has another height than before the stop.
-    const [after] = await waitForStablePaneGrids(
-      app.client,
-      [{ paneId: PANE, probe: core!.probe }],
-      { rendered: false },
-    );
-    expect(after!.grid).not.toEqual(away);
-    expect(after).toMatchObject({ pid: before!.pid, keys: before!.keys });
+    await expect.poll(sidebarEndWords, { timeout: 10_000 }).toEqual([]);
+    const [after] = await waitForStablePaneGrids(app.client, [
+      { paneId: PANE, probe: core!.probe },
+    ]);
+    expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid, keys: before!.keys });
+    // No other device is here, so the pane must not say that one is typing.
+    expect(await typingBars()).toEqual([]);
   });
 
   test("a phone that takes control while Desktop is away keeps it and its size", async () => {
@@ -265,6 +266,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
         await expect
           .poll(paneControl, { timeout: 5_000 })
           .toMatchObject({ controlState: "Observing", otherHolder: "Ada's iPhone" });
+        await expect.poll(typingBars, { timeout: 5_000 }).toHaveLength(1);
         await delay(1_000);
         expect(phoneMount.state.control).toMatchObject({ owner: "self", epoch: held!.epoch });
         const after = await core!.probe();
