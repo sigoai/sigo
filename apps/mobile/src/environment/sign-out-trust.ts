@@ -28,6 +28,20 @@ export interface EndedTrust {
   deleteKeys(): Promise<void>;
 }
 
+/** Deletes this phone's device keys of a Service, `known` ones even when the record does not name them. */
+export async function forgetDevices(origin: string, known: readonly string[]): Promise<void> {
+  const held = [...new Set([...known, ...(await deviceKeyEnvironments(origin))])];
+  await Promise.all(held.map((id) => deleteDevice(deviceScope(origin, id))));
+  // The next key is a new device: a refusal recorded for the old one does not apply to it.
+  await Promise.all(
+    held.map((environmentId) =>
+      authorizeMobileEnvironment({ origin, environmentId }).catch(() => {
+        // The computer stays closed here; Reconnect on its screen opens it.
+      }),
+    ),
+  );
+}
+
 /** Revokes this phone on one computer over its own channel, which never enrolls. */
 async function endTrustOn(service: URL, environmentId: string, signal: AbortSignal): Promise<void> {
   const id = channelKey(service, environmentId);
@@ -78,17 +92,6 @@ export async function endMobileTrust(
       : held.length > computers.length
         ? ["your computers"]
         : computers.map(({ name }) => name),
-    async deleteKeys() {
-      const remaining = [...new Set([...held, ...(await deviceKeyEnvironments(origin))])];
-      await Promise.all(remaining.map((id) => deleteDevice(deviceScope(origin, id))));
-      // The next key is a new device: a refusal recorded for the old one does not apply to it.
-      await Promise.all(
-        remaining.map((environmentId) =>
-          authorizeMobileEnvironment({ origin, environmentId }).catch(() => {
-            // The computer stays closed here; Reconnect on its screen opens it.
-          }),
-        ),
-      );
-    },
+    deleteKeys: () => forgetDevices(origin, held),
   };
 }

@@ -8,7 +8,7 @@ import {
   useRouteContext,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
@@ -322,20 +322,17 @@ function usePaletteState() {
     scope?: Scope | undefined;
     focus: HTMLElement | null;
   }>({ open: false, focus: null });
-  const controller = useMemo<BrowserPaletteController>(
-    () => ({
-      open(this: void, scope?: Scope) {
-        const { activeElement } = document;
-        const focus = activeElement instanceof HTMLElement ? activeElement : null;
-        setPalette((current) => ({
-          open: true,
-          scope,
-          focus: current.open ? current.focus : focus,
-        }));
-      },
-    }),
-    [],
-  );
+  const controller: BrowserPaletteController = {
+    open: (scope?: Scope) => {
+      const { activeElement } = document;
+      const focus = activeElement instanceof HTMLElement ? activeElement : null;
+      setPalette((current) => ({
+        open: true,
+        scope,
+        focus: current.open ? current.focus : focus,
+      }));
+    },
+  };
   return { palette, setPalette, controller };
 }
 

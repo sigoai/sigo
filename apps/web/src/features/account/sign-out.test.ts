@@ -1,6 +1,6 @@
 import { AccountSessionExpired } from "@sigo/accounts/client";
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { deviceKeyEnvironments, getOrCreateDeviceKey } from "../environment/device-key.ts";
 import { readAccountNotice, signedOutState } from "./account-session.ts";
@@ -18,6 +18,15 @@ const { signOut } = await import("./sign-out.ts");
 
 const SERVICE = new URL("https://api.sigo.sh");
 const OTHER = "https://api.sigo.sh:8443";
+
+/** The browser refuses the database, as `indexedDB.open` does: by an exception, or by a failed request. */
+function refuseDatabase(error: DOMException) {
+  vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+    throw error;
+  });
+}
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -53,6 +62,31 @@ describe("signing out of a Service", () => {
     endAccountSession.mockRejectedValueOnce(new Error("Network request failed"));
     await expect(signOut(SERVICE)).rejects.toThrow("Network request failed");
     expect((await deviceKeyEnvironments(SERVICE.origin)).toSorted()).toEqual(["laptop", "studio"]);
+  });
+
+  test("keys that cannot be read stop the sign-out before anything ends, so it can be retried", async () => {
+    refuseDatabase(new DOMException("Internal error", "UnknownError"));
+    await expect(signOut(SERVICE)).rejects.toThrow("Internal error");
+    expect(endAccountSession).not.toHaveBeenCalled();
+    expect(await signOut(SERVICE)).toEqual(["Laptop"]);
+    expect(await deviceKeyEnvironments(SERVICE.origin)).toEqual([]);
+  });
+
+  test("keys known at the start are deleted even when they cannot be listed again", async () => {
+    endAccountSession.mockImplementationOnce(async () => {
+      refuseDatabase(new DOMException("Internal error", "UnknownError"));
+      return undefined;
+    });
+    expect(await signOut(SERVICE)).toEqual(["Laptop"]);
+    expect(await deviceKeyEnvironments(SERVICE.origin)).toEqual([]);
+  });
+
+  test("a browser that blocks storage never had a key and signs out", async () => {
+    vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new DOMException("Storage is blocked", "SecurityError");
+    });
+    expect(await signOut(SERVICE)).toEqual([]);
+    expect(endAccountSession).toHaveBeenCalledOnce();
   });
 });
 

@@ -31,7 +31,7 @@ import { layoutFailure } from "./layout-failure.ts";
 import { tabsToMount } from "./mounted-tabs.ts";
 import { PaneDragGhost } from "./pane-drag-view.tsx";
 import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
-import { typeWhenIdle } from "./pane-keyboard.ts";
+import { typeInTab, typeWhenIdle } from "./pane-keyboard.ts";
 import { PanesContext, type PanesInFront } from "./panes-context.ts";
 import { ScratchSheet } from "./scratch/scratch-sheet.tsx";
 import { useScratch } from "./scratch/use-scratch.ts";
@@ -295,7 +295,13 @@ function SpaceTabs({
         </p>
       )}
       <PanesContext value={panes}>
-        <SpaceFilesHost coreId={coreId} focusedRoot={root} cwd={cwd} openFile={openFile}>
+        <SpaceFilesHost
+          coreId={coreId}
+          focusedRoot={root}
+          cwd={cwd}
+          openFile={openFile}
+          typeInFront={() => front && typeInTab(front)}
+        >
           <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
             <PeekHost place={place}>
               {tabsToMount(document, recent, over).map((tab) => (

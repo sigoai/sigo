@@ -66,6 +66,9 @@ function openPage(userAgent: string) {
       </div>
       <div role="dialog" data-slot="terminal-peek" tabIndex={-1} aria-label="Peek">
         <button type="button">In Peek</button>
+        <div data-terminal-input-active="">
+          <textarea aria-label="Peek input" />
+        </div>
       </div>
       <div role="dialog" aria-label="Rename">
         <button type="button">In a dialog</button>
@@ -178,6 +181,30 @@ test("Scratch has keys of its own, and Peek leaves the workbench behind it alone
     "command-palette",
     "toggle-scratch",
   ]);
+});
+
+test("on Windows, tab and pane keys in a terminal over the panes run nothing and reach no program", () => {
+  openPage(WINDOWS);
+  const shift = { ctrlKey: true, shiftKey: true };
+  const blocked = [
+    { key: "ArrowLeft", code: "ArrowLeft", ...shift },
+    { key: "Backspace", code: "Backspace", ...shift },
+  ];
+  for (const name of ["Scratch input", "Peek input"]) {
+    const field = screen.getByLabelText(name);
+    field.focus();
+    const reached = vi.fn();
+    field.addEventListener("keydown", reached);
+    for (const press of blocked) {
+      fireEvent.keyDown(field, press);
+      fireEvent.keyDown(field, { ...press, repeat: true });
+      fireEvent.keyUp(field, press);
+    }
+    expect(reached).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true });
+    expect(reached).toHaveBeenCalledOnce();
+  }
+  expect(ran).toEqual([]);
 });
 
 test("a key that belongs to an input method runs nothing", () => {

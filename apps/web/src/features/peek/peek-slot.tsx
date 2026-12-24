@@ -1,5 +1,6 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 // What lies over the panes to be looked at (decisions 0081, 0083 and 0187). There is one at a time,
 // on every page of the shell: opening another one replaces it. It is never stored, because it names files.
@@ -39,7 +40,7 @@ export interface PeekSlot {
   readonly open: (target: PeekTarget) => void;
   /** Gives the keyboard back to where it was before the peek, unless the person moved it. */
   readonly close: () => void;
-  /** Closes, then runs what goes on under the peek, once the panes there take the keyboard again. */
+  /** Closes what is open, if anything, then runs what goes on once the panes take the keyboard again. */
   readonly closeThen: (run: () => void) => void;
 }
 
@@ -62,6 +63,8 @@ export function PeekProvider({ children }: { children: ReactNode }) {
   const opener = useRef<Element | null>(null);
   const afterClose = useRef<() => void>(undefined);
   const isOpen = target !== undefined;
+  /** The same for what runs later than the render that made it. */
+  const showing = useRef(false);
   useEffect(() => {
     if (!isOpen) return;
     // After the sheet has left the page, and the panes under it take the keyboard again.
@@ -78,20 +81,25 @@ export function PeekProvider({ children }: { children: ReactNode }) {
       else focusedPane()?.focus({ preventScroll: true });
     };
   }, [isOpen]);
-  const slot = useMemo<PeekSlot>(
-    () => ({
-      target,
-      open(next) {
-        if (!target) opener.current = document.activeElement;
-        setTarget(next);
-      },
-      close: () => setTarget(undefined),
-      closeThen(run) {
-        afterClose.current = run;
-        setTarget(undefined);
-      },
-    }),
-    [target],
-  );
+  const close = () => {
+    showing.current = false;
+    setTarget(undefined);
+  };
+  const slot: PeekSlot = {
+    target,
+    open(next) {
+      if (!showing.current) opener.current = document.activeElement;
+      showing.current = true;
+      setTarget(next);
+    },
+    close,
+    closeThen(run) {
+      if (showing.current) afterClose.current = run;
+      const nothing = !showing.current;
+      // The keyboard goes back with the sheet, also when nobody pressed a key right now.
+      flushSync(close);
+      if (nothing) run();
+    },
+  };
   return <PeekContext value={slot}>{children}</PeekContext>;
 }

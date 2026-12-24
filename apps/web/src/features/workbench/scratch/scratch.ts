@@ -90,6 +90,11 @@ export class Scratch {
     this.store.setState(({ zoomed }) => ({ zoomed: !zoomed }));
   };
 
+  /** Something opened over the panes, which it would cover. */
+  readonly unzoom = (): void => {
+    if (this.store.getState().zoomed) this.store.setState({ zoomed: false });
+  };
+
   readonly retry = (): void => {
     if (this.#root) this.#summon(this.#root);
   };

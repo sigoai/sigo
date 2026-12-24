@@ -139,6 +139,14 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
         machines
           .filter(({ coreId }) => places.spaces && !spaces.some((space) => space.coreId === coreId))
           .map(({ coreId, machine }) => machine && <MachineRow key={coreId} machine={machine} />)}
+      {open && !offline && places.unreadable && (
+        <p
+          title="Reload the page. If that does not help, update Sigo on the computer."
+          className="m-0 flex h-7 items-center pl-8.5 text-body text-fg-subtle"
+        >
+          Spaces cannot be read
+        </p>
+      )}
       {open && !offline && places.layouts && spaces.length === 0 && machines.length === 0 && (
         <p className="m-0 flex h-7 items-center pl-8.5 text-body text-fg-subtle">No Spaces</p>
       )}

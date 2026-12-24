@@ -22,10 +22,7 @@ function OpenFile({ target, close }: { target: FilePeekTarget; close: () => void
   const file = useFile(files, reference, target.changes ? "changes" : line ? "file" : undefined);
   const { name } = splitPath(reference.path);
   const narrow = useViewportWidth() < ONE_PANE_BELOW_PX;
-  const pin = () => {
-    close();
-    openAsPane(reference.path);
-  };
+  const pin = () => openAsPane(reference.path);
   usePreviewKeys((key) => {
     if (key === "Enter" && file.pinnable) pin();
     else if (key === " ") close();

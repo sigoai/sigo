@@ -9,6 +9,7 @@ import {
   Button,
   COMPACT_CONFIRM_CLASS,
 } from "../../ui/index.ts";
+import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 
 /** Asks once before a close that ends an agent at work (decision 0184). */
 export function CloseDialog({
@@ -23,6 +24,7 @@ export function CloseDialog({
   return (
     <AlertDialog open onOpenChange={(open) => !open && onAnswer(false)}>
       <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+        <KeyboardReturn />
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
           <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
             Close this {what}?

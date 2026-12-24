@@ -140,10 +140,7 @@ export function ChangesSheet({ target, close }: { target: ChangesTarget; close: 
     setGoTo({ path });
   }
   const step = (by: 1 | -1) => go(entries[index + by]?.path);
-  function pin() {
-    close();
-    openAsPane(absolute);
-  }
+  const pin = () => openAsPane(absolute);
   usePreviewKeys((key) => {
     if (key === "ArrowDown") step(1);
     else if (key === "ArrowUp") step(-1);

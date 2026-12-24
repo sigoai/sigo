@@ -51,15 +51,15 @@ function TerminalChatView({
   }, [focused]);
   const { conversation } = chat;
   const entries = conversation.status === "open" ? conversation.entries : undefined;
-  const request = useChatRequest(
+  const request = useChatRequest({
     client,
-    reported ?? undefined,
-    reported?.state === "needs_you" ? { since: reported.since } : undefined,
-    true,
+    entry: reported ?? undefined,
+    attention: reported?.state === "needs_you" ? { since: reported.since } : undefined,
+    enabled: shown,
     entries,
-    chat.agent.answer,
-    (outcome) => onNotice(outcome === "sent" ? undefined : answerNotice(outcome)),
-  );
+    answer: chat.agent.answer,
+    onOutcome: (outcome) => onNotice(outcome === "sent" ? undefined : answerNotice(outcome)),
+  });
   const activity = useChatActivity(reported ?? undefined, entries ?? [], shown);
   const named = useNamedFiles(reference);
   const cwd = reported?.cwd ?? undefined;

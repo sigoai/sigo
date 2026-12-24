@@ -11,7 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { endMobileTrust } from "../environment/sign-out-trust.ts";
+import { endMobileTrust, forgetDevices } from "../environment/sign-out-trust.ts";
 import { forgetGatewayInstallation } from "../push-credential.ts";
 import { unregisterAccountPush } from "../push-notifications.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
@@ -77,14 +77,18 @@ export function useAccount(service: URL) {
     }
   }
 
+  /** The last computer list on screen. */
+  const knownComputers = () =>
+    queryClient.getQueryData<Awaited<ReturnType<typeof api.readEnvironments>>>(
+      accountQueryKeys.environments(service.origin),
+    )?.environments ?? [];
+
   const endSession = useEndAccountSession(service.origin, async () => {
     // A self-hosted sign-out also revokes the push credential on the official gateway (SIGO-83).
-    const known = queryClient.getQueryData<
-      Awaited<ReturnType<typeof api.readEnvironments>> | undefined
-    >(accountQueryKeys.environments(service.origin));
+    const known = knownComputers();
     await unregisterAccountPush(service);
     await forgetGatewayInstallation(service);
-    const trust = await endMobileTrust(service, known?.environments ?? []);
+    const trust = await endMobileTrust(service, known);
     await signOut(service);
     await clearMobileService(service.origin);
     await trust.deleteKeys();
@@ -94,10 +98,17 @@ export function useAccount(service: URL) {
   const removeAccount = useEndAccountSession(
     service.origin,
     async () => {
+      const known = knownComputers();
       await deleteAccount(service);
       const cleanup = clearMobileService(service.origin);
       await forgetGatewayInstallation(service);
       await cleanup;
+      await forgetDevices(
+        service.origin,
+        known.map(({ id }) => id),
+      ).catch(() => {
+        // The account is gone already; a key left behind opens nothing without one.
+      });
     },
     () => setAccountDeleted(true),
   );

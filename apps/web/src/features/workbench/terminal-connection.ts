@@ -105,6 +105,8 @@ export class TerminalConnection {
     this.#input = undefined;
     this.#interaction?.dispose();
     this.#interaction = undefined;
+    // The computer keeps control and size for a stream that is lost, but not for one that was left (ADR-0095).
+    if (this.#machine) this.#send(this.#machine.leave());
     // The Worker closes itself after it has told the channel, also when its parser did not load.
     this.#command({ kind: "close" });
     this.surface?.dispose();

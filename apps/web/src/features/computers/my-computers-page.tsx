@@ -17,7 +17,7 @@ import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./r
 
 // "My computers" (route `/`): WebEnvironments design board (ADR-0087 §6).
 // Lists linked Computers with online status, latency, and last-seen time from the Relay.
-// An online computer opens its terminals in this browser, Observing; typing needs Desktop or Mobile.
+// An online computer opens its workbench in this browser, where its terminals can be observed and typed in (ADR-0098).
 // Offline computers offer "Remove" behind a confirm dialog (decision 0103).
 
 type Environment = AccountEnvironments["environments"][0];

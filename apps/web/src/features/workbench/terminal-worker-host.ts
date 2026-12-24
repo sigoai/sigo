@@ -19,7 +19,7 @@ export function serveTerminalWorker(
     void feed.then(
       (ready) => {
         ready.handle(data, ports[0]);
-        if (data.kind === "close") scope.close();
+        if (data.kind === "close") void ready.closed.then(() => scope.close());
       },
       () => {
         for (const port of ports) {

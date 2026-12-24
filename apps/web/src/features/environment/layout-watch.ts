@@ -28,6 +28,8 @@ export interface FollowedLayouts {
   /** Undefined until this browser has read the computer; a snapshot does not hold them. */
   readonly layouts?: ComputerLayouts;
   readonly spaces: SeenSpaces;
+  /** What the computer publishes now has a shape that this page does not know; the rest is what it read before. */
+  readonly unreadable?: true;
 }
 
 function layoutsKey(client: EnvironmentClient, coreKey: string) {
@@ -51,11 +53,20 @@ export async function readSavedSpaces(
   return seenSpacesSchema.safeParse(saved?.value).data;
 }
 
+function readLayouts(value: unknown): ComputerLayouts | undefined {
+  try {
+    return parseLayoutViews(value);
+  } catch {
+    // The caller says so: the computer may have a newer Sigo than this page.
+    return undefined;
+  }
+}
+
 async function follow(
   client: EnvironmentClient,
   coreKey: string,
   signal: AbortSignal,
-  publish: (followed: FollowedLayouts) => void,
+  publish: (followed: FollowedLayouts | "unreadable") => void,
 ): Promise<void> {
   const snapshot = savedSpaces(client, coreKey);
   const cached = seenSpacesSchema.safeParse((await snapshot?.read())?.value);
@@ -67,7 +78,12 @@ async function follow(
     try {
       for await (const state of client.topic(target, signal, seed)) {
         if (!state.live || state.value === undefined) continue;
-        const layouts = parseLayoutViews(state.value);
+        const layouts = readLayouts(state.value);
+        if (!layouts) {
+          // Another subscription would bring the same bytes, so this one waits for the next change.
+          publish("unreadable");
+          continue;
+        }
         const spaces = seenSpaces(layouts);
         if (state.cursor) {
           seed = { cursor: state.cursor, value: state.value };
@@ -99,9 +115,11 @@ export function useFollowLayouts(client: EnvironmentClient, coreIds: readonly st
       : lifetime.signal;
     void follow(client, coreKey, signal, (followed) => {
       if (signal.aborted) return;
-      queryClient.setQueryData<FollowedLayouts>(layoutsKey(client, coreKey), (current) =>
-        followed.layouts || !current ? followed : current,
-      );
+      queryClient.setQueryData<FollowedLayouts>(layoutsKey(client, coreKey), (current) => {
+        if (followed === "unreadable")
+          return { ...(current ?? { spaces: {} }), unreadable: true as const };
+        return followed.layouts || !current ? followed : current;
+      });
     }).catch(() => {
       // Only leaving the page or losing access ends it.
     });

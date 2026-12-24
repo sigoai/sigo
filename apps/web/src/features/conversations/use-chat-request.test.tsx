@@ -50,10 +50,18 @@ function permissionEntries(options: { key: "1" | "2"; text: string }[]): Convers
 function mount(initial: InboxEntry) {
   return renderHook(
     ({ current }: { current: InboxEntry }) =>
-      useChatRequest(client, current, current.state === "needs_you" ? attention : undefined, true),
+      useChatRequest({
+        client,
+        entry: current,
+        attention: current.state === "needs_you" ? attention : undefined,
+        enabled: true,
+      }),
     { initialProps: { current: initial } },
   );
 }
+
+/** Lets the card's first read of the terminal's last lines arrive; until then it takes no key. */
+const linesRead = () => act(async () => undefined);
 
 beforeEach(() => {
   vi.mocked(previewProtoInbox).mockResolvedValue({ status: "current", tail: [], agent: null });
@@ -69,6 +77,7 @@ describe("useChatRequest", () => {
     vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
     const hook = mount(entry("needs_you"));
     expect(hook.result.current.request).toMatchObject({ question: "Push now?", waitedSince: 5 });
+    await linesRead();
 
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(replyProtoInbox).toHaveBeenCalledOnce());
@@ -95,7 +104,13 @@ describe("useChatRequest", () => {
     const permission = permissionEntries([{ key: "1", text: "Allow" }]);
     const hook = renderHook(
       ({ asked }: { asked: ConversationEntry[] | undefined }) =>
-        useChatRequest(client, entry("needs_you"), attention, true, asked),
+        useChatRequest({
+          client,
+          entry: entry("needs_you"),
+          attention,
+          enabled: true,
+          entries: asked,
+        }),
       { initialProps: { asked: undefined as ConversationEntry[] | undefined } },
     );
     await waitFor(() =>
@@ -133,6 +148,64 @@ describe("useChatRequest", () => {
     expect(previewProtoInbox).toHaveBeenCalledTimes(reads);
   });
 
+  test("a card whose lines cannot be read takes no answer until they are read again", async () => {
+    vi.useFakeTimers();
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const first = ["Run ls?", "› 1. Yes"];
+    const next = ["Run rm -rf build?", "› 1. Yes"];
+    const reads = vi.mocked(previewProtoInbox);
+    reads.mockResolvedValue({ status: "current", tail: first, agent: null });
+    const hook = mount(entry("needs_you"));
+    // Before the first lines nobody can see what a key would answer.
+    act(() => hook.result.current.onKey("1"));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(hook.result.current.request?.tail).toEqual(first);
+
+    // The agent moves on to its next approval while the computer cannot be asked.
+    reads.mockRejectedValue(new Error("The link dropped."));
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request).toMatchObject({ inTerminal: true });
+    expect(hook.result.current.request?.tail).toBeUndefined();
+    act(() => hook.result.current.onKey("1"));
+    expect(replyProtoInbox).not.toHaveBeenCalled();
+
+    reads.mockResolvedValue({ status: "current", tail: next, agent: null });
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request?.tail).toEqual(next);
+    expect(hook.result.current.request?.inTerminal).toBeUndefined();
+    act(() => hook.result.current.onKey("1"));
+    expect(replyProtoInbox).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+  });
+
+  test("behind another tab it asks the computer nothing, keeps the card, and reads again when shown", async () => {
+    vi.useFakeTimers();
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const reads = vi.mocked(previewProtoInbox);
+    reads.mockResolvedValue({ status: "current", tail: ["Run ls?"], agent: null });
+    const hook = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useChatRequest({ client, entry: entry("needs_you"), attention, enabled }),
+      { initialProps: { enabled: true } },
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    hook.rerender({ enabled: false });
+    const asked = reads.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS * 5));
+    expect(previewProtoInbox).toHaveBeenCalledTimes(asked);
+    // A card with half its questions answered must not start over.
+    expect(hook.result.current.request).toMatchObject({ question: "Push now?" });
+
+    // The agent may ask something else by now, so the old lines take no answer.
+    reads.mockResolvedValue({ status: "current", tail: ["Run rm?"], agent: null });
+    hook.rerender({ enabled: true });
+    expect(hook.result.current.request?.tail).toBeUndefined();
+    act(() => hook.result.current.onKey("1"));
+    expect(replyProtoInbox).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(hook.result.current.request?.tail).toEqual(["Run rm?"]);
+  });
+
   test("a prompt text from the agent stays as the question beside the terminal's lines", async () => {
     vi.mocked(previewProtoInbox).mockResolvedValue({
       status: "current",
@@ -152,7 +225,7 @@ describe("useChatRequest", () => {
     const permission = permissionEntries(options);
     const hook = renderHook(
       ({ current, asked }: { current: InboxEntry; asked: ConversationEntry[] | undefined }) =>
-        useChatRequest(client, current, attention, true, asked),
+        useChatRequest({ client, entry: current, attention, enabled: true, entries: asked }),
       {
         initialProps: {
           current: entry("needs_you"),
@@ -201,7 +274,13 @@ describe("useChatRequest", () => {
     ];
     const hook = renderHook(
       ({ asked }: { asked: ConversationAsk | undefined }) =>
-        useChatRequest(client, entry("needs_you"), attention, true, asked && called(asked)),
+        useChatRequest({
+          client,
+          entry: entry("needs_you"),
+          attention,
+          enabled: true,
+          entries: asked && called(asked),
+        }),
       { initialProps: { asked: undefined as ConversationAsk | undefined } },
     );
     await waitFor(() => expect(previewProtoInbox).toHaveBeenCalledOnce());
@@ -250,7 +329,7 @@ describe("useChatRequest", () => {
     ];
     vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
     const hook = renderHook(() =>
-      useChatRequest(client, entry("needs_you"), attention, true, entries),
+      useChatRequest({ client, entry: entry("needs_you"), attention, enabled: true, entries }),
     );
     expect(hook.result.current.request?.questions).toMatchObject([
       { question: "Which branch?" },
@@ -303,6 +382,7 @@ describe("useChatRequest", () => {
       handler: null,
     });
     const hook = mount(entry("needs_you"));
+    await linesRead();
     act(() => hook.result.current.onKey("1"));
     await waitFor(() => expect(hook.result.current.request?.settled).toEqual({ device: null }));
     act(() => hook.result.current.onKey("2"));
@@ -313,6 +393,7 @@ describe("useChatRequest", () => {
     let finish: (value: { status: "sent"; agent: null }) => void = () => undefined;
     vi.mocked(replyProtoInbox).mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const hook = mount(entry("needs_you"));
+    await linesRead();
     act(() => hook.result.current.onKey("tab"));
     act(() => hook.result.current.onKey("1"));
     act(() => hook.result.current.onKey("1"));
@@ -340,7 +421,14 @@ describe("useChatRequest", () => {
     const answer = vi.fn(() => new Promise<"sent">((resolve) => (finish = resolve)));
     const hook = renderHook(
       ({ current }: { current: InboxEntry }) =>
-        useChatRequest(client, current, undefined, true, asked, answer),
+        useChatRequest({
+          client,
+          entry: current,
+          attention: undefined,
+          enabled: true,
+          entries: asked,
+          answer,
+        }),
       { initialProps: { current: entry("in_progress") } },
     );
     expect(hook.result.current.request).toMatchObject({
@@ -374,7 +462,16 @@ describe("useChatRequest", () => {
       },
     ];
     const idle = { ...entry("in_progress"), state: "done" as const };
-    const hook = renderHook(() => useChatRequest(client, idle, undefined, true, asked, vi.fn()));
+    const hook = renderHook(() =>
+      useChatRequest({
+        client,
+        entry: idle,
+        attention: undefined,
+        enabled: true,
+        entries: asked,
+        answer: vi.fn(),
+      }),
+    );
     expect(hook.result.current.request).toBeUndefined();
   });
 
@@ -405,7 +502,14 @@ describe("useChatRequest", () => {
       },
     ];
     const hook = renderHook(() =>
-      useChatRequest(client, agyEntry, attention, true, agyEntries, undefined, onOutcome),
+      useChatRequest({
+        client,
+        entry: agyEntry,
+        attention,
+        enabled: true,
+        entries: agyEntries,
+        onOutcome,
+      }),
     );
     expect(hook.result.current.request).toMatchObject({
       question: "Run this command?",
@@ -425,8 +529,9 @@ describe("useChatRequest", () => {
     vi.mocked(replyProtoInbox).mockRejectedValueOnce(new Error("The link dropped."));
     const onOutcome = vi.fn();
     const hook = renderHook(() =>
-      useChatRequest(client, entry("needs_you"), attention, true, undefined, undefined, onOutcome),
+      useChatRequest({ client, entry: entry("needs_you"), attention, enabled: true, onOutcome }),
     );
+    await linesRead();
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(onOutcome).toHaveBeenCalledWith("unknown"));
     expect(replyProtoInbox).toHaveBeenCalledOnce();
@@ -440,7 +545,13 @@ describe("useChatRequest", () => {
     const second = [...first, ...first.map((item) => ({ ...item, id: "p2" }))];
     const hook = renderHook(
       ({ asked }: { asked: ConversationEntry[] }) =>
-        useChatRequest(client, entry("needs_you"), attention, true, asked),
+        useChatRequest({
+          client,
+          entry: entry("needs_you"),
+          attention,
+          enabled: true,
+          entries: asked,
+        }),
       { initialProps: { asked: first } },
     );
     await act(async () => hook.result.current.onKey("1"));

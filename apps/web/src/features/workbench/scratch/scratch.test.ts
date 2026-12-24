@@ -173,3 +173,12 @@ test("each opening starts small", async () => {
   scratch.open(root("a"));
   expect(scratch.store.getState().zoomed).toBe(false);
 });
+
+test("makes room for something that opens over the panes, and stays open", async () => {
+  const { asked, scratch } = computer();
+  scratch.open(root("a"));
+  await asked[0]?.answer(receipt("s1"));
+  scratch.toggleZoom();
+  scratch.unzoom();
+  expect(scratch.store.getState()).toMatchObject({ open: true, zoomed: false });
+});
