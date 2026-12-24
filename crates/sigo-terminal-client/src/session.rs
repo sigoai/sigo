@@ -592,7 +592,16 @@ async fn spawn_lane(
                             pane.on_file_uploaded(paste_id, status);
                         }
                     }
-                    DownstreamRecord::Size { .. } | DownstreamRecord::InputReceipt { .. } => {}
+                    DownstreamRecord::Size {
+                        mount_id,
+                        cols,
+                        rows,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_pty_resized(sigo_terminal_machine::GridSize::new(cols, rows));
+                        }
+                    }
+                    DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }
@@ -801,6 +810,94 @@ mod tests {
             .unwrap();
         let next = read_upstream_record(&mut second_upstream, &mut decoder).await;
         assert!(matches!(next, UpstreamRecord::Take { resume: true, .. }));
+        session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn typing_reclaims_a_size_that_another_viewer_changed() {
+        let (upstream_tx, mut upstream) = mpsc::unbounded_channel();
+        let (downstream, downstream_rx) = mpsc::unbounded_channel();
+        let send = |record: &DownstreamRecord| {
+            downstream.send(encode_downstream(record).unwrap()).unwrap();
+        };
+        send(&DownstreamRecord::Hello {
+            version: TERMINAL_RECORDS_VERSION,
+            max_record_bytes: 65_536,
+        });
+        let stream = Box::new(FakeStream {
+            upstream_tx,
+            downstream_rx: AsyncMutex::new(downstream_rx),
+        });
+        let session = TerminalSession::from_streams(stream, None).await.unwrap();
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new(
+                    "pane-0",
+                    TerminalAddress {
+                        environment_id: "env-1".to_owned(),
+                        core_id: "core-1".to_owned(),
+                        terminal_id: "t7".to_owned(),
+                    },
+                    sigo_terminal_machine::GridSize::new(90, 28),
+                ),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        let mut decoder = RecordDecoder::upstream();
+        assert!(matches!(
+            read_upstream_record(&mut upstream, &mut decoder).await,
+            UpstreamRecord::Mount { mount_id: 1, .. }
+        ));
+        send(&DownstreamRecord::Mounted { mount_id: 1 });
+        send(&DownstreamRecord::Control {
+            mount_id: 1,
+            epoch: 5,
+            take_id: 1,
+            take: TakeResult::Taken,
+            grid: Some(TerminalGrid { cols: 90, rows: 28 }),
+            owner: ControlOwner::SelfOwned,
+            viewers: Vec::new(),
+        });
+        send(&DownstreamRecord::Size {
+            mount_id: 1,
+            cols: 200,
+            rows: 50,
+        });
+        // Output after the size record proves the pane saw both.
+        send(&DownstreamRecord::Output {
+            mount_id: 1,
+            data: b"moved".to_vec(),
+        });
+        let mut view = pane.subscribe_view_model();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while pane.output_bytes() == 0 {
+                let _ = tokio::time::timeout(Duration::from_millis(10), view.changed()).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        pane.send_text("a");
+        let mut sent = Vec::new();
+        while !matches!(sent.last(), Some(UpstreamRecord::Input { .. })) {
+            sent.push(read_upstream_record(&mut upstream, &mut decoder).await);
+        }
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [
+                    ..,
+                    UpstreamRecord::Resize {
+                        cols: 90,
+                        rows: 28,
+                        epoch: 5,
+                        ..
+                    },
+                    UpstreamRecord::Input { .. }
+                ]
+            ),
+            "{sent:?}"
+        );
         session.shutdown().await;
     }
 

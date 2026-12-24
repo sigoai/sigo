@@ -79,6 +79,11 @@ export class TerminalMachine {
      */
     pointerInput(data: Uint8Array): TerminalAction[];
     /**
+     * The Host daemon sent a size record: the PTY changed size. It never resizes the PTY back by
+     * itself; the next typing or `take` does when another viewer moved it.
+     */
+    ptyResized(cols: number, rows: number): TerminalAction[];
+    /**
      * A new records stream replaced the old one. Resumes control only if this pane held it.
      */
     remount(): TerminalAction[];
