@@ -35,7 +35,7 @@ Code derives the mode from whether `options` is passed and sets `data-request-mo
 
 ## Keyboard
 
-- The first option holds the focus mark. When the request arrives while the keyboard is already in the same thread, the first option takes DOM focus; a pane in the background never takes it.
+- The first option holds the focus mark. When the request arrives while the keyboard is already in the same thread, the first option takes DOM focus; a pane in the background never takes it. It does not take it either while the message field has text, is composing, or was typed in within the last 1.5 seconds: the request then only shows and is announced, and the user moves to it (decision [0186](../../../../docs/design/decisions/0186-web-request-leaves-the-keyboard-to-a-writer.md)).
 - ↑ ↓ move focus between the options, wrapping. `1`-`9` pick the option with that key: an option answered by `esc` (Codex's decline, decision [0131](../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md)) shows `esc` in its keycap and is picked only by clicking or Enter. ⏎ picks the focused one. Esc does nothing here.
 - The options are one tab stop (roving `tabindex`).
 

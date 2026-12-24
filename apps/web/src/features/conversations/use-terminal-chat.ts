@@ -12,12 +12,19 @@ import {
   type ConversationImageFailure,
   type ConversationStopFailure,
 } from "@sigo/conversations/contract";
-import { useConversation, useNeedsTerminalDetour } from "@sigo/conversations/headless";
-import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
+import {
+  useAgentWorking,
+  useConversation,
+  useNeedsTerminalDetour,
+} from "@sigo/conversations/headless";
+import type { AgentState, TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
 
 import type { ChatDraftSlot } from "../../ui/index.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { SIGNED_OUT_PALETTE_ACCOUNT, type PaletteAccount } from "../preferences/palette-account.ts";
+import { webSnapshotAccount } from "../security/access-scopes.ts";
+import { CHECKING_NOTICE } from "./chat-notices.ts";
 import { readChatView, recordChatView, type ChatViewChoice } from "./chat-view-choices.ts";
 import { environmentChat } from "./environment-chat.ts";
 
@@ -78,6 +85,12 @@ export interface TerminalChat {
   readonly draftSlot: ChatDraftSlot;
 }
 
+/** Whose view choices apply: the account signed in to the connection's Service. */
+function accountOf({ target }: EnvironmentClient): PaletteAccount {
+  const origin = target.via === "relay" ? target.service.origin : "";
+  return { origin, accountId: webSnapshotAccount(origin) ?? SIGNED_OUT_PALETTE_ACCOUNT };
+}
+
 /**
  * The Chat of one terminal (ADR-0086). Its conversation is followed only while Chat shows, so the Host daemon reads
  * transcripts for visible terminals only.
@@ -87,21 +100,25 @@ export function useTerminalChat(
   reference: TerminalReference,
   /** The agent of the terminal's Inbox entry; `UNREPORTED` until the Inbox has arrived. */
   app: string | null | typeof UNREPORTED,
+  /** The agent's state in the Inbox. */
+  agentState: AgentState | null | undefined,
 ): TerminalChat {
-  const origin = client.target.via === "relay" ? client.target.service.origin : "";
-  const [choice, setChoice] = useState(() => readChatView(origin, reference));
+  const [account] = useState(() => accountOf(client));
+  const [choice, setChoice] = useState(() => readChatView(account, reference));
   const { conversations, drafts } = environmentChat(client);
+  useAgentWorking(conversations, reference, agentState);
   const available = app !== UNREPORTED && missingChatSource(app) === undefined;
   // After a reload the conversation opens without waiting for the Inbox to name the agent.
   const chosen = choice.chat && (available || app === UNREPORTED);
   const conversation = useConversation(chosen ? conversations : undefined, reference);
   const detour = useNeedsTerminalDetour(conversations, reference, chosen);
   const { environmentId, coreId, terminalId } = reference;
+  const draftSlot = drafts.slot(JSON.stringify([environmentId, coreId, terminalId]));
   const known = app === UNREPORTED ? undefined : chatAgent(app);
 
   function choose(next: ChatViewChoice) {
     setChoice(next);
-    recordChatView(origin, reference, next);
+    recordChatView(account, reference, next);
   }
 
   return {
@@ -117,7 +134,11 @@ export function useTerminalChat(
     conversation,
     retry: () => conversations.retry(reference),
     agent: {
-      send: (text, options) => conversations.send(reference, text, options),
+      send: (text, options) =>
+        conversations.send(reference, text, {
+          ...options,
+          onUnanswered: () => draftSlot.notify(CHECKING_NOTICE),
+        }),
       stop: () => conversations.stop(reference),
       answer: (entry, keys) => conversations.answer(reference, entry, keys),
       handsBack: known?.handsBack === true,
@@ -127,6 +148,6 @@ export function useTerminalChat(
       setConfig: (configId, value) => conversations.setConfig(reference, configId, value),
       loadOlder: () => conversations.loadOlder(reference),
     },
-    draftSlot: drafts.slot(JSON.stringify([environmentId, coreId, terminalId])),
+    draftSlot,
   };
 }
