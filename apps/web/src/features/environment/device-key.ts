@@ -40,9 +40,21 @@ function completed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+/** A browser without IndexedDB, or one that blocks it for this site, never had a device key. */
+function withoutStorage(error: unknown): boolean {
+  return (
+    typeof indexedDB === "undefined" ||
+    (error instanceof DOMException && ["SecurityError", "InvalidStateError"].includes(error.name))
+  );
+}
+
 /** Computers of one Service that this browser holds a device key for. */
 export async function deviceKeyEnvironments(serviceOrigin: string): Promise<string[]> {
-  const database = await openDeviceDatabase();
+  const database = await openDeviceDatabase().catch((error: unknown) => {
+    if (withoutStorage(error)) return undefined;
+    throw error;
+  });
+  if (!database) return [];
   try {
     const transaction = database.transaction("keys");
     const request = transaction.objectStore("keys").getAllKeys();

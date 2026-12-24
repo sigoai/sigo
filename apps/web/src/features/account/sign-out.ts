@@ -42,19 +42,21 @@ export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<
     return [];
   }
   const { origin } = service;
-  const environmentIds = await deviceKeyEnvironments(origin).catch(() => {
-    // Without IndexedDB this browser never had a device key.
-    return [];
-  });
+  // Keys that cannot be read stop the sign-out here, while it can still be retried: without them no computer is told.
+  const environmentIds = await deviceKeyEnvironments(origin);
   const unreached = await endBrowserTrust(service, environmentIds);
   await endAccountSession(service);
   // Keys go last: while the Service scope is open, a tab that reconnects without a key would
   // create one and enroll this browser again. A revoked key is only refused.
-  const remaining = await deviceKeyEnvironments(origin).catch(() => []);
-  await deleteDeviceKeys(origin, remaining);
+  const added = await deviceKeyEnvironments(origin).catch(() => {
+    // The keys known from the start still go.
+    return [];
+  });
+  const held = [...new Set([...environmentIds, ...added])];
+  await deleteDeviceKeys(origin, held);
   // The next key is a new device: a refusal recorded for the old one does not apply to it.
   await Promise.all(
-    [...new Set([...environmentIds, ...remaining])].map((environmentId) =>
+    held.map((environmentId) =>
       authorizeWebEnvironment({ origin, environmentId }).catch(() => {
         // The computer stays closed here; Reconnect on its page opens it.
       }),
