@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
+  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -150,6 +151,10 @@ export interface TerminalPaneSlots {
   readonly actions?: ReactNode;
   /** False for a pane behind the tab in front: it stays connected and gives up control. */
   readonly shown?: boolean;
+  /** False for a pane beside the focused one: coming back into view does not give it the keyboard. */
+  readonly focused?: boolean;
+  /** A divider is moving: the program gets the new size when it stops. */
+  readonly held?: boolean;
   /** The person just created this terminal: it takes the keyboard and control. */
   readonly fresh?: boolean;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
@@ -162,9 +167,11 @@ function TerminalView({
   actions,
   overlay,
   shown = true,
+  focused = true,
+  held = false,
   fresh = false,
 }: { session: TerminalSession; title: string } & TerminalPaneSlots) {
-  const { attach, setShown } = session;
+  const { attach, setShown, setHeld } = session;
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
@@ -179,8 +186,9 @@ function TerminalView({
     if (fresh) input.current?.focus({ preventScroll: true });
   }, [fresh]);
   useEffect(() => {
-    if (setShown(shown)) input.current?.focus({ preventScroll: true });
-  }, [setShown, shown]);
+    if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
+  }, [setShown, shown, focused]);
+  useEffect(() => setHeld(held), [setHeld, held]);
   return (
     <section
       aria-label={title}
@@ -188,7 +196,14 @@ function TerminalView({
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
     >
       <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
-        <h1 className="m-0 min-w-0 truncate text-body font-semibold">{title}</h1>
+        <h1
+          className={cn(
+            "m-0 min-w-0 truncate text-body font-semibold",
+            !focused && "text-fg-muted",
+          )}
+        >
+          {title}
+        </h1>
         {status && (
           <span role="status" className="flex-none text-label text-fg-muted">
             {status}

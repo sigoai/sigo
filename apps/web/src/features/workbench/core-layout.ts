@@ -6,10 +6,16 @@ import {
   layoutIds,
   type AgentPreset,
   type LayoutIntent,
+  type TerminalPlacement,
   type VersionedLayout,
 } from "@sigo/layout/contract";
 import { createStore, type ManagedStore } from "@sigo/state";
-import type { ClosedPlace, CloseNotice, LayoutScene } from "@sigo/terminal-engine/bindings";
+import type {
+  ClosedPlace,
+  CloseNotice,
+  LayoutScene,
+  SplitSizes,
+} from "@sigo/terminal-engine/bindings";
 
 // The Spaces of one core as this page edits them. The core owns the layout: every edit is one intent
 // that the computer applies, and what comes back is what is shown. The scene (Rust, shared with
@@ -26,6 +32,17 @@ const closeVariants: ReadonlySet<CloseNotice["variant"]> = new Set(["offer", "se
 export interface TabPlace {
   readonly spaceId: string;
   readonly tabId: string;
+}
+
+export interface PanePlace extends TabPlace {
+  readonly paneId: string;
+}
+
+/** Shown names, for the notice of a close. */
+export interface ClosedNames {
+  readonly space: string;
+  /** By terminal id. */
+  readonly terminals: Readonly<Record<string, string>>;
 }
 
 export interface CoreLayoutState {
@@ -106,25 +123,18 @@ export class CoreLayout {
     run: "shell" | AgentPreset,
     at?: { readonly spaceId: string; readonly terminal: string | null },
   ): Promise<TabPlace> =>
-    this.#serial(async () => {
-      const id = crypto.randomUUID();
-      const receipt = await this.#edit({
-        kind: "create-terminal",
-        id,
-        placement: at ? { kind: "tab-current-directory", ...at } : { kind: "space" },
-        run: run === "shell" ? { kind: "shell" } : { kind: "agent-preset", preset: run },
-        worktree: null,
-      });
-      const ids = layoutIds({ id });
-      const place = {
-        spaceId: at?.spaceId ?? ids.spaceId,
-        tabId: receipt.createdTabId ?? ids.tabId,
-      };
-      this.#fresh.add(receipt.createdPaneId ?? ids.paneId);
-      this.#scene.selectTab(place.spaceId, place.tabId);
-      this.#publish();
-      return place;
-    });
+    this.#create(run, at ? { kind: "tab-current-directory", ...at } : { kind: "space" });
+
+  /** Opens a shell beside a pane, in the directory of its terminal. */
+  readonly splitPane = (
+    place: PanePlace,
+    direction: "right" | "down",
+    terminal: string | null,
+  ): Promise<TabPlace> =>
+    this.#create("shell", { kind: "split-current-directory", ...place, direction, terminal });
+
+  readonly resizeSplit = ({ spaceId, tabId }: TabPlace, sizes: SplitSizes): Promise<void> =>
+    this.#change({ kind: "resize-split", spaceId, tabId, ...sizes });
 
   readonly renameTab = ({ spaceId, tabId }: TabPlace, name: string): Promise<void> =>
     this.#change({ kind: "rename", spaceId, tabId, name });
@@ -133,18 +143,19 @@ export class CoreLayout {
     this.#change({ kind: "move-tab", spaceId, tabId, index });
 
   /** The terminals that no pane would show any more, so their programs would end. */
-  readonly endedByClosing = ({ spaceId, tabId }: TabPlace): readonly string[] =>
-    this.#capture({ spaceId, tabId }, {})?.terminals ?? [];
+  readonly endedByClosing = (place: TabPlace | PanePlace): readonly string[] =>
+    this.#capture(place, {})?.terminals ?? [];
 
-  /** Closes a tab. Its programs run on until the notice goes. */
-  readonly closeTab = (
-    { spaceId, tabId }: TabPlace,
-    names: { readonly space: string; readonly terminals: Readonly<Record<string, string>> },
-  ): Promise<void> =>
+  /** Closes a tab, or one pane of it. Its programs run on until the notice goes. */
+  readonly close = (place: TabPlace | PanePlace, names: ClosedNames): Promise<void> =>
     this.#serial(async () => {
-      const closed = this.#capture({ spaceId, tabId }, names.terminals);
-      const receipt = await this.#edit({ kind: "close-tab", spaceId, tabId, disposition: "keep" });
-      if (closed && !receipt.obsolete) this.#scene.recordClosed(closed, spaceId, names.space);
+      const closed = this.#capture(place, names.terminals);
+      const receipt = await this.#edit(
+        "paneId" in place
+          ? { kind: "close-pane", ...place, disposition: "keep" }
+          : { kind: "close-tab", ...place, disposition: "keep" },
+      );
+      if (closed && !receipt.obsolete) this.#scene.recordClosed(closed, place.spaceId, names.space);
       this.#publish();
     });
 
@@ -171,12 +182,38 @@ export class CoreLayout {
     this.#startTimer(this.store.getState().notice);
   };
 
+  #create(run: "shell" | AgentPreset, placement: TerminalPlacement): Promise<TabPlace> {
+    return this.#serial(async () => {
+      const id = crypto.randomUUID();
+      const receipt = await this.#edit({
+        kind: "create-terminal",
+        id,
+        placement,
+        run: run === "shell" ? { kind: "shell" } : { kind: "agent-preset", preset: run },
+        worktree: null,
+      });
+      const ids = layoutIds({ id });
+      const place = {
+        spaceId: "spaceId" in placement ? placement.spaceId : ids.spaceId,
+        tabId: "tabId" in placement ? placement.tabId : (receipt.createdTabId ?? ids.tabId),
+      };
+      const paneId = receipt.createdPaneId ?? ids.paneId;
+      this.#fresh.add(paneId);
+      this.#scene.selectTab(place.spaceId, place.tabId);
+      this.#scene.focusPane(paneId);
+      this.#publish();
+      return place;
+    });
+  }
+
   #capture(
-    { spaceId, tabId }: TabPlace,
+    place: TabPlace | PanePlace,
     titles: Readonly<Record<string, string>>,
   ): ClosedPlace | undefined {
+    const { spaceId, tabId } = place;
+    const paneId = "paneId" in place ? place.paneId : undefined;
     const id = crypto.randomUUID();
-    return this.#scene.captureClose(id, spaceId, tabId, undefined, JSON.stringify(titles));
+    return this.#scene.captureClose(id, spaceId, tabId, paneId, JSON.stringify(titles));
   }
 
   #serial<T>(run: () => Promise<T>): Promise<T> {
@@ -216,8 +253,9 @@ export class CoreLayout {
 
   #showRestored({ restored, obsolete }: LayoutReceipt): TabPlace | undefined {
     if (!restored || obsolete) return undefined;
-    const { spaceId, tabId } = restored;
+    const { spaceId, tabId, paneId } = restored;
     this.#scene.selectTab(spaceId, tabId);
+    this.#scene.focusPane(paneId);
     return { spaceId, tabId };
   }
 

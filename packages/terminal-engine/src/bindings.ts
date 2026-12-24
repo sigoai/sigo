@@ -6,10 +6,17 @@ export type {
   ClosedPlace,
   CloseNotice,
   ControlState,
+  DividerMove,
   LayoutScene,
   LeaseOwner,
+  PaneDrop,
+  PaneDropTarget,
   PhysicalKey,
   RendererBackend,
+  SplitDivider,
+  SplitGeometry,
+  SplitRect,
+  SplitSizes,
   TakeOutcome,
   TerminalAction,
   TerminalMachine,
@@ -22,7 +29,11 @@ export type InputRules = Pick<
   "encodeTextPaste" | "lineEditBytes" | "physicalKey" | "routeKey" | "routeText"
 >;
 
+/** Where the panes and dividers of a tab are, shared with Desktop. */
+export type SplitRules = Pick<Glue, "DividerMove" | "paneDrop" | "solveSplits">;
+
 export type Bindings = InputRules &
+  SplitRules &
   Pick<Glue, "LayoutScene" | "TerminalMachine" | "TerminalRenderer">;
 
 let loading: Promise<Bindings> | undefined;

@@ -864,8 +864,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "A tab with splits shows its focused pane, with the others as names in its title row, and there are no right-rail tools",
-          "reason": "Splits and dragging are the second part of SIGO-1280. Until then every width looks as rule M15 has it for a narrow window.",
+          "what": "Panes and tabs cannot be dragged, and there are no right-rail tools",
+          "reason": "Panes split, resize and close. Dragging is the next part of SIGO-1280.",
           "ticket": "SIGO-1280"
         },
         {

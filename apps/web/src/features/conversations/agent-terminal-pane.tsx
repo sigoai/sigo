@@ -94,7 +94,7 @@ export function AgentTerminalPane({
   readonly title: string;
   /** More buttons of the page, after the switch. */
   readonly actions?: ReactNode;
-} & Pick<TerminalPaneSlots, "shown" | "fresh">) {
+} & Omit<TerminalPaneSlots, "actions" | "overlay">) {
   const { client } = useEnvironmentContext();
   const reported = useTerminalInboxEntry(client, reference);
   const chat = useTerminalChat(
