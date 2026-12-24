@@ -428,7 +428,13 @@ impl Fixture {
             .args(args)
             .current_dir(&self.root)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin")
+            .env(
+                "PATH",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../tooling/tests/fixtures/opener:/usr/bin:/bin"
+                ),
+            )
             .env("HOME", &self.root)
             .env("SIGO_STATE_DIR", &self.state)
             .env("SIGO_SERVICE_ORIGIN", &self.origin)
@@ -817,7 +823,6 @@ async fn unreachable_daemon() {
         ("terminal-list", &["terminal", "list", "--json"], ""),
         ("explainer-list", &["explainer", "list", "--json"], ""),
         ("workspace-use", &["workspace", "use", "PAY", "--json"], ""),
-        ("open", &["open", "--print", "--json"], ""),
         (
             "api-status",
             &["api", "EnvironmentService/Status", "--json"],

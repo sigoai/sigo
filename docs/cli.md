@@ -28,7 +28,7 @@ Use `sigo computer update <computer>` to request a signed runtime update. A Comp
 
 Run `sigo terminal list` or `sigo space list` to browse the local Computer and linked Computers, including their Remote machines. Use `--computer <name-or-id>` to limit the list. Local reads work without an Account link. Remote reads require the same Account and follow the selected Computer's device approval policy. When a list can load only some Computers, it shows the available rows and reports the remaining failures on stderr or in the JSON `issues` array.
 
-Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space in the browser or add `--print` to print its URL. For a remote Space, browser sign-in and device trust follow the normal Web workbench flow.
+Pass a reference from the list to `sigo terminal view <reference>` to print exactly the current screen returned by core. Use `sigo space open <reference>` to open the selected Space. See [Open in Desktop or Web](#open-in-desktop-or-web).
 
 Use `sigo terminal attach <reference>` from a TTY to follow a live Terminal. It starts in Observing at the running Terminal's size. Your first input takes control. Sigo then sizes the Terminal to fit your local window. A brief disconnect resumes at the last rendered byte where the Computer retains it. If the connection drops before input is confirmed, Sigo reports that uncertainty.
 
@@ -163,11 +163,17 @@ printf '%s\n' '{"scope":"owner","operation":{"action":"list"}}' | sigo api agent
 
 Every result and Agent stream record is validated against its procedure contract before writing JSON to stdout. Each output record has `schemaVersion: 1`, `type: "api_result"`, `procedure`, and `result`. Agent streams return one record per line. Use `--json` to receive errors as structured records on stdout. Operations that require CLI confirmation accept `--yes`. The Host daemon still applies its usual authorization and Inbox approval to the exact operation. Review approval Requests in Inbox.
 
-## Open a resource in Web
+## Open in Desktop or Web
 
-Add `--web` to `computer view`, `terminal view`, `space open`, `agent view`, `workspace view`, `task view`, `document view`, or `project view`. The CLI opens the resolved Computer, Space, Terminal, or Workspace resource in your default browser. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`. The browser uses its own session on the same Service. Local Computer links use the local workbench owner handoff. Workspace Documents and Projects open in their browser readers.
+`sigo open` opens this Computer, `sigo space open <reference>` opens a Space, and `--open` on `computer view`, `terminal view` or `agent view` opens what the command would print. All of them use Sigo Desktop where it is installed and your default browser where it is not. Add `--web` to always use the browser; on the view commands `--web` works without `--open`.
 
-With `--json` the command emits a `web_open` record with the resource URL. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
+`workspace view`, `task view`, `document view` and `project view` open only in the browser, with `--web`. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`.
+
+A Web link leads to the Web address of the Service that the Computer is linked to, so it also works with a self-hosted Service. It carries ids and the Service, and no credential. The browser signs in with its own session and reaches the Computer through the Relay, even on the Computer it runs on. A new browser may need [approval](#computers-and-devices) first; after signing in or being approved it shows the linked place. A Computer without an account link has no Web link: run `sigo login` if you are signed out, then `sigo computer link`, or install Sigo Desktop.
+
+`sigo open` and `sigo space open` accept `--print` to print the link and open nothing. On macOS that is the Desktop link (`sigo://`), elsewhere the Web link. `--print --web` always prints the Web link. If no browser starts, the command fails and prints the address to open yourself.
+
+With `--json`, a link for the browser is a `web_open` record. A link for Desktop is an `open` record, or `space_open` from `sigo space open`. Computer and Workspace selection follow the ordinary command's reference rules, including failure on ambiguous selections.
 
 ## Output contract
 
