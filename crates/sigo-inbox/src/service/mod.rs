@@ -2,6 +2,7 @@
 //! quick reply handler attribution, display topic projection, and sequential `herdr.seen` /
 //! `herdr.pinned` core label writes (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 
+mod answered;
 mod quick_reply;
 mod rpc;
 mod stream;
@@ -40,6 +41,8 @@ use crate::projection::AgentProjectionManager;
 use crate::proto::{handler_to_proto, identity_from_proto, inbox_to_proto};
 use crate::replay::{InboxDisplayReplay, InboxReplay};
 
+use self::answered::AnsweredQuestions;
+pub use self::answered::AnsweredRequest;
 pub use self::rpc::InboxRpcService;
 
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -47,30 +50,6 @@ const MAX_HANDLER_RECORDS: usize = 512;
 const SEEN_LOCK_STRIPES: usize = 64;
 const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
-
-/// The request of one terminal that an answer was for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AnsweredRequest {
-    pub turn: u64,
-    pub blocked_at: u64,
-    /// Which question was answered, as the client names it; empty when it did not.
-    pub question: String,
-}
-
-impl AnsweredRequest {
-    /// Two named questions of one blocked request are told apart; an unnamed one may be either.
-    fn covers(&self, turn: u64, blocked_at: u64, question: &str) -> bool {
-        self.turn == turn
-            && self.blocked_at == blocked_at
-            && (self.question.is_empty() || question.is_empty() || self.question == question)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct AnsweredRequestRecord {
-    request: AnsweredRequest,
-    handler: InboxHandlerRecord,
-}
 
 fn screen_permission_to_inbox_prompt(
     perm: &sigo_protocol::conversations::v1::PermissionEntry,
@@ -105,7 +84,7 @@ pub struct InboxService {
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
-    answered_requests: Arc<StdMutex<HashMap<String, AnsweredRequestRecord>>>,
+    answered_requests: Arc<StdMutex<HashMap<String, AnsweredQuestions>>>,
     seen_locks: Arc<[Mutex<()>]>,
 }
 
@@ -743,27 +722,25 @@ impl InboxService {
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
         let key = format!("{core_id}\0{address}");
+        let handler = InboxHandlerRecord {
+            holder,
+            at: self.config.now_ms(),
+            input,
+        };
         let mut guard = self.answered_requests.lock_unpoisoned();
+        if let Some(answered) = guard.get_mut(&key) {
+            answered.record(request, handler);
+            return;
+        }
         if guard.len() >= MAX_HANDLER_RECORDS
-            && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
                 .iter()
-                .min_by_key(|(_, rec)| rec.handler.at)
+                .min_by_key(|(_, answered)| answered.last_answer_at())
                 .map(|(k, _)| k.clone())
         {
             guard.remove(&oldest_key);
         }
-        guard.insert(
-            key,
-            AnsweredRequestRecord {
-                request,
-                handler: InboxHandlerRecord {
-                    holder,
-                    at: self.config.now_ms(),
-                    input,
-                },
-            },
-        );
+        guard.insert(key, AnsweredQuestions::new(request, handler));
     }
 
     fn answered_request_handler(
@@ -778,8 +755,8 @@ impl InboxService {
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
-            .filter(|rec| rec.request.covers(turn, blocked_at, question))
-            .map(|rec| handler_to_proto(&rec.handler))
+            .and_then(|answered| answered.handler(turn, blocked_at, question))
+            .map(handler_to_proto)
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
@@ -838,21 +815,6 @@ mod tests {
             },
             permission: None,
         }
-    }
-
-    #[test]
-    fn an_answer_covers_the_question_it_named() {
-        let answered = |question: &str| AnsweredRequest {
-            turn: 1,
-            blocked_at: 2,
-            question: question.to_owned(),
-        };
-        assert!(answered("a").covers(1, 2, "a"));
-        assert!(!answered("a").covers(1, 2, "b"));
-        assert!(!answered("a").covers(2, 2, "a"));
-        // A client that does not name the question cannot answer the same request twice.
-        assert!(answered("a").covers(1, 2, ""));
-        assert!(answered("").covers(1, 2, "b"));
     }
 
     #[test]
