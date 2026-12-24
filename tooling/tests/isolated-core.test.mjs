@@ -142,9 +142,9 @@ function installFakeNode() {
     fakeNode,
     `#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\\n' "$$" >> "${join(work, "node-pids.log")}"
 sleep 300 &
-printf '%s\\n' "$!" >> "${join(work, "node-pids.log")}"
+printf '%s\\n%s\\n' "$$" "$!" > "${join(work, "node-pids.tmp")}"
+mv "${join(work, "node-pids.tmp")}" "${join(work, "node-pids.log")}"
 wait
 `,
   );
