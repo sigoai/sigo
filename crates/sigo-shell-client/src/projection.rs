@@ -11,7 +11,7 @@ use sigo_environment_client::{
     BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
     EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo,
     InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -1603,24 +1603,21 @@ fn project_target_spaces(
                         let listed = terminal_lookup.get(tid);
                         let core_id = listed
                             .map_or(layout.core_id.as_str(), |(core, _)| core.core_id.as_str());
+                        let program = listed.and_then(|(_, term)| term.program.as_ref());
+                        let given = given_name(tab, &panes, pane, program);
                         projected.places.insert(
                             (core_id.to_owned(), tid.to_owned()),
                             TerminalPlace {
                                 space_id: entry.space_id.clone(),
                                 space_name: entry.display_name.clone(),
                                 pane_id: pane.id.clone(),
-                                given_name: given_name(tab, &panes, pane).map(str::to_owned),
+                                given_name: given.map(str::to_owned),
                             },
                         );
                         let state_from_inbox =
                             agent_state_for_terminal(&record.inbox_entries, &layout.core_id, tid);
                         terminals.extend(listed.and_then(|(core, term)| {
-                            sidebar_terminal(
-                                core,
-                                term,
-                                given_name(tab, &panes, pane),
-                                state_from_inbox.is_some(),
-                            )
+                            sidebar_terminal(core, term, given, state_from_inbox.is_some())
                         }));
                         highest_agent =
                             higher_agent_state(highest_agent, state_from_inbox.as_deref());
@@ -1671,14 +1668,26 @@ fn machine_online(machine: &ProjectedMachineTargetInfo) -> bool {
     )
 }
 
+/// A name that a person gave. A new agent is named after its program, which is no name: as in its
+/// tab, its live title says more.
+fn chosen_name<'a>(
+    name: Option<&'a str>,
+    program: Option<&ProjectedTerminalProgramInfo>,
+) -> Option<&'a str> {
+    name.map(str::trim)
+        .filter(|name| !name.is_empty())
+        .filter(|name| !program.is_some_and(|p| p.agent && p.name == *name))
+}
+
 /// The name a person gave a terminal: that of its pane, else that of its tab when it is alone there.
-fn given_name<'a>(tab: &'a TabModel, panes: &[&PaneNode], pane: &'a PaneNode) -> Option<&'a str> {
-    let named = |name: &'a Option<String>| {
-        name.as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-    };
-    named(&pane.title).or_else(|| named(&tab.name).filter(|_| panes.len() == 1))
+fn given_name<'a>(
+    tab: &'a TabModel,
+    panes: &[&PaneNode],
+    pane: &'a PaneNode,
+    program: Option<&ProjectedTerminalProgramInfo>,
+) -> Option<&'a str> {
+    chosen_name(pane.title.as_deref(), program)
+        .or_else(|| chosen_name(tab.name.as_deref(), program).filter(|_| panes.len() == 1))
 }
 
 /// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
@@ -2045,11 +2054,7 @@ fn build_pane_chrome(
                     .filter(|t| !t.is_empty() && t != terminal_id)
                     .map(str::to_owned)
             };
-            let title = pane
-                .title
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            let title = chosen_name(pane.title.as_deref(), program)
                 .map(str::to_owned)
                 .or_else(|| telling(coalesced.and_then(|c| c.title.as_deref())))
                 .or_else(|| telling(dir_entry.map(|(_, t)| t.title.as_str())))
