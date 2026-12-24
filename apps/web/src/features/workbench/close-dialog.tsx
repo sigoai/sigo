@@ -8,6 +8,7 @@ import {
   AlertDialogTitle,
   Button,
   COMPACT_CONFIRM_CLASS,
+  KeyboardReturn,
 } from "../../ui/index.ts";
 
 /** Asks once before a close that ends an agent at work (decision 0184). */
@@ -23,6 +24,7 @@ export function CloseDialog({
   return (
     <AlertDialog open onOpenChange={(open) => !open && onAnswer(false)}>
       <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+        <KeyboardReturn />
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
           <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
             Close this {what}?

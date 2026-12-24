@@ -28,6 +28,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  KeyboardReturn,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
@@ -317,17 +318,20 @@ function BrowserCommandPaletteBody({
         showCloseButton={false}
         data-command-palette=""
         className="gap-0 overflow-hidden p-0 sm:top-32"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-          afterClose.current?.();
-        }}
+        // `KeyboardReturn` has done it by then.
+        onCloseAutoFocus={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => {
           if (isTaskComposingKey(event) || query.length > 0 || scope !== undefined) {
             event.preventDefault();
           }
         }}
       >
+        <KeyboardReturn
+          to={() => {
+            if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+            afterClose.current?.();
+          }}
+        />
         <DialogHeader className="sr-only">
           <DialogTitle>Command palette</DialogTitle>
           <DialogDescription>
