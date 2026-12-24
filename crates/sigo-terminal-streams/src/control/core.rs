@@ -43,7 +43,8 @@ pub(crate) struct Viewer {
     pub(crate) id: ViewerId,
     pub(crate) client: Client,
     pub(crate) holder: ControlHolder,
-    /// The records channel it mounted on; a later channel has a higher number.
+    /// The client's session it mounted in, whatever records stream of it; a later one has a higher
+    /// number.
     pub(crate) connection: u64,
     pub(crate) visible: bool,
 }

@@ -437,7 +437,7 @@ impl TerminalStreams {
                                         instance,
                                     },
                                     holder: holder.clone(),
-                                    connection: channel_session_id,
+                                    connection: stream.session_number(),
                                     visible,
                                 },
                                 ViewerRuntime {
