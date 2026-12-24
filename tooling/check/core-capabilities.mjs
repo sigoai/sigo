@@ -136,6 +136,10 @@ export const CORE_CAPABILITIES = {
       ),
     ],
     Desktop: [
+      spec(
+        "desktop-native-files",
+        "Files entry points read the pane's own core and follow the disk @desktop-native",
+      ),
       {
         file: "apps/desktop/src/files/DeskChanges.test.tsx",
         title: "the sheet lists every change and shows them one under the other",
