@@ -19,22 +19,32 @@ export function usePeekedTerminal(
   const { history } = useRouter();
   const peek = usePeek();
   const wanted = useLocation({ select: ({ state }) => readPeekedTerminal(state) });
+  /** Another entry of the history is another place, also when it shows the same panes. */
+  const entry = useLocation({ select: ({ state }) => state.__TSR_index });
   const shown = peek.target?.kind === "terminal" ? peek.target.reference.terminalId : undefined;
   const open = useEffectEvent((terminalId: string) => {
     peek.open({ kind: "terminal", reference: { environmentId, coreId, terminalId } });
   });
   const focusAfterwards = useRef(false);
+  const entryBefore = useRef(entry);
   /** The person opened another place, and the keyboard goes there. */
   const leave = useEffectEvent(() => {
-    if (peek.target?.kind !== "terminal") return;
-    peek.close();
-    focusAfterwards.current = true;
+    const moved = entryBefore.current !== entry;
+    // A file that was opened over a terminal's peek also leaves its entry, and stays.
+    if (peek.target?.kind === "terminal") {
+      peek.close();
+      focusAfterwards.current = true;
+    } else if (peek.target && moved) {
+      // Not inside this effect, where React cannot close it at once.
+      queueMicrotask(() => peek.closeThen(focusFrontPane));
+    }
   });
   useEffect(() => {
     if (wanted) open(wanted);
     else leave();
+    entryBefore.current = entry;
     // `place` changes also when another device closes the tab under it, and `PeekHost` lets go then.
-  }, [wanted, environmentId, coreId, place]);
+  }, [wanted, entry, environmentId, coreId, place]);
 
   const last = useRef<string>(undefined);
   useEffect(() => {
