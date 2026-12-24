@@ -960,45 +960,51 @@ async fn rename_async(
     let selector = name.map(|_| computer_or_name);
 
     let state_dir = cli_state_dir();
-    let mut catalog = load_computer_catalog(&state_dir).await?;
-    let selected_id = {
-        let selected = select_computer(&catalog, selector, "sigo computer rename")?;
-        mutate_computer(
-            &state_dir,
-            &catalog,
-            selected,
-            EnvironmentMutationAction::Rename,
-            Some(&validated_name),
-        )
-        .await?;
-        (selected.computer.id.clone(), selected.computer.name.clone())
-    };
-
-    // Update completion cache immediately with the new Computer name.
-    for entry in &mut catalog.entries {
-        if entry.computer.id == selected_id.0 {
-            entry.computer.name.clone_from(&validated_name);
-        }
-    }
-    write_catalog_completion_cache(
+    let catalog = load_computer_catalog(&state_dir).await?;
+    let selected = select_computer(&catalog, selector, "sigo computer rename")?;
+    mutate_computer(
         &state_dir,
-        catalog.completion_scope.as_ref(),
-        &catalog.entries,
-    );
+        &catalog,
+        selected,
+        EnvironmentMutationAction::Rename,
+        Some(&validated_name),
+    )
+    .await?;
 
-    let text = format!(
-        "Renamed {} to {validated_name}. Run sigo computer list to see your Computers.",
-        sanitize_computer_name(&selected_id.1)
-    );
+    // The Service adds a number when another Computer has the name, so read what it is now. This
+    // also updates the completion cache. The rename is done, so a failed read is not an error.
+    let id = &selected.computer.id;
+    let shown_name = load_computer_catalog(&state_dir)
+        .await
+        .ok()
+        .and_then(|listed| {
+            listed
+                .entries
+                .into_iter()
+                .find(|entry| entry.computer.id == *id)
+        })
+        .map_or_else(|| validated_name.clone(), |entry| entry.computer.name);
+
     output.result(
         &ComputerRenameRecord {
             record_type: "computer_rename",
-            id: &selected_id.0,
-            name: &validated_name,
+            id,
+            name: &shown_name,
         },
-        &text,
+        &rename_text(&selected.computer.name, &validated_name, &shown_name),
     );
     Ok(())
+}
+
+fn rename_text(previous: &str, requested: &str, shown: &str) -> String {
+    let previous = sanitize_computer_name(previous);
+    let shown = sanitize_computer_name(shown);
+    let reason = if shown == requested {
+        String::new()
+    } else {
+        format!(" because another Computer is named {requested}")
+    };
+    format!("Renamed {previous} to {shown}{reason}. Run sigo computer list to see your Computers.")
 }
 
 async fn computer_unlink_async(
@@ -1902,6 +1908,18 @@ async fn device_change_async(action: &str, computer_ref: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rename_says_which_name_the_computer_got_and_why() {
+        assert_eq!(
+            rename_text("Mac", "Studio", "Studio"),
+            "Renamed Mac to Studio. Run sigo computer list to see your Computers."
+        );
+        assert_eq!(
+            rename_text("Mac", "Studio", "Studio 2"),
+            "Renamed Mac to Studio 2 because another Computer is named Studio. Run sigo computer list to see your Computers."
+        );
+    }
 
     fn sample_catalog() -> ComputerCatalog {
         ComputerCatalog {

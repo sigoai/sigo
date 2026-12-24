@@ -149,7 +149,10 @@ export function isAccountToken(value: unknown): value is string {
 // ---- Environments under an account (EnvironmentLink): Host daemon registers using an account session; Web lists them by account. ----
 
 export const ACCOUNT_ENVIRONMENTS_PATH = "/v1/account/environments";
+/** In code points, as the daemon and CLI count: one emoji is not two characters. */
 export const MAX_ENVIRONMENT_NAME = 64;
+const fitsEnvironmentName = (name: string): boolean =>
+  Array.from(name).length <= MAX_ENVIRONMENT_NAME;
 
 /** Status supplied by Relay for each persisted EnvironmentLink. */
 export interface EnvironmentStatus {
@@ -194,6 +197,23 @@ export function readAccountEnvironmentOriginPath(pathname: string): string | und
     return readAccountEnvironmentPath(pathname.slice(0, -ORIGIN_PATH_SUFFIX.length));
 }
 
+const NAME_PATH_SUFFIX = "/name";
+
+/** Environment-signed GET of the name that every client shows for an active link; 200 `environmentNameSchema`. */
+export function accountEnvironmentNamePath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + NAME_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentNamePath(pathname: string): string | undefined {
+  if (pathname.endsWith(NAME_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -NAME_PATH_SUFFIX.length));
+}
+
+export const environmentNameSchema: z.ZodObject<{ name: z.ZodString }> = z.object({
+  name: z.string().min(1),
+});
+export type EnvironmentName = z.infer<typeof environmentNameSchema>;
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -232,19 +252,23 @@ export const environmentLinkRequestSchema: z.ZodObject<{
 }> = z.object({
   environmentId: z.string().regex(uuid),
   publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-  name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
+  // The default name of the computer; a name that the user chose stays in front of it.
+  name: z.string().trim().min(1).refine(fitsEnvironmentName),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   origin: reportedEnvironmentOriginSchema,
   channelKeyCertificate: channelKeyCertificateSchema.optional(),
 });
-/** Request body for renaming an existing EnvironmentLink by its generation. */
+/**
+ * Request body for renaming an existing EnvironmentLink by its generation. When another computer in the account shows
+ * the name already, the Service adds a number to this one; the list has the result.
+ */
 export const environmentRenameSchema: z.ZodObject<{ name: z.ZodString }> = z.strictObject({
   name: z
     .string()
     .trim()
     .min(1)
-    .max(MAX_ENVIRONMENT_NAME)
+    .refine(fitsEnvironmentName)
     // oxlint-disable-next-line no-control-regex -- names are displayed in the terminal
     .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/u),
 });

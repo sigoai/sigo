@@ -171,7 +171,7 @@ impl AccountLinker {
     pub fn local_environment(&self) -> GetLocalEnvironmentResponse {
         let id = load_or_create_environment_id(&self.inner.state_dir)
             .unwrap_or_else(|_| Uuid::new_v4().to_string());
-        let name = resolve_environment_name();
+        let name = EnvironmentStore::new(&self.inner.state_dir).computer_name();
         GetLocalEnvironmentResponse { id, name }
     }
 
@@ -591,6 +591,59 @@ mod tests {
     fn origin_in(request: &str) -> serde_json::Value {
         let (_, body) = request.split_once("\r\n\r\n").unwrap();
         serde_json::from_str::<serde_json::Value>(body).unwrap()["origin"].clone()
+    }
+
+    #[tokio::test]
+    async fn the_daemon_uses_the_name_that_the_service_lists() {
+        let dir = temp_dir("sigo-acct-name");
+        let (origin, requests, server) =
+            spawn_recording_service("200 OK", r#"{"name":"Studio 2"}"#).await;
+        let service = ServiceOrigin::parse(&origin).unwrap();
+        let store = EnvironmentStore::new(&dir);
+        store.load_or_create_environment_id().unwrap();
+        let signer = store.load_or_create_relay_identity().unwrap();
+        store.save_account_link(&origin, "acct-1", None).unwrap();
+        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .unwrap()
+            .unwrap();
+        let id = snapshot.environment_id.clone();
+
+        let relay_state = RelayState::new();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let follower = tokio::spawn(crate::relay_link::follow_listed_name(
+            dir.clone(),
+            snapshot,
+            Arc::new(signer),
+            ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
+            relay_state.link_generation(),
+            stop.clone(),
+        ));
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
+        let wait = async |ready: &dyn Fn() -> bool| {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !ready() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        };
+        wait(&|| linker.local_environment().name == "Studio 2").await;
+
+        // A rename through this daemon is read at once, not after the next interval.
+        assert_eq!(requests.lock_unpoisoned().len(), 1);
+        relay_state.notify_link_changed();
+        wait(&|| requests.lock_unpoisoned().len() == 2).await;
+        stop.cancel();
+        follower.await.unwrap();
+        server.abort();
+
+        for request in requests.lock_unpoisoned().iter() {
+            assert!(request.starts_with(&format!("GET /v1/account/environments/{id}/name ")));
+            assert!(!request.to_ascii_lowercase().contains("bearer"));
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

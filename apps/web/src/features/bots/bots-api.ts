@@ -136,7 +136,12 @@ export function useAccountBots(
     const data = catalogs[index]?.data;
     presenceByEnv.set(target.environmentId, {
       environmentId: target.environmentId,
-      computerName: data?.computerName ?? target.name,
+      // The name in the account; a snapshot has the one from when it was written.
+      computerName:
+        metaById.get(target.environmentId)?.name ??
+        cloudById.get(target.environmentId)?.name ??
+        data?.computerName ??
+        target.name,
       offline: target.avoidWake || data?.source === "snapshot",
       queuedCount: data?.queuedCount ?? 0,
       isCloud: target.isCloud,
