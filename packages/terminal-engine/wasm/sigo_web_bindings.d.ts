@@ -63,6 +63,103 @@ export type ControlState =
 
 
 
+/** What was just closed or opened again. `seq` changes whenever its text does. */
+export interface CloseNotice {
+    readonly seq: number;
+    readonly variant: "offer" | "several" | "space" | "fallback" | "partial" | "failed" | "stuck";
+    readonly text: string;
+    readonly detail: string | null;
+    readonly canUndo: boolean;
+}
+
+/** The body of the `restore-closed` layout intent. */
+export interface RestoreClosed {
+    readonly id: string;
+    readonly closedSpace: unknown;
+    readonly paneId?: string;
+    readonly spaceIndex: number;
+    readonly tabIndex: number;
+    readonly sharedTerminals: string[];
+}
+
+
+
+/**
+ * A tab or a pane as it was before it closed.
+ */
+export class ClosedPlace {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    restore(): RestoreClosed;
+    readonly terminalCount: number;
+    /**
+     * Terminals that no pane shows any more once it is closed.
+     */
+    readonly terminals: string[];
+}
+
+/**
+ * The Spaces of one core as this page shows them: which tab and pane are in front, and what was
+ * closed. The layout itself belongs to the core; `apply` brings each version of it.
+ */
+export class LayoutScene {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Returns false, and changes nothing, for an older version than the one it has.
+     */
+    apply(version: number, valueJson?: string | null): boolean;
+    /**
+     * Remembers a tab, or one of its panes, before it closes. `titlesJson` has the shown title of
+     * each terminal by its id; `restoreId` is a new UUID.
+     */
+    captureClose(restoreId: string, spaceId: string, tabId: string, paneId: string | null | undefined, titlesJson: string): ClosedPlace | undefined;
+    /**
+     * How many closes in a row made up the Space that `Undo` opens again, if it was a Space.
+     */
+    closedSpaceLength(): number | undefined;
+    /**
+     * The notice with this `seq` was shown for its full time. Nothing it offered can be undone
+     * from it any more, so `startEnding` has its programs.
+     */
+    dismissNotice(seq: number): void;
+    endingFailed(terminals: string[]): void;
+    /**
+     * Focuses a pane of the tab in front.
+     */
+    focusPane(paneId: string): boolean;
+    focusedPane(tabId: string): string | undefined;
+    frontTab(spaceId: string): string | undefined;
+    /**
+     * What `Undo` opens again next.
+     */
+    lastClosed(): ClosedPlace | undefined;
+    constructor();
+    /**
+     * The core answered the restore of `lastClosed()`; the next one can be restored.
+     */
+    popClosed(): void;
+    /**
+     * The core closed it. `apply` its answer first: with its last tab the whole Space is closed.
+     */
+    recordClosed(closed: ClosedPlace, spaceId: string, spaceName: string): void;
+    /**
+     * Says how the restore of one tab or pane went. `exited` counts programs that had ended.
+     */
+    recordRestored(closed: ClosedPlace, restored: boolean, moved: boolean, exited: number): void;
+    /**
+     * Says how the restore of a whole Space went, in terminals.
+     */
+    recordSpaceRestored(open: number, ended: number): void;
+    selectTab(spaceId: string, tabId: string): boolean;
+    /**
+     * Takes the terminals whose programs have to end now.
+     */
+    startEnding(): string[];
+    readonly notice: CloseNotice | undefined;
+}
+
 /**
  * Control, take IDs, epochs and input sequence numbers for one mounted terminal. Each method
  * reports one event and returns the records to send, in order.

@@ -31,10 +31,14 @@ const { deferred } = vi.hoisted(() => ({
 const engine = vi.hoisted(() => ({
   /** Resolves with the bindings; a test can hold it back or reject it. */
   bindings: undefined as unknown as ReturnType<typeof deferred<void>>,
+  /** Resolves when the browser said what it can draw with. */
+  backend: undefined as unknown as ReturnType<typeof deferred<void>>,
   liveMachines: 0,
   liveSurfaces: 0,
   /** What the page told the machine, in order. */
   told: [] as unknown[][],
+  /** Whether the pane is in view, as the machine was told. */
+  seen: [] as unknown[][],
   state: "observing",
   surface: undefined as unknown as { measured: (grid: object) => void },
   input: undefined as unknown as TerminalInputOptions,
@@ -47,7 +51,10 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     constructor() {
       engine.liveMachines += 1;
     }
-    mount = (visible: boolean) => [{ kind: "mount", visible }];
+    mount = (visible: boolean, take: boolean) => {
+      engine.seen.push(["mount", visible, take]);
+      return [{ kind: "mount", visible }];
+    };
     remount = () => [{ kind: "mount", visible: true }];
     mounted = () => [];
     control = (...args: unknown[]) => this.#tell("control", args);
@@ -63,13 +70,16 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
       return [];
     }
     streamReset = () => [];
-    setVisible = (visible: boolean) => [{ kind: "visibility", visible }];
+    setVisible = (visible: boolean) => {
+      engine.seen.push(["setVisible", visible]);
+      return [{ kind: "visibility", visible }];
+    };
     free() {
       engine.liveMachines -= 1;
     }
   }
   return {
-    preferredBackend: () => Promise.resolve("webgl2"),
+    preferredBackend: () => engine.backend.promise.then(() => "webgl2"),
     loadBindings: () =>
       engine.bindings.promise.then(() => ({
         TerminalMachine,
@@ -84,6 +94,7 @@ vi.mock("./terminal-surface.ts", () => ({
       engine.surface = options.events;
     }
     show() {}
+    setFocused() {}
     scrollToLatest() {}
     dispose() {
       engine.liveSurfaces -= 1;
@@ -96,6 +107,7 @@ vi.mock("./terminal-input.ts", async (original) => ({
     constructor(options: TerminalInputOptions) {
       engine.input = options;
     }
+    hasFocus = () => true;
     dispose() {}
   },
 }));
@@ -239,9 +251,12 @@ function show(visible: boolean) {
 beforeEach(() => {
   engine.bindings = deferred();
   engine.bindings.promise.catch(() => {});
+  engine.backend = deferred();
+  engine.backend.resolve();
   engine.liveMachines = 0;
   engine.liveSurfaces = 0;
   engine.told = [];
+  engine.seen = [];
   engine.state = "observing";
   InProcessWorker.parser = deferred();
   InProcessWorker.parser.promise.catch(() => {});
@@ -289,6 +304,26 @@ test("a Worker whose script does not run is terminated", async () => {
   InProcessWorker.all[0]?.dispatchEvent(new Event("error"));
   expect(link()).toEqual({ kind: "stopped", problem: "engine" });
   expect(InProcessWorker.all[0]?.terminated).toBe(true);
+});
+
+test("what is typed while the terminal opens reaches the program, whole and in order", async () => {
+  engine.backend = deferred();
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  engine.input = undefined as never;
+  const { live, streams } = setup();
+  // The browser may take long to say what it can draw with; the keyboard does not wait for it.
+  await vi.waitFor(() => expect(engine.input).toBeDefined());
+  // More pieces than the machine keeps while it waits for control.
+  const text = "echo ".repeat(20);
+  for (const character of text) engine.input.typed({ kind: "text", text: character });
+  engine.backend.resolve();
+  await vi.waitFor(() => expect(streams).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const typed = () => engine.told.filter(([event]) => event === "input");
+  expect(typed(), "the machine drops input before its mount").toEqual([]);
+  await live();
+  expect(typed()).toEqual([["input", new TextEncoder().encode(text)]]);
 });
 
 test("leaving the terminal ends its stream, Worker, machine and surface", async () => {
@@ -411,4 +446,24 @@ test("another device that takes over is named, for 10 s as the one that just typ
   expect(state().justTyped).toBe(true);
   vi.advanceTimersByTime(200);
   expect(state()).toMatchObject({ holder: "iPhone", justTyped: false });
+});
+
+test("a hidden pane is not visible, and says on its return whether it had control", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, session } = setup();
+  await live();
+  expect(engine.seen).toEqual([["mount", true, false]]);
+  const visible = () => engine.seen.slice(1).map(([, value]) => value);
+
+  expect(session.setShown(false)).toBe(false);
+  expect(session.setShown(true)).toBe(false);
+  session.store.setState({ controlled: true });
+  session.setShown(false);
+  // The browser tab comes back, but this pane is still behind another one.
+  show(false);
+  show(true);
+  expect(visible()).toEqual([false, true, false, false, false]);
+  expect(session.setShown(true)).toBe(true);
+  expect(visible().at(-1)).toBe(true);
 });

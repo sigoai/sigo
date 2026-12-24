@@ -756,16 +756,24 @@
           "state": {
             "platform": "web"
           },
-          "what": "The terminals of the open Space are listed under its row",
-          "reason": "The browser has no tabs yet, so the sidebar is the only way from one terminal to another. SIGO-1280 decides whether the list stays.",
-          "ticket": "SIGO-1276"
+          "what": "A tab with splits shows its focused pane, with the others as names in its title row, and there are no right-rail tools",
+          "reason": "Splits and dragging are the second part of SIGO-1280. Until then every width looks as rule M15 has it for a narrow window.",
+          "ticket": "SIGO-1280"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "There are no tabs, splits or right-rail tools around a terminal",
-          "reason": "The board draws the finished workbench. Tabs and splits come with SIGO-1280.",
+          "what": "Tabs have no mark for the state of their agent",
+          "reason": "The state of agents reaches the browser with SIGO-1281.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A button beside + starts an agent, and the menu of a tab has Rename, Move and Close only",
+          "reason": "The browser has no New terminal dialog yet, and it keeps the shortcuts for new and closed tabs to itself.",
           "ticket": "SIGO-1280"
         },
         {
@@ -780,8 +788,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "Spaces have no create button and no context menu",
-          "reason": "The browser reads the layout and does not edit it before SIGO-1280.",
+          "what": "Spaces have no create button in the sidebar and no context menu",
+          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
           "ticket": "SIGO-1280"
         },
         {
@@ -797,7 +805,7 @@
             "platform": "web"
           },
           "what": "A closed sidebar leaves a 44px strip with its button above the page",
-          "reason": "The widths follow rule M15 (1080px and 820px). The pages beside the sidebar have their own title row and no tabs yet, so the button needs a line of its own. The tabs of SIGO-1280 share it.",
+          "reason": "The widths follow rule M15 (1080px and 820px). The tabs of a Space share that line with the button; pages without tabs have their own title row under it.",
           "ticket": "SIGO-1276"
         },
         {
@@ -833,6 +841,18 @@
           "ticket": "SIGO-1276"
         }
       ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "offer|several|space"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/close-notice.tsx#CloseNotice"
+      },
+      "fixture": "e2e:tooling/tests/web-tabs.spec.ts#a new tab takes the keyboard; closing it can be undone, and later ends its program",
+      "status": "partial"
     },
     {
       "board": "DeskShell",

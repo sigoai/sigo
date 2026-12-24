@@ -3,7 +3,10 @@
 type Glue = typeof import("../wasm/sigo_web_bindings.js");
 
 export type {
+  ClosedPlace,
+  CloseNotice,
   ControlState,
+  LayoutScene,
   LeaseOwner,
   PhysicalKey,
   RendererBackend,
@@ -19,7 +22,8 @@ export type InputRules = Pick<
   "encodeTextPaste" | "lineEditBytes" | "physicalKey" | "routeKey" | "routeText"
 >;
 
-export type Bindings = InputRules & Pick<Glue, "TerminalMachine" | "TerminalRenderer">;
+export type Bindings = InputRules &
+  Pick<Glue, "LayoutScene" | "TerminalMachine" | "TerminalRenderer">;
 
 let loading: Promise<Bindings> | undefined;
 
