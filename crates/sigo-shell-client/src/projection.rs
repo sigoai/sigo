@@ -239,6 +239,8 @@ struct ActiveScene {
 #[derive(Debug)]
 struct ComputerRecord {
     meta: ComputerMetadataInput,
+    /// What `meta` said before the Computer was marked offline, for when its stream is back.
+    meta_before_offline: Option<ComputerMetadataInput>,
     directory: Option<EnvironmentDirectoryInfo>,
     machines: BTreeMap<String, ProjectedMachineTargetInfo>,
     freshness: DirectoryFreshnessKind,
@@ -254,6 +256,7 @@ impl ComputerRecord {
     fn new(meta: ComputerMetadataInput) -> Self {
         Self {
             meta,
+            meta_before_offline: None,
             directory: None,
             machines: BTreeMap::new(),
             freshness: DirectoryFreshnessKind::Fresh,
@@ -424,7 +427,14 @@ impl ComputerRecord {
         let mark = &mut entry.mark;
         match action {
             InboxMarkActionKind::Read | InboxMarkActionKind::Unread if entry.turn != turn => return,
-            InboxMarkActionKind::Read => mark.read = true,
+            InboxMarkActionKind::Read => {
+                mark.read = true;
+                // A finished turn that was seen is idle, as its Host will say (`herdr.seen`).
+                if entry.state == "Done" {
+                    "Idle".clone_into(&mut entry.state);
+                    "Idle".clone_into(&mut entry.group);
+                }
+            }
             InboxMarkActionKind::Unread => mark.read = false,
             InboxMarkActionKind::Mute => mark.muted = true,
             InboxMarkActionKind::Unmute => mark.muted = false,
@@ -438,6 +448,10 @@ impl ComputerRecord {
     }
 
     fn apply_inbox_event(&mut self, event: InboxStreamEvent) {
+        // A stream that reconnects by itself is the only sign that the Computer is back.
+        if let Some(meta) = self.meta_before_offline.take() {
+            self.meta = meta;
+        }
         match event {
             InboxStreamEvent::Snapshot { snapshot, .. } => {
                 self.apply_inbox_snapshot(*snapshot);
@@ -953,6 +967,7 @@ impl WorkbenchProjection {
             }
             if let Some(existing) = state.computers.get_mut(&env_id) {
                 existing.meta = meta;
+                existing.meta_before_offline = None;
             } else {
                 state.computers.insert(env_id, ComputerRecord::new(meta));
             }
@@ -965,6 +980,9 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             if let Some(record) = state.computers.get_mut(environment_id) {
+                if record.meta.online {
+                    record.meta_before_offline = Some(record.meta.clone());
+                }
                 record.meta.online = false;
                 record.meta.service_online = false;
                 record.meta.status = String::from("offline");
