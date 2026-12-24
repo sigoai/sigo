@@ -25,7 +25,8 @@
     "docs/design/export/*.spec.md",
     "docs/design/export/*/shots.json",
     "docs/design/literal-colors.baseline.json",
-    "crates/herdr-client/contracts/**"
+    "crates/herdr-client/contracts/**",
+    "crates/sigo-vt/tests/fixtures/typed-keys.json"
   ],
   "overrides": [
     {
