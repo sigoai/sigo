@@ -150,7 +150,8 @@ export function createConversationsStore(
     }
     for (const subscription of subscriptions.values()) {
       delete subscription.opening;
-      if (subscription.state.status === "open" && subscription.cursor) {
+      // What was read stays on screen; the reopened conversation joins it or replaces it.
+      if (subscription.state.status === "open") {
         if (subscription.state.older === "loading")
           setState(subscription, { ...subscription.state, older: "available" });
       } else setState(subscription, { status: "loading" });
@@ -190,6 +191,9 @@ export function createConversationsStore(
     });
   };
 
+  const requestOlder = ({ id }: Subscription): void =>
+    sendFrame({ id, op: "older", seq: nextSeq++ });
+
   const receive = createConversationReceiver({
     onEnd: options.onEnd,
     sends,
@@ -202,6 +206,7 @@ export function createConversationsStore(
     disconnect,
     bySubscriptionId,
     setState,
+    requestOlder,
   });
 
   /** The subscription while a channel can carry its requests; between connections nothing is sent. */
@@ -315,7 +320,7 @@ export function createConversationsStore(
       if (!subscription || state?.status !== "open" || state.older !== "available") return;
       // One page at a time: the next waits until this one is in.
       setState(subscription, { ...state, older: "loading" });
-      sendFrame({ id: subscription.id, op: "older", seq: nextSeq++ });
+      requestOlder(subscription);
     },
     commands(reference) {
       const subscription = reachable(reference);
