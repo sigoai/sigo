@@ -1,11 +1,13 @@
 import { paneName, type LayoutNode } from "@sigo/layout/contract";
+import { useStore } from "@sigo/state/react";
 import type { SplitRules, SplitSizes } from "@sigo/terminal-engine/bindings";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
 import { Ellipsis } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState, type PointerEvent } from "react";
 
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,6 +22,8 @@ import { AgentTerminalPane } from "../conversations/agent-terminal-pane.tsx";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
+import { PaneDropZone } from "./pane-drag-view.tsx";
+import type { PaneDragging } from "./pane-drag.ts";
 import { SplitDividers } from "./split-dividers.tsx";
 import { withSizes } from "./split-sizes.ts";
 import { useStageSize } from "./use-stage-size.ts";
@@ -47,6 +51,9 @@ export interface PaneActions {
   /** Settles when the layout has the sizes, or when it does not take them. */
   readonly resize: (place: TabPlace, sizes: SplitSizes) => Promise<void>;
 }
+
+const onTitle = (target: EventTarget) =>
+  target instanceof Element && target.closest('[data-slot="pane-title"]') !== null;
 
 /** Two names, then a number (rule M15). */
 const NAMED = 2;
@@ -201,6 +208,7 @@ export function TabStage({
   shown,
   onePane,
   creating,
+  dragging,
   actions,
 }: {
   place: TabPlace;
@@ -212,12 +220,17 @@ export function TabStage({
   shown: boolean;
   onePane: boolean;
   creating: boolean;
+  dragging: PaneDragging;
   actions: PaneActions;
 }) {
   const { ref, size } = useStageSize();
   /** Sizes that a divider shows before the layout has them. */
   const [preview, setPreview] = useState<SplitSizes>();
   const [held, setHeld] = useState(false);
+  const { tabId } = place;
+  useEffect(() => dragging.follow(tabId, root), [dragging, tabId, root]);
+  useEffect(() => () => dragging.follow(tabId, undefined), [dragging, tabId]);
+  const draggedPane = useStore(dragging.store, ({ drag }) => drag?.pane.place.paneId);
   const panes = paneNodes(root);
   const front = panes.find(({ id }) => id === focused) ?? panes[0];
   if (!front) return null;
@@ -241,6 +254,30 @@ export function TabStage({
             const focus = () => {
               if (!isFront) layout.focusPane(pane.id);
             };
+            // A press on the name focuses the pane when it was not a drag (decision 0082).
+            const press = (event: PointerEvent<HTMLElement>) => {
+              if (alone || event.button !== 0 || !onTitle(event.target)) return;
+              const element = event.currentTarget;
+              const { terminal = null } = pane.content ?? {};
+              const agent = core.terminals.find(({ terminalId }) => terminalId === terminal);
+              dragging.press(
+                event,
+                {
+                  place: { ...place, paneId: pane.id },
+                  root,
+                  title: paneTitle(pane, core),
+                  agent: agent?.program?.agent ? agent.program.key : null,
+                  terminal,
+                },
+                () => {
+                  const { activeElement } = document;
+                  // The keyboard must not stay in a pane that is not the focused one.
+                  if (activeElement instanceof HTMLElement && !element.contains(activeElement))
+                    activeElement.blur();
+                  focus();
+                },
+              );
+            };
             return (
               <div
                 key={`${pane.id}:${pane.content?.terminal ?? ""}`}
@@ -248,9 +285,20 @@ export function TabStage({
                 data-pane-id={pane.id}
                 data-focused={isFront}
                 hidden={!inView}
-                onPointerDownCapture={focus}
+                onPointerDownCapture={(event) => {
+                  if (alone || !onTitle(event.target)) focus();
+                }}
+                onPointerDown={press}
+                // The terminal keeps the keyboard while a pane is dragged.
+                onMouseDown={(event) => {
+                  if (!alone && onTitle(event.target)) event.preventDefault();
+                }}
                 onFocusCapture={focus}
-                className="ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none [&[hidden]]:hidden"
+                className={cn(
+                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none [&[hidden]]:hidden",
+                  !alone &&
+                    "[&_[data-slot=pane-title]]:cursor-grab [&_[data-slot=pane-title]]:touch-none",
+                )}
                 style={
                   alone
                     ? { inset: 0 }
@@ -285,9 +333,17 @@ export function TabStage({
                     )
                   }
                 />
+                {draggedPane === pane.id && (
+                  <div
+                    aria-hidden="true"
+                    data-slot="pane-drag-source"
+                    className="pointer-events-none absolute inset-0 z-1 bg-surface-ground opacity-55"
+                  />
+                )}
               </div>
             );
           })}
+      <PaneDropZone dragging={dragging} tabId={tabId} />
       {!onePane && (
         <SplitDividers
           rules={rules}

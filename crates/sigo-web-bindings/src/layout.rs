@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 use js_sys::JSON;
 use serde_json::json;
 use sigo_layout_machine as engine;
-use sigo_layout_machine::{VersionedLayoutDocument, WorkbenchSceneMachine};
+use sigo_layout_machine::{
+    ClosedEntry, LayoutIntent, PaneSource, VersionedLayoutDocument, WorkbenchSceneMachine,
+    plan_pane_to_new_tab, plan_pane_to_tab,
+};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -33,6 +36,14 @@ export interface RestoreClosed {
   readonly tabIndex: number;
   readonly sharedTerminals: string[];
 }
+
+/** The edits that move a pane, to apply in order, and where it is afterwards. */
+export interface PaneMove {
+  readonly tabId: string;
+  readonly paneId: string;
+  /** Layout intents. */
+  readonly intents: readonly unknown[];
+}
 "#;
 
 /// Plain JavaScript data, through JSON.
@@ -44,7 +55,7 @@ pub(crate) fn data(value: &serde_json::Value) -> JsValue {
 /// A tab or a pane as it was before it closed.
 #[wasm_bindgen]
 pub struct ClosedPlace {
-    inner: engine::ClosedEntry,
+    inner: ClosedEntry,
 }
 
 #[wasm_bindgen]
@@ -62,25 +73,40 @@ impl ClosedPlace {
 
     #[wasm_bindgen(unchecked_return_type = "RestoreClosed")]
     pub fn restore(&self) -> JsValue {
-        let entry = &self.inner;
-        let space: serde_json::Value =
-            serde_json::from_str(&entry.closed_space_json).unwrap_or_default();
-        let intent = json!({
-            "id": entry.id,
-            "closedSpace": space,
-            "spaceIndex": entry.space_index,
-            "tabIndex": entry.tab_index,
-            "sharedTerminals": entry.shared_terminals,
-        });
-        let intent = match (intent, &entry.pane_id) {
-            (serde_json::Value::Object(mut fields), Some(pane_id)) => {
-                fields.insert("paneId".to_owned(), json!(pane_id));
-                serde_json::Value::Object(fields)
-            }
-            (intent, _) => intent,
-        };
-        data(&intent)
+        data(&restore_json(&self.inner))
     }
+}
+
+/// The fields of the `restore-closed` intent of the layout contract.
+fn restore_json(entry: &ClosedEntry) -> serde_json::Value {
+    let space: serde_json::Value =
+        serde_json::from_str(&entry.closed_space_json).unwrap_or_default();
+    let intent = json!({
+        "id": entry.id,
+        "closedSpace": space,
+        "spaceIndex": entry.space_index,
+        "tabIndex": entry.tab_index,
+        "sharedTerminals": entry.shared_terminals,
+    });
+    match (intent, &entry.pane_id) {
+        (serde_json::Value::Object(mut fields), Some(pane_id)) => {
+            fields.insert("paneId".to_owned(), json!(pane_id));
+            serde_json::Value::Object(fields)
+        }
+        (intent, _) => intent,
+    }
+}
+
+/// The layout intents of a plan, as the contract has them.
+fn intent_json(intent: &LayoutIntent) -> Result<serde_json::Value, JsError> {
+    let LayoutIntent::RestoreClosed { entry } = intent else {
+        return Ok(serde_json::to_value(intent)?);
+    };
+    let mut fields = restore_json(entry);
+    if let Some(fields) = fields.as_object_mut() {
+        fields.insert("kind".to_owned(), json!("restore-closed"));
+    }
+    Ok(fields)
 }
 
 /// The Spaces of one core as this page shows them: which tab and pane are in front, and what was
@@ -136,6 +162,42 @@ impl LayoutScene {
     #[wasm_bindgen(js_name = focusedPane)]
     pub fn focused_pane(&self, #[wasm_bindgen(js_name = tabId)] tab_id: &str) -> Option<String> {
         self.inner.focused_pane_in_tab(tab_id).map(str::to_owned)
+    }
+
+    /// The edits that move a pane into another tab of its Space, or into a new one without
+    /// `targetTabId`. Undefined when it cannot leave its tab. `id` is a new UUID.
+    #[wasm_bindgen(js_name = planPaneMove, unchecked_return_type = "PaneMove | undefined")]
+    pub fn plan_pane_move(
+        &self,
+        id: &str,
+        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
+        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
+        #[wasm_bindgen(js_name = paneId)] pane_id: &str,
+        #[wasm_bindgen(js_name = targetTabId)] target_tab_id: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let model = self.inner.model();
+        let source = PaneSource {
+            space_id,
+            tab_id,
+            pane_id,
+        };
+        let plan = match target_tab_id {
+            Some(target) => plan_pane_to_tab(model, source, &target, id),
+            None => plan_pane_to_new_tab(model, source, id),
+        };
+        let Ok(plan) = plan else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let intents = plan
+            .intents
+            .iter()
+            .map(intent_json)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(data(&json!({
+            "tabId": plan.tab_id,
+            "paneId": plan.pane_id,
+            "intents": intents,
+        })))
     }
 
     /// Remembers a tab, or one of its panes, before it closes. `titlesJson` has the shown title of

@@ -40,7 +40,11 @@ export const splitSpace = (id: string, ...addresses: string[]) => ({
   ],
 });
 
-type WrittenSpace = ReturnType<typeof space> | ReturnType<typeof splitSpace>;
+interface WrittenSpace {
+  id: string;
+  name: string;
+  tabs: StoredTab[];
+}
 
 export async function writeSpaces(socket: string, spaces: readonly WrittenSpace[]) {
   const { version } = (await layoutRpc(socket, "doc.get")).result as { version: number };
@@ -50,6 +54,8 @@ export async function writeSpaces(socket: string, spaces: readonly WrittenSpace[
 export interface StoredNode {
   id: string;
   type: string;
+  title?: string;
+  content?: { terminal?: string };
   size?: { weight?: number };
   children?: StoredNode[];
 }
