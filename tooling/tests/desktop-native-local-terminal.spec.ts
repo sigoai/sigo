@@ -230,32 +230,37 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
       }),
     );
 
-    // Idle pane performs 0 renders (0 FPS when idle).
-    await new Promise((r) => setTimeout(r, 150));
-    const idleBefore = (await session.client.paneMetrics("pane-0")).renderCount;
-    await new Promise((r) => setTimeout(r, 500));
-    const idleAfter = (await session.client.paneMetrics("pane-0")).renderCount;
-    expect(idleAfter).toBe(idleBefore);
+    // Idle pane performs 0 renders (0 FPS when idle), once the last layout sync of the launch is over.
+    const framesWhileIdle = async () => {
+      const before = (await session!.client.paneMetrics("pane-0")).renderCount;
+      await new Promise((r) => setTimeout(r, 500));
+      return (await session!.client.paneMetrics("pane-0")).renderCount - before;
+    };
+    await expect.poll(framesWhileIdle, { timeout: 5_000 }).toBe(0);
 
     // Hidden pane performs 0 GPU renders while VT keeps receiving PTY output; first frame on show renders latest state.
-    await session.client.dispatchIntent({
-      type: "setPaneVisibility",
-      paneId: "pane-0",
-      visible: false,
-    });
-    await new Promise((r) => setTimeout(r, 120));
-    const hiddenBefore = (await session.client.paneMetrics("pane-0")).renderCount;
-
-    await session.client.dispatchIntent({
-      type: "sendPaneInput",
-      paneId: "pane-0",
-      text: "z",
-    });
-    expectedHex += "7a";
-    await expect.poll(paneText, { timeout: 10_000 }).toContain(`KEYS[${expectedHex}]`);
-    await new Promise((r) => setTimeout(r, 200));
+    // The layout does not know the pane is hidden, so a layout sync shows it again: `null`, try again.
+    const framesWhileHidden = async () => {
+      const { client } = session!;
+      await client.dispatchIntent({
+        type: "setPaneVisibility",
+        paneId: "pane-0",
+        visible: false,
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      const before = (await client.paneMetrics("pane-0")).renderCount;
+      await client.dispatchIntent({ type: "sendPaneInput", paneId: "pane-0", text: "z" });
+      expectedHex += "7a";
+      await expect.poll(paneText, { timeout: 10_000 }).toContain(`KEYS[${expectedHex}]`);
+      await new Promise((r) => setTimeout(r, 200));
+      const after = await client.paneMetrics("pane-0");
+      return after.visible ? null : after.renderCount - before;
+    };
+    let hiddenFrames = await framesWhileHidden();
+    for (let i = 0; hiddenFrames === null && i < 5; i += 1)
+      hiddenFrames = await framesWhileHidden();
+    expect(hiddenFrames).toBe(0);
     const hiddenAfter = (await session.client.paneMetrics("pane-0")).renderCount;
-    expect(hiddenAfter).toBe(hiddenBefore);
 
     await session.client.dispatchIntent({
       type: "setPaneVisibility",

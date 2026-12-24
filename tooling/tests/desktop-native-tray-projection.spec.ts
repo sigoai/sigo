@@ -37,7 +37,6 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
       env: {
         SIGO_MANAGE_HOST_DAEMON: "0",
         SIGO_DISABLE_AUTO_UPDATE: "1",
-        SIGO_AUTOMATION_NO_FRONT: "1",
       },
     });
 

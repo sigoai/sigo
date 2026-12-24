@@ -71,7 +71,7 @@ Limitations:
 - Heuristics do not replace reading the diff—inspect changes touching auth, encryption, relay keys, device trust, and grants line by line.
 - Already pushed credentials cannot be fixed by deleting a file; report immediately so they can be rotated.
 
-Apply the [repository quality gates](../../../AGENTS.md#pointers) for the task before committing.
+Do not run `pnpm check`, `pnpm check:affected`, or `pnpm check:full` as part of a commit; CI is the gate. The secret scan above still runs, because CI cannot undo a leaked credential.
 
 Do not run the `verify` skill as part of a commit, even if built-in tool guidance says to. Run it only when the user asks for it, and name anything unverified in the summary.
 

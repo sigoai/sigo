@@ -238,6 +238,15 @@ SIGO_TEST_HC="$(command -v hc)" pnpm test
 SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 ```
 
+NSH Desktop specs run quietly by default: the fixture sets `SIGO_AUTOMATION_HEADLESS=1`, and the automation app then draws and answers automated input with no visible window, no Dock icon, and without taking the user's keyboard.
+
+- **To see the windows**, set `SIGO_TEST_SHOW_WINDOWS=1`. They come to the front and take the keyboard.
+- **A spec that needs an app macOS really activated** passes `needsActiveApp: true` to `launchNativeDesktop`, with a comment that says why. No spec needs it today; `window.setForeground` covers tests that only need the app to treat itself as in front or behind.
+- **One test still shows a window**: the release build test in `desktop-native-smoke.spec.ts` starts the release app for about two seconds. Release builds do not contain the headless mode.
+- **The clipboard is shared**: copy and paste specs still replace what the user has on the clipboard.
+
+A headless run does not prove what only macOS decides: activation, Dock and menu bar presence, or real keyboard focus between apps. Check those with shown windows.
+
 Always distinguish between:
 
 - **Real core**: launches an actual `hc server` with real PTYs and terminal catalog.
