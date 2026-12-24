@@ -5,6 +5,7 @@ type Glue = typeof import("../wasm/sigo_web_bindings.js");
 export type {
   ControlState,
   LeaseOwner,
+  PhysicalKey,
   RendererBackend,
   TakeOutcome,
   TerminalAction,
@@ -12,7 +13,13 @@ export type {
   TerminalRenderer,
 } from "../wasm/sigo_web_bindings.js";
 
-export type Bindings = Pick<Glue, "TerminalMachine" | "TerminalRenderer">;
+/** The input rules shared with Desktop. */
+export type InputRules = Pick<
+  Glue,
+  "encodeTextPaste" | "lineEditBytes" | "physicalKey" | "routeKey" | "routeText"
+>;
+
+export type Bindings = InputRules & Pick<Glue, "TerminalMachine" | "TerminalRenderer">;
 
 let loading: Promise<Bindings> | undefined;
 

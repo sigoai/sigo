@@ -12,6 +12,7 @@ use sigo_records::records::{
     PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
     TerminalResumeCursor, UnmountReason, UpstreamRecord,
 };
+use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
     ViewerPresence,
@@ -36,7 +37,6 @@ use crate::mouse::{MouseController, MouseRouteOutcome};
 use crate::numeric::saturating_u16;
 use crate::paste::{
     CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
-    encode_text_paste,
 };
 use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
@@ -627,14 +627,13 @@ impl TerminalPane {
         self.send_key(input, opt)
     }
 
-    /// Sends a line-editing shortcut: `legacy` readline bytes while the program keeps the legacy
+    /// Sends a line-editing shortcut: readline bytes while the program keeps the legacy
     /// keyboard protocol, or the encoded key once it negotiated Kitty keyboard flags.
-    pub fn send_edit_key(&self, legacy: &[u8], input: &KeyInput<'_>) -> usize {
+    pub fn send_edit_key(&self, edit: LineEdit, input: &KeyInput<'_>) -> usize {
         let kitty_flags = self.lock_core().vt_modes.kitty_flags;
-        if kitty_flags == 0 {
-            self.send_raw_bytes(legacy)
-        } else {
-            self.send_key_with_pane_option(input)
+        match edit.legacy_bytes(kitty_flags) {
+            Some(bytes) => self.send_raw_bytes(bytes),
+            None => self.send_key_with_pane_option(input),
         }
     }
 

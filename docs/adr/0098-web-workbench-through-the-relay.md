@@ -35,6 +35,8 @@ The rule: **pure computation that Desktop also needs is Rust; network, storage, 
 | ------------------------------------------- | ----------------------------------- | ----------- |
 | Terminal drawing                            | `sigo-terminal-renderer` as wasm    | Desktop     |
 | Control, input sequencing, attention        | `sigo-terminal-machine` as wasm     | Desktop     |
+| Typing, line editing and paste rules        | `sigo-terminal-input` as wasm       | Desktop     |
+| Key encoding                                | `libghostty-vt` as wasm             | Same engine |
 | Tabs, splits, focus, undo close             | `sigo-layout-machine` as wasm       | Desktop     |
 | Terminal byte parsing                       | `libghostty-vt` as wasm             | Same engine |
 | Connection, encryption, reconnect, app data | TypeScript contexts, Secure channel | Mobile      |

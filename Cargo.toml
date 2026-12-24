@@ -47,6 +47,7 @@ sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-shell-client = { version = "0.1.0", path = "crates/sigo-shell-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
 sigo-terminal-client = { version = "0.1.0", path = "crates/sigo-terminal-client" }
+sigo-terminal-input = { version = "0.1.0", path = "crates/sigo-terminal-input" }
 sigo-terminal-machine = { version = "0.1.0", path = "crates/sigo-terminal-machine" }
 sigo-terminal-renderer = { version = "0.1.0", path = "crates/sigo-terminal-renderer" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }

@@ -42,6 +42,25 @@ export interface VtExports {
     out: number,
     cap: number,
   ): number;
+  /** Ghostty's own terminal handle, for its C interface below. */
+  sigo_vt_raw(term: number): number;
+  ghostty_terminal_get(terminal: number, data: number, out: number): number;
+  ghostty_key_encoder_new(allocator: number, out: number): number;
+  ghostty_key_encoder_setopt(encoder: number, option: number, value: number): void;
+  ghostty_key_encoder_setopt_from_terminal(encoder: number, terminal: number): void;
+  ghostty_key_encoder_encode(
+    encoder: number,
+    event: number,
+    buffer: number,
+    length: number,
+    written: number,
+  ): number;
+  ghostty_key_event_new(allocator: number, out: number): number;
+  ghostty_key_event_set_action(event: number, action: number): void;
+  ghostty_key_event_set_key(event: number, key: number): void;
+  ghostty_key_event_set_mods(event: number, mods: number): void;
+  ghostty_key_event_set_utf8(event: number, text: number, length: number): void;
+  ghostty_key_event_set_unshifted_codepoint(event: number, codepoint: number): void;
 }
 
 export const FUNCTIONS = [
@@ -67,6 +86,18 @@ export const FUNCTIONS = [
   "sigo_vt_placements",
   "sigo_vt_image",
   "sigo_vt_image_info",
+  "sigo_vt_raw",
+  "ghostty_terminal_get",
+  "ghostty_key_encoder_new",
+  "ghostty_key_encoder_setopt",
+  "ghostty_key_encoder_setopt_from_terminal",
+  "ghostty_key_encoder_encode",
+  "ghostty_key_event_new",
+  "ghostty_key_event_set_action",
+  "ghostty_key_event_set_key",
+  "ghostty_key_event_set_mods",
+  "ghostty_key_event_set_utf8",
+  "ghostty_key_event_set_unshifted_codepoint",
 ] as const;
 
 export function clampSize(value: number): number {

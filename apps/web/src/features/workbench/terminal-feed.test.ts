@@ -50,6 +50,8 @@ function createTerminal(cols: number, rows: number) {
       cells: new Uint32Array(0),
       extras: new Uint32Array(0),
     }),
+    encodeKey: ({ text }: { text: string }) => bytes(text),
+    inputModes: () => ({ bracketedPaste: written > 0, kittyFlags: 0 }),
     takeAnswers: () => [],
     takeEvents: () => [],
     free() {},
@@ -185,4 +187,53 @@ test("another record revision is reported, and a broken stream closes", async ()
     .receive({ kind: "unmount", mountId: 1 } as unknown as DownstreamRecord)
     .catch(() => {});
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ kind: "closed", reason: "closed" }));
+});
+
+test("typed input is resolved after the output before it, and sizes keep their place", async () => {
+  const { feed, events, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  const paste = { kind: "paste", text: "p" } as const;
+  feed.handle({ kind: "type", input: paste });
+  await stream.receive(
+    { kind: "size", mountId: 1, cols: 100, rows: 30 },
+    { kind: "control", mountId: 1, epoch: 2, takeId: 0, take: "none", viewers: [], owner: "none" },
+    { kind: "output", mountId: 1, data: bytes("x") },
+  );
+  feed.handle({ kind: "type", input: paste });
+  expect(events.slice(1)).toMatchObject([
+    { kind: "typed", input: paste, modes: { bracketedPaste: false } },
+    { kind: "size", cols: 100, rows: 30 },
+    { kind: "control" },
+    { kind: "typed", input: paste, modes: { bracketedPaste: true } },
+  ]);
+});
+
+test("a large paste goes out as the computer confirms it, and later actions wait behind it", async () => {
+  const { feed, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  const inputs = Array.from({ length: 40 }, (_, index) => ({
+    kind: "input" as const,
+    epoch: 1,
+    seq: index + 1,
+    data: bytes("p"),
+  }));
+  feed.handle({
+    kind: "send",
+    actions: [
+      { kind: "mount", visible: true },
+      ...inputs,
+      { kind: "resize", epoch: 1, cols: 90, rows: 20 },
+    ],
+  });
+  const sent = () => stream.sent.flatMap((record) => (record.kind === "input" ? [record.seq] : []));
+  await vi.waitFor(() => expect(sent()).toHaveLength(16));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent()).toHaveLength(16);
+  for (const { seq } of inputs)
+    await stream.receive({ kind: "input_receipt", mountId: 1, seq, result: "accepted" });
+  await vi.waitFor(() => expect(stream.sent.at(-1)?.kind).toBe("resize"));
+  expect(sent()).toEqual(inputs.map(({ seq }) => seq));
 });

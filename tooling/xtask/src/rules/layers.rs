@@ -13,6 +13,8 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     // Layer 0: foundation (ADR-0079).
     ("sigo-types", 0),
     ("sigo-platform", 0),
+    // Terminal input rules without dependencies, below the VT crate that uses their key modifiers.
+    ("sigo-terminal-input", 0),
     // Layer 1: transport, framing, storage, external clients, and the Desktop VT and renderer.
     ("herdr-client", 1),
     ("sigo-channel", 1),
@@ -77,6 +79,7 @@ const RUNTIME_DOMAIN_CRATES: &[&str] = &[
 const DESKTOP_BRANCH_CRATES: &[&str] = &[
     "sigo-vt-sys",
     "sigo-vt",
+    "sigo-terminal-input",
     "sigo-terminal-renderer",
     "sigo-environment-machine",
     "sigo-terminal-machine",

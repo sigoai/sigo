@@ -3858,6 +3858,7 @@ version = "0.1.0"
 dependencies = [
  "sigo-environment-client",
  "sigo-records",
+ "sigo-terminal-input",
  "sigo-terminal-machine",
  "sigo-vt",
  "thiserror",
@@ -3866,6 +3867,10 @@ dependencies = [
  "tracing",
  "uuid",
 ]
+
+[[package]]
+name = "sigo-terminal-input"
+version = "0.1.0"
 
 [[package]]
 name = "sigo-terminal-machine"
@@ -3927,6 +3932,7 @@ name = "sigo-vt"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "sigo-terminal-input",
  "sigo-vt-sys",
  "thiserror",
 ]
@@ -3943,6 +3949,7 @@ name = "sigo-web-bindings"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "sigo-terminal-input",
  "sigo-terminal-machine",
  "sigo-terminal-renderer",
  "wasm-bindgen",

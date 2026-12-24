@@ -331,7 +331,8 @@ contexts/            side     package entry points (package.json "exports")
   files/             shared   server contract client headless
 
 crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
-  Layer 0a/0b:       sigo-types, sigo-platform
+  Layer 0:           sigo-types, sigo-platform;
+                     Desktop and Web client branch: sigo-terminal-input
   Layer 1:           sigo-store, sigo-channel, sigo-rpc, sigo-records, sigo-explainer-capture,
                      herdr-client, sigo-service-client, sigo-release;
                      Desktop client branch: sigo-vt-sys, sigo-vt, sigo-terminal-renderer

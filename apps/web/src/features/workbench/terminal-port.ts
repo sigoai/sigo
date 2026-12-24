@@ -1,8 +1,9 @@
 import type { TerminalAction } from "@sigo/terminal-engine/bindings";
-import type { ScreenUpdate } from "@sigo/terminal-engine/parser";
+import type { InputModes, ScreenUpdate } from "@sigo/terminal-engine/parser";
 import type { ControlRecord, TerminalReference, UnmountReason } from "@sigo/terminals/contract";
 
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import type { TypedInput } from "./terminal-input.ts";
 
 // Messages between the page and its terminal Worker. Both sides come from one build, so the types
 // are the contract. Terminal bytes never reach the page: it receives packed screen rows.
@@ -33,6 +34,8 @@ export type TerminalWorkerCommand =
       readonly clientInstance: string;
     }
   | { readonly kind: "send"; readonly actions: readonly TerminalAction[] }
+  /** Resolve typed input against the program's modes; the answer is a `typed` event. */
+  | { readonly kind: "type"; readonly input: TypedInput }
   | { readonly kind: "window"; readonly window: TerminalWindow }
   /** The last screen was drawn; the next one may come. */
   | { readonly kind: "drawn" }
@@ -46,6 +49,15 @@ export type TerminalWorkerEvent =
   | { readonly kind: "mounted" }
   | { readonly kind: "unmounted"; readonly reason: UnmountReason }
   | { readonly kind: "control"; readonly record: ControlRecord }
+  /** The terminal has a new size. In order with `control`. */
+  | { readonly kind: "size"; readonly cols: number; readonly rows: number }
+  | {
+      readonly kind: "typed";
+      readonly input: TypedInput;
+      /** The bytes of a key; empty for other input. */
+      readonly key: Uint8Array<ArrayBuffer>;
+      readonly modes: InputModes;
+    }
   | { readonly kind: "closed"; readonly reason: StreamCloseReason }
   | { readonly kind: "screen"; readonly screen: TerminalScreen }
   /** The parser did not load. */

@@ -10,7 +10,7 @@ Status comes from reading the code on 2026-12-23 (Web terminals: 2026-12-24), no
 | ------------------------------------------ | ------- | ------- | ------- |
 | Inbox: see and answer what needs you       | Missing | Present | Present |
 | View a live terminal                       | Present | Present | Present |
-| Take control and type, including CJK input | Missing | Present | Present |
+| Take control and type, including CJK input | Present | Present | Present |
 | Chat: read a conversation and reply        | Missing | Present | Present |
 | Review code changes                        | Missing | Present | Present |
 | Recover from network loss, sleep, restart  | Missing | Present | Present |

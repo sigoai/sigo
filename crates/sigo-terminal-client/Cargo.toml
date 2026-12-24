@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 sigo-environment-client = { workspace = true }
 sigo-records = { workspace = true }
+sigo-terminal-input = { workspace = true }
 sigo-terminal-machine = { workspace = true }
 sigo-vt = { workspace = true }
 thiserror = { workspace = true }
