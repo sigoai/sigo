@@ -480,7 +480,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        write_runtime_state(state_dir, &snapshot).unwrap();
+        write_runtime_state(state_dir, &snapshot, None).unwrap();
     }
 
     #[derive(Debug, Clone)]

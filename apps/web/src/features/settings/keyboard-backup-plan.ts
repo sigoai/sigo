@@ -10,6 +10,7 @@ import {
 
 import type { ShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 import { effectiveOptionMode } from "../keyboard/terminal-option-keys.ts";
+import { DEFAULT_OPTION_MODE } from "./terminal-keyboard-preferences.ts";
 
 export function createKeyboardPreferencesBackup(
   preferences: KeyboardPreferences,
@@ -25,7 +26,7 @@ export function createKeyboardPreferencesBackup(
       const { allowProgramInput: _confirmation, ...portable } = entry;
       return portable;
     }),
-    ...(platform === "macos" && { optionMode: optionMode ?? "native" }),
+    ...(platform === "macos" && { optionMode: optionMode ?? DEFAULT_OPTION_MODE }),
   };
 }
 

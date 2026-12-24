@@ -130,6 +130,7 @@ function makeRelayClient(
     },
     topic,
     rpc: noRpc,
+    connectedRpc: noRpc,
     connection: {
       relay: account.relay,
       environment: async () => environment,
@@ -147,6 +148,7 @@ function makeRelayClient(
             throw new Error("Unexpected topic subscription.");
           },
           followInbox: () => () => {},
+          followStatus: () => () => {},
           approvalStatus,
           cancelApproval: async () => {},
           protoSession() {
@@ -177,6 +179,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       },
       topic,
       rpc: noRpc,
+      connectedRpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -272,6 +275,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       },
       topic,
       rpc: noRpc,
+      connectedRpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };

@@ -17,7 +17,7 @@ import {
   type LocalEnvironment,
   type LocalOwnerFetch,
 } from "./local-environment.ts";
-import { openRecordsChannel } from "./records-channel.ts";
+import { clientInstance, openRecordsChannel } from "./records-channel.ts";
 
 // SIGO-264: high-throughput multi-client single-connection and zero steady-state full-catalog read acceptance test:
 // 1. Start an isolated core (with real probe.py + two flooding terminals at 512 KiB/s) + protocol counting proxy + real Host daemon;
@@ -165,6 +165,7 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
     records.send({
       kind: "mount",
       mountId,
+      clientInstance,
       visible: true,
       reference: { environmentId: snapshot!.directory.environmentId, coreId, terminalId: "t7" },
     });

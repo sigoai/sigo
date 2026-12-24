@@ -37,7 +37,7 @@ node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
 - Build a release or automation-enabled `Sigo.app` bundle:
 
   ```sh
-  pnpm exec turbo run build --filter=@sigo/web...
+  pnpm exec turbo run build:desktop --filter=@sigo/web
   pnpm --filter @sigo/desktop package:mac
   pnpm --filter @sigo/desktop package:automation
   ```
@@ -130,6 +130,6 @@ Never run `pkill Sigo` or `pkill hc`.
 ## 7. Failure Diagnosis & Unverified Scope
 
 - **Spec skipped**: run on Apple Silicon macOS in a GUI session with `--project=desktop-native`, and set `SIGO_TEST_HC="$(command -v hc)"` for real-core specs.
-- **Blank Web surface**: run `pnpm exec turbo run build --filter=@sigo/web...` before `pnpm --filter @sigo/desktop package:automation` so `web-dist` is bundled into `Sigo.app`.
+- **Blank Web surface**: run `pnpm exec turbo run build:desktop --filter=@sigo/web` before `pnpm --filter @sigo/desktop package:automation` so `web-dist` is bundled into `Sigo.app`.
 - **Daily core appears in list**: verify temporary `HOME`/`XDG_*`/`SIGO_STATE_DIR` reached `Sigo.app`.
 - Explicitly note unverified areas when not tested: signed DMG packaging (see `package-desktop`), live OAuth/OS deep links, and multi-core switching.

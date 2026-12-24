@@ -18,7 +18,8 @@ use sigo_protocol::bots::v1::{
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
 use sigo_records::{
-    DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
+    ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalReference,
+    UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
@@ -606,12 +607,13 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         address: term_addr,
     };
 
-    // Open a live revision 8 terminal records stream and mount the terminal.
+    // Open a live revision 9 terminal records stream and mount the terminal.
     let records_stream = client
         .open_terminal_records_stream()
         .expect("open terminal records stream");
     let mount_bytes = encode_upstream(&UpstreamRecord::Mount {
         mount_id: 1,
+        client: ClientInstanceId([1; 16]),
         visible: true,
         screen_only: false,
         reference,

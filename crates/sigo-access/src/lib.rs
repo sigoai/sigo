@@ -30,8 +30,8 @@ pub use grant::{
     validate_device_label, verification_code,
 };
 pub use manager::{
-    AccessManager, ApprovalDecisionResult, ChannelGrantRedemption, ChannelGrantResult,
-    approval_request_notice, new_device_notice,
+    AccessManager, ApprovalDecision, ApprovalDecisionResult, ChannelGrantRedemption,
+    ChannelGrantResult, approval_request_notice, new_device_notice,
 };
 pub use model::{
     AccessError, AccessEvent, AccessPolicy, AddDeviceCodePollStatus, ApprovalPollStatus,

@@ -191,6 +191,20 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         })
     }
 
+    /// Revokes a trusted device on a remote Environment (`DeviceAccessService/RevokeDevice`).
+    fn revoke_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "unsupported".to_owned(),
+                message: "revoke_device is not supported by this connection".to_owned(),
+            })
+        })
+    }
+
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService/ConfirmOwnerDevice`).
     fn confirm_owner_device<'a>(
         &'a self,

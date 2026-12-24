@@ -20,6 +20,7 @@ import {
 } from "./fields.ts";
 import {
   CHANNEL_END_REASONS,
+  clientInstancePattern,
   CONTROL_OWNERS,
   INPUT_REJECTIONS,
   FILE_UPLOAD_STATUSES,
@@ -28,6 +29,7 @@ import {
   MAX_TERMINAL_RECORD_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
   PASTE_RESULTS,
+  statesControlGrid,
   TAKE_RESULTS,
   TerminalRecordError,
   UNMOUNT_REASONS,
@@ -122,6 +124,9 @@ function writeFields(writer: Writer, record: TerminalRecord) {
     case "mount": {
       const reference = terminalReferenceSchema.safeParse(record.reference);
       if (!reference.success) outOfRange("reference");
+      if (!clientInstancePattern.test(record.clientInstance)) outOfRange("clientInstance");
+      for (let at = 0; at < 32; at += 2)
+        writer.u8(Number.parseInt(record.clientInstance.slice(at, at + 2), 16));
       writer.u8((record.visible ? 1 : 0) | (record.screenOnly ? 2 : 0));
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);
@@ -158,8 +163,17 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       return;
     case "resize":
       checkId(record.epoch, "epoch");
+      checkId(record.seq, "seq");
       checkGrid(record.cols, record.rows);
       writer.u32(record.epoch);
+      writer.u32(record.seq);
+      writer.u16(record.cols);
+      writer.u16(record.rows);
+      return;
+    case "moved":
+      checkId(record.seq, "seq", 0);
+      checkGrid(record.cols, record.rows);
+      writer.u32(record.seq);
       writer.u16(record.cols);
       writer.u16(record.rows);
       return;
@@ -264,12 +278,22 @@ function writeControl(writer: Writer, record: ControlRecord) {
   checkId(record.takeId, "takeId", 0);
   const take = codeOf(TAKE_RESULTS, record.take, "take result");
   if ((record.takeId === 0) !== (take === 0)) outOfRange("take result");
+  if (!statesControlGrid(record.take, record.grid !== undefined)) outOfRange("grid");
   if (record.viewers.length > MAX_RECORD_VIEWERS) outOfRange("viewers");
   writer.u32(record.epoch);
   writer.u32(record.takeId);
   writer.u8(take);
+  writer.u8(record.grid ? 1 : 0);
+  if (record.grid) {
+    checkGrid(record.grid.cols, record.grid.rows);
+    writer.u16(record.grid.cols);
+    writer.u16(record.grid.rows);
+  }
   writer.u8(codeOf(CONTROL_OWNERS, record.owner, "owner"));
-  if (record.owner === "other") writer.holder(record.holder);
+  if (record.owner === "other") {
+    writer.u8(record.sameDevice ? 1 : 0);
+    writer.holder(record.holder);
+  }
   writer.u8(record.viewers.length);
   for (const viewer of record.viewers) writer.holder(viewer);
 }

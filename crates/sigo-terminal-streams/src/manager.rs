@@ -11,12 +11,12 @@ use herdr_client::types::{MachineState, TerminalAttachParams};
 use sigo_records::records::{TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{Mutex, Notify, broadcast, oneshot};
+use tokio::sync::{Mutex, Notify, broadcast, oneshot, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::config::{Config, CoreHostPort, resolve_local_environment_id};
 use crate::connection_pool::CoreConnectionPool;
-use crate::control::{ControlRegistry, Departure, TerminalControl, ViewerId};
+use crate::control::{ControlRegistry, Departure, PtyInstance, TerminalControl, ViewerId};
 use crate::cursor::decode_cursor_id;
 use crate::events::CoreStreamEvent;
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing};
@@ -27,6 +27,13 @@ use crate::util::is_not_found_or_finished;
 
 /// Detached streams keep draining and retaining their 256 KiB resume ring for 30 seconds.
 const DETACH_GRACE: Duration = Duration::from_secs(30);
+
+/// Output history that a fresh stream asks of core: what a client keeps for a terminal in view.
+/// Core 0.1.23 holds less, about 2,600 lines.
+const HISTORY_LINES: u64 = 10_000;
+
+/// How long a new stream waits for its first mount rather than drop history it has not read.
+const HISTORY_DELIVERY: Duration = Duration::from_secs(5);
 
 /// Maximum concurrent retained resumable streams per daemon (matches TS `terminal-replay.ts`).
 const MAX_STREAMS: usize = 128;
@@ -47,7 +54,7 @@ pub(crate) struct TerminalStreamsInner {
     pub(crate) next_channel_session_id: AtomicU64,
     pub(crate) cores: CoreConnectionPool,
     pub(crate) streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
-    pub(crate) controls: ControlRegistry,
+    pub(crate) controls: Arc<ControlRegistry>,
     pub(crate) on_device_observe: StdMutex<Option<DeviceObserveCallback>>,
     pub(crate) tracer: Arc<LatencyTracer>,
     pub(crate) events: broadcast::Sender<CoreStreamEvent>,
@@ -63,7 +70,7 @@ impl TerminalStreams {
         let (events, _) = broadcast::channel(128);
         let tasks = TaskTracker::new();
         let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
-        let controls = ControlRegistry::new(tasks.clone());
+        let controls = ControlRegistry::new(tasks.clone(), config.state_dir.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: config.state_dir,
@@ -75,7 +82,7 @@ impl TerminalStreams {
                 next_channel_session_id: AtomicU64::new(1),
                 cores,
                 streams: Mutex::new(HashMap::new()),
-                controls,
+                controls: Arc::new(controls),
                 on_device_observe: StdMutex::new(None),
                 tracer: Arc::new(LatencyTracer::from_env()),
                 events,
@@ -89,7 +96,7 @@ impl TerminalStreams {
         let tasks = TaskTracker::new();
         let cores =
             CoreConnectionPool::spawn(Arc::clone(&self.inner.host), tasks.clone(), events.clone());
-        let controls = ControlRegistry::new(tasks.clone());
+        let controls = ControlRegistry::new(tasks.clone(), self.inner.state_dir.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: self.inner.state_dir.clone(),
@@ -101,7 +108,7 @@ impl TerminalStreams {
                 next_channel_session_id: AtomicU64::new(1),
                 cores,
                 streams: Mutex::new(HashMap::new()),
-                controls,
+                controls: Arc::new(controls),
                 on_device_observe: StdMutex::new(None),
                 tracer,
                 events,
@@ -329,7 +336,7 @@ impl TerminalStreams {
             caller: None,
             cols: attach_grid.cols,
             display: None,
-            history: Some(if screen_only { 0 } else { 2000 }),
+            history: Some(if screen_only { 0 } else { HISTORY_LINES }),
             observe: Some(true),
             resize_notifications: Some(true),
             resumed: if session.supports_size_control() {
@@ -384,6 +391,7 @@ impl TerminalStreams {
             term_created,
             term_cols,
             term_rows,
+            Some(0),
         );
 
         // Enforce `MAX_STREAMS` cap by evicting a detached stream if needed.
@@ -431,6 +439,7 @@ impl TerminalStreams {
         pty_created_ms: u64,
         cols: u16,
         rows: u16,
+        first_reader: Option<u64>,
     ) -> Arc<SharedTerminalStream> {
         let observe_channel_id = channel.channel();
         let features = channel.features();
@@ -460,11 +469,14 @@ impl TerminalStreams {
             reader_stop_tx: Mutex::new(Some(stop_tx)),
             reader_handle: Mutex::new(None),
             detach_timer: StdMutex::new(None),
+            first_reader: watch::Sender::new(first_reader),
         });
 
         let pump_stream = Arc::clone(&shared);
+        let controls = Arc::clone(&self.inner.controls);
         let tracks_grid = !features.resize_notifications && !features.size_control;
         let tasks = self.inner.tasks.clone();
+        let history_until = tokio::time::Instant::now() + HISTORY_DELIVERY;
         let handle = tasks.spawn(async move {
             let mut grid_poll = tokio::time::interval(Duration::from_millis(500));
             grid_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -496,6 +508,10 @@ impl TerminalStreams {
                             };
                             if changed {
                                 pump_stream.data_notify.notify_waiters();
+                                controls.pty_resized(&pump_stream.reference, TerminalGrid {
+                                    cols: term.cols,
+                                    rows: term.rows,
+                                }).await;
                             }
                         }
                     }
@@ -503,6 +519,7 @@ impl TerminalStreams {
                         match frame {
                             Some(Ok(AttachFrame::Data(data))) => {
                                 let len = u32::try_from(data.len()).unwrap_or(u32::MAX);
+                                pump_stream.keep_for_first_reader(data.len(), history_until).await;
                                 {
                                     let mut g = pump_stream.state.lock_unpoisoned();
                                     g.last_core_rx_at = Some(Instant::now());
@@ -524,6 +541,10 @@ impl TerminalStreams {
                                     });
                                 }
                                 pump_stream.data_notify.notify_waiters();
+                                controls.pty_resized(&pump_stream.reference, TerminalGrid {
+                                    cols: grid.cols,
+                                    rows: grid.rows,
+                                }).await;
                             }
                             Some(Err(_)) | None => {
                                 let core_unavailable = if session.is_open() {
@@ -567,6 +588,25 @@ impl TerminalStreams {
             *guard = Some(handle);
         }
         shared
+    }
+
+    /// The program `stream` runs now. Core can attach a terminal before its program has a process,
+    /// so a stream that opened without one asks again.
+    pub(crate) async fn current_pty(&self, stream: &SharedTerminalStream) -> Option<PtyInstance> {
+        if stream.pty_identity().is_none()
+            && let Some((_, session, address, _)) =
+                self.resolve_terminal_target(&stream.reference).await
+            && let Ok(Ok(terminal)) =
+                tokio::time::timeout(Duration::from_secs(5), session.terminal_get(&address)).await
+            && terminal.pid.is_some()
+        {
+            let mut state = stream.state.lock_unpoisoned();
+            state.pty_pid = terminal.pid;
+            state.pty_created_ms = terminal.created_ms;
+        }
+        stream
+            .pty_identity()
+            .map(|(pid, created_ms)| PtyInstance { pid, created_ms })
     }
 
     pub(crate) async fn detach_viewer(

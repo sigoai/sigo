@@ -165,11 +165,13 @@ pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
 pub const METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.PeerEnvironmentTargetService/TerminalRecords";
 
-/// Dedicated raw mux stream path for revision 8 binary terminal records (`InteractiveTerminal`, uncompressed).
+/// Dedicated raw mux stream path for revision 9 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Records";
 
 /// Supported Environment protocol versions for this build.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];
+/// - 1: terminal records up to revision 8.
+/// - 2: terminal records revision 9, which older peers cannot decode (ADR-0095).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[2];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -309,6 +311,19 @@ mod tests {
         );
         assert_eq!(
             negotiate_hello(&[3], &[], &[1, 2], &[]),
+            Err(codes::UPDATE_DAEMON)
+        );
+    }
+
+    #[test]
+    fn terminal_records_revision_8_peers_are_told_to_update() {
+        // Releases up to Desktop 0.1.29 speak Environment protocol 1 with terminal records 8.
+        assert_eq!(
+            negotiate_hello(&[1], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
+            Err(codes::UPDATE_CLIENT)
+        );
+        assert_eq!(
+            negotiate_hello(SUPPORTED_PROTOCOL_VERSIONS, &[], &[1], &[]),
             Err(codes::UPDATE_DAEMON)
         );
     }

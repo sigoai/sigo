@@ -1,13 +1,13 @@
 ---
 name: verify-web
-description: Verify Sigo browser changes (account sign-in, My computers, computer overview and Bots, Workspaces, Explainers, settings, device confirmation, and invitation pages) against a local account service and a linked Host daemon on an isolated `herdr-core`, using Chromium/Playwright (or `ego-browser` when available) and capturing screenshots. Use for `apps/web` verification; use `verify-desktop` for terminals and Desktop-embedded Web surfaces and `deploy` for production rollouts.
+description: Verify Sigo browser changes (account sign-in, My computers, computer overview, live terminals and Bots, Workspaces, Explainers, settings, device confirmation, and invitation pages) against a local account service and a linked Host daemon on an isolated `herdr-core`, using Chromium/Playwright (or `ego-browser` when available) and capturing screenshots. Use for `apps/web` verification; use `verify-desktop` for Desktop terminal input and Desktop-embedded Web surfaces and `deploy` for production rollouts.
 ---
 
 # Web Startup & Targeted Verification
 
 Platform-neutral isolation rules, evidence fields, and browser trust boundaries live in [docs/agents/acceptance.md](../../../docs/agents/acceptance.md). This skill covers Sigo's Web startup facts, checkpoints, and failure diagnosis.
 
-The browser Web workbench is retired: `apps/web` renders no terminals. Terminals run in Sigo Desktop and Mobile, and `/computers/<environmentId>` shows a computer overview with Bots and an `Open in Desktop` link. The same `apps/web` build is also embedded in Desktop at `sigo-app://web/`; verify that embedding with [verify-desktop](../verify-desktop/SKILL.md).
+The Web workbench ([ADR-0098](../../../docs/adr/0098-web-workbench-through-the-relay.md)) is being built. `/computers/<environmentId>` lists the running terminals, and each opens its live screen. The address `/computers/<environmentId>/terminals/<coreId>/<terminalId>` leads to the tab that shows the terminal (`?core=&space=&layoutTab=`, with the focused pane in the history state); a terminal that no Space shows stays at that address. It opens Observing; a click, a key or a paste takes control and sets the program's size to the pane. Chrome and Edge are supported. Desktop embeds a build without the workbench (`build:desktop`, `apps/web/dist-desktop`) at `sigo-app://web/`; verify that embedding with [verify-desktop](../verify-desktop/SKILL.md).
 
 ## Browser Tool Options
 
@@ -18,13 +18,13 @@ The browser Web workbench is retired: `apps/web` renders no terminals. Terminals
 
 Use for:
 
-- Account sign-in and sign-out, `My computers`, the computer overview and Bot pages, Workspaces, Explainers, settings pages, `/device` (confirming `sigo login`), `/join/<token>`, and `/desktop/connected`.
+- Account sign-in and sign-out, `My computers`, the computer overview, live terminals (observing and typing) and Bot pages, Workspaces, Explainers, settings pages, `/device` (confirming `sigo login`), `/join/<token>`, and `/desktop/connected`.
 - Capturing real browser evidence after modifying `apps/web` routes, features, or UI.
 - Reproducing browser-specific bugs (layout, focus, keyboard, offline and reconnect states).
 
 Do not use for:
 
-- Terminal viewing, takeover, input bytes, or PTY sizing → use `verify-desktop` / `verify-mobile`.
+- Terminal takeover, input bytes, or PTY sizing on Desktop or Mobile → use `verify-desktop` / `verify-mobile`.
 - Repeatable regression suites → use `e2e`.
 - Exploratory bug hunting → use `dogfood`.
 - Live production deploys (Cloudflare Worker, HTTPS static site, real OAuth) → use `deploy`.
@@ -69,8 +69,9 @@ WEB=$(sed -n 's/^READY .* web=\([^ ]*\) .*/\1/p' "$ROOT/site.log")
 Open `$WEB` in your browser (or `ego-browser` task space):
 
 1. Click `Continue with GitHub` (the stub authorizes immediately) and return to `/?service=...`, where `My computers` lists this computer as online.
-2. Click the computer and confirm the URL becomes `/computers/<environmentId>?service=...` and the `Computer connected` overview renders with its `Open in Desktop` link.
-3. Reload and confirm the page restores from the stored session without signing in again.
+2. Click the computer and confirm the URL becomes `/computers/<environmentId>?service=...`, the sidebar lists its Spaces under it, and the page shows its `Terminals` list. Start a terminal in the isolated core first (`hc run --bg --no-parent --no-notify --name demo <command>` after sourcing `env.sh`).
+   Click it: the page says `Observing`, shows the existing history, and follows new output. Click the screen and type: `Observing` goes away and the program gets the keys. To see the bytes, run `python3 -c 'import os, tty; tty.setraw(0); [os.write(1, (b.hex(" ") + "\r\n").encode()) for b in iter(lambda: os.read(0, 4096), b"")]'` as the terminal's command.
+3. Reload and confirm the page restores from the stored session without signing in again. Open the bare `$WEB` address in a new tab and confirm it returns to the last place.
 4. Save screenshot `01-my-computers.png`.
 
 ## 3. Changed Surfaces
@@ -106,4 +107,4 @@ unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
 
 - **`site.log` missing `READY`**: run `pnpm build:e2e` first; check `HC_SOCKET` and a writable temporary `SIGO_STATE_DIR`.
 - **Computer shows offline**: check the Host daemon lines in `site.log` and that `sigo login` succeeded.
-- Explicitly mark unverified: live Cloudflare deployment, Desktop-embedded Web surfaces, terminals, mobile surfaces, and GUI-less environments.
+- Explicitly mark unverified: live Cloudflare deployment, Desktop-embedded Web surfaces, a real input method (automation only simulates composition), mobile surfaces, and GUI-less environments.

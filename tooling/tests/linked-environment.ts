@@ -13,7 +13,13 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
+import {
+  runHostDaemon,
+  runDevices,
+  runDevicesAsync,
+  runLogin,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Environment on the Account fixture: local API and Relay Workers + real Host daemon linked to the Account via `sigo login`.
@@ -37,6 +43,10 @@ export interface LinkedEnvironmentOptions {
   /** Reject candidate Relay registration while keeping the serving connection. */
   rejectStandbyRegistration?: boolean;
   account?: { site: AccountSite; owner: TestAccount };
+  /** `default` stores no New-device approval choice. Otherwise the owner chose to trust new devices. */
+  newDevices?: "default" | "trust";
+  /** Runs in place of the Host daemon of this build, for example one of another version. */
+  hostDaemonExecutable?: string;
 }
 
 export interface LinkedEnvironment {
@@ -148,7 +158,10 @@ export async function startLinkedEnvironment(
       await confirm.close();
     }
 
-    let hostDaemon = runHostDaemon(env);
+    if (options.newDevices !== "default") trustNewDevices(env);
+    const startHostDaemon = () =>
+      runHostDaemon(env, undefined, false, options.hostDaemonExecutable);
+    let hostDaemon = startHostDaemon();
     stopHostDaemon = hostDaemon.stop;
     await hostDaemon.origin;
     let environment: { id: string; publicKey: string } | undefined;
@@ -232,7 +245,7 @@ export async function startLinkedEnvironment(
       },
       async restartHostDaemon() {
         await hostDaemon.stop();
-        hostDaemon = runHostDaemon(env);
+        hostDaemon = startHostDaemon();
         await hostDaemon.origin;
         // Relay's online state may still reflect the previous connection: wait until the Secure channel serves approval status.
         await expect(async () => {

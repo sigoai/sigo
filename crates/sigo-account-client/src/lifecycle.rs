@@ -163,6 +163,8 @@ pub struct AccountViewModel {
     pub can_manage_personal_access_tokens: bool,
     pub has_cached_account_jwt: bool,
     pub account_jwt_expires_at_ms: Option<i64>,
+    /// Computers the last sign-out could not reach; they may still list this device.
+    pub unreached_computers: Vec<String>,
 }
 
 /// Generated PKCE material for one Desktop browser sign-in attempt.

@@ -252,8 +252,8 @@ describe("TerminalObserver 断线保帧", () => {
       layoutTerminal(renderer);
       act(() => {
         first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
-        first.push(controlEvent("none"));
         first.push(resizeEvent);
+        first.push(controlEvent("none"));
         first.push(dataEvent);
       });
       await flush();
@@ -274,8 +274,8 @@ describe("TerminalObserver 断线保帧", () => {
       expect(channel.input).not.toHaveBeenCalled();
       act(() => {
         second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
-        second.push(controlEvent("none"));
         second.push(resizeEvent);
+        second.push(controlEvent("none"));
         second.push({ kind: "data", data: new TextEncoder().encode(" world") });
       });
       await flush();
@@ -284,6 +284,74 @@ describe("TerminalObserver 断线保帧", () => {
       expect(writeTerminal).toHaveBeenCalledTimes(2);
       expect(writeTerminal).toHaveBeenNthCalledWith(1, btoa("hello"));
       expect(writeTerminal).toHaveBeenNthCalledWith(2, btoa(" world"));
+    } finally {
+      first.end();
+      second.end();
+      act(() => renderer.unmount());
+    }
+  });
+
+  it("corrects a stated grid once slow receipts of the resumed keys arrive", async () => {
+    const first = new TerminalStream();
+    const second = new TerminalStream();
+    vi.mocked(openTerminalChannel)
+      .mockImplementationOnce(openWith(() => first.events()))
+      .mockImplementationOnce(openWith(() => second.events()));
+    const taken = {
+      ...controlEvent("self", 4),
+      grid: { cols: 90, rows: 30 },
+    };
+    channel.take.mockImplementationOnce(async () => {
+      second.push(taken);
+      return taken;
+    });
+    let receipt!: () => void;
+    channel.input.mockImplementationOnce(() => new Promise((resolve) => (receipt = resolve)));
+    const renderer = createRoot({ textComponentTypes: ["Text"] });
+    const env = environment();
+    const render = (reconnectToken: number) =>
+      act(() =>
+        renderer.render(
+          <Harness
+            environment={env}
+            onAccessRequired={vi.fn()}
+            reconnectToken={reconnectToken}
+            keyboardInput
+          />,
+        ),
+      );
+    try {
+      render(0);
+      await openTerminal(renderer);
+      layoutTerminal(renderer);
+      act(() => {
+        first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
+        first.push(resizeEvent);
+        first.push(controlEvent("none"));
+        first.push(dataEvent);
+      });
+      await flush();
+      render(1);
+      await flush();
+      act(() =>
+        byTestID(renderer, "native-terminal").props.onInput({ nativeEvent: { data: btoa("a") } }),
+      );
+      act(() => {
+        second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
+        second.push(resizeEvent);
+        second.push(controlEvent("none"));
+        second.push(dataEvent);
+      });
+      await flush();
+      expect(channel.input).toHaveBeenCalledTimes(1);
+      expect(channel.resize).not.toHaveBeenCalled();
+      receipt();
+      await flush();
+      expect(channel.resize).toHaveBeenCalledTimes(1);
+      expect(channel.resize).toHaveBeenCalledWith(
+        4,
+        expect.objectContaining({ cols: 20, rows: 8 }),
+      );
     } finally {
       first.end();
       second.end();
@@ -317,8 +385,8 @@ describe("TerminalObserver 断线保帧", () => {
       layoutTerminal(renderer);
       act(() => {
         first.push({ kind: "resume_started", id: "d1:s1:41:7", offset: 0, snapshot: true });
-        first.push(controlEvent("none"));
         first.push(resizeEvent);
+        first.push(controlEvent("none"));
         first.push(dataEvent);
       });
       await flush();
@@ -334,8 +402,8 @@ describe("TerminalObserver 断线保帧", () => {
 
       act(() => {
         second.push({ kind: "resume_started", id: "d2:s2:41:7", offset: 0, snapshot: true });
-        second.push(controlEvent("none"));
         second.push(resizeEvent);
+        second.push(controlEvent("none"));
         second.push(dataEvent);
       });
       await flush();

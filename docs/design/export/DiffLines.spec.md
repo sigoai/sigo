@@ -26,6 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | — | desktop | partial | 0 |
+| — | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DiffLines` into `docs/design/export/DiffLines/`, 2×, not committed):
 

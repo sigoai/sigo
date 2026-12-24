@@ -1,0 +1,34 @@
+[
+  {
+    "permission": {
+      "question": "Run this command?",
+      "command": "echo \"hi\"\nls",
+      "options": [{ "key": "1", "text": "Yes" }],
+      "escape": "Cancel"
+    },
+    "name": "[[\"$ echo \\\"hi\\\"\",\"  ls\"],\"Run this command?\",[{\"key\":\"1\",\"text\":\"Yes\"},{\"key\":\"esc\",\"text\":\"Cancel\"}],null]"
+  },
+  {
+    "permission": {
+      "question": "Run this command?",
+      "options": [{ "key": "1", "text": "Yes" }]
+    },
+    "name": "[null,\"Run this command?\",[{\"key\":\"1\",\"text\":\"Yes\"}],null]"
+  },
+  {
+    "permission": {
+      "question": "\u8fd0\u884c\u8fd9\u6761\u547d\u4ee4\uff1f",
+      "command": "",
+      "options": []
+    },
+    "name": "[[\"$ \"],\"\u8fd0\u884c\u8fd9\u6761\u547d\u4ee4\uff1f\",[],null]"
+  },
+  {
+    "permission": {
+      "question": "a\tb\u0001\u007f\u2028</b> \\ /",
+      "command": "\ud83d\ude80\r\n\b\f",
+      "options": [{ "key": "enter", "text": "\u001b" }]
+    },
+    "name": "[[\"$ \ud83d\ude80\\r\",\"  \\b\\f\"],\"a\\tb\\u0001\u007f\u2028</b> \\\\ /\",[{\"key\":\"enter\",\"text\":\"\\u001b\"}],null]"
+  }
+]

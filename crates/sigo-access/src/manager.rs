@@ -14,8 +14,9 @@ use tokio::sync::{broadcast, watch as tokio_watch};
 
 use crate::config::Config;
 use crate::grant::{
-    GrantExpectation, ServiceJwksCache, ValidatedDeviceLabel, device_jwk_from_point,
-    opens_commitment, parse_grant_kid, verification_code, verify_bootstrap_grant,
+    GrantExpectation, ServiceJwksCache, ValidatedDeviceLabel, add_device_verification_code,
+    device_jwk_from_point, opens_commitment, parse_grant_kid, verification_code,
+    verify_bootstrap_grant,
 };
 use crate::model::{
     AccessError, AccessEvent, ApprovalPollStatus, DeviceTrust, GrantLink, GrantRedemptionOutcome,
@@ -50,6 +51,17 @@ pub enum ChannelGrantResult {
     InvalidGrant,
     DeviceRevoked,
     ServiceUnavailable,
+}
+
+/// What a person decided about a device that waits for approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalDecision<'a> {
+    /// Approves only the request whose code the person compared.
+    Approve {
+        code: &'a str,
+        expires_at: UnixMs,
+    },
+    Deny,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,11 +212,10 @@ impl AccessManager {
         let Some(link) = self.current_ticket_link() else {
             return Ok(TicketRedemptionOutcome::Invalid);
         };
-        let code = verification_code(
+        let code = add_device_verification_code(
             environment_key,
             &device_jwk_from_point(public_key),
             ticket,
-            "add-device",
         );
         let outcome =
             self.store
@@ -223,6 +234,14 @@ impl AccessManager {
     /// `DeviceRevoked` for other database owners.
     pub fn revoke_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
         let removed = self.store.revoke_device(device_id)?;
+        self.after_revoked(device_id);
+        Ok(removed)
+    }
+
+    /// Ends the trust of a device that signs itself out, as `revoke_device` does, without keeping it
+    /// out: adding it again needs what a new device needs.
+    pub(crate) fn sign_out_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
+        let removed = self.store.sign_out_device(device_id)?;
         self.after_revoked(device_id);
         Ok(removed)
     }
@@ -335,17 +354,21 @@ impl AccessManager {
         &self,
         acting_device_id: &DeviceId,
         target_device_id: &DeviceId,
-        approve: bool,
+        decision: ApprovalDecision<'_>,
     ) -> ApprovalDecisionResult {
-        if !approve {
+        let ApprovalDecision::Approve { code, expires_at } = decision else {
             return match self.store.deny(target_device_id) {
                 Ok(true) => ApprovalDecisionResult::Decided,
                 _ => ApprovalDecisionResult::UnknownRequest,
             };
-        }
+        };
         let Some(pending) = self.store.pending_approval_link(target_device_id) else {
             return ApprovalDecisionResult::UnknownRequest;
         };
+        // The device may have asked again since the person compared its code.
+        if pending.code != code || pending.expires_at != expires_at {
+            return ApprovalDecisionResult::UnknownRequest;
+        }
         let Some(linked) = self.environment.active_link() else {
             return ApprovalDecisionResult::UnknownRequest;
         };

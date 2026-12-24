@@ -7,24 +7,30 @@
 //! - [`shell`] is the single-owner actor that drives the core: it runs core attaches through the
 //!   [`attach::AttachTerminal`] port, sleeps until the next Control grace deadline, delivers control
 //!   broadcasts, and removes itself from the registry once idle.
+//! - [`last_control`] remembers who controlled each terminal last, for resumes after the group or
+//!   the Host daemon is gone.
 
 pub(crate) mod attach;
 pub(crate) mod core;
+mod last_control;
+mod paste;
 mod registry;
 mod shell;
 
 use std::time::Duration;
+
+use sigo_records::records::ClientInstanceId;
 
 pub(crate) use attach::HerdrAttach;
 pub(crate) use core::{Viewer, ViewerId};
 pub(crate) use registry::ControlRegistry;
 pub(crate) use shell::{ControlTake, TerminalControl, ViewerRuntime};
 
-/// How long control held by an app instance waits for that instance after its Secure channel
+/// How long control held by a client waits for that client after its Secure channel
 /// drops, and after a Host daemon restart (ADR-0095; the ADR-0083 reconnect grace).
 pub(crate) const CONTROL_GRACE: Duration = Duration::from_secs(10);
 
-/// One app instance that can hold control: the identity a Control grace waits for.
+/// The authenticated caller behind a client that can hold control.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ControllerId {
     /// A Trusted device over the Relay, for one enrollment of that device.
@@ -41,6 +47,22 @@ impl ControllerId {
     pub fn can_return(&self) -> bool {
         !matches!(self, Self::Anonymous { .. })
     }
+
+    /// Whether both callers are the same Trusted device, whatever its enrollment.
+    fn same_device(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Device { device_id: a, .. }, Self::Device { device_id: b, .. }) if a == b
+        )
+    }
+}
+
+/// One running client that can hold control. A device can run several, such as two browser tabs, so
+/// returning to control takes the same caller and the same instance (ADR-0095).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Client {
+    pub(crate) caller: ControllerId,
+    pub(crate) instance: ClientInstanceId,
 }
 
 /// The program instance running in a terminal, used to refuse resuming control of a different
@@ -49,6 +71,16 @@ impl ControllerId {
 pub(crate) struct PtyInstance {
     pub(crate) pid: u32,
     pub(crate) created_ms: u64,
+}
+
+/// Who was granted active control of a terminal last, and of which program. It stays true after
+/// that holder hides or leaves, so a returning device learns that someone took control meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LastControl {
+    pub(crate) client: Client,
+    pub(crate) pty: Option<PtyInstance>,
+    /// The Host daemon ended a paste that this client left open, so the client must not end it too.
+    pub(crate) ended_paste: bool,
 }
 
 /// Why a viewer left its control group.
@@ -66,6 +98,6 @@ pub(crate) enum Departure {
 /// Control a Host daemon hands to its successor on a planned restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HandedOverControl {
-    pub(crate) controller: ControllerId,
+    pub(crate) client: Client,
     pub(crate) holder: sigo_records::records::ControlHolder,
 }

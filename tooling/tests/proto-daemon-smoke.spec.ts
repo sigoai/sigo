@@ -18,8 +18,12 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
 import { localOwnerFetch } from "./local-environment.ts";
-import { connectProtoLocalDaemon, isProtoTestBackend } from "./proto-backend/index.ts";
-import { openRecordsChannel } from "./records-channel.ts";
+import {
+  connectProtoLocalDaemon,
+  DEFAULT_PROTO_PROTOCOL_VERSIONS,
+  isProtoTestBackend,
+} from "./proto-backend/index.ts";
+import { clientInstance, openRecordsChannel } from "./records-channel.ts";
 
 async function requireRustProtoDaemon(): Promise<string> {
   const executable = compiledSigo();
@@ -51,7 +55,7 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
     const client = await connectProtoLocalDaemon(stateDir);
     try {
       const hello = await client.hello();
-      expect(hello.protocolVersion).toBe(1);
+      expect(hello.protocolVersion).toBe(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]);
       expect(hello.daemon?.pid).toBe(daemon.pid);
       expect(hello.daemon?.environmentId).toBeTruthy();
 
@@ -67,17 +71,23 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
       expect(diagnostics.relay).toBe(RelayHealthState.UNCONFIGURED);
       expect(diagnostics.core?.state).not.toBe(CoreHealthState.REACHABLE);
 
-      // Client asking for newer protocol version 999 gets structured `update_daemon` trailer.
-      let rejected: unknown;
-      try {
-        await client.hello({ protocolVersions: [999] });
-      } catch (error) {
-        rejected = error;
-      }
-      expect(isDaemonRpcError(rejected)).toBe(true);
-      if (isDaemonRpcError(rejected)) {
-        expect(rejected.status).toBe(StatusCode.FAILED_PRECONDITION);
-        expect(rejected.domainCode).toBe(DOMAIN_CODES.UPDATE_DAEMON);
+      // A newer client gets a structured `update_daemon` trailer. A released one, which speaks protocol 1 with
+      // terminal records revision 8, gets `update_client` before it can open a records stream.
+      for (const { version, code } of [
+        { version: 999, code: DOMAIN_CODES.UPDATE_DAEMON },
+        { version: 1, code: DOMAIN_CODES.UPDATE_CLIENT },
+      ]) {
+        let rejected: unknown;
+        try {
+          await client.hello({ protocolVersions: [version] });
+        } catch (error) {
+          rejected = error;
+        }
+        expect(isDaemonRpcError(rejected)).toBe(true);
+        if (isDaemonRpcError(rejected)) {
+          expect(rejected.status).toBe(StatusCode.FAILED_PRECONDITION);
+          expect(rejected.domainCode).toBe(code);
+        }
       }
     } finally {
       client.close();
@@ -90,7 +100,7 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
   }
 });
 
-test("proto test-helper backend drives local terminal records rev 7 over Rust Unix socket mux against real herdr-core", async () => {
+test("proto test-helper backend drives local terminal records over Rust Unix socket mux against real herdr-core", async () => {
   const executable = await requireRustProtoDaemon();
   test.skip(
     !process.env.SIGO_TEST_HC,
@@ -134,7 +144,14 @@ test("proto test-helper backend drives local terminal records rev 7 over Rust Un
         coreId: coreId!,
         terminalId: "t7",
       };
-      channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+      channel.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference,
+        resume: {},
+      });
 
       await expect
         .poll(() => channel.records.find((record) => record.kind === "hello"), { timeout: 10_000 })

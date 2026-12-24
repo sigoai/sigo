@@ -53,6 +53,26 @@ export const botHomeRailOpenStore = createPersistedStore({
   register: true,
 });
 
+export const filesRailOpenStore = createPersistedStore({
+  key: { name: "sigo:files-rail-open", medium: "localStorage", retention: "device" },
+  storage: localPreferenceStorage,
+  schema: z.boolean(),
+  defaultValue: false,
+  decode: (raw: string) => raw === "true",
+  encode: String,
+  register: true,
+});
+
+export interface FilesRailController {
+  readonly open: boolean;
+  /** The rail lies over the panes, because the window is narrow. */
+  readonly overlay: boolean;
+  readonly setOpen: (this: void, open: boolean) => void;
+}
+
+/** The Files rail of the Space in front; null where there is none. */
+export const FilesRailContext = createContext<FilesRailController | null>(null);
+
 function writeStandaloneBotHomeOpen(next: boolean) {
   try {
     botHomeRailOpenStore.setState(next);

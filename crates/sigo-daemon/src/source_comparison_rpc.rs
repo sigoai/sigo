@@ -755,10 +755,7 @@ mod tests {
             "2222222222222222222222222222222222222222222222222222222222222222"
                 .parse()
                 .unwrap();
-        let ticket = state.access.issue_add_device_code().unwrap().code;
-        state
-            .access
-            .redeem_channel_ticket(&device_id, &ticket, None);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
         let watch = state.access.watch_device(&device_id);
         let added_at = state.access.device_enrollment(&device_id).unwrap();
         let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(

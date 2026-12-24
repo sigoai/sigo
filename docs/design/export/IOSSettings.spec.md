@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / notificationsOff / account | ios | not-started | 0 |
-| platform=android, state=open / account / notificationsOff | android | not-started | 0 |
+| platform=ios, state=open / notificationsOff / account | ios | not-started | 1 |
+| platform=android, state=open / account / notificationsOff | android | not-started | 1 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 

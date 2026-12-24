@@ -5,6 +5,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { EnvironmentConnection } from "../environment/connection.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import {
   isMobileForegroundComputer,
@@ -15,16 +16,18 @@ import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, PullRefreshControl, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
-import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
+import { ComputerRefused } from "./computer-refused.tsx";
+import { ComputerUpdateCallout } from "./computer-screen.tsx";
 import { computerStatus } from "./computer-status.ts";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts";
 import { SpaceListSectionContent, type OpenedSpaceTarget } from "./space-list.tsx";
 import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
+import { OfflineComputerSection } from "./spaces-offline-computer.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
-import { useComputerRemoval, type ComputerRemoval } from "./use-computer-removal.ts";
+import { useComputerRemoval } from "./use-computer-removal.ts";
 import {
   useApprovalRequests,
   useComputerAccess,
@@ -159,28 +162,6 @@ export function SpacesHome({
   );
 }
 
-function OfflineComputerSection({
-  computer,
-  removal,
-  now,
-}: {
-  readonly computer: Computer;
-  readonly removal: ComputerRemoval;
-  readonly now: number;
-}) {
-  return (
-    <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
-      <ComputerSectionHeader
-        name={computer.name}
-        via={computerStatus(computer, now)}
-        tone="offline"
-        removal={removal}
-        testID={`spaces-computer-header-${computer.id}`}
-      />
-    </View>
-  );
-}
-
 function OnlineComputerSection({
   service,
   computer,
@@ -212,10 +193,16 @@ function OnlineComputerSection({
     | ((environmentId: string, spaces: readonly IndexedSpace[]) => void)
     | undefined;
 }) {
-  const connection = relayConnectionFor(service, computer.id);
+  // A refused connection stays closed. A checked reconnect returns the one that replaces it.
+  const [reopened, setReopened] = useState<EnvironmentConnection>();
+  const connection = reopened ?? relayConnectionFor(service, computer.id);
   const removal = useComputerRemoval(service, computer);
   const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch, !computer.online);
+  const [requested, setRequested] = useState(false);
+  const waiting = state.kind === "waiting";
+  if (waiting !== requested && (waiting || state.kind === "ready" || state.kind === "refused"))
+    setRequested(waiting);
   const approval = useApprovalCancel(
     connection,
     state.kind === "waiting" ? state.waiting.code : undefined,
@@ -267,7 +254,14 @@ function OnlineComputerSection({
   }, [computer.id, computer.name, reconnecting, spacesSignature]);
 
   if (!computer.online && !directory)
-    return <OfflineComputerSection computer={computer} removal={removal} now={now} />;
+    return (
+      <OfflineComputerSection
+        computer={computer}
+        removal={removal}
+        now={now}
+        requestInterrupted={requested && approval.outcome === undefined}
+      />
+    );
 
   const headerTone: "online" | "attention" | "offline" =
     state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
@@ -335,9 +329,13 @@ function OnlineComputerSection({
         />
       )}
       {state.kind === "refused" && (
-        <Callout tone="destructive" alert testID={`computer-refused-${computer.id}`}>
-          {refusalMessages[state.reason]}
-        </Callout>
+        <ComputerRefused
+          service={service}
+          environmentId={computer.id}
+          computerName={computer.name}
+          reason={state.reason}
+          onReconnected={setReopened}
+        />
       )}
       {state.kind === "update-required" && (
         <ComputerUpdateCallout

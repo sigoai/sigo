@@ -22,6 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| step=observingDrop / drop / uploading / done / batch / failed / unknown | web | partial | 1 |
 | step=menu | desktop | partial | 0 |
 | step=localDrop | desktop | not-started | 0 |
 | step=observingDrop | desktop | not-started | 0 |
@@ -32,10 +33,6 @@ State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/exp
 
 | State | Theme | File |
 | --- | --- | --- |
-| step=menu | dark | `MainInsertFile/step-menu.dark.png` |
-| step=menu | light | `MainInsertFile/step-menu.light.png` |
-| step=localDrop | dark | `MainInsertFile/step-localDrop.dark.png` |
-| step=localDrop | light | `MainInsertFile/step-localDrop.light.png` |
 | step=observingDrop | dark | `MainInsertFile/step-observingDrop.dark.png` |
 | step=observingDrop | light | `MainInsertFile/step-observingDrop.light.png` |
 | step=drop | dark | `MainInsertFile/step-drop.dark.png` |
@@ -50,6 +47,10 @@ State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/exp
 | step=failed | light | `MainInsertFile/step-failed.light.png` |
 | step=unknown | dark | `MainInsertFile/step-unknown.dark.png` |
 | step=unknown | light | `MainInsertFile/step-unknown.light.png` |
+| step=menu | dark | `MainInsertFile/step-menu.dark.png` |
+| step=menu | light | `MainInsertFile/step-menu.light.png` |
+| step=localDrop | dark | `MainInsertFile/step-localDrop.dark.png` |
+| step=localDrop | light | `MainInsertFile/step-localDrop.light.png` |
 
 ## Shared components
 

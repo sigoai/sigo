@@ -53,6 +53,9 @@ function route<T>(
   };
 }
 
+/** A request that the computer does not have, or whose code does not matter. */
+const unknown = (deviceId: string) => ({ deviceId, code: "", expiresAt: 0 });
+
 function ownerAction(action: "approve" | "confirm" | "deny" | "restore" | "revoke"): AccessRoute {
   return route(deviceBody, async (rpc, { deviceId }, signal) => {
     await applyOwnerAccessAction(rpc, { action, deviceId }, signal);
@@ -99,11 +102,13 @@ const ACCESS_ROUTES: Readonly<Record<string, AccessRoute>> = {
     return { policy };
   }),
   [DEVICE_ACCESS_PATHS.approve]: route(deviceBody, async (rpc, { deviceId }, signal) => {
-    await decideDeviceApproval(rpc, deviceId, "approve", signal);
+    const { approvals } = await listTrustedDevices(rpc, signal);
+    const asked = approvals.find((approval) => approval.deviceId === deviceId);
+    await decideDeviceApproval(rpc, asked ?? unknown(deviceId), "approve", signal);
     return { approved: true };
   }),
   [DEVICE_ACCESS_PATHS.deny]: route(deviceBody, async (rpc, { deviceId }, signal) => {
-    await decideDeviceApproval(rpc, deviceId, "deny", signal);
+    await decideDeviceApproval(rpc, unknown(deviceId), "deny", signal);
     return { denied: true };
   }),
   [DEVICE_ACCESS_PATHS.confirm]: route(deviceBody, async (rpc, { deviceId }, signal) => {

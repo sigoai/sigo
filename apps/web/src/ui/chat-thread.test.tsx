@@ -48,7 +48,7 @@ describe("ChatThread", () => {
     expect(screen.getByText("Wrap up SIGO-13")).toHaveClass("rounded-bubble", "bg-fill-regular");
     const inlineCode = screen.getByText("5a993123");
     expect(inlineCode.tagName).toBe("CODE");
-    expect(inlineCode).toHaveClass("rounded-inner", "bg-fill-regular", "text-accent");
+    expect(inlineCode).toHaveClass("rounded-inner", "bg-fill-regular", "text-fg");
     expect(screen.getByRole("listitem")).toHaveTextContent("SIGO-19mobile forms");
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });
@@ -691,6 +691,8 @@ describe("ChatThread", () => {
     // jsdom has no layout: give the list a scrollable geometry.
     Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
     Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 700;
+    fireEvent.scroll(list);
     list.scrollTop = 200;
     fireEvent.scroll(list);
     const more: ChatEntry[] = [
@@ -731,6 +733,8 @@ describe("ChatThread", () => {
     const list = document.querySelector<HTMLElement>('[data-slot="chat-thread-list"]')!;
     Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1000 });
     Object.defineProperty(list, "clientHeight", { configurable: true, value: 300 });
+    list.scrollTop = 700;
+    fireEvent.scroll(list);
     list.scrollTop = 200;
     fireEvent.scroll(list);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "ship it" } });

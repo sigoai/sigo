@@ -11,7 +11,6 @@ import {
   createCertifiedChannelConnector,
   openRelayCarrier,
   type ChannelManagerOptions,
-  type PrewarmIntent,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
 import { LOCAL_CHANNEL_PATH, RELAY_V2_CLOSE } from "@sigo/relay/contract";
@@ -22,6 +21,7 @@ import { LocalOwnerRequired } from "./channel-port.ts";
 import {
   channelAccountId,
   type CarrierCredential,
+  type ChannelDemand,
   type ChannelPort,
   type ChannelPortInput,
   type ChannelPortOutput,
@@ -30,6 +30,7 @@ import {
 } from "./channel-port.ts";
 import {
   channelDeviceSigner,
+  deviceKeyScope,
   devicePublicKey,
   getOrCreateDeviceKey,
   loadDeviceKey,
@@ -44,7 +45,7 @@ export interface Attachment {
   readonly binding: Binding;
   readonly lifetime: AbortController;
   readonly topics: Map<string, OwnerTopic>;
-  demand: PrewarmIntent | "current";
+  demand: ChannelDemand;
   activity: AbortController;
   hiddenTimer?: ReturnType<typeof setTimeout> | undefined;
   inbox?: (() => void) | undefined;
@@ -76,17 +77,50 @@ export const HIDDEN_MS = 5 * 60_000;
 export const noOp = () => {};
 
 export function foreground(owner: Attachment) {
-  return owner.demand === "current" && !owner.activity.signal.aborted;
+  return (owner.demand === "current" || owner.demand === "call") && !owner.activity.signal.aborted;
+}
+
+/** Only a person who has the computer in front may cause an approval request (ADR-0098). */
+export function mayAsk(owner: Attachment) {
+  return owner.demand === "current" && foreground(owner);
 }
 
 export function hasForeground(binding: Binding) {
   return [...binding.owners].some(foreground);
 }
 
+/**
+ * Whether light subscriptions of this attachment run: it is in front, its computer is warm, or it
+ * follows the Inbox while another attachment has the computer in front.
+ */
+export function follows(owner: Attachment) {
+  const { binding } = owner;
+  return (
+    foreground(owner) ||
+    (!owner.activity.signal.aborted &&
+      (binding.warm || (owner.demand === "inbox" && hasForeground(binding))))
+  );
+}
+
+/** In the background a call never connects a computer; it runs only on a channel that is live. */
+export function servesCalls(
+  owner: Attachment,
+  bindings: ReadonlyMap<string, Binding>,
+  live: boolean,
+) {
+  const open = bindings.get(owner.binding.key) === owner.binding;
+  return open && (foreground(owner) || (live && follows(owner)));
+}
+
+/** The seat that a demand takes among the connected computers. */
+export function seatOf(demand: ChannelDemand) {
+  if (demand === "call") return "current";
+  return demand === "inbox" ? "standing" : demand;
+}
+
 export function syncTopics(owner: Attachment) {
   for (const topic of owner.topics.values()) {
-    if (foreground(owner) || (topic.light && owner.binding.warm && !owner.activity.signal.aborted))
-      topic.stop ??= topic.start();
+    if (foreground(owner) || (topic.light && follows(owner))) topic.stop ??= topic.start();
     else {
       topic.stop?.();
       topic.stop = undefined;
@@ -187,7 +221,7 @@ export type ScopeConnect = (
 ) => ChannelManagerOptions["connect"];
 
 export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
-  const keyScope = `device:${scope.service}:${scope.environmentId}`;
+  const keyScope = deviceKeyScope(scope.service, scope.environmentId);
   let connector: ReturnType<typeof createCertifiedChannelConnector> | undefined;
   let configuredCertificate: ChannelScope["certificate"];
   let configuredForForeground = false;
@@ -195,13 +229,14 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   let newDevice = false;
   let refused = false;
   let denial: RemoteRefusal | undefined;
-  let expired = false;
   let submitted = false;
 
   return async (_id, early, signal) => {
     if (refused) throw new ChannelPendingTrust();
     credential = await read(signal);
-    if (credential.online === false && !enrollment.allowed()) throw new ChannelPendingTrust();
+    // Being offline says nothing about trust: it is tried again, and nobody is asked meanwhile.
+    if (credential.online === false && !enrollment.allowed())
+      throw new Error("The Computer is offline.");
     const certificate = credential.certificate ?? scope.certificate;
     function carrier(active: AbortSignal) {
       const connection = openRelayCarrier(
@@ -217,7 +252,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       return connection;
     }
     if (!certificate || certificate.notAfter <= Date.now()) {
-      if (!enrollment.allowed()) throw new ChannelPendingTrust();
+      // An expired certificate says nothing about trust. The directory renews it, so this is tried again.
+      if (!enrollment.allowed())
+        throw new Error("The Environment channel certificate is not available yet.");
       // The Relay can identify an active legacy Host before Noise, independently of a missing directory certificate.
       const probe = carrier(signal);
       try {
@@ -258,12 +295,10 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
               ...(scope.label && { label: scope.label }),
               pending(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>) {
                 submitted = true;
-                expired = false;
                 enrollment.pending(review, cancel);
               },
               approvalChanged(status: { state: string }) {
                 if (status.state === "denied") denial = "approval_denied";
-                if (status.state === "expired") expired = true;
               },
             };
             const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
@@ -301,16 +336,16 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       const waiting = connected.approval.then(
         () => enrollment.review(),
         (error: unknown) => {
-          if (expired && !signal.aborted) {
-            // The previous grant is spent. A new approval uses a fresh handshake and commitment.
+          if (error instanceof AccessRefused && denial && !signal.aborted) {
+            refused = true;
+            enrollment.review(undefined, denial);
+          } else {
+            // The request expired or its connection dropped, and its grant is spent. The next attempt
+            // enters if the computer approved meanwhile, or asks again with a fresh handshake.
             submitted = false;
             connector = undefined;
             enrollment.review();
-          } else if (signal.aborted) enrollment.review();
-          else if (error instanceof AccessRefused && denial) {
-            refused = true;
-            enrollment.review(undefined, denial);
-          } else enrollment.review();
+          }
           throw error;
         },
       );

@@ -1,4 +1,3 @@
-import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import {
   isInviteLinkToken,
   WORKSPACE_ERROR_CODES,
@@ -22,16 +21,16 @@ import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
+import { probeService, readAccountBearerToken, signInHref } from "../account/account-api.ts";
 import {
-  probeService,
-  readAccountBearerToken,
-  signInHref,
-  signOut,
-} from "../account/account-api.ts";
-import { saveReturnPath, useBrowserAccountSession } from "../account/account-session.ts";
+  saveReturnPath,
+  unreachedComputersMessage,
+  useBrowserAccountSession,
+} from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
+import { useSignOut } from "../account/sign-out.ts";
 import {
   isJoinTokenDead,
   joinProviders,
@@ -176,6 +175,11 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const refetchPreview = async (): Promise<void> => {
     await (isLink ? linkPreview.refetch() : invitationPreview.refetch());
   };
+  const switchAccount = useSignOut(service, async (unreached) => {
+    clearSessionInviteLinkSecrets(queryClient, service.origin);
+    if (unreached.length > 0) toast.warning(unreachedComputersMessage(unreached));
+    await refetchPreview();
+  });
 
   if (previewPending) {
     return <WorkspaceJoinLoading serverLabel={isOfficial(service) ? "Official" : service.host} />;
@@ -216,7 +220,8 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
         joinLink.isPending ||
         decline.isPending ||
         createAccessRequest.isPending ||
-        withdrawAccessRequest.isPending
+        withdrawAccessRequest.isPending ||
+        switchAccount.isPending
       }
       actionError={actionError}
       {...(accessRequestPendingId !== undefined && { accessRequestPendingId })}
@@ -318,15 +323,9 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       onUseAnotherAccount={() => {
         setActionError(undefined);
         setJoinLimitHit(false);
-        void signOut(service)
-          .catch(() => {
-            // Local token is cleared even when the remote sign-out request fails.
-          })
-          .then(async () => {
-            clearSessionInviteLinkSecrets(queryClient, service.origin);
-            await clearServiceAccountQueries(queryClient, service.origin);
-            await refetchPreview();
-          });
+        switchAccount.mutate(undefined, {
+          onError: () => setActionError("Could not sign out. Try again."),
+        });
       }}
       onUpgrade={() => void openPlanUpgrade()}
       onNotNow={() => void leaveJoinPage()}

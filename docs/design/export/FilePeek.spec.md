@@ -31,6 +31,10 @@ Manifest records (`docs/design/manifest.json`):
 | peek=failed | desktop | not-started | 0 |
 | peek=error | desktop | partial | 0 |
 | peek=paneError / paneLoading / paneGone / paneBinary / paneImage / paneOffline | desktop | partial | 0 |
+| peek=file / markdown / image | web | partial | 3 |
+| peek=binary / oversized / error | web | partial | 0 |
+| peek=pane | web | partial | 0 |
+| peek=fromTerminal | web | partial | 1 |
 
 State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/FilePeek/`, 2×, not committed):
 

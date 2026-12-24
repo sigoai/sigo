@@ -36,12 +36,18 @@ export function webShortcutImpacts(
       browser === "safari" ? "add to Reading List" : "bookmark all tabs",
     ]);
     if (browser === "firefox") entries.push(["toggle-scratch", "browser Downloads"]);
+    if (browser === "chromium") entries.push(["toggle-right-panel", "browser Bookmark Manager"]);
   } else if (
     !apple &&
     browser === "chromium" &&
     (environment.platform === "windows" || environment.platform === "linux")
   ) {
-    entries.push(["split-right", "browser Bookmark Manager"]);
+    entries.push(
+      ["split-right", "browser Bookmark Manager"],
+      // Edge says that it is Chromium.
+      ["split-down", "sidebar search in Edge"],
+      ["command-palette", "duplicate tab in Edge"],
+    );
   }
   return entries.flatMap(([action, browserAction]) => {
     const chord = webShortcutChord(action, apple ?? false, browser);

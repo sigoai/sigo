@@ -90,8 +90,8 @@ describe("DeskDevices views", () => {
 
     await user.click(deny);
     await user.click(approve);
-    expect(onDeny).toHaveBeenCalledWith(approvalRequest.deviceId);
-    expect(onApprove).toHaveBeenCalledWith(approvalRequest.deviceId);
+    expect(onDeny).toHaveBeenCalledWith(approvalRequest);
+    expect(onApprove).toHaveBeenCalledWith(approvalRequest);
   });
 
   test("a device's second line leads with its state, then how it was added", () => {

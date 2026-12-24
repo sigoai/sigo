@@ -31,6 +31,7 @@ import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browse
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { openSettings } from "./web-shell-page.ts";
 
 async function setTheme(page: Page, theme: "dark" | "light") {
   await page.emulateMedia({ colorScheme: theme });
@@ -541,7 +542,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // 1. Verify sidebar footer shows no account or plan badge, while Settings account card shows Pro!
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
-      await sidebar.getByRole("link", { name: /^Settings/ }).click();
+      await openSettings(page);
       await expect(
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Pro");
@@ -688,7 +689,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await page.reload({ waitUntil: "domcontentloaded" });
 
       // 3. Open Settings -> `Plan and usage` (`pro` daily state)!
-      await sidebar.getByRole("link", { name: /^Settings/ }).click();
+      await openSettings(page);
       await page
         .getByRole("navigation", { name: "Settings" })
         .getByRole("link", { name: "Plan and usage" })

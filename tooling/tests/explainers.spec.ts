@@ -543,7 +543,7 @@ test("opens an Explainer body hit from the Command palette", async ({ page }) =>
     const url = new URL(`/computers/${environmentId}`, origin);
     url.searchParams.set("service", service.origin.origin);
     await page.goto(url.href);
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("combobox").fill("重试");
     const hit = palette.getByRole("option", { name: /Queue internals/ });

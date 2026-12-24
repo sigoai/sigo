@@ -4,28 +4,31 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use sigo_records::records::{
-    ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalImageType, TerminalResumeCursor, UnmountReason,
+    ClientInstanceId, ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES,
+    PasteResult, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor, UnmountReason,
     UpstreamRecord,
 };
+use sigo_terminal_input::selection::{line_span, word_span};
+use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
-    CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
-    ViewerPresence,
+    CellSize, ControlState, DefaultColors, GridSize, TerminalAction, TerminalEvent,
+    TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
-    KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState, ScrollbackConfig,
-    Terminal, TerminalEvent as VtEvent,
+    InputModes, KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState,
+    ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::control::{
-    PaneControlSnapshot, map_control_owner, map_take_result, project_control_snapshot,
+    PaneControlSnapshot, map_control_owner, map_take_result, map_unmount_reason,
+    project_control_snapshot,
 };
 use crate::file_drop::{
     DEFAULT_FILE_UPLOAD_CHUNK_BYTES, build_file_upload_records, shell_escape_posix_path,
@@ -33,27 +36,24 @@ use crate::file_drop::{
 use crate::links::{DetectedLink, detect_link_at};
 use crate::mouse::{MouseController, MouseRouteOutcome};
 use crate::numeric::saturating_u16;
-use crate::paste::{
-    CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
-    encode_text_paste,
-};
+use crate::paste::{CtrlVDecision, ImageUpload, WaitingUpload, decide_ctrl_v};
 use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
-use crate::selection::{
-    AbsCellPos, SelectionMode, SelectionState, extract_selection_text, word_bounds_in_row,
-};
+use crate::selection::{AbsCellPos, SelectionMode, SelectionState, VtRows, extract_selection_text};
 use crate::types::{
     AboveViewportRow, KeyboardAccessMode, KittyImageUpload, PaneAccessibilitySnapshot,
     PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
     TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
 };
-use crate::wheel::{InputModes, WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
+use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
+/// A search reads the whole history, so output refreshes it at most this often.
+const SEARCH_REFRESH_MS: u64 = 200;
 /// Local VT size until the layout measures the pane. Never sent to the Host daemon.
 const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
@@ -100,6 +100,8 @@ struct PaneCore {
     kitty_generations: HashMap<u32, u32>,
     kitty_placement_count: usize,
     pending_file_insert_ids: HashSet<u32>,
+    /// Uploads that wait for control. Without it they are refused, and never sent later.
+    waiting_uploads: Vec<WaitingUpload>,
     upload_receipts: Vec<UploadReceipt>,
     clipboard_writes: Vec<Vec<u8>>,
 }
@@ -122,15 +124,17 @@ pub struct TerminalPane {
     mount_id: u32,
     address: TerminalAddress,
     upstream_tx: Mutex<mpsc::UnboundedSender<UpstreamRecord>>,
+    input_refused: AtomicBool,
     tracker: TaskTracker,
     shutdown: CancellationToken,
-    pending_redraw_token: Arc<AtomicU64>,
+    pending_redraw_token: Arc<AtomicU32>,
     core: Mutex<PaneCore>,
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
     visible: AtomicBool,
     focused: AtomicBool,
     input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
+    search_refresh_pending: AtomicBool,
     /// Main-thread wheel routing and accumulation. Never held together with a wait on `core`.
     wheel: Mutex<WheelState>,
     /// Local scrollback rows requested by the wheel, applied once per rendered frame.
@@ -142,6 +146,13 @@ pub struct TerminalPane {
     pending_pastes: Mutex<HashMap<u32, oneshot::Sender<PasteResult>>>,
     view_model_tx: watch::Sender<TerminalViewModel>,
     typed_tx: watch::Sender<u64>,
+}
+
+/// This process, to the Host daemons it connects to: a pane that returns resumes control only as
+/// the client that held it (ADR-0095).
+fn this_client() -> ClientInstanceId {
+    static CLIENT: OnceLock<ClientInstanceId> = OnceLock::new();
+    *CLIENT.get_or_init(|| ClientInstanceId(uuid::Uuid::new_v4().into_bytes()))
 }
 
 impl TerminalPane {
@@ -226,9 +237,10 @@ impl TerminalPane {
             mount_id,
             address: config.address.clone(),
             upstream_tx: Mutex::new(upstream_tx),
+            input_refused: AtomicBool::new(false),
             tracker,
             shutdown,
-            pending_redraw_token: Arc::new(AtomicU64::new(0)),
+            pending_redraw_token: Arc::new(AtomicU32::new(0)),
             core: Mutex::new(PaneCore {
                 vt,
                 scrollback_config: config.scrollback,
@@ -256,6 +268,7 @@ impl TerminalPane {
                 kitty_generations: HashMap::new(),
                 kitty_placement_count: 0,
                 pending_file_insert_ids: HashSet::new(),
+                waiting_uploads: Vec::new(),
                 upload_receipts: Vec::new(),
                 clipboard_writes: Vec::new(),
             }),
@@ -264,6 +277,7 @@ impl TerminalPane {
             focused: AtomicBool::new(config.focused),
             input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
+            search_refresh_pending: AtomicBool::new(false),
             wheel: Mutex::new(wheel),
             pending_scroll: PendingScroll::default(),
             dirty_generation: AtomicU64::new(1),
@@ -274,8 +288,11 @@ impl TerminalPane {
             view_model_tx,
             typed_tx: watch::Sender::new(0),
         };
-        pane.sync_wheel_context_locked(&pane.lock_core());
-        pane.dispatch_actions(actions);
+        {
+            let core = pane.lock_core();
+            pane.sync_wheel_context_locked(&core);
+            pane.dispatch_locked(&core, actions);
+        }
         Ok(pane)
     }
 
@@ -315,7 +332,7 @@ impl TerminalPane {
         self.pending_key_echo.load(Ordering::Acquire)
     }
 
-    /// Returns the active rev-7 resume cursor for this pane, if one has been negotiated.
+    /// Returns the active resume cursor for this pane, if one has been negotiated.
     #[must_use]
     pub fn resume_cursor(&self) -> Option<TerminalResumeCursor> {
         self.lock_core().resume.cursor()
@@ -417,15 +434,14 @@ impl TerminalPane {
 
     /// Updates upstream protocol visibility (`UpstreamRecord::Visibility`).
     pub fn set_upstream_visible(&self, visible: bool) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core
                 .machine
                 .transition(TerminalEvent::VisibilityChanged { visible });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Updates keyboard focus state (drives Gate 7 focus QoS in `sigo-native`).
@@ -451,13 +467,12 @@ impl TerminalPane {
 
     /// Explicitly requests write control (`Take`) if currently `Observing`.
     pub fn request_take(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::TakeRequested);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Alias for [`Self::request_take`]: explicitly takes write control from `Observing`.
@@ -482,13 +497,12 @@ impl TerminalPane {
     /// (`DP-075`).
     pub fn leave_view(&self) {
         self.visible.store(false, Ordering::Release);
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::LeaveView);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Updates the Remote machine target flag (`DP-087`, `DP-089`, `DP-099`, `DP-100`).
@@ -580,7 +594,7 @@ impl TerminalPane {
         if self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
-        let (encoded, snapped, actions) = {
+        let (encoded, snapped) = {
             let mut core = self.lock_core();
             let encoded = {
                 let PaneCore {
@@ -603,10 +617,10 @@ impl TerminalPane {
                 .machine
                 .transition(TerminalEvent::UserInput { data: encoded });
             self.publish_view_model_locked(&core);
-            (len, snapped, actions)
+            self.dispatch_locked(&core, actions);
+            (len, snapped)
         };
         self.record_typed();
-        self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -619,14 +633,13 @@ impl TerminalPane {
         self.send_key(input, opt)
     }
 
-    /// Sends a line-editing shortcut: `legacy` readline bytes while the program keeps the legacy
+    /// Sends a line-editing shortcut: readline bytes while the program keeps the legacy
     /// keyboard protocol, or the encoded key once it negotiated Kitty keyboard flags.
-    pub fn send_edit_key(&self, legacy: &[u8], input: &KeyInput<'_>) -> usize {
+    pub fn send_edit_key(&self, edit: LineEdit, input: &KeyInput<'_>) -> usize {
         let kitty_flags = self.lock_core().vt_modes.kitty_flags;
-        if kitty_flags == 0 {
-            self.send_raw_bytes(legacy)
-        } else {
-            self.send_key_with_pane_option(input)
+        match edit.legacy_bytes(kitty_flags) {
+            Some(bytes) => self.send_raw_bytes(bytes),
+            None => self.send_key_with_pane_option(input),
         }
     }
 
@@ -651,7 +664,7 @@ impl TerminalPane {
         self.input_bytes
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         self.pending_key_echo.store(true, Ordering::Release);
-        let (snapped, actions) = {
+        let snapped = {
             let mut core = self.lock_core();
             let snapped = self.snap_to_bottom_locked(&mut core);
             if snapped {
@@ -661,9 +674,9 @@ impl TerminalPane {
                 data: bytes.to_vec(),
             });
             self.publish_view_model_locked(&core);
-            (snapped, actions)
+            self.dispatch_locked(&core, actions);
+            snapped
         };
-        self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -697,21 +710,14 @@ impl TerminalPane {
         let actions = core.machine.transition(TerminalEvent::UserInput {
             data: text.as_bytes().to_vec(),
         });
-        // A controlled machine turns one input into exactly one record; anything else sent nothing.
-        let [TerminalAction::SendInput { epoch, seq, data }] = actions.as_slice() else {
-            return PendingTextSubmission::NotReady;
-        };
-        if tx
-            .send(UpstreamRecord::Input {
-                mount_id: self.mount_id,
-                epoch: *epoch,
-                seq: *seq,
-                data: data.clone(),
-                trace: false,
-            })
-            .is_err()
+        // A held pane sends the input at once, after its own size if another viewer moved the PTY.
+        for record in actions
+            .into_iter()
+            .filter_map(|a| self.upstream_record(&core, a))
         {
-            return PendingTextSubmission::Disconnected;
+            if tx.send(record).is_err() {
+                return PendingTextSubmission::Disconnected;
+            }
         }
         let snapped = self.snap_to_bottom_locked(&mut core);
         self.input_bytes
@@ -738,102 +744,151 @@ impl TerminalPane {
         self.send_raw_bytes(&payload)
     }
 
-    /// Uploads a binary image payload via rev-7 `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
-    /// Automatically requests control if currently `Observing`.
+    /// Uploads a binary image payload via `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
+    /// Takes control first when `Observing`; the image waits for it.
     pub fn paste_image_now(
         &self,
         image_type: TerminalImageType,
         data: &[u8],
     ) -> Result<u32, TerminalClientError> {
-        if data.is_empty() {
+        let bracketed = self.lock_core().vt_modes.modes.bracketed_paste();
+        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
+        self.upload_image(ImageUpload {
+            paste_id,
+            image_type,
+            bracketed,
+            data: data.to_vec(),
+        })?;
+        Ok(paste_id)
+    }
+
+    fn upload_image(&self, image: ImageUpload) -> Result<(), TerminalClientError> {
+        if image.data.is_empty() {
             return Err(TerminalClientError::InvalidPayload(String::from(
                 "image data is empty",
             )));
         }
-        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
-        let (epoch, bracketed, take_actions) = {
-            let mut core = self.lock_core();
-            let take_actions = if core.machine.state().label() == "Observing" {
-                core.machine.transition(TerminalEvent::TakeRequested)
-            } else {
-                Vec::new()
-            };
-            let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, core.vt_modes.modes.bracketed_paste(), take_actions)
-        };
-        self.dispatch_actions(take_actions);
-        let records = build_image_paste_records(
-            self.mount_id,
-            paste_id,
-            epoch,
-            1,
-            image_type,
-            bracketed,
-            data,
-            DEFAULT_IMAGE_CHUNK_BYTES,
-        );
-        if records.is_empty() {
+        if image.data.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
             return Err(TerminalClientError::InvalidPayload(String::from(
                 "image exceeds maximum protocol size",
             )));
         }
+        self.upload_with_control(WaitingUpload::Image(image))
+    }
+
+    /// Takes control when `Observing`; the upload goes out once this pane has it.
+    fn upload_with_control(&self, upload: WaitingUpload) -> Result<(), TerminalClientError> {
+        let mut core = self.lock_core();
+        let actions = core.machine.transition(TerminalEvent::TakeRequested);
+        self.dispatch_locked(&core, actions);
+        if *core.machine.state() == ControlState::Unmounted {
+            return Err(TerminalClientError::StreamClosed);
+        }
+        core.waiting_uploads.push(upload);
+        self.send_waiting_uploads_locked(&mut core);
+        Ok(())
+    }
+
+    /// Sends the uploads that waited for control, once this pane has it.
+    fn send_waiting_uploads_locked(&self, core: &mut PaneCore) {
+        let Some(epoch) = core
+            .machine
+            .state()
+            .epoch()
+            .filter(|_| core.machine.is_controlled())
+        else {
+            return;
+        };
         let tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        for rec in records {
-            let _ = tx.send(rec);
+        for upload in std::mem::take(&mut core.waiting_uploads) {
+            let records = match upload {
+                WaitingUpload::Image(image) => image.records(self.mount_id, || {
+                    let actions = core.machine.transition(TerminalEvent::ImageChunkReady);
+                    actions.into_iter().find_map(|action| match action {
+                        TerminalAction::SendImageChunk { epoch, seq } => Some((epoch, seq)),
+                        _ => None,
+                    })
+                }),
+                WaitingUpload::File {
+                    paste_id,
+                    name,
+                    data,
+                } => build_file_upload_records(
+                    self.mount_id,
+                    paste_id,
+                    epoch,
+                    &name,
+                    &data,
+                    DEFAULT_FILE_UPLOAD_CHUNK_BYTES,
+                ),
+            };
+            for record in records {
+                let _ = tx.send(record);
+            }
         }
-        Ok(paste_id)
     }
 
-    /// Uploads a file via rev-7 `UpstreamRecord::FileUpload` (`DP-098`, `DP-099`, `DP-100`, `NT-09`).
+    /// Control did not come, or the stream ended: the uploads that waited are not sent.
+    fn refuse_waiting_uploads_locked(&self, core: &mut PaneCore) {
+        for upload in std::mem::take(&mut core.waiting_uploads) {
+            match upload {
+                WaitingUpload::Image(ImageUpload { paste_id, .. }) => {
+                    self.settle_paste_locked(core, paste_id, PasteResult::Rejected);
+                }
+                WaitingUpload::File { paste_id, .. } => {
+                    core.pending_file_insert_ids.remove(&paste_id);
+                    core.upload_receipts.push(UploadReceipt::File {
+                        paste_id,
+                        status: FileUploadStatus::Rejected,
+                    });
+                }
+            }
+        }
+    }
+
+    fn settle_paste_locked(&self, core: &mut PaneCore, paste_id: u32, result: PasteResult) {
+        self.on_paste(paste_id, result);
+        core.upload_receipts
+            .push(UploadReceipt::Paste { paste_id, result });
+    }
+
+    /// Uploads a file via `UpstreamRecord::FileUpload` (`DP-098`, `DP-099`, `DP-100`, `NT-09`).
     /// When `insert_path_on_done` is true, inserts the returned remote/staged POSIX path into the
-    /// PTY once `DownstreamRecord::FileUploaded(Done { path })` arrives.
+    /// PTY once `DownstreamRecord::FileUploaded(Done { path })` arrives. Takes control first when
+    /// `Observing`; the file waits for it.
     pub fn upload_file(
         &self,
         name: &str,
         data: &[u8],
         insert_path_on_done: bool,
     ) -> Result<u32, TerminalClientError> {
-        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
-        let (epoch, take_actions) = {
-            let mut core = self.lock_core();
-            let take_actions = if core.machine.state().label() == "Observing" {
-                core.machine.transition(TerminalEvent::TakeRequested)
-            } else {
-                Vec::new()
-            };
-            if insert_path_on_done {
-                core.pending_file_insert_ids.insert(paste_id);
-            }
-            let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, take_actions)
-        };
-        self.dispatch_actions(take_actions);
-        let records = build_file_upload_records(
-            self.mount_id,
-            paste_id,
-            epoch,
-            name,
-            data,
-            DEFAULT_FILE_UPLOAD_CHUNK_BYTES,
-        );
-        if records.is_empty() {
+        if u32::try_from(data.len()).is_err() {
             return Err(TerminalClientError::InvalidPayload(String::from(
                 "file exceeds maximum protocol size",
             )));
         }
-        let tx = self
-            .upstream_tx
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        for rec in records {
-            let _ = tx.send(rec);
+        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
+        if insert_path_on_done {
+            self.lock_core().pending_file_insert_ids.insert(paste_id);
         }
+        self.upload_with_control(WaitingUpload::File {
+            paste_id,
+            name: name.to_owned(),
+            data: data.to_vec(),
+        })
+        .inspect_err(|_| {
+            self.lock_core().pending_file_insert_ids.remove(&paste_id);
+        })?;
         Ok(paste_id)
+    }
+
+    /// Whether input was refused since the last call because too much waited for control.
+    pub fn take_input_refusal(&self) -> bool {
+        self.input_refused.swap(false, Ordering::AcqRel)
     }
 
     /// Drains recorded `DownstreamRecord::Paste` and `DownstreamRecord::FileUploaded` receipts.
@@ -849,48 +904,37 @@ impl TerminalPane {
     /// Triggers one row-shrink and restore `SIGWINCH` cycle on a controlled PTY (`DP-082`).
     /// Returns `true` if the cycle was dispatched, `false` if not controlled or `rows <= 1`.
     pub fn trigger_redraw(&self) -> bool {
-        let (epoch, cols, rows) = {
-            let core = self.lock_core();
-            let Some(epoch) = core.machine.state().epoch() else {
-                return false;
-            };
-            let grid = core.vt_grid;
-            if grid.rows <= 1 {
-                return false;
-            }
-            (epoch, grid.cols, grid.rows)
+        let mut core = self.lock_core();
+        let mut resizes = core
+            .machine
+            .transition(TerminalEvent::RedrawRequested)
+            .into_iter()
+            .filter_map(|action| self.upstream_record(&core, action));
+        let (Some(shorter), Some(restored)) = (resizes.next(), resizes.next()) else {
+            return false;
         };
-        let shrunk_rows = rows - 1;
-        let token = (u64::from(epoch) << 32) | (u64::from(cols) << 16) | u64::from(shrunk_rows);
-        self.pending_redraw_token.store(token, Ordering::Release);
+        let UpstreamRecord::Resize { seq, .. } = shorter else {
+            return false;
+        };
+        self.pending_redraw_token.store(seq, Ordering::Release);
         let upstream_tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let _ = upstream_tx.send(UpstreamRecord::Resize {
-            mount_id: self.mount_id,
-            epoch,
-            cols,
-            rows: shrunk_rows,
-        });
+        let _ = upstream_tx.send(shorter);
+        drop(core);
         let pending = Arc::clone(&self.pending_redraw_token);
         let shutdown = self.shutdown.clone();
-        let mount_id = self.mount_id;
         drop(self.tracker.spawn(async move {
             tokio::select! {
                 () = shutdown.cancelled() => {}
                 () = tokio::time::sleep(Duration::from_millis(REDRAW_RESTORE_MS)) => {
                     if pending
-                        .compare_exchange(token, 0, Ordering::AcqRel, Ordering::Acquire)
+                        .compare_exchange(seq, 0, Ordering::AcqRel, Ordering::Acquire)
                         .is_ok()
                     {
-                        let _ = upstream_tx.send(UpstreamRecord::Resize {
-                            mount_id,
-                            epoch,
-                            cols,
-                            rows,
-                        });
+                        let _ = upstream_tx.send(restored);
                     }
                 }
             }
@@ -995,39 +1039,19 @@ impl TerminalPane {
             let mut core = self.lock_core();
             let sb = core.vt.scrollbar();
             let abs_row = sb.offset.saturating_add(u64::from(row));
+            let pos = AbsCellPos { abs_row, col };
             match mode {
                 SelectionMode::Word => {
-                    let bounds = core.vt.capture(false).ok().map(|state| {
-                        let cells = state.row_cells_decoded(row);
-                        word_bounds_in_row(&cells, col)
-                    });
-                    core.next_capture = CaptureScope::Full;
-                    let (start_col, end_col) = bounds.unwrap_or((col, col));
-                    core.selection.begin_span(
-                        AbsCellPos {
-                            abs_row,
-                            col: start_col,
-                        },
-                        AbsCellPos {
-                            abs_row,
-                            col: end_col,
-                        },
-                        SelectionMode::Word,
-                    );
+                    let (start, end) = word_span(&mut VtRows::new(&mut core.vt), pos);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Line => {
                     let last_col = core.vt_grid.cols.saturating_sub(1);
-                    core.selection.begin_span(
-                        AbsCellPos { abs_row, col: 0 },
-                        AbsCellPos {
-                            abs_row,
-                            col: last_col,
-                        },
-                        SelectionMode::Line,
-                    );
+                    let (start, end) = line_span(&mut VtRows::new(&mut core.vt), abs_row, last_col);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Char | SelectionMode::Rectangle => {
-                    core.selection.begin(AbsCellPos { abs_row, col }, mode);
+                    core.selection.begin(pos, mode);
                 }
             }
             core.next_capture = CaptureScope::Full;
@@ -1265,7 +1289,7 @@ impl TerminalPane {
         }
     }
 
-    /// Uploads an image over rev-7 `UpstreamRecord::Image` chunks and waits for the Host daemon's
+    /// Uploads an image over `UpstreamRecord::Image` chunks and waits for the Host daemon's
     /// `DownstreamRecord::Paste` completion (`DP-090`). Takes control first if currently `Observing`.
     pub async fn paste_image(
         &self,
@@ -1274,98 +1298,43 @@ impl TerminalPane {
         bracketed: bool,
         timeout: Duration,
     ) -> Result<PasteResult, TerminalClientError> {
-        let Some(total) = u32::try_from(bytes.len())
-            .ok()
-            .filter(|len| *len > 0 && *len <= MAX_TERMINAL_IMAGE_BYTES)
-        else {
+        if bytes.is_empty() || bytes.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
             return Ok(PasteResult::Invalid);
-        };
-        let mut epoch = {
-            let core = self
-                .core
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            core.machine.state().epoch()
-        };
-        if epoch.is_none() {
-            self.request_take();
-            let mut rx = self.subscribe_view_model();
-            let deadline = tokio::time::Instant::now() + timeout;
-            loop {
-                epoch = {
-                    let core = self
-                        .core
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    core.machine.state().epoch()
-                };
-                if epoch.is_some() {
-                    break;
-                }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    return Ok(PasteResult::Rejected);
-                }
-                if tokio::time::timeout(remaining, rx.changed()).await.is_err() {
-                    return Ok(PasteResult::Rejected);
-                }
-            }
         }
-        let Some(active_epoch) = epoch else {
-            return Ok(PasteResult::Rejected);
-        };
-
         let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending_pastes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(paste_id, tx);
-
-        let mut offset = 0usize;
-        let mut chunk_seq = 1u32;
-        while offset < bytes.len() {
-            let end = (offset + TERMINAL_IMAGE_CHUNK_BYTES).min(bytes.len());
-            let last = end == bytes.len();
-            let record = UpstreamRecord::Image {
-                mount_id: self.mount_id,
-                paste_id,
-                epoch: active_epoch,
-                seq: chunk_seq,
-                image_type,
-                total,
-                // `offset < total`, and `total` fits `u32`.
-                offset: u32::try_from(offset).unwrap_or(total),
-                last,
-                bracketed,
-                data: bytes.get(offset..end).unwrap_or_default().to_vec(),
-            };
-            let send_failed = self
-                .upstream_tx
+        let forget = || {
+            self.pending_pastes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .send(record)
-                .is_err();
-            if send_failed {
-                self.pending_pastes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&paste_id);
-                return Err(TerminalClientError::StreamClosed);
-            }
-            offset = end;
-            chunk_seq = chunk_seq.saturating_add(1);
-        }
+                .remove(&paste_id);
+        };
+        self.upload_image(ImageUpload {
+            paste_id,
+            image_type,
+            bracketed,
+            data: bytes,
+        })
+        .inspect_err(|_| forget())?;
 
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(_)) => Err(TerminalClientError::StreamClosed),
             Err(_) => {
-                self.pending_pastes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&paste_id);
-                Ok(PasteResult::Failed)
+                forget();
+                let mut core = self.lock_core();
+                let before = core.waiting_uploads.len();
+                core.waiting_uploads
+                    .retain(|upload| upload.paste_id() != paste_id);
+                Ok(if core.waiting_uploads.len() < before {
+                    PasteResult::Rejected
+                } else {
+                    PasteResult::Failed
+                })
             }
         }
     }
@@ -1383,14 +1352,13 @@ impl TerminalPane {
 
     /// Resizes the local VT grid and sends `Resize` + `Cell` upstream (presize-aware).
     pub fn resize(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
-        self.pending_redraw_token.store(0, Ordering::Release);
         let cols = cols.max(1);
         let rows = rows.max(1);
         let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
             width: cell_width_px,
             height: cell_height_px,
         });
-        let actions = {
+        {
             let mut core = self.lock_core();
             let _ = core.vt.resize(
                 cols,
@@ -1398,6 +1366,10 @@ impl TerminalPane {
                 u32::from(cell_width_px),
                 u32::from(cell_height_px),
             );
+            if core.vt_grid != GridSize::new(cols, rows) {
+                // The new size replaces the one that a redraw still has to restore.
+                self.pending_redraw_token.store(0, Ordering::Release);
+            }
             core.vt_grid = GridSize::new(cols, rows);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1409,9 +1381,8 @@ impl TerminalPane {
                 cell,
             });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
         self.mark_dirty_and_wake();
     }
 
@@ -1424,7 +1395,7 @@ impl TerminalPane {
             width: cell_width_px,
             height: cell_height_px,
         });
-        let actions = {
+        {
             let mut core = self.lock_core();
             if !core.machine.is_observing() {
                 return;
@@ -1434,19 +1405,18 @@ impl TerminalPane {
                 cell,
             });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
     /// appearance reaches programs such as Codex. Repeating the same colors sends nothing.
     pub fn set_default_colors(&self, colors: DefaultColors) {
-        let actions = self
-            .lock_core()
+        let mut core = self.lock_core();
+        let actions = core
             .machine
             .transition(TerminalEvent::DefaultColorsChanged { colors });
-        self.dispatch_actions(actions);
+        self.dispatch_locked(&core, actions);
     }
 
     /// Captures the current VT [`RenderState`] under lock for GPU scene building (`sigo-native`).
@@ -1547,7 +1517,7 @@ impl TerminalPane {
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
-            let vt_modes = InputModes::from_state(&state);
+            let vt_modes = state.input_modes();
             let trimmed = state.scrollback_trimmed;
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
@@ -1695,7 +1665,7 @@ impl TerminalPane {
         }
         self.output_bytes
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-        let reply_actions = {
+        {
             let mut core = self.lock_core();
             core.resume.on_output_bytes(bytes.len());
             let scrollback_before = core.scrollback.snapshot();
@@ -1735,7 +1705,7 @@ impl TerminalPane {
                 (
                     state.cursor.password_input,
                     state.placements.len(),
-                    InputModes::from_state(&state),
+                    state.input_modes(),
                     state.scrollback_trimmed,
                 )
             });
@@ -1766,10 +1736,42 @@ impl TerminalPane {
             if vm_changed {
                 self.publish_view_model_locked(&core);
             }
-            actions
-        };
-        if !reply_actions.is_empty() {
-            self.dispatch_actions(reply_actions);
+            self.dispatch_locked(&core, actions);
+        }
+        self.mark_dirty_and_wake();
+    }
+
+    /// Brings the matches of an open search up to date with new output, without moving the viewport.
+    pub(crate) fn schedule_search_refresh(self: &Arc<Self>) {
+        if !self.lock_core().search.is_active()
+            || self.search_refresh_pending.swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        let pane = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
+        drop(self.tracker.spawn(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = tokio::time::sleep(Duration::from_millis(SEARCH_REFRESH_MS)) => {
+                    if let Some(pane) = pane.upgrade() {
+                        pane.refresh_search();
+                    }
+                }
+            }
+        }));
+    }
+
+    fn refresh_search(&self) {
+        self.search_refresh_pending.store(false, Ordering::Release);
+        {
+            let mut core = self.lock_core();
+            let PaneCore { vt, search, .. } = &mut *core;
+            if let Err(error) = search.refresh(vt) {
+                tracing::warn!(%error, "terminal search did not refresh");
+            }
+            core.next_capture = CaptureScope::Full;
+            self.publish_view_model_locked(&core);
         }
         self.mark_dirty_and_wake();
     }
@@ -1798,29 +1800,38 @@ impl TerminalPane {
 
     pub(crate) fn reattach_and_remount(&self, new_tx: mpsc::UnboundedSender<UpstreamRecord>) {
         self.pending_redraw_token.store(0, Ordering::Release);
-        let actions = {
+        {
             let mut core = self.lock_core();
             *self
                 .upstream_tx
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
             let actions = core.machine.transition(TerminalEvent::Remount);
+            self.refuse_waiting_uploads_locked(&mut core);
             core.unmounted_reason = None;
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     pub(crate) fn on_mounted(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::MountedAck);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
+    }
+
+    /// The PTY has a size this pane did not ask for after its resize `seq`. Never resizes it back:
+    /// that waits for the user (ADR-0016).
+    pub(crate) fn on_pty_moved(&self, seq: u32, grid: GridSize) {
+        let mut core = self.lock_core();
+        let actions = core
+            .machine
+            .transition(TerminalEvent::PtyMoved { seq, grid });
+        self.dispatch_locked(&core, actions);
     }
 
     pub(crate) fn on_control(
@@ -1828,6 +1839,7 @@ impl TerminalPane {
         epoch: u32,
         take_id: u32,
         take: TakeResult,
+        grid: Option<TerminalGrid>,
         owner: ControlOwner,
         viewers: &[ControlHolder],
     ) {
@@ -1837,28 +1849,36 @@ impl TerminalPane {
         let take_outcome = map_take_result(take);
         let lease_owner = map_control_owner(owner);
         let mapped_viewers = map_control_holders(viewers);
-        let actions = {
+        let changed = {
             let mut core = self.lock_core();
+            let before = core.machine.state().label();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
                 epoch,
                 take_id,
                 take: take_outcome,
+                grid: grid.map(|grid| GridSize::new(grid.cols, grid.rows)),
                 owner: lease_owner,
             });
             let _ = core.machine.transition(TerminalEvent::ViewersUpdated {
                 viewers: mapped_viewers,
             });
             self.publish_view_model_locked(&core);
-            actions
+            self.dispatch_locked(&core, actions);
+            self.send_waiting_uploads_locked(&mut core);
+            if core.machine.is_observing() {
+                self.refuse_waiting_uploads_locked(&mut core);
+            }
+            core.machine.state().label() != before
         };
-        self.dispatch_actions(actions);
+        if changed {
+            // The render loop only measures a viewport it lays out while the pane observes. It must
+            // look again to send that grid now that the pane holds control.
+            self.mark_dirty_and_wake();
+        }
     }
 
     pub(crate) fn on_paste_result(&self, paste_id: u32, result: PasteResult) {
-        self.on_paste(paste_id, result);
-        let mut core = self.lock_core();
-        core.upload_receipts
-            .push(UploadReceipt::Paste { paste_id, result });
+        self.settle_paste_locked(&mut self.lock_core(), paste_id, result);
     }
 
     pub(crate) fn on_file_uploaded(&self, paste_id: u32, status: FileUploadStatus) {
@@ -1893,24 +1913,27 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let mut core = self.lock_core();
         core.unmounted_reason = Some(reason);
-        let _ = core.machine.transition(TerminalEvent::Unmounted);
+        let _ = core.machine.transition(TerminalEvent::Unmounted {
+            cause: map_unmount_reason(reason),
+        });
+        self.refuse_waiting_uploads_locked(&mut core);
         self.publish_view_model_locked(&core);
     }
 
     pub(crate) fn on_stream_reset(&self) {
         let mut core = self.lock_core();
         let _ = core.machine.transition(TerminalEvent::StreamReset);
+        self.refuse_waiting_uploads_locked(&mut core);
         self.publish_view_model_locked(&core);
     }
 
     pub(crate) fn send_unmount(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::UnmountRequested);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Sends pointer-derived report bytes (wheel, hover, drag, release). Unlike typed input it never
@@ -1919,17 +1942,15 @@ impl TerminalPane {
         if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return;
         }
-        let actions = self
-            .lock_core()
-            .machine
-            .transition(TerminalEvent::PointerInput {
-                data: bytes.to_vec(),
-            });
+        let mut core = self.lock_core();
+        let actions = core.machine.transition(TerminalEvent::PointerInput {
+            data: bytes.to_vec(),
+        });
         if !actions.is_empty() {
             self.input_bytes
                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         }
-        self.dispatch_actions(actions);
+        self.dispatch_locked(&core, actions);
     }
 
     /// Snaps scrollback to the live bottom, discarding wheel motion not yet applied.
@@ -1985,8 +2006,7 @@ impl TerminalPane {
             rows: grid.rows,
             controlled: matches!(
                 core.machine.state(),
-                sigo_terminal_machine::ControlState::Controlled { .. }
-                    | sigo_terminal_machine::ControlState::Taking { .. }
+                ControlState::Controlled { .. } | ControlState::Taking { .. }
             ),
         };
         self.lock_wheel().set_context(context);
@@ -2023,86 +2043,94 @@ impl TerminalPane {
         }
     }
 
-    fn dispatch_actions(&self, actions: Vec<TerminalAction>) {
+    /// Sends the machine's actions before the pane's lock is released, so records of two threads
+    /// leave in the order the machine decided them. Sending never waits.
+    fn dispatch_locked(&self, core: &PaneCore, actions: Vec<TerminalAction>) {
         let tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for action in actions {
-            let record = match action {
-                TerminalAction::SendMount { visible } => {
-                    let mode = self
-                        .core
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .resume
-                        .mount_mode();
-                    UpstreamRecord::Mount {
-                        mount_id: self.mount_id,
-                        visible,
-                        screen_only: false,
-                        reference: self.address.to_record_reference(),
-                        mode,
-                    }
-                }
-                TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
-                    mount_id: self.mount_id,
-                    visible,
-                },
-                TerminalAction::SendTake {
-                    take_id,
-                    grid,
-                    resume,
-                } => UpstreamRecord::Take {
-                    mount_id: self.mount_id,
-                    take_id,
-                    cols: grid.cols,
-                    rows: grid.rows,
-                    resume,
-                },
-                TerminalAction::SendResize { epoch, grid } => UpstreamRecord::Resize {
-                    mount_id: self.mount_id,
-                    epoch,
-                    cols: grid.cols,
-                    rows: grid.rows,
-                },
-                TerminalAction::SendCell { cell } => UpstreamRecord::Cell {
-                    mount_id: self.mount_id,
-                    width: cell.width,
-                    height: cell.height,
-                },
-                TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
-                    mount_id: self.mount_id,
-                    fg: colors.foreground,
-                    bg: colors.background,
-                    cursor: colors.cursor,
-                },
-                TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
-                    mount_id: self.mount_id,
-                    epoch,
-                    seq,
-                    data,
-                    trace: false,
-                },
-                TerminalAction::SendReply { epoch, seq, data } => UpstreamRecord::Reply {
-                    mount_id: self.mount_id,
-                    epoch,
-                    seq,
-                    data,
-                },
-                TerminalAction::SendUnmount => UpstreamRecord::Unmount {
-                    mount_id: self.mount_id,
-                },
-            };
-            let _ = tx.send(record);
+            if let Some(record) = self.upstream_record(core, action) {
+                let _ = tx.send(record);
+            }
         }
+    }
+
+    /// The record for one action, or `None` for an outcome that only this client shows.
+    fn upstream_record(&self, core: &PaneCore, action: TerminalAction) -> Option<UpstreamRecord> {
+        Some(match action {
+            TerminalAction::SendMount { visible } => UpstreamRecord::Mount {
+                mount_id: self.mount_id,
+                client: this_client(),
+                visible,
+                screen_only: false,
+                reference: self.address.to_record_reference(),
+                mode: core.resume.mount_mode(),
+            },
+            TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
+                mount_id: self.mount_id,
+                visible,
+            },
+            TerminalAction::SendTake {
+                take_id,
+                grid,
+                resume,
+            } => UpstreamRecord::Take {
+                mount_id: self.mount_id,
+                take_id,
+                cols: grid.cols,
+                rows: grid.rows,
+                resume,
+            },
+            TerminalAction::SendResize { epoch, seq, grid } => UpstreamRecord::Resize {
+                mount_id: self.mount_id,
+                epoch,
+                seq,
+                cols: grid.cols,
+                rows: grid.rows,
+            },
+            TerminalAction::SendCell { cell } => UpstreamRecord::Cell {
+                mount_id: self.mount_id,
+                width: cell.width,
+                height: cell.height,
+            },
+            TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
+                mount_id: self.mount_id,
+                fg: colors.foreground,
+                bg: colors.background,
+                cursor: colors.cursor,
+            },
+            TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
+                mount_id: self.mount_id,
+                epoch,
+                seq,
+                data,
+                trace: false,
+            },
+            TerminalAction::SendReply { epoch, seq, data } => UpstreamRecord::Reply {
+                mount_id: self.mount_id,
+                epoch,
+                seq,
+                data,
+            },
+            // `send_waiting_uploads_locked` adds the bytes.
+            TerminalAction::SendImageChunk { .. } => return None,
+            TerminalAction::InputRefused => {
+                self.input_refused.store(true, Ordering::Release);
+                return None;
+            }
+            TerminalAction::SendUnmount => UpstreamRecord::Unmount {
+                mount_id: self.mount_id,
+            },
+        })
     }
 
     fn publish_view_model_locked(&self, core: &PaneCore) {
         let grid = core.vt_grid;
         let other_holder = match core.machine.state() {
-            sigo_terminal_machine::ControlState::Observing { other_holder } => other_holder.clone(),
+            ControlState::Observing { other_holder } => other_holder.clone(),
             _ => None,
         };
         let sb = core.scrollback.snapshot();
@@ -2144,7 +2172,7 @@ impl TerminalPane {
 /// Reads modes from a terminal that has not been rendered yet (construction, fresh snapshot).
 fn read_input_modes(vt: &mut Terminal) -> InputModes {
     vt.capture(true)
-        .map(|state| InputModes::from_state(&state))
+        .map(|state| state.input_modes())
         .unwrap_or_default()
 }
 

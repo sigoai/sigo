@@ -111,6 +111,7 @@ const accountSnap = signal<AccountSnapshot>({
   failureCode: "",
   linkedNoticeServer: "",
   linkedNoticeAccount: "",
+  unreachedComputers: [],
   credentialSource: boot.signedIn ? "keychain" : "",
   canManagePersonalAccessTokens: boot.signedIn,
   serviceSwitchError: "",

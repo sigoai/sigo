@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ComputersSettings } from "./computers-settings.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
 
@@ -76,12 +77,29 @@ function stubReleaseBuild() {
   vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
 }
 
+const NOBODY: readonly string[] = [];
+
+/** My computers starts with the Inbox of the account, which the shell owns. */
+function WithInbox({ children }: { children: ReactNode }) {
+  const inbox = useCreateAccountInbox({
+    service: SERVICE,
+    computers: undefined,
+    trusted: NOBODY,
+    answering: undefined,
+  });
+  return <AccountInboxContext value={inbox}>{children}</AccountInboxContext>;
+}
+
 function show(page: ReactNode) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountEnvironmentsQuery(SERVICE).queryKey, { quota: 3, environments });
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <QueryClientProvider client={queryClient}>{page}</QueryClientProvider>,
+      component: () => (
+        <QueryClientProvider client={queryClient}>
+          <WithInbox>{page}</WithInbox>
+        </QueryClientProvider>
+      ),
     }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

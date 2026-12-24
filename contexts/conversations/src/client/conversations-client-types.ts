@@ -45,6 +45,8 @@ export interface ConversationNeedsTerminal {
 
 export interface ConversationSendOptions {
   readonly replaceDraft?: boolean | undefined;
+  /** The connection was lost before the answer: the outcome now waits for the transcript, which can take a while. */
+  readonly onUnanswered?: (() => void) | undefined;
 }
 
 export interface ConversationSendDraftConflict {
@@ -76,6 +78,8 @@ export type ConversationState =
       readonly config?: readonly ConversationConfigOption[] | undefined;
       /** Active blocking TUI state that must be handled in the terminal before Chat can send input. */
       readonly needsTerminal?: ConversationNeedsTerminal | undefined;
+      /** The connection is lost: this is what was read before, and nothing can be sent until it opens again. */
+      readonly offline?: true | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
   | { readonly status: "error"; readonly code: ConversationsErrorCode }
@@ -125,7 +129,8 @@ export interface ConversationsClient {
   retry(reference: TerminalReference): void;
   /**
    * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
-   * a first message; a dropped channel answers `unknown`, and nothing is ever resent. Returns a `has_draft` conflict
+   * a first message. Nothing is ever resent: after a dropped channel the outcome waits for the reopened transcript, which
+   * answers `sent` when it shows the message and `unknown` when it does not. Returns a `has_draft` conflict
    * with the terminal input text when the user has unsent typing in the terminal unless `replaceDraft: true` is set
    * (ADR-0086, SIGO-1037).
    */
@@ -134,6 +139,11 @@ export interface ConversationsClient {
     text: string,
     options?: ConversationSendOptions,
   ): Promise<ConversationSendOutcome>;
+  /**
+   * Whether the terminal's agent works, from the Inbox; undefined once nobody follows it. A working agent queues
+   * messages and records them later, so an unanswered one is not `unknown` until the agent stops working.
+   */
+  agentWorking(reference: TerminalReference, working: boolean | undefined): void;
   /**
    * Stops the agent's current turn with its own stop key (SIGO-511), under the same conditions as `send`; a dropped
    * channel answers `unknown`.

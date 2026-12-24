@@ -71,7 +71,7 @@ test.describe("native NSH desktop managed Host daemon & reconnect @desktop-nativ
       site = undefined;
     }
     if (root) {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       root = undefined;
     }
   });
@@ -599,7 +599,7 @@ time.sleep(600)
         daemon = undefined;
         await core?.stop();
         core = undefined;
-        rmSync(root, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         root = undefined;
       }
     }

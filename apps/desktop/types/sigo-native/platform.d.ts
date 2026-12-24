@@ -18,6 +18,7 @@ export interface AccountSnapshot {
   readonly relayOrigin: string;
   readonly hasCachedJwt: boolean;
   readonly jwtExpiresAtMs: number;
+  readonly unreachedComputers: readonly string[];
   readonly hasPendingConfirmation: boolean;
   readonly confirmId: number;
   readonly confirmActionKind: string;
@@ -36,6 +37,7 @@ export interface SigoAccountModule {
   openBrowserAgain(): Promise<AccountSnapshot>;
   cancelSignIn(): Promise<AccountSnapshot>;
   signOut(): Promise<AccountSnapshot>;
+  dismissUnreachedComputers(): Promise<void>;
   resolveConfirmation(id: number, confirmed: boolean): Promise<AccountSnapshot>;
   switchServiceOrigin(address: string): Promise<AccountSnapshot>;
   restoreOfficialServer(): Promise<AccountSnapshot>;

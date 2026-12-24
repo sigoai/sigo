@@ -268,7 +268,7 @@ async fn device_list_async(
         query_owner_devices(&state_dir).await
     };
     let policy = if state.policy.is_empty() {
-        "trust"
+        AccessPolicy::default().as_str()
     } else {
         state.policy.as_str()
     };

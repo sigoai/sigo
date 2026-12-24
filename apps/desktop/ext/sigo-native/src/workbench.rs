@@ -1468,6 +1468,7 @@ impl WorkbenchManager {
                 visible: vm.visible,
                 focused: vm.focused,
                 control_state: vm.control_state.to_owned(),
+                last_take: crate::state::last_take_label(&pane),
                 render_count,
                 render_thread_alive,
                 last_present_us,
@@ -1487,6 +1488,7 @@ impl WorkbenchManager {
                 visible: false,
                 focused: false,
                 control_state: String::from("Unmounted"),
+                last_take: String::from("none"),
                 render_count: m.render_count.load(Ordering::Relaxed),
                 render_thread_alive: m.render_thread_alive(),
                 last_present_us: m.last_present_us.load(Ordering::Relaxed),
@@ -2515,6 +2517,14 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
+    }
+
+    /// Whether a visible pane refused input since the last call.
+    pub(crate) fn take_input_refusal(&self, visible: &[String]) -> bool {
+        visible.iter().any(|id| {
+            self.terminal_pane(id)
+                .is_some_and(|pane| pane.take_input_refusal())
+        })
     }
 
     /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when

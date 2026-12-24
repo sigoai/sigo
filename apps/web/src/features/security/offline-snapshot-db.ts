@@ -87,6 +87,28 @@ export async function readWebSnapshot(scope: OfflineSnapshotScope, topic: string
   });
 }
 
+/** What a computer sends only to a browser that it trusts. */
+const TRUST_TOPICS: ReadonlySet<string> = new Set(["environment", "inbox"]);
+
+/**
+ * Computers whose live state this account has read here; revoking one or signing out erases it. Copies that have
+ * expired are deleted on the way.
+ */
+export async function webSnapshotEnvironments(origin: string, accountId: string) {
+  return snapshotTransaction("readwrite", async (store) => {
+    const rows = z.array(z.unknown()).parse(await result(store.index("origin").getAll(origin)));
+    const environments: string[] = [];
+    for (const row of rows) {
+      const { success, data } = rowSchema.safeParse(row);
+      if (!success) continue;
+      if (Date.now() - data.savedAt >= offlineSnapshotTtl) await result(store.delete(data.key));
+      else if (data.accountId === accountId && TRUST_TOPICS.has(data.topic))
+        environments.push(data.environmentId);
+    }
+    return environments;
+  });
+}
+
 export async function writeWebSnapshot(
   scope: OfflineSnapshotScope,
   topic: string,

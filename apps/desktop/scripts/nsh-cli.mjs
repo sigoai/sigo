@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { assertNoWebWorkbench } from "./check-no-web-workbench.mjs";
 import { runWithCommittedLock } from "./nsh-lock.mjs";
 
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -190,20 +191,20 @@ function ensureWebDist(env = process.env) {
     }
     return configured;
   }
-  const distDir = join(REPO_ROOT, "apps", "web", "dist");
-  const indexPath = join(distDir, "index.html");
-  if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
-    // Turbo also builds the workspace packages @sigo/web imports; a fresh checkout has none.
-    const build = spawnSync("pnpm", ["exec", "turbo", "run", "build", "--filter=@sigo/web..."], {
-      cwd: REPO_ROOT,
-      env,
-      stdio: "inherit",
-    });
-    if (build.error) throw build.error;
-    if ((build.status ?? 1) !== 0) {
-      throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
-    }
+  // An existing directory can be stale. Turbo builds or restores the current one, and does not
+  // remove files of an older build.
+  const distDir = join(REPO_ROOT, "apps", "web", "dist-desktop");
+  rmSync(distDir, { recursive: true, force: true });
+  const build = spawnSync("pnpm", ["exec", "turbo", "run", "build:desktop", "--filter=@sigo/web"], {
+    cwd: REPO_ROOT,
+    env,
+    stdio: "inherit",
+  });
+  if (build.error) throw build.error;
+  if ((build.status ?? 1) !== 0) {
+    throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
   }
+  const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath)) {
     throw new Error(`Expected built @sigo/web bundle at ${indexPath}`);
   }
@@ -219,6 +220,7 @@ function bundleWebDistIntoApp(appBundle, env = process.env) {
   rmSync(webDistDest, { recursive: true, force: true });
   mkdirSync(webDistDest, { recursive: true });
   cpSync(webDistSrc, webDistDest, { recursive: true });
+  assertNoWebWorkbench(appBundle);
 
   if (process.platform === "darwin") {
     const sign = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], {

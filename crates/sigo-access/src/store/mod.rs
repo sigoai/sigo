@@ -190,9 +190,18 @@ fn enrollment_policy_on_conn(conn: &Connection) -> Result<AccessPolicy, AccessEr
         )
         .optional()?;
     match stored {
-        None => Ok(AccessPolicy::Trust),
+        None => Ok(AccessPolicy::default()),
         Some(policy) => AccessPolicy::parse(&policy).ok_or(AccessError::InvalidPolicy),
     }
+}
+
+/// Who ended a device's trust.
+#[derive(Clone, Copy)]
+enum TrustEnd {
+    /// Someone else, or the owner: the device is kept out.
+    Revoked,
+    /// The device itself.
+    SignedOut,
 }
 
 fn is_revoked_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bool> {
@@ -401,9 +410,9 @@ impl AccessStore {
 
     pub(crate) fn policy(&self) -> AccessPolicy {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
-            return AccessPolicy::Trust;
+            return AccessPolicy::default();
         };
-        enrollment_policy_on_conn(&conn).unwrap_or(AccessPolicy::Approve)
+        enrollment_policy_on_conn(&conn).unwrap_or_default()
     }
 
     pub(crate) fn set_policy(&self, policy: AccessPolicy) -> Result<(), AccessError> {
@@ -763,10 +772,22 @@ impl AccessStore {
         Ok(changes == 1)
     }
 
-    /// Revokes `device_id` atomically inside `access.sqlite`: deletes sessions and pending
-    /// approvals, deletes from `devices`, and inserts into `revoked_devices`. Cross-context push
-    /// cleanup happens through `AccessEvent::DeviceRevoked` instead of cross-database `ATTACH`.
+    /// Revokes `device_id`: ends its trust and keeps it out, also when it asks again, until the owner
+    /// restores it.
     pub(crate) fn revoke_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
+        self.end_trust(device_id, TrustEnd::Revoked)
+    }
+
+    /// Ends the trust of a device that signs itself out. It is a stranger afterwards and may ask to
+    /// be added again; a revocation that someone else made stays.
+    pub(crate) fn sign_out_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
+        self.end_trust(device_id, TrustEnd::SignedOut)
+    }
+
+    /// Atomic inside `access.sqlite`: deletes sessions, pending approvals and the `devices` row, and
+    /// for a revocation inserts into `revoked_devices`. Cross-context push cleanup happens through
+    /// `AccessEvent::DeviceRevoked` instead of cross-database `ATTACH`.
+    fn end_trust(&self, device_id: &DeviceId, end: TrustEnd) -> Result<bool, AccessError> {
         let conn = open_rw(&self.state_dir)?;
         let now = self.now();
         with_immediate_tx(&conn, |conn| {
@@ -791,10 +812,15 @@ impl AccessStore {
                 "DELETE FROM devices WHERE id = ?1",
                 params![device_id.as_str()],
             )?;
-            conn.execute(
-                "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
-                params![device_id.as_str(), now.0],
-            )?;
+            match end {
+                TrustEnd::Revoked => {
+                    conn.execute(
+                        "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
+                        params![device_id.as_str(), now.0],
+                    )?;
+                }
+                TrustEnd::SignedOut => {}
+            }
             Ok(removed == 1)
         })
     }

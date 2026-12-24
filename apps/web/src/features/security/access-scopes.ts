@@ -21,6 +21,7 @@ import { eraseWorkspaceSyncReplicas, workspacesCleanup } from "@sigo/workspaces/
 import type { QueryClient } from "@tanstack/react-query";
 
 import { forgetBotDrafts } from "../bots/bot-draft-storage.ts";
+import { forgetComputerChatViews } from "../conversations/chat-view-choices.ts";
 import {
   eraseAllDocumentOfflineReasons,
   eraseWorkspaceDocumentOfflineReasons,
@@ -38,6 +39,7 @@ import { eraseExplainerDeviceTrust } from "../explainers/explainer-device-trust-
 import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
 import { forgetPaletteFavorites } from "../preferences/palette-favorites.ts";
 import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-memory-storage.ts";
+import { forgetLastComputer } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
   clearAllNewTaskDrafts,
@@ -124,6 +126,15 @@ function erasePaletteMemory(scope: AccessScopeCleanup, affected: readonly Remote
   );
 }
 
+/** An expired session keeps the last location and the Chat views, so only a lost computer is forgotten here; signing out clears them in `account-api.ts`. */
+function eraseLastComputer(scope: AccessScopeCleanup, affected: readonly RemoteAccessScope[]) {
+  if (scope.kind === "service") return;
+  for (const { environmentId } of [scope, ...affected]) {
+    forgetLastComputer(scope.origin, environmentId);
+    forgetComputerChatViews(scope.origin, environmentId);
+  }
+}
+
 export const webAccess = createAccessScopeCoordinator((scope, affected) =>
   withWebSnapshotLock(scope.origin, async () => {
     // Another renderer may already have erased this epoch and completed sign-in.
@@ -139,6 +150,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
         : undefined,
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
       Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
+      Promise.resolve().then(() => eraseLastComputer(scope, affected)),
       Promise.resolve().then(() => forgetPaletteFavorites(scope)),
       Promise.resolve().then(() => forgetBotDrafts(scope)),
     ]);
@@ -355,7 +367,7 @@ function storageKeys(): string[] {
   }
 }
 
-const webFences: AccessFenceStore = {
+export const webFences: AccessFenceStore = {
   markClosed: (scope, reason) => writeFence(scope, false, reason),
   markOpen(scope) {
     writeFence(scope, true);

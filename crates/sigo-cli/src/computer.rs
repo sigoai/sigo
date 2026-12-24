@@ -35,7 +35,6 @@ use crate::account::{
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use crate::credential_store::CredentialKind;
-use crate::desktop_launch::{desktop_computer_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
@@ -43,11 +42,16 @@ use crate::local_state::{
     load_or_create_relay_identity, mark_local_account_link_ended, read_active_account_link,
     read_environment_id_if_exists, read_local_account_link, save_local_account_link,
 };
+use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
+use crate::remote_computer::{RemoteConnectError, RemoteConnectInfo, connect_remote_computer};
 use crate::table::format_table;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(16);
+const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(16);
+/// Each poll also checks the account link with the Service.
+const APPROVAL_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const REFRESH_LINK_TIMEOUT: Duration = Duration::from_millis(800);
 const MAX_COMPUTER_NAME_CHARS: usize = 64;
 
@@ -152,13 +156,6 @@ struct UnlinkRecord {
 }
 
 #[derive(Serialize)]
-struct OpenRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    url: &'a str,
-}
-
-#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceListRecord<'a> {
     #[serde(rename = "type")]
@@ -211,14 +208,14 @@ pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
 
 pub fn run_view(
     computer: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(computer, open_desktop, output)) {
+    match rt.block_on(view_async(computer, open, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -726,14 +723,16 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         ));
     }
     let _ = require_generation(selected.generation.as_deref())?;
-    let info = crate::remote_computer::connect_remote_computer(
-        &state_dir,
-        &catalog,
-        selected,
-        Duration::from_secs(16),
-    )
-    .await
-    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
+    let first =
+        connect_remote_computer(&state_dir, &catalog, selected, REMOTE_CONNECT_TIMEOUT).await;
+    let info = match first {
+        Err(RemoteConnectError::PendingApproval {
+            verification_code, ..
+        }) if !output.is_json() && std::io::stdin().is_terminal() && output.stderr_is_tty() => {
+            wait_for_approval(&state_dir, &catalog, selected, verification_code, output).await?
+        }
+        other => other.map_err(RemoteConnectError::into_cli_error)?,
+    };
 
     let app_version = crate::update::current_app_version();
     let id = &selected.computer.id;
@@ -757,6 +756,50 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         &text,
     );
     Ok(())
+}
+
+/// Keeps a person's `connect` open until the selected Computer answers. Each attempt reads the same
+/// request, and a request that expired comes back with a new code.
+async fn wait_for_approval(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    selected: &CatalogEntry,
+    mut code: String,
+    output: &mut OutputWriter<'_>,
+) -> Result<RemoteConnectInfo, CliError> {
+    let id = &selected.computer.id;
+    let name = sanitize_computer_name(&selected.computer.name);
+    output.progress(&format!(
+        "Waiting for {name} to approve this Computer.\nVerification code: {code}\nApprove it in Sigo on {name} or on another device it trusts. In a terminal on {name}, find it with sigo device list, then run sigo device approve <device>.\nPress Ctrl-C to stop waiting."
+    ));
+    let wait = async {
+        loop {
+            tokio::time::sleep(APPROVAL_POLL_INTERVAL).await;
+            match connect_remote_computer(state_dir, catalog, selected, REMOTE_CONNECT_TIMEOUT)
+                .await
+            {
+                Err(RemoteConnectError::PendingApproval {
+                    verification_code, ..
+                }) => {
+                    if verification_code != code {
+                        output.progress(&format!(
+                            "The last request ended. New verification code: {verification_code}"
+                        ));
+                        code = verification_code;
+                    }
+                }
+                other => return other.map_err(RemoteConnectError::into_cli_error),
+            }
+        }
+    };
+    tokio::select! {
+        result = wait => result,
+        _ = tokio::signal::ctrl_c() => Err(CliError::new(
+            ErrorCode::ApprovalRequired,
+            format!("Stopped waiting. {name} keeps the request until it expires."),
+            format!("sigo computer connect {id}"),
+        )),
+    }
 }
 
 fn is_remote_update_available(remote_version: &str, local_version: &str) -> bool {
@@ -791,7 +834,7 @@ async fn update_remote_async(
         Duration::from_secs(16),
     )
     .await
-    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
+    .map_err(RemoteConnectError::into_cli_error)?;
 
     let id = &selected.computer.id;
     let name = sanitize_computer_name(&selected.computer.name);
@@ -810,7 +853,7 @@ async fn update_remote_async(
 
 async fn view_async(
     selector: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -818,16 +861,13 @@ async fn view_async(
     let selected = select_computer(&catalog, selector, "sigo computer view")?;
     let computer = &selected.computer;
 
-    if open_desktop {
-        let url = desktop_computer_uri(&computer.id);
-        launch_desktop_uri(&url)?;
-        output.result(
-            &OpenRecord {
-                record_type: "open",
-                url: &url,
-            },
-            &url,
-        );
+    if let Some(flags) = open {
+        let place = Place::Computer {
+            environment_id: computer.id.clone(),
+        };
+        open_place(&place, &state_dir, Some(&catalog.service), flags)
+            .await?
+            .report(output);
         return Ok(());
     }
 

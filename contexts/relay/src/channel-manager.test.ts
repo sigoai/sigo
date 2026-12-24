@@ -13,7 +13,7 @@ import {
   type Session,
   type Stream,
 } from "@sigo/secure-channel";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -127,6 +127,10 @@ const topic: ChannelTopic<unknown> = {
     },
   },
 };
+
+// Retries are spread over the second half of their delay; the longest wait keeps these timings exact.
+beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(1));
+afterEach(() => void vi.restoreAllMocks());
 
 test("shared subscribers resume their applied cursor after a drop without replaying a mutation", async () => {
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [

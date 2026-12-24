@@ -179,6 +179,7 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
             let req = ReplyInboxRequest {
                 request: Some(to_proto_agent_request(&request)),
                 input: Some(input),
+                question: String::new(),
             };
             let bytes = env.reply_inbox(req.encode_to_vec()).await?;
             let resp = ReplyInboxResponse::decode(bytes.as_slice()).map_err(|err| {

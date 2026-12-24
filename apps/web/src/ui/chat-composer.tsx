@@ -14,13 +14,14 @@ import {
   ComposerSendButton,
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
-import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS } from "./chat-composer-constants.ts";
 import {
-  CHAT_IMAGE_TYPES,
-  ComposerImages,
-  useComposerImages,
-  type ComposerImage,
-} from "./chat-composer-images.tsx";
+  COMPOSER_CONTROLS,
+  LEFT_NOTICE,
+  MENTION,
+  SEARCH_DELAY_MS,
+  uploadStatus,
+} from "./chat-composer-constants.ts";
+import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
 import type {
   ChatComposerHandle,
   ChatComposerOptions,
@@ -40,24 +41,15 @@ import {
   type ChatFileMatch,
 } from "./chat-composer-pickers.tsx";
 import { ChatSettingMenus } from "./chat-composer-settings.tsx";
+import { withTextBack } from "./chat-drafts.ts";
 import { ChatUsageRing } from "./chat-usage-ring.tsx";
 import {
   COMPOSER_BOX_CLASS,
   COMPOSER_FIELD_CLASS,
   COMPOSER_TEXT_CLASS,
 } from "./lib/composer-look.ts";
+import { isComposingKey } from "./lib/composing-key.ts";
 import { cn } from "./lib/utils.ts";
-
-/** What a composer leaves for the next one with its `draftKey`: the text, its long pastes, and its uploaded images. */
-interface KeptDraft {
-  readonly text: string;
-  readonly pastes: ReadonlyMap<number, string>;
-  readonly images: readonly ComposerImage[];
-}
-
-// Drafts of composers that are off screen (a pane in another tab, one remounted after a reconnect), by conversation.
-// shortcut: memory only, so a reload starts empty; move to sessionStorage if drafts must survive one.
-const keptDrafts = new Map<string, KeptDraft>();
 
 /**
  * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
@@ -81,12 +73,14 @@ function ChatComposer({
   suggestion,
   question,
   refused,
-  draftKey,
+  draftSlot,
   plusMenuOpen,
   ref,
 }: ChatComposerOptions & ChatComposerSlotProps) {
-  const [kept] = useState(() => (draftKey === undefined ? undefined : keptDrafts.get(draftKey)));
+  const [kept] = useState(() => draftSlot?.read());
   const [draft, setDraft] = useState(kept?.text ?? "");
+  /** Send was pressed, and the message waits for its images. */
+  const [waiting, setWaiting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
@@ -98,18 +92,23 @@ function ChatComposer({
   const nextCaret = useRef<number | undefined>(undefined);
   const listId = useId();
   const suggestionHint = useId();
-  const images = useComposerImages(attachImage, kept?.images, draftKey !== undefined);
+  const images = useComposerImages(attachImage, kept?.images, draftSlot !== undefined);
   // Long pastes by number, while their stand-ins sit in the draft.
   const pastes = useRef(new Map(kept?.pastes));
 
   // Every change is kept at once, so switching away loses nothing; an empty draft keeps nothing.
   useEffect(() => {
-    if (draftKey === undefined) return;
-    const uploaded = images.images.filter((image) => image.text !== undefined);
-    if (!draft && uploaded.length === 0) keptDrafts.delete(draftKey);
-    else
-      keptDrafts.set(draftKey, { text: draft, pastes: new Map(pastes.current), images: uploaded });
-  }, [draftKey, draft, images.images]);
+    draftSlot?.write({
+      text: draft,
+      pastes: new Map(pastes.current),
+      images: images.images,
+    });
+  }, [draftSlot, draft, images.images]);
+  // A message can come back after its composer left the screen.
+  useEffect(
+    () => draftSlot?.show((text) => setDraft((current) => withTextBack(current, text))),
+    [draftSlot],
+  );
 
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = typed === undefined ? -1 : caret - typed.length - 1;
@@ -163,26 +162,45 @@ function ChatComposer({
     setFound(undefined);
   }
 
+  /** A message that did not go out is not lost: it comes back for the user to send again or edit. */
+  function giveBack(text: string) {
+    if (draftSlot) draftSlot.giveBack(text);
+    else setDraft((current) => withTextBack(current, text));
+  }
+
+  /** The text is on its way: gone from the kept draft at once, since sending can close Chat before the next render. */
+  function clearDraft() {
+    pastes.current.clear();
+    draftSlot?.write({ text: "", pastes: new Map(), images: images.images });
+    setDraft("");
+    setCaret(0);
+  }
+
   function deliver(text: string) {
     if (!text) return;
-    // A message that did not go out is not lost: it comes back for the user to send again or edit.
     void onSend(text)?.then((sent) => {
-      if (!sent) setDraft((current) => current || text);
+      if (!sent) giveBack(text);
     });
   }
 
   function send() {
-    if (refused) return;
+    // One message waits for its images at a time; a second Send would take the same images again.
+    if (refused || waiting) return;
     const typed = draft
       .trim()
       .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
     if (!typed && images.images.length === 0) return;
-    pastes.current.clear();
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
-    void images.settle().then((paths) => deliver([...paths, typed].filter(Boolean).join(" ")));
+    // Without one of its images the message would say something else, so it comes back.
+    setWaiting(true);
+    void images.settle().then((paths) => {
+      setWaiting(false);
+      if (paths === "left") draftSlot?.notify(LEFT_NOTICE);
+      if (typeof paths !== "string") deliver([...paths, typed].filter(Boolean).join(" "));
+      else if (typed) giveBack(typed);
+    });
   }
 
   function stop() {
@@ -191,15 +209,14 @@ function ChatComposer({
     void onStop()
       .then((back) => {
         // Ahead of anything typed since, on its own line, as the agent holds it.
-        if (back) setDraft((current) => (current ? `${back.text}\n${current}` : back.text));
+        if (back) setDraft((current) => withTextBack(current, back.text));
       })
       .finally(() => setStopping(false));
   }
 
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
   function runCommand(name: string, terminal: boolean) {
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     deliver(`/${name}`);
     if (terminal) onTerminal?.();
   }
@@ -246,7 +263,7 @@ function ChatComposer({
   }));
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingKey(event)) return;
     if (menu) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
       if (step) {
@@ -280,10 +297,7 @@ function ChatComposer({
   }
 
   const blank = !draft.trim() && images.images.length === 0;
-  const status =
-    images.uploading > 0
-      ? `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"} · sends when it finishes`
-      : "";
+  const status = uploadStatus(images.uploading, waiting);
   const focusDraft = (event: Event) => {
     event.preventDefault();
     input.current?.focus();

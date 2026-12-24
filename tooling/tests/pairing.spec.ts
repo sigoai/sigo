@@ -11,6 +11,7 @@ import {
   readTestDeviceTrust,
 } from "./environment-client.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { openSettings } from "./web-shell-page.ts";
 
 // Device onboarding: the account owner's browser opens the computer via Relay, uses a delegated grant once to become a Trusted device,
 // and then reads the isolated core's directory using its device key. Host daemon no longer serves a local page or pairing endpoint;
@@ -76,10 +77,7 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     await expect(anonymous.locator('[data-slot="computer-surface"]')).toHaveCount(0);
 
     // After signing out, the session is invalidated; reconnecting uses the device key directly without requesting a new grant.
-    await page
-      .getByLabel("Footer")
-      .getByRole("link", { name: /^Settings/ })
-      .click();
+    await openSettings(page);
     await page.locator('[data-slot="settings-account-card"]').click();
     await page.getByRole("button", { name: "Sign out of this computer" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();

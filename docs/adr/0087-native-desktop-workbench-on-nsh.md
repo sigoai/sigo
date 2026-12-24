@@ -55,6 +55,8 @@ Terminal bytes never enter JavaScript. QuickJS's cycle collector is stop-the-wor
 New crates join the [ADR-0082](./0082-rust-crate-dag-and-structured-concurrency.md) DAG as a client branch that the daemon never depends on:
 
 ```text
+Layer 0:
+  sigo-terminal-input       Typing, line-edit, paste and key-name rules shared with the Web workbench (ADR-0098)
 Layer 1:
   sigo-vt-sys               Raw FFI to libghostty-vt, built from the ghostty commit pinned for herdr-core with the
                             `macos` patch set

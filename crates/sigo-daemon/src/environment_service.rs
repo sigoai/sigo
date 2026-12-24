@@ -90,7 +90,7 @@ impl Environment {
 impl EnvironmentService<DaemonAuthorizer> for Environment {
     fn hello(
         &self,
-        _caller: PublicCtx,
+        caller: PublicCtx,
         request: HelloRequest,
     ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
         std::future::ready({
@@ -105,8 +105,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     protocol_version,
                     app_version: state.app_version.clone(),
                     features,
-                    daemon: Some(state.descriptor()),
-                    degraded: state.supervision.snapshot(),
+                    daemon: caller.is_trusted().then(|| state.descriptor()),
+                    degraded: if caller.is_trusted() {
+                        state.supervision.snapshot()
+                    } else {
+                        Vec::new()
+                    },
                 }),
                 Err(domain_code) => {
                     let message = if domain_code == codes::UPDATE_CLIENT {

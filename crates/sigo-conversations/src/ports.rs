@@ -160,11 +160,13 @@ pub trait InboxSeenPort: Send + Sync {
 
     fn restore_answer_handler(&self, reference: &TerminalRef, claim: AnswerClaim);
 
+    /// `question` names the answered question as clients do in `ReplyInbox`, so that they are told only of that one.
     fn record_answered_request(
         &self,
         _reference: &TerminalRef,
         _turn: u64,
         _blocked_at: u64,
+        _question: String,
         _holder: ChatHandlerHolder,
         _input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {

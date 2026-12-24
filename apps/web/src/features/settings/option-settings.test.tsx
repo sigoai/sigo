@@ -31,16 +31,16 @@ describe("OptionSettings", () => {
 
     const both = screen.getByRole("radiogroup", { name: "Option keys" });
     expect(screen.queryByRole("radiogroup", { name: "Left Option key" })).toBeNull();
-    expect(screen.getByRole("radio", { name: "Types characters" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Acts as Alt" })).toBeChecked();
     expect(
       screen.getByText("Alt is what terminal programs read for shortcuts like Alt+B"),
     ).toBeVisible();
     expect(screen.getByText(/press each Option key once in a terminal/)).toBeVisible();
 
-    await user.click(screen.getByRole("radio", { name: "Acts as Alt" }));
+    await user.click(screen.getByRole("radio", { name: "Types characters" }));
     expect(both).toBeVisible();
-    expect(await screen.findByRole("radio", { name: "Acts as Alt" })).toBeChecked();
-    expect(readTerminalOptionMode("web")).toBe("bothAlt");
+    expect(await screen.findByRole("radio", { name: "Types characters" })).toBeChecked();
+    expect(readTerminalOptionMode("web")).toBe("native");
   });
 
   test("a saved side waits, and says so, until the sides are told apart", async () => {
@@ -57,6 +57,7 @@ describe("OptionSettings", () => {
 
   test("once both sides are seen, each Option key has its own two-way row", async () => {
     const user = userEvent.setup();
+    await saveTerminalOptionMode("desktop", "native");
     render(<OptionSettings host="desktop" />);
     act(() => {
       observeOptionSide("desktop", "left");

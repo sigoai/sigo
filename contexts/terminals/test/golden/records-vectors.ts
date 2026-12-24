@@ -17,11 +17,12 @@ import {
 } from "../../src/contract.ts";
 
 // Generator for `terminal-records/records.json`: every upstream and downstream record type
-// (revisions 1 through 7) with its exact wire bytes, plus decode and encode failures.
+// with its exact wire bytes, plus decode and encode failures.
 
 export const RECORDS_VECTORS = "terminal-records/records.json";
 
 const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
+const clientInstance = "00112233445566778899aabbccddeeff";
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 const REVISIONS: Record<number, number> = {
@@ -41,12 +42,13 @@ const REVISIONS: Record<number, number> = {
 type Named<T> = [name: string, record: T];
 
 export const UPSTREAM: Named<UpstreamRecord>[] = [
-  ["mount", { kind: "mount", mountId: 1, visible: true, reference }],
+  ["mount", { kind: "mount", mountId: 1, clientInstance, visible: true, reference }],
   [
     "mount-hidden-screen-only",
     {
       kind: "mount",
       mountId: 2,
+      clientInstance,
       visible: false,
       screenOnly: true,
       reference: { environmentId: "環境", coreId: "core-1", terminalId: "dev/t3" },
@@ -54,17 +56,25 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
   ],
   [
     "mount-initial-grid",
-    { kind: "mount", mountId: 3, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
+    {
+      kind: "mount",
+      mountId: 3,
+      clientInstance,
+      visible: true,
+      reference,
+      initialGrid: { cols: 108, rows: 36 },
+    },
   ],
   [
     "mount-resume-without-cursor",
-    { kind: "mount", mountId: 4, visible: true, reference, resume: {} },
+    { kind: "mount", mountId: 4, clientInstance, visible: true, reference, resume: {} },
   ],
   [
     "mount-resume-with-cursor",
     {
       kind: "mount",
       mountId: 5,
+      clientInstance,
       visible: true,
       reference,
       resume: { cursor: { id: "s-9f2c", offset: 1_048_576 } },
@@ -74,7 +84,7 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
   ["visibility", { kind: "visibility", mountId: 7, visible: false }],
   ["take", { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 }],
   ["take-resume", { kind: "take", mountId: 1, takeId: 10, cols: 120, rows: 40, resume: true }],
-  ["resize", { kind: "resize", mountId: 1, epoch: 3, cols: 80, rows: 24 }],
+  ["resize", { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 80, rows: 24 }],
   [
     "input",
     {
@@ -179,6 +189,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
     { kind: "output", mountId: 4, data: Uint8Array.from({ length: 256 }, (_, index) => index) },
   ],
   ["size", { kind: "size", mountId: 4, cols: 200, rows: 50 }],
+  ["moved", { kind: "moved", mountId: 4, seq: 3, cols: 200, rows: 50 }],
   [
     "control-none",
     { kind: "control", mountId: 4, epoch: 1, takeId: 0, take: "none", owner: "none", viewers: [] },
@@ -191,8 +202,22 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       epoch: 2,
       takeId: 9,
       take: "taken",
+      grid: { cols: 120, rows: 40 },
       owner: "self",
       viewers: [{ kind: "device", name: "Ada 的 iPhone" }, { kind: "computer" }],
+    },
+  ],
+  [
+    "control-self-moved-pty",
+    {
+      kind: "control",
+      mountId: 4,
+      epoch: 2,
+      takeId: 0,
+      take: "none",
+      grid: { cols: 200, rows: 120 },
+      owner: "self",
+      viewers: [],
     },
   ],
   [
@@ -205,6 +230,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       take: "conflict",
       owner: "other",
       holder: { kind: "device", name: null },
+      sameDevice: true,
       viewers: [],
     },
   ],
@@ -218,6 +244,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       take: "unavailable",
       owner: "other",
       holder: { kind: "computer" },
+      sameDevice: false,
       viewers: [{ kind: "device", name: "" }],
     },
   ],
@@ -267,7 +294,8 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
   { name: "downstream-code-upstream", direction: "up", bytes: "050000004204000000" },
   { name: "upstream-code-downstream", direction: "down", bytes: "050000000201000000" },
   { name: "unassigned-upstream-code", direction: "up", bytes: "050000001201000000" },
-  { name: "unassigned-downstream-code", direction: "down", bytes: "050000004d04000000" },
+  { name: "unassigned-downstream-code", direction: "down", bytes: "050000004e04000000" },
+  { name: "moved-code-on-a-hello-body", direction: "down", bytes: "070000004d010001000000" },
   { name: "zero-mount-id", direction: "up", bytes: "050000000200000000" },
   { name: "trailing-field-bytes", direction: "up", bytes: "06000000020100000000" },
   {
@@ -293,6 +321,21 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
     direction: "down",
     bytes: "0900000045040000000000 3200".replaceAll(" ", ""),
   },
+  {
+    name: "taken-without-grid",
+    direction: "down",
+    bytes: "11000000 46 04000000 02000000 09000000 01 00 01 00".replaceAll(" ", ""),
+  },
+  {
+    name: "refused-take-with-grid",
+    direction: "down",
+    bytes: "15000000 46 04000000 02000000 09000000 02 01 7800 2800 00 00".replaceAll(" ", ""),
+  },
+  {
+    name: "truncated-client-instance",
+    direction: "up",
+    bytes: "0c000000 01 01000000 00112233445566".replaceAll(" ", ""),
+  },
   { name: "visibility-not-boolean", direction: "up", bytes: "06000000030700000002" },
 ];
 
@@ -302,7 +345,7 @@ export const ENCODE_FAILURES: Named<TerminalRecord>[] = [
   ["input-zero-seq", { kind: "input", mountId: 1, epoch: 3, seq: 0, data: Uint8Array.of(0x41) }],
   ["reply-over-limit", { kind: "reply", mountId: 1, epoch: 3, seq: 1, data: new Uint8Array(4097) }],
   ["take-zero-take-id", { kind: "take", mountId: 1, takeId: 0, cols: 80, rows: 24 }],
-  ["resize-zero-cols", { kind: "resize", mountId: 1, epoch: 3, cols: 0, rows: 24 }],
+  ["resize-zero-cols", { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 0, rows: 24 }],
   ["cell-zero-width", { kind: "cell", mountId: 1, width: 0, height: 36 }],
   ["colors-over-24-bit", { kind: "colors", mountId: 1, fg: 0x1000000, bg: 0, cursor: 0 }],
   [
@@ -310,11 +353,16 @@ export const ENCODE_FAILURES: Named<TerminalRecord>[] = [
     {
       kind: "mount",
       mountId: 1,
+      clientInstance,
       visible: true,
       reference,
       resume: {},
       initialGrid: { cols: 80, rows: 24 },
     },
+  ],
+  [
+    "mount-short-client-instance",
+    { kind: "mount", mountId: 1, clientInstance: "00ff", visible: true, reference },
   ],
   [
     "file-upload-path-name",

@@ -34,9 +34,14 @@ pub enum TerminalClientError {
     #[error("terminal stream transport error: {0}")]
     Environment(#[from] EnvironmentClientError),
 
-    /// Timed out waiting for rev-7 `DownstreamRecord::Hello` on the records stream.
+    /// Timed out waiting for `DownstreamRecord::Hello` on the records stream.
     #[error("timed out waiting for TerminalRecords Hello handshake")]
     HelloTimeout,
+
+    /// The Host daemon speaks another terminal records revision. The Environment hello normally
+    /// stops such a peer first, with its update action (ADR-0095).
+    #[error("terminal records revision {daemon} is not supported; this client speaks {client}")]
+    RecordsRevision { daemon: u16, client: u16 },
 
     /// Stream closed before `Hello` completed or while mounting.
     #[error("terminal records stream is closed")]

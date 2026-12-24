@@ -1,9 +1,11 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { MountUplink } from "@sigo/terminals/client";
 import {
+  createClientInstanceId,
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
-  TERMINAL_RECORDS_RESUME_VERSION,
+  TERMINAL_RECORDS_VERSION,
   type ChannelEndReason,
   type ControlHolder,
   type ControlRecord,
@@ -28,12 +30,16 @@ import { EnvironmentError, type EnvironmentConnection } from "./environment/conn
 // takeId, sequence numbers, and chunking are reconciled by `MountUplink` from `@sigo/terminals/client` (shared with Web's data channel worker).
 
 const MOUNT_ID = 1;
+/** This app process: a reopened channel resumes control only as the client that held it (ADR-0095). */
+const clientInstance = createClientInstanceId();
 
 /** Control state: who holds input ownership (`holder` when held elsewhere), plus the monotonic epoch assigned per mount by the server. */
 export interface ChannelControl {
   owner: "none" | "self" | "other";
   holder?: ControlHolder;
   epoch: number;
+  /** The PTY's actual grid: always on a granted take, and when this holder's PTY moved without it asking (ADR-0095). */
+  grid?: TerminalGrid;
   viewers: ControlHolder[];
 }
 
@@ -41,6 +47,8 @@ export type ChannelEvent =
   | ({ kind: "control" } & ChannelControl)
   | ({ kind: "resume_started"; snapshot: boolean } & TerminalResumeCursor)
   | { kind: "resize"; cols: number; rows: number }
+  /** The PTY has a size that something else gave it after this holder's last `resize`, or this holder's size again. */
+  | { kind: "moved"; cols: number; rows: number }
   | { kind: "data"; data: Uint8Array };
 
 /** Take control failed: `conflict` means another device just took control (epoch changed); `unavailable` means the terminal or core cannot take right now. */
@@ -114,9 +122,10 @@ function deferred<T>(): Deferred<T> {
 
 function controlOf(record: ControlRecord): ChannelControl {
   const { epoch, viewers } = record;
+  const state = { epoch, viewers, ...(record.grid && { grid: record.grid }) };
   return record.owner === "other"
-    ? { owner: "other", holder: record.holder, epoch, viewers }
-    : { owner: record.owner, epoch, viewers };
+    ? { owner: "other", holder: record.holder, ...state }
+    : { owner: record.owner, ...state };
 }
 
 function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>["reason"]) {
@@ -153,6 +162,8 @@ export async function openTerminalChannel(
   }
   const uplink = new MountUplink<Sending>(MOUNT_ID);
   const takes = new Map<number, Deferred<ChannelControl>>();
+  /** Resizes sent since the last take. */
+  let resizes = 0;
   const pastes = new Map<number, Deferred<PasteResult>>();
 
   function close() {
@@ -207,12 +218,18 @@ export async function openTerminalChannel(
   try {
     const hello = await nextRecord();
     if (hello?.kind !== "hello") throw new ChannelClosed();
+    // The Environment hello stops a mismatched computer first; this keeps a stray one from being misread.
+    if (hello.version !== TERMINAL_RECORDS_VERSION)
+      throw new EnvironmentUpdateRequired(
+        hello.version < TERMINAL_RECORDS_VERSION ? "update_daemon" : "update_client",
+      );
     await send({
       kind: "mount",
       mountId: MOUNT_ID,
+      clientInstance,
       visible,
       reference,
-      ...(hello.version >= TERMINAL_RECORDS_RESUME_VERSION && { resume: cursor ? { cursor } : {} }),
+      resume: cursor ? { cursor } : {},
     });
   } catch (error) {
     close();
@@ -240,6 +257,11 @@ export async function openTerminalChannel(
             break;
           case "size":
             yield { kind: "resize", cols: record.cols, rows: record.rows };
+            break;
+          case "moved":
+            // A resize or take on its way replaces the size that this record is about.
+            if (record.seq === resizes && !takes.size)
+              yield { kind: "moved", cols: record.cols, rows: record.rows };
             break;
           case "control": {
             const control = controlOf(record);
@@ -284,6 +306,7 @@ export async function openTerminalChannel(
       const record = uplink.take(grid);
       const pending = deferred<ChannelControl>();
       if (record.kind === "take") takes.set(record.takeId, pending);
+      resizes = 0;
       await send(resume ? { ...record, resume } : record);
       return pending.promise;
     },
@@ -298,7 +321,15 @@ export async function openTerminalChannel(
       return input.pending.promise;
     },
     resize(epoch, grid) {
-      return send({ kind: "resize", mountId: MOUNT_ID, epoch, cols: grid.cols, rows: grid.rows });
+      resizes += 1;
+      return send({
+        kind: "resize",
+        mountId: MOUNT_ID,
+        epoch,
+        seq: resizes,
+        cols: grid.cols,
+        rows: grid.rows,
+      });
     },
     setVisible(next) {
       if (!closed)

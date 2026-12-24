@@ -102,23 +102,40 @@ export function useAccountBots(
   live = true,
 ) {
   const workbench = useEnvironmentContext();
+  return useAccountBotsFrom(workbench, workbench.environmentId, environmentIds, envMeta, live);
+}
+
+/**
+ * Bots of these computers for a page that may have no computer open. Only `openEnvironmentId` gets
+ * live requests; the others answer from their snapshots, so none is asked for approval.
+ */
+export function useAccountBotsFrom(
+  /** Reaches the account's computers; undefined while the account has none. */
+  workbench: EnvironmentSession | undefined,
+  openEnvironmentId: string | undefined,
+  environmentIds: readonly string[],
+  envMeta: readonly AccountBotEnvironmentInput[],
+  live = true,
+) {
   const desktopHost = useDesktopHost();
   const cloudUsage = useCloudUsage();
   const usage = cloudUsage.data;
   const cloudById = new Map(usage?.environments.map((env) => [env.environmentId, env]));
   const metaById = new Map(envMeta.map((item) => [item.environmentId, item]));
-  const targets = environmentIds
+  const targets = (workbench ? environmentIds : [])
     .filter(
-      (id) => id === workbench.localEnvironmentId || !(cloudUsage.signedIn && cloudUsage.isPending),
+      (id) =>
+        id === workbench?.localEnvironmentId || !(cloudUsage.signedIn && cloudUsage.isPending),
     )
-    .map((id) => {
+    .flatMap((id) => {
+      if (!workbench) return [];
       const meta = metaById.get(id);
       const cloud = cloudById.get(id);
       const isCloud = Boolean(meta?.isCloud || cloud);
       const cloudState = meta?.cloudState ?? cloud?.state;
       const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
       const avoidWake =
-        (live && id !== workbench.environmentId && id !== workbench.localEnvironmentId) ||
+        (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
         Boolean(meta?.offline) ||
         quotaExhausted ||
         (cloudState !== undefined && cloudState !== "running");

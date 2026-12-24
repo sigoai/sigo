@@ -1,4 +1,5 @@
-import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, Outlet, useSearch } from "@tanstack/react-router";
+import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -11,11 +12,12 @@ import { useEnvironment } from "../environment/use-environment.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
+import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
-function refusalCopy(reason: RemoteRefusal): {
+function refusalCopy(reason: Exclude<RemoteRefusal, "not_in_account">): {
   heading: string;
   detail: string;
-  canRetry: boolean;
 } {
   switch (reason) {
     case "device_revoked":
@@ -23,40 +25,38 @@ function refusalCopy(reason: RemoteRefusal): {
         heading: "Device access revoked",
         detail:
           "This browser was revoked on this computer. Restore it on the computer before reconnecting.",
-        canRetry: true,
       };
     case "approval_denied":
       return {
         heading: "Access request denied",
-        detail: "This computer denied the access request for this browser.",
-        canRetry: true,
-      };
-    case "not_in_account":
-      return {
-        heading: "Computer not available",
-        detail: "This computer is no longer linked to your account.",
-        canRetry: false,
+        detail:
+          "If that was a mistake, restore this browser in a terminal on the computer: find it with “sigo device list”, then run “sigo device restore <device>”. After that, reconnect to ask again.",
       };
     case "grant_rejected":
       return {
         heading: "Could not authorize this browser",
         detail: "The computer rejected the sign-in grant. Try reconnecting.",
-        canRetry: true,
       };
   }
 }
 
 /**
- * Group A Computer route body (`/computers/$environmentId/*`, ADR-0087 §6):
+ * Computer route body (`/computers/$environmentId/*`):
  * Maintains the Relay Secure Channel connection, surfaces device approval / revocation / sign-out
  * screens, renders live approval banners for Trusted devices, and hosts Bots / Workspaces / Explainers.
- * Zero terminal views, zero Spaces, zero Files rail.
+ * The computer's own page, one terminal or one Bot opens in the child route.
  */
 export function ComputerRouteBody() {
-  const { environmentId } = useEnvironmentContext();
-  const navigate = useNavigate();
+  const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
+  const covered = Boolean(search.explainers || search.workspaces);
+  // Opening the computer is what may ask it for approval; a page over it does not (ADR-0098).
+  // Before the subscriptions of this page start, so that they use the same connection.
+  useLayoutEffect(() => (covered ? undefined : client.retainRoute?.()), [client, covered]);
   const { environment: envQuery, authorize, logout } = useEnvironment("terminals");
+
+  const [cancelledFor, setCancelledFor] = useState<string>();
+  const requestCancelled = cancelledFor === environmentId;
 
   const state = envQuery.data;
   const connected = state?.kind === "directory";
@@ -88,50 +88,30 @@ export function ComputerRouteBody() {
   }
 
   if (state?.kind === "disconnected") {
+    const heading = requestCancelled ? "Request cancelled" : "Signed out of this computer";
     return (
       <section
-        aria-label="Signed out of this computer"
+        aria-label={heading}
         className="workbench-cover items-center justify-center p-8 text-center"
       >
         <div className="flex max-w-md flex-col items-center gap-4">
-          <h1 className="m-0 text-headline font-semibold text-fg">Signed out of this computer</h1>
+          <h1 className="m-0 text-headline font-semibold text-fg">{heading}</h1>
           <p className="m-0 text-body text-fg-muted">
-            Reconnect using this browser&apos;s trusted device key.
+            {requestCancelled
+              ? "This browser still needs approval to open this computer."
+              : "Reconnect using this browser's trusted device key."}
           </p>
           <Button
             type="button"
             variant="primary"
             disabled={authorize.isPending}
-            onClick={() => authorize.mutate()}
+            onClick={() =>
+              authorize.mutate(undefined, { onSuccess: () => setCancelledFor(undefined) })
+            }
           >
-            Reconnect
+            {requestCancelled ? "Ask again" : "Reconnect"}
           </Button>
-        </div>
-      </section>
-    );
-  }
-
-  if (state?.kind === "refused") {
-    const copy = refusalCopy(state.reason);
-    return (
-      <section
-        aria-label={copy.heading}
-        className="workbench-cover items-center justify-center p-8 text-center"
-      >
-        <div className="flex max-w-md flex-col items-center gap-4">
-          <h1 className="m-0 text-headline font-semibold text-fg">{copy.heading}</h1>
-          <p className="m-0 text-body text-fg-muted">{copy.detail}</p>
-          <div className="flex items-center gap-2">
-            {copy.canRetry && (
-              <Button
-                type="button"
-                variant="primary"
-                disabled={authorize.isPending}
-                onClick={() => authorize.mutate()}
-              >
-                Reconnect
-              </Button>
-            )}
+          {requestCancelled && (
             <Link
               to="/"
               search={{}}
@@ -139,9 +119,28 @@ export function ComputerRouteBody() {
             >
               Back to My computers
             </Link>
-          </div>
+          )}
         </div>
       </section>
+    );
+  }
+
+  if (state?.kind === "refused") {
+    if (state.reason === "not_in_account")
+      return service && <ComputerNotInAccount service={service} />;
+    const { heading, detail } = refusalCopy(state.reason);
+    return (
+      <PlaceUnavailable heading={heading} detail={detail}>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={authorize.isPending}
+          onClick={() => authorize.mutate()}
+        >
+          Reconnect
+        </Button>
+        <HomeLink />
+      </PlaceUnavailable>
     );
   }
 
@@ -154,12 +153,10 @@ export function ComputerRouteBody() {
           waiting={state.waiting}
           now={now}
           cancelling={logout.isPending}
+          interrupted={envQuery.isError}
           onCancel={() => {
-            logout.mutate(undefined, {
-              onSettled: () => {
-                void navigate({ to: "/", search: {} });
-              },
-            });
+            setCancelledFor(environmentId);
+            logout.mutate();
           }}
         />
       </div>
@@ -181,8 +178,8 @@ export function ComputerRouteBody() {
               request={request}
               now={now}
               pending={deviceActions.approve.isPending || deviceActions.deny.isPending}
-              onApprove={(deviceId) => deviceActions.approve.mutate(deviceId)}
-              onDeny={(deviceId) => deviceActions.deny.mutate(deviceId)}
+              onApprove={(request) => deviceActions.approve.mutate(request)}
+              onDeny={(request) => deviceActions.deny.mutate(request)}
             />
           ))}
         </div>
@@ -191,29 +188,5 @@ export function ComputerRouteBody() {
         <Outlet />
       </div>
     </div>
-  );
-}
-
-/** Index view at `/computers/$environmentId` when no Bot is selected. */
-export function ComputerIndexView() {
-  const { environmentId } = useEnvironmentContext();
-  return (
-    <section
-      aria-label="Computer overview"
-      data-slot="computer-overview"
-      className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center"
-    >
-      <h1 className="m-0 text-headline font-semibold text-fg">Computer connected</h1>
-      <p className="m-0 max-w-md text-body text-fg-muted">
-        Select or create a Bot in the sidebar, or open Workspaces and Settings. Terminals run in the
-        Sigo Desktop and Mobile apps.
-      </p>
-      <a
-        href={`sigo://workbench/computers/${encodeURIComponent(environmentId)}`}
-        className="text-body font-medium text-accent no-underline hover:underline"
-      >
-        Open in Desktop →
-      </a>
-    </section>
   );
 }

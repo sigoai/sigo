@@ -33,6 +33,11 @@ export function computeEnvironmentStreamRetryDelay(
   return Math.min(minMs * 2 ** safeAttempt, maxMs);
 }
 
+/** Spreads retries, so that every computer of an account, or every device, does not come back at the same moment. */
+export function withJitter(ms: number): number {
+  return ms * (0.5 + Math.random() / 2);
+}
+
 /**
  * Wait that can be interrupted by external abort or wake:
  * - Resolves immediately when `signal` aborts (e.g. stopping the stream or backgrounding) or `wake` aborts (e.g. network recovery or user tap to reconnect).

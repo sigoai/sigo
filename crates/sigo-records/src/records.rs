@@ -1,4 +1,4 @@
-//! Binary terminal records wire format (revision 8, ADR-0028).
+//! Binary terminal records wire format (revision 9, ADR-0028).
 //!
 //! Record wire layout: `[length: u32 LE][type: u8][fields...]`, where `length = 1 + fields.len()`.
 //! All integers are little-endian. Strings (`str16`) are `[byte_len: u16 LE][utf8...]`.
@@ -9,17 +9,10 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Current terminal record-set revision announced in downstream `hello`.
-pub const TERMINAL_RECORDS_VERSION: u16 = 8;
-/// First revision whose Host daemon keeps a holder's control through a Control grace and accepts
-/// its guarded `take { resume: true }` without resizing (ADR-0095).
-pub const TERMINAL_RECORDS_CONTROL_GRACE_VERSION: u16 = 8;
-pub const TERMINAL_RECORDS_COLORS_VERSION: u16 = 7;
-pub const TERMINAL_RECORDS_INITIAL_GRID_VERSION: u16 = 6;
-pub const TERMINAL_RECORDS_RESUME_VERSION: u16 = 5;
-pub const TERMINAL_RECORDS_FILE_VERSION: u16 = 4;
-pub const TERMINAL_RECORDS_TRACE_VERSION: u16 = 3;
-pub const TERMINAL_RECORDS_REPLY_VERSION: u16 = 2;
+/// Terminal record-set revision announced in downstream `hello`. Peers must match it exactly.
+/// Changing it also raises `SUPPORTED_PROTOCOL_VERSIONS` in `sigo-protocol`, so a mismatched peer
+/// stops at the Environment hello with its update action (ADR-0095).
+pub const TERMINAL_RECORDS_VERSION: u16 = 9;
 
 pub const MAX_TERMINAL_OUTPUT_CHUNK_BYTES: usize = 64 * 1024;
 pub const MAX_TERMINAL_INPUT_CHUNK_BYTES: usize = 64 * 1024;
@@ -268,7 +261,12 @@ impl TakeResult {
 pub enum ControlOwner {
     None,
     SelfOwned,
-    Other(ControlHolder),
+    Other {
+        holder: ControlHolder,
+        /// The holder is another running client of the viewer's own device, such as a second tab
+        /// of the same browser. The Host daemon knows it from the devices it authenticated.
+        same_device: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,6 +367,18 @@ pub enum FileUploadStatus {
     Unsupported,
 }
 
+/// One running client of an authenticated caller: a Desktop process, a browser page, a Mobile app
+/// process or a CLI attach. The client picks it at random and keeps it only in memory. It tells the
+/// clients of one device apart, so it means nothing without the caller's identity and proves none.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClientInstanceId(pub [u8; 16]);
+
+impl std::fmt::Debug for ClientInstanceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:032x}", u128::from_be_bytes(self.0))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountMode {
     Standard,
@@ -381,6 +391,7 @@ pub enum MountMode {
 pub enum UpstreamRecord {
     Mount {
         mount_id: u32,
+        client: ClientInstanceId,
         visible: bool,
         screen_only: bool,
         reference: TerminalReference,
@@ -403,6 +414,8 @@ pub enum UpstreamRecord {
     Resize {
         mount_id: u32,
         epoch: u32,
+        /// Counts this mount's resizes since its last take, from 1.
+        seq: u32,
         cols: u16,
         rows: u16,
     },
@@ -460,7 +473,7 @@ pub enum UpstreamRecord {
     },
 }
 
-/// Downstream record sent from Host daemon -> Client (`0x41..=0x4c`).
+/// Downstream record sent from Host daemon -> Client (`0x41..=0x4d`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DownstreamRecord {
     Hello {
@@ -483,11 +496,22 @@ pub enum DownstreamRecord {
         cols: u16,
         rows: u16,
     },
+    /// The holder's PTY has a size the holder did not ask for, or has its own size again.
+    Moved {
+        mount_id: u32,
+        /// The last resize since the take that core had applied, 0 for none.
+        seq: u32,
+        cols: u16,
+        rows: u16,
+    },
     Control {
         mount_id: u32,
         epoch: u32,
         take_id: u32,
         take: TakeResult,
+        /// The PTY's actual grid as core confirmed it. Always present on `Taken`; an unsolicited
+        /// record carries it when the holder's PTY moved without the holder asking (ADR-0095).
+        grid: Option<TerminalGrid>,
         owner: ControlOwner,
         viewers: Vec<ControlHolder>,
     },
@@ -534,6 +558,20 @@ fn check_grid(cols: u16, rows: u16) -> Result<(), TerminalRecordError> {
         return Err(TerminalRecordError::out_of_range("grid"));
     }
     Ok(())
+}
+
+/// A granted take always states the PTY's grid; a refused one never does.
+fn check_control_grid(take: TakeResult, stated: bool) -> Result<(), TerminalRecordError> {
+    let valid = match take {
+        TakeResult::Taken => stated,
+        TakeResult::Conflict | TakeResult::Unavailable => !stated,
+        TakeResult::None => true,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(TerminalRecordError::out_of_range("grid"))
+    }
 }
 
 fn check_cell(width: u16, height: u16) -> Result<(), TerminalRecordError> {
@@ -738,6 +776,7 @@ pub fn encode_upstream_into(
             }
             UpstreamRecord::Mount {
                 mount_id,
+                client,
                 visible,
                 screen_only,
                 reference,
@@ -746,6 +785,9 @@ pub fn encode_upstream_into(
                 check_id(*mount_id, "mountId")?;
                 check_reference(reference)?;
                 w.u32(*mount_id);
+                for byte in client.0 {
+                    w.u8(byte);
+                }
                 w.u8(u8::from(*visible) | (u8::from(*screen_only) << 1));
                 w.str(&reference.environment_id, MAX_STRING_BYTES)?;
                 w.str(&reference.core_id, MAX_STRING_BYTES)?;
@@ -791,14 +833,17 @@ pub fn encode_upstream_into(
             UpstreamRecord::Resize {
                 mount_id,
                 epoch,
+                seq,
                 cols,
                 rows,
             } => {
                 check_id(*mount_id, "mountId")?;
                 check_id(*epoch, "epoch")?;
+                check_id(*seq, "seq")?;
                 check_grid(*cols, *rows)?;
                 w.u32(*mount_id);
                 w.u32(*epoch);
+                w.u32(*seq);
                 w.u16(*cols);
                 w.u16(*rows);
             }
@@ -973,6 +1018,7 @@ pub fn encode_downstream_into(
         DownstreamRecord::InputReceipt { .. } => 0x49,
         DownstreamRecord::FileUploaded { .. } => 0x4b,
         DownstreamRecord::ResumeStarted { .. } => 0x4c,
+        DownstreamRecord::Moved { .. } => 0x4d,
     };
 
     let start = out.len();
@@ -1019,11 +1065,25 @@ pub fn encode_downstream_into(
                 w.u16(*cols);
                 w.u16(*rows);
             }
+            DownstreamRecord::Moved {
+                mount_id,
+                seq,
+                cols,
+                rows,
+            } => {
+                check_id(*mount_id, "mountId")?;
+                check_grid(*cols, *rows)?;
+                w.u32(*mount_id);
+                w.u32(*seq);
+                w.u16(*cols);
+                w.u16(*rows);
+            }
             DownstreamRecord::Control {
                 mount_id,
                 epoch,
                 take_id,
                 take,
+                grid,
                 owner,
                 viewers,
             } => {
@@ -1032,6 +1092,10 @@ pub fn encode_downstream_into(
                 if (*take_id == 0) != (*take == TakeResult::None) {
                     return Err(TerminalRecordError::out_of_range("take result"));
                 }
+                check_control_grid(*take, grid.is_some())?;
+                if let Some(grid) = grid {
+                    check_grid(grid.cols, grid.rows)?;
+                }
                 if viewers.len() > MAX_RECORD_VIEWERS {
                     return Err(TerminalRecordError::out_of_range("viewers"));
                 }
@@ -1039,11 +1103,20 @@ pub fn encode_downstream_into(
                 w.u32(*epoch);
                 w.u32(*take_id);
                 w.u8(take.code());
+                w.u8(u8::from(grid.is_some()));
+                if let Some(grid) = grid {
+                    w.u16(grid.cols);
+                    w.u16(grid.rows);
+                }
                 match owner {
                     ControlOwner::None => w.u8(0),
                     ControlOwner::SelfOwned => w.u8(1),
-                    ControlOwner::Other(holder) => {
+                    ControlOwner::Other {
+                        holder,
+                        same_device,
+                    } => {
                         w.u8(2);
+                        w.u8(u8::from(*same_device));
                         w.holder(holder)?;
                     }
                 }
@@ -1328,6 +1401,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
         let mount_id = r.id("mountId")?;
         match code {
             0x01 | 0x0e | 0x10 => {
+                let client = ClientInstanceId(r.array()?);
                 let flags = r.u8()?;
                 if flags > 3 {
                     return Err(TerminalRecordError::out_of_range("mount flags"));
@@ -1351,6 +1425,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                 };
                 UpstreamRecord::Mount {
                     mount_id,
+                    client,
                     visible: (flags & 1) == 1,
                     screen_only: (flags & 2) == 2,
                     reference,
@@ -1375,10 +1450,12 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
             }
             0x05 => {
                 let epoch = r.id("epoch")?;
+                let seq = r.id("seq")?;
                 let grid = r.grid()?;
                 UpstreamRecord::Resize {
                     mount_id,
                     epoch,
+                    seq,
                     cols: grid.cols,
                     rows: grid.rows,
                 }
@@ -1511,7 +1588,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
     let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
     };
-    if !(0x41..=0x4c).contains(&code) {
+    if !(0x41..=0x4d).contains(&code) {
         return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(fields);
@@ -1550,6 +1627,16 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                         rows: grid.rows,
                     }
                 }
+                0x4d => {
+                    let seq = r.u32()?;
+                    let grid = r.grid()?;
+                    DownstreamRecord::Moved {
+                        mount_id,
+                        seq,
+                        cols: grid.cols,
+                        rows: grid.rows,
+                    }
+                }
                 0x46 => {
                     let epoch = r.id("epoch")?;
                     let take_id = r.u32()?;
@@ -1557,10 +1644,26 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                     if (take_id == 0) != (take == TakeResult::None) {
                         return Err(TerminalRecordError::out_of_range("take result"));
                     }
+                    let grid = match r.u8()? {
+                        0 => None,
+                        1 => Some(r.grid()?),
+                        _ => return Err(TerminalRecordError::out_of_range("grid")),
+                    };
+                    check_control_grid(take, grid.is_some())?;
                     let owner = match r.u8()? {
                         0 => ControlOwner::None,
                         1 => ControlOwner::SelfOwned,
-                        2 => ControlOwner::Other(r.holder()?),
+                        2 => {
+                            let same_device = match r.u8()? {
+                                0 => false,
+                                1 => true,
+                                _ => return Err(TerminalRecordError::out_of_range("same device")),
+                            };
+                            ControlOwner::Other {
+                                holder: r.holder()?,
+                                same_device,
+                            }
+                        }
                         _ => return Err(TerminalRecordError::out_of_range("owner")),
                     };
                     let count = usize::from(r.u8()?);
@@ -1576,6 +1679,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                         epoch,
                         take_id,
                         take,
+                        grid,
                         owner,
                         viewers,
                     }

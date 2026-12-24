@@ -72,13 +72,21 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     ).toEqual(["no-non-relay-local-workbench-origin"]);
   });
 
-  test("keeps the retired browser Web workbench feature directories deleted", () => {
+  test("allows the Web workbench and keeps its Electron and loopback halves deleted", () => {
+    const features = FORBIDDEN_PATHS.filter((path) => path.startsWith("apps/web/src/features/"));
+    expect(features.toSorted()).toEqual([
+      "apps/web/src/features/desktop",
+      "apps/web/src/features/host",
+    ]);
     expect(FORBIDDEN_PATHS).toEqual(
-      expect.arrayContaining(
-        ["workbench", "terminals", "desktop", "conversations", "host", "files", "inbox"].map(
-          (dir) => `apps/web/src/features/${dir}`,
-        ),
-      ),
+      expect.arrayContaining([
+        "apps/desktop-electron",
+        "crates/sigo-daemon/src/loopback.rs",
+        "crates/sigo-host-core/src/local_owner.rs",
+        // `wasm-bindgen` code lives in crates/sigo-web-bindings, not in the renderer.
+        "crates/sigo-terminal-renderer/src/web.rs",
+        "crates/sigo-terminal-renderer/src/web_chrome.rs",
+      ]),
     );
   });
 

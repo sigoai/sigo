@@ -19,15 +19,14 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use sigo_host_core::{ATTACH_NOTICE_SENTINEL, LocalDaemonClient};
+use sigo_host_core::{ATTACH_NOTICE_SENTINEL, LocalClientError, LocalDaemonClient};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::EnvironmentCatalog;
 use sigo_records::records::{
-    ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
-    MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder,
-    TERMINAL_RECORDS_INITIAL_GRID_VERSION, TakeResult, TerminalGrid, TerminalReference,
-    TerminalResumeCursor, UpstreamRecord, encode_upstream,
+    ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
+    MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
+    TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
 use sigo_records::reference::{
     ReferenceResolution, ResourceKind, parse_reference, resolve_reference,
@@ -40,7 +39,9 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{
     CatalogEntry, ComputerCatalog, load_computer_catalog, require_generation, select_computer,
 };
-use crate::failure::{DETAIL_REQUEST_ID, FailureContext, reported_failure, service_failure};
+use crate::failure::{
+    DETAIL_REQUEST_ID, FailureContext, local_client_failure, reported_failure, service_failure,
+};
 use crate::local_state::{cli_state_dir, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
@@ -565,7 +566,10 @@ async fn prepare_attach_target(
                             reference: term_ref,
                         });
                     }
-                    Err(RemoteConnectError::Other(err)) => return Err(err),
+                    Err(
+                        RemoteConnectError::Other(err)
+                        | RemoteConnectError::PendingApproval { error: err, .. },
+                    ) => return Err(err),
                     Err(_) => {}
                 }
             }
@@ -738,9 +742,13 @@ struct AttachState {
     cursor: Option<TerminalResumeCursor>,
     mounts: MountHistory,
     ready: bool,
+    /// This attach, the same on every connection it opens (ADR-0095).
+    client: ClientInstanceId,
     resume_control: bool,
     epoch: Option<u32>,
     sent_size: Option<TerminalGrid>,
+    /// Resizes sent since the last take.
+    resize_seq: u32,
     seq: u32,
     in_flight_seq: Option<u32>,
     take_id: u32,
@@ -758,9 +766,11 @@ impl AttachState {
             cursor: None,
             mounts: MountHistory::Never,
             ready: false,
+            client: ClientInstanceId(uuid::Uuid::new_v4().into_bytes()),
             resume_control: false,
             epoch: None,
             sent_size: None,
+            resize_seq: 0,
             seq: 0,
             in_flight_seq: None,
             take_id: 0,
@@ -892,6 +902,7 @@ impl AttachState {
         self.pending_take = Some((self.take_id, resume));
         let grid = self.geometry.grid();
         self.sent_size = Some(grid);
+        self.resize_seq = 0;
         UpstreamRecord::Take {
             mount_id: MOUNT_ID,
             take_id: self.take_id,
@@ -908,9 +919,11 @@ impl AttachState {
             return None;
         }
         self.sent_size = Some(grid);
+        self.resize_seq = self.resize_seq.saturating_add(1);
         Some(UpstreamRecord::Resize {
             mount_id: MOUNT_ID,
             epoch,
+            seq: self.resize_seq,
             cols: grid.cols,
             rows: grid.rows,
         })
@@ -922,6 +935,35 @@ enum AttemptOutcome {
     CleanExit,
     Disconnected,
     Fatal(CliError),
+}
+
+/// The update failure for a Computer service whose terminal records revision is not this CLI's.
+/// `computer_id` names the selected Computer, or is `None` for this one.
+fn records_revision_failure(version: u16, computer_id: Option<&str>) -> Option<CliError> {
+    let cli_outdated = match version.cmp(&TERMINAL_RECORDS_VERSION) {
+        std::cmp::Ordering::Equal => return None,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Greater => true,
+    };
+    let daemon_version = None;
+    Some(match computer_id {
+        Some(computer_id) => CliError::from_domain(
+            reported_failure(if cli_outdated {
+                "update_client"
+            } else {
+                "update_daemon"
+            }),
+            FailureContext::RemoteComputer { computer_id },
+        ),
+        None => CliError::from_domain(
+            local_client_failure(if cli_outdated {
+                LocalClientError::UpdateClient { daemon_version }
+            } else {
+                LocalClientError::UpdateDaemon { daemon_version }
+            }),
+            FailureContext::LocalDaemon,
+        ),
+    })
 }
 
 #[cfg(unix)]
@@ -1043,6 +1085,10 @@ async fn run_single_connection(
     sigquit: &mut Option<tokio::signal::unix::Signal>,
     sigwinch: &mut Option<tokio::signal::unix::Signal>,
 ) -> AttemptOutcome {
+    let computer_id = match &*target {
+        AttachTarget::Local => None,
+        AttachTarget::Remote(remote) => Some(remote.entry.computer.id.clone()),
+    };
     let (client, raw_stream, writable) = match target {
         AttachTarget::Local => {
             let Ok(c) = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
@@ -1065,7 +1111,10 @@ async fn run_single_connection(
             .await
             {
                 Ok(attached) => (attached.client, attached.stream, attached.writable),
-                Err(RemoteConnectError::Other(err)) => return AttemptOutcome::Fatal(err),
+                Err(
+                    RemoteConnectError::Other(err)
+                    | RemoteConnectError::PendingApproval { error: err, .. },
+                ) => return AttemptOutcome::Fatal(err),
                 Err(_) => return AttemptOutcome::Disconnected,
             }
         }
@@ -1212,17 +1261,22 @@ async fn run_single_connection(
                 for rec in records {
                     match rec {
                         DownstreamRecord::Hello { version, .. } => {
-                            if saw_hello || version < TERMINAL_RECORDS_INITIAL_GRID_VERSION {
+                            if let Some(err) = records_revision_failure(version, computer_id.as_deref()) {
+                                fatal_or_end = Some(AttemptOutcome::Fatal(err));
+                                break;
+                            }
+                            if saw_hello {
                                 fatal_or_end = Some(AttemptOutcome::Fatal(CliError::new(
                                     ErrorCode::Failed,
-                                    "The Computer service does not support this Terminal protocol revision.",
-                                    "sigo doctor",
+                                    "The Computer sent invalid Terminal records.",
+                                    "sigo status",
                                 )));
                                 break;
                             }
                             saw_hello = true;
                             let mount = UpstreamRecord::Mount {
                                 mount_id: MOUNT_ID,
+                                client: state.client,
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
@@ -1303,9 +1357,14 @@ async fn run_single_connection(
                             epoch,
                             take_id,
                             take,
+                            grid,
                             owner,
                             ..
                         } if mount_id == MOUNT_ID => {
+                            // The Host daemon states where the PTY is; a holder's resize follows below.
+                            if let Some(grid) = grid {
+                                state.sent_size = Some(grid);
+                            }
                             if let Some((expected_id, _was_resume)) = state.pending_take
                                 && take_id == expected_id
                             {
@@ -1315,11 +1374,6 @@ async fn run_single_connection(
                                         state.epoch = Some(epoch);
                                         state.resume_control = false;
                                         AttachState::report(output, "controlling", None);
-                                        if let Some(resize) = state.build_resize_if_changed()
-                                            && let Ok(encoded) = encode_upstream(&resize)
-                                        {
-                                            let _ = stream.send(encoded).await;
-                                        }
                                     }
                                     TakeResult::Conflict => {
                                         state.epoch = None;
@@ -1338,7 +1392,7 @@ async fn run_single_connection(
                                         );
                                     }
                                 }
-                            } else if matches!(owner, ControlOwner::Other(_)) {
+                            } else if matches!(owner, ControlOwner::Other { .. }) {
                                 let was_controlling = state.epoch.take().is_some();
                                 state.resume_control = false;
                                 if was_controlling {
@@ -1361,6 +1415,13 @@ async fn run_single_connection(
                                         let _ = stream.send(encoded).await;
                                     }
                                 }
+                            }
+
+                            if grid.is_some()
+                                && let Some(resize) = state.build_resize_if_changed()
+                                && let Ok(encoded) = encode_upstream(&resize)
+                            {
+                                let _ = stream.send(encoded).await;
                             }
 
                             while let Some(up) = state.next_upstream_to_send(output) {
@@ -1512,5 +1573,35 @@ mod tests {
 
         let text = String::from_utf8(stdout).expect("utf8 json output");
         assert!(text.contains("Terminal input was not confirmed. It will not be sent again."));
+    }
+
+    #[test]
+    fn only_this_terminal_records_revision_is_accepted() {
+        for computer_id in [None, Some("studio")] {
+            assert!(records_revision_failure(TERMINAL_RECORDS_VERSION, computer_id).is_none());
+            for version in [TERMINAL_RECORDS_VERSION - 1, TERMINAL_RECORDS_VERSION + 1] {
+                let failure = records_revision_failure(version, computer_id)
+                    .expect("another revision is refused");
+                let next = failure.next.to_lowercase();
+                assert!(next.contains("update"), "{next}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stated_grid_is_what_the_next_resize_is_measured_against() {
+        let mut state = AttachState::new(GeometrySource::Stdin);
+        state.epoch = Some(2);
+        let grid = state.geometry.grid();
+        state.sent_size = Some(TerminalGrid {
+            cols: grid.cols + 1,
+            rows: grid.rows,
+        });
+        assert!(matches!(
+            state.build_resize_if_changed(),
+            Some(UpstreamRecord::Resize { epoch: 2, cols, .. }) if cols == grid.cols
+        ));
+        state.sent_size = Some(grid);
+        assert!(state.build_resize_if_changed().is_none());
     }
 }

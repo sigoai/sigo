@@ -47,12 +47,14 @@ sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-shell-client = { version = "0.1.0", path = "crates/sigo-shell-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
 sigo-terminal-client = { version = "0.1.0", path = "crates/sigo-terminal-client" }
+sigo-terminal-input = { version = "0.1.0", path = "crates/sigo-terminal-input" }
 sigo-terminal-machine = { version = "0.1.0", path = "crates/sigo-terminal-machine" }
 sigo-terminal-renderer = { version = "0.1.0", path = "crates/sigo-terminal-renderer" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
 sigo-vt = { version = "0.1.0", path = "crates/sigo-vt" }
 sigo-vt-sys = { version = "0.1.0", path = "crates/sigo-vt-sys" }
+sigo-web-bindings = { version = "0.1.0", path = "crates/sigo-web-bindings" }
 sigo-workbench = { version = "0.1.0", path = "crates/sigo-workbench" }
 sigo-workspace-replica = { version = "0.1.0", path = "crates/sigo-workspace-replica" }
 
@@ -68,6 +70,7 @@ futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 html5ever = "0.40"
 http = "1"
+js-sys = "0.3"
 imara-diff = { version = "0.2", default-features = false }
 libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
@@ -121,6 +124,11 @@ unicode-normalization = "0.1"
 unicode-width = "0.2"
 url = "2"
 uuid = "1"
+# Browser crates, for sigo-web-bindings only (ADR-0098). Changing the wasm-bindgen version also changes
+# the CLI pin in packages/terminal-engine/tools.json.
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
 webpki-roots = "1"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal"] }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
@@ -130,6 +138,7 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 ignored = [
   "prost-build", # crates/{sigo-protocol,sigo-rpc}/build.rs
   "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
+  "wasm-bindgen-futures", # async functions under #[wasm_bindgen] in crates/sigo-web-bindings
 ]
 
 # `unsafe` is denied everywhere, including tests, examples, and build scripts. The quarantine

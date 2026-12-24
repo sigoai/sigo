@@ -54,7 +54,7 @@ export function ChatEntryView({
                 // Spans lack stable ids: an entire message is appended chunk by chunk (decision 0033) with no middle insertions, so order is identity.
                 // oxlint-disable-next-line react/no-array-index-key -- spans are appended in order, so index is identity
                 key={index}
-                className="rounded-inner bg-fill-regular px-1.5 py-px font-mono text-body text-accent"
+                className="rounded-inner bg-fill-regular px-1.5 py-0.5 font-mono text-body text-fg"
               >
                 {span.code}
               </code>

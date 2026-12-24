@@ -18,9 +18,9 @@ export function explainerLink(id: string = EXPLAINER_LIST, followUpId?: string) 
   return {
     to: ".",
     search: ({ core, service, space }: Record<string, unknown>) => ({
-      core,
+      core: typeof core === "string" ? core : undefined,
       service: typeof service === "string" ? service : undefined,
-      space,
+      space: typeof space === "string" ? space : undefined,
       explainers: id,
       followUp: followUpId,
     }),

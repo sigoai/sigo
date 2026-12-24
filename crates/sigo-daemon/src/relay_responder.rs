@@ -594,6 +594,9 @@ pub(crate) async fn accept_relay_channel_with_token(
     .await;
 }
 
+/// Time for the last reply and its trailer to leave before the session closes.
+const REPLY_FLUSH: Duration = Duration::from_millis(50);
+
 /// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation,
 /// `session_token -> rpc_call_token` cancellation, and live `AccessRevocationWatch` linkage.
 async fn serve_relay_mux_session(
@@ -683,7 +686,7 @@ async fn serve_relay_mux_session(
     if logged_out {
         // Allow the Logout unary response frame and trailer to flush before closing;
         // `RelayDeviceContext::logged_out` already rejects all subsequent RPCs synchronously.
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(REPLY_FLUSH).await;
         session_token.cancel();
         session.close("device logged out");
         session_tracker.close();
@@ -694,6 +697,8 @@ async fn serve_relay_mux_session(
         session_token.cancel();
         session_tracker.close();
         let _ = tokio::time::timeout(Duration::from_millis(250), session_tracker.wait()).await;
+        // A device that ends its own trust (sign-out) must still receive the reply.
+        tokio::time::sleep(REPLY_FLUSH).await;
         session.close("device revoked");
         session_tracker.wait().await;
     } else {
@@ -799,7 +804,10 @@ mod tests {
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
     use sigo_channel::session::SessionRole;
-    use sigo_protocol::access::v1::{device_access_service, owner_access_service};
+    use sigo_protocol::access::v1::{
+        RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse, device_access_service,
+        owner_access_service,
+    };
     use sigo_protocol::environment::v1::{
         HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
         environment_service,
@@ -813,7 +821,7 @@ mod tests {
     use crate::relay_link::RelayState;
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
-    use sigo_access::{DeviceId, TicketRedemptionOutcome};
+    use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -872,6 +880,11 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
+        // The recovery command of a damaged store names the state directory.
+        fs::write(state_dir.join("bots.sqlite"), b"not a database").unwrap();
+        let supervision = SupervisionRegistry::new();
+        crate::daemon::supervise_non_core_stores(&state_dir, &supervision);
+        let access = access_mgr.clone();
         let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -882,7 +895,7 @@ mod tests {
             features: vec!["diagnostics".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
             relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
+            supervision,
             access: access_mgr,
             files: crate::files_wiring::new_files_manager(
                 &streams,
@@ -963,19 +976,30 @@ mod tests {
         assert!(legacy_ping.recv().await.is_err());
 
         // 2. `EnvironmentService/Hello` works over Noise NK mux.
+        let request = HelloRequest {
+            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+            app_version: "0.1.0".to_owned(),
+            features: vec!["diagnostics".to_owned()],
+        };
         let hello: HelloResponse = rpc
             .unary(
                 environment_service::methods::HELLO,
-                &HelloRequest {
-                    protocol_versions: vec![1],
-                    app_version: "0.1.0".to_owned(),
-                    features: vec!["diagnostics".to_owned()],
-                },
+                &request,
                 RpcCallOptions::default(),
             )
             .await
             .unwrap();
-        assert_eq!(hello.protocol_version, 1);
+        // Before trust it carries the negotiated protocol only.
+        assert_eq!(
+            hello,
+            HelloResponse {
+                protocol_version: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0],
+                app_version: "0.1.0".to_owned(),
+                features: vec!["diagnostics".to_owned()],
+                daemon: None,
+                degraded: vec![],
+            }
+        );
 
         // 3. Privileged RPC (`Status`) is rejected for untrusted device.
         let status_err = rpc
@@ -998,6 +1022,34 @@ mod tests {
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
 
+        // 4. The same channel gets the full `Hello` once the device is trusted.
+        OfflineAccess::new(Config::new(&state_dir))
+            .set_policy(AccessPolicy::Trust)
+            .unwrap();
+        let redeemed: RedeemAddDeviceCodeResponse = rpc
+            .unary(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: access.issue_add_device_code().unwrap().code,
+                    device: None,
+                    supports_approval: false,
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(redeemed.trusted);
+        let hello: HelloResponse = rpc
+            .unary(
+                environment_service::methods::HELLO,
+                &request,
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hello.daemon.unwrap().pid, 1);
+        assert_eq!(hello.degraded.len(), 1);
+
         let _ = disc_tx.send(true);
         let _ = responder_task.await;
         let _ = fs::remove_dir_all(&state_dir);
@@ -1015,12 +1067,7 @@ mod tests {
         let device_id: DeviceId = identify_channel_device(&device.public_key())
             .parse()
             .unwrap();
-        // Pre-trust the device via an AddDevice code.
-        let ticket = access.issue_add_device_code().unwrap().code;
-        assert_eq!(
-            access.redeem_channel_ticket(&device_id, &ticket, None),
-            TicketRedemptionOutcome::Trusted
-        );
+        crate::test_support::trust_device(&state_dir, &access, &device_id);
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1146,8 +1193,18 @@ mod tests {
             if domain_code == codes::OWNER_ONLY
         ));
 
-        // Revoking the device immediately tears down the live mux session!
-        assert!(access.revoke_known_device(&device_id).unwrap());
+        // Signing out revokes the calling device: the reply arrives before the live session closes.
+        let revoked: sigo_protocol::access::v1::RevokeDeviceResponse = rpc
+            .unary(
+                device_access_service::methods::REVOKE_DEVICE,
+                &sigo_protocol::access::v1::RevokeDeviceRequest {
+                    device_id: device_id.to_string(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(revoked.revoked);
         tokio::time::timeout(Duration::from_secs(1), client_session.closed())
             .await
             .expect("active Noise NK session must close immediately on revocation");
@@ -1268,7 +1325,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(listed.policy, "trust");
+        assert_eq!(listed.policy, "approve");
 
         let set_policy: sigo_protocol::access::v1::SetOwnerPolicyResponse = rpc
             .unary(
@@ -1363,11 +1420,7 @@ mod tests {
         let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
             .parse()
             .unwrap();
-        let ticket = access.issue_add_device_code().unwrap().code;
-        assert_eq!(
-            access.redeem_channel_ticket(&trusted_id, &ticket, None),
-            TicketRedemptionOutcome::Trusted
-        );
+        crate::test_support::trust_device(&state_dir, &access, &trusted_id);
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,

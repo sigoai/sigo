@@ -1,4 +1,4 @@
-//! Multiplexed rev-7 `TerminalService/Records` session manager with dual-lane priority support
+//! Multiplexed `TerminalService/Records` session manager with dual-lane priority support
 //! (`Interactive` for focused pane, `Background` for unfocused panes per ADR-0087 Gate 7) and
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{EnvironmentClient, RecordsStreamPort, TerminalStreamPriority};
-use sigo_records::records::{DownstreamRecord, RecordDecoder, UpstreamRecord, encode_upstream};
-use tokio::sync::{Notify, mpsc};
+use sigo_records::records::{
+    DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, UpstreamRecord, encode_upstream,
+};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -49,14 +51,14 @@ struct SessionInner {
     shutdown: CancellationToken,
 }
 
-/// Manages mounted [`TerminalPane`] instances over one Environment's rev-7 terminal records streams.
+/// Manages mounted [`TerminalPane`] instances over one Environment's terminal records streams.
 #[derive(Clone)]
 pub struct TerminalSession {
     inner: Arc<SessionInner>,
 }
 
 impl TerminalSession {
-    /// Opens interactive and background rev-7 `TerminalRecords` streams on `env` and waits for
+    /// Opens interactive and background `TerminalRecords` streams on `env` and waits for
     /// `DownstreamRecord::Hello` on both lanes.
     pub async fn connect(env: &EnvironmentClient) -> Result<Self, TerminalClientError> {
         let interactive = env
@@ -122,7 +124,7 @@ impl TerminalSession {
         })
     }
 
-    /// Reopens interactive and background rev-7 `TerminalRecords` streams on `env` after a daemon
+    /// Reopens interactive and background `TerminalRecords` streams on `env` after a daemon
     /// restart or reconnect and seamlessly resumes every mounted [`TerminalPane`] via
     /// `MountMode::Resume(TerminalResumeCursor)` without losing terminal history (DP-023..025).
     pub async fn reconnect_on(&self, env: &EnvironmentClient) -> Result<(), TerminalClientError> {
@@ -152,7 +154,7 @@ impl TerminalSession {
                     .is_some_and(|lane| lane.cancel.is_cancelled()))
     }
 
-    /// Replaces the underlying rev-7 stream lanes in place and re-mounts every surviving pane with
+    /// Replaces the underlying stream lanes in place and re-mounts every surviving pane with
     /// its saved [`sigo_records::records::TerminalResumeCursor`] (S2 fake-port seam).
     pub async fn reattach_streams(
         &self,
@@ -401,7 +403,7 @@ impl TerminalSession {
         self.inner.presence.label_for_panes(pane_ids)
     }
 
-    /// Releases the active rev-7 streams for window close while keeping mounted [`TerminalPane`]
+    /// Releases the active streams for window close while keeping mounted [`TerminalPane`]
     /// state, VT buffers, and resume cursors intact for a later [`Self::reconnect_on`] resume.
     pub fn close_streams(&self) {
         self.inner.streams_open.store(false, Ordering::Release);
@@ -473,19 +475,17 @@ async fn spawn_lane(
 ) -> Result<StreamLane, TerminalClientError> {
     let cancel_on_failure = cancel.clone().drop_guard();
     let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
-    let hello_notify = Arc::new(Notify::new());
-    let hello_seen = Arc::new(AtomicBool::new(false));
+    let (hello_tx, hello_rx) = oneshot::channel::<Result<(), TerminalClientError>>();
 
     let reader_stream = Arc::clone(&stream);
     let reader_mounts = Arc::clone(&mounts_by_id);
-    let reader_hello = Arc::clone(&hello_notify);
-    let reader_hello_seen = Arc::clone(&hello_seen);
     let reader_shutdown = cancel.clone();
 
     drop(tracker.spawn(async move {
         let _cancel_on_exit = reader_shutdown.clone().drop_guard();
         let mut decoder = RecordDecoder::downstream();
-        loop {
+        let mut hello_tx = Some(hello_tx);
+        'stream: loop {
             let raw = tokio::select! {
                 () = reader_shutdown.cancelled() => break,
                 chunk = reader_stream.recv() => match chunk {
@@ -516,8 +516,19 @@ async fn spawn_lane(
                             max_record_bytes,
                             "terminal records hello received"
                         );
-                        if !reader_hello_seen.swap(true, Ordering::AcqRel) {
-                            reader_hello.notify_waiters();
+                        let supported = version == TERMINAL_RECORDS_VERSION;
+                        if let Some(hello_tx) = hello_tx.take() {
+                            let _ = hello_tx.send(if supported {
+                                Ok(())
+                            } else {
+                                Err(TerminalClientError::RecordsRevision {
+                                    daemon: version,
+                                    client: TERMINAL_RECORDS_VERSION,
+                                })
+                            });
+                        }
+                        if !supported {
+                            break 'stream;
                         }
                     }
                     DownstreamRecord::Mounted { mount_id } => {
@@ -530,17 +541,19 @@ async fn spawn_lane(
                         epoch,
                         take_id,
                         take,
+                        grid,
                         owner,
                         viewers,
                     } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
                             presence.update_pane(pane.pane_id(), map_control_holders(&viewers));
-                            pane.on_control(epoch, take_id, take, owner, &viewers);
+                            pane.on_control(epoch, take_id, take, grid, owner, &viewers);
                         }
                     }
                     DownstreamRecord::Output { mount_id, data } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
                             pane.on_output(&data);
+                            pane.schedule_search_refresh();
                         }
                     }
                     DownstreamRecord::Unmounted { mount_id, reason } => {
@@ -580,26 +593,30 @@ async fn spawn_lane(
                             pane.on_file_uploaded(paste_id, status);
                         }
                     }
+                    DownstreamRecord::Moved {
+                        mount_id,
+                        seq,
+                        cols,
+                        rows,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_pty_moved(
+                                seq,
+                                sigo_terminal_machine::GridSize::new(cols, rows),
+                            );
+                        }
+                    }
                     DownstreamRecord::Size { .. } | DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }
-        // Wake any waiter if the stream closed before Hello arrived.
-        reader_hello.notify_waiters();
     }));
 
-    if !hello_seen.load(Ordering::Acquire) {
-        let notified = hello_notify.notified();
-        tokio::pin!(notified);
-        if !hello_seen.load(Ordering::Acquire) {
-            tokio::time::timeout(HELLO_TIMEOUT, notified)
-                .await
-                .map_err(|_| TerminalClientError::HelloTimeout)?;
-        }
-    }
-    if !hello_seen.load(Ordering::Acquire) {
-        return Err(TerminalClientError::StreamClosed);
-    }
+    // The reader drops the sender when the stream closes before `Hello`.
+    tokio::time::timeout(HELLO_TIMEOUT, hello_rx)
+        .await
+        .map_err(|_| TerminalClientError::HelloTimeout)?
+        .unwrap_or(Err(TerminalClientError::StreamClosed))?;
 
     let writer_stream = Arc::clone(&stream);
     let writer_shutdown = cancel.clone();
@@ -648,8 +665,7 @@ mod tests {
 
     use sigo_environment_client::{BoxFuture, EnvironmentClientError};
     use sigo_records::records::{
-        ControlOwner, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
-        UpstreamRecord, encode_downstream,
+        ControlOwner, DownstreamRecord, RecordDecoder, TakeResult, TerminalGrid, encode_downstream,
     };
     use sigo_vt::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
     use tokio::sync::Mutex as AsyncMutex;
@@ -703,6 +719,243 @@ mod tests {
                 return first;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn another_records_revision_is_refused() {
+        for version in [TERMINAL_RECORDS_VERSION - 1, TERMINAL_RECORDS_VERSION + 1] {
+            let (upstream_tx, _upstream_rx) = mpsc::unbounded_channel();
+            let (downstream_tx, downstream_rx) = mpsc::unbounded_channel();
+            downstream_tx
+                .send(
+                    encode_downstream(&DownstreamRecord::Hello {
+                        version,
+                        max_record_bytes: 65_536,
+                    })
+                    .unwrap(),
+                )
+                .unwrap();
+            let opened = TerminalSession::from_streams(
+                Box::new(FakeStream {
+                    upstream_tx,
+                    downstream_rx: AsyncMutex::new(downstream_rx),
+                }),
+                None,
+            )
+            .await;
+            assert!(
+                matches!(
+                    opened,
+                    Err(TerminalClientError::RecordsRevision { daemon, .. }) if daemon == version
+                ),
+                "revision {version} was accepted"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stopped_daemon_keeps_the_panes_claim_on_control() {
+        let stream = || {
+            let (upstream_tx, upstream_rx) = mpsc::unbounded_channel();
+            let (downstream_tx, downstream_rx) = mpsc::unbounded_channel();
+            let hello = DownstreamRecord::Hello {
+                version: TERMINAL_RECORDS_VERSION,
+                max_record_bytes: 65_536,
+            };
+            downstream_tx
+                .send(encode_downstream(&hello).unwrap())
+                .unwrap();
+            (
+                Box::new(FakeStream {
+                    upstream_tx,
+                    downstream_rx: AsyncMutex::new(downstream_rx),
+                }),
+                upstream_rx,
+                downstream_tx,
+            )
+        };
+        let (first, _first_upstream, first_downstream) = stream();
+        let session = TerminalSession::from_streams(first, None).await.unwrap();
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new(
+                    "pane-0",
+                    TerminalAddress {
+                        environment_id: "env-1".to_owned(),
+                        core_id: "core-1".to_owned(),
+                        terminal_id: "t7".to_owned(),
+                    },
+                    sigo_terminal_machine::GridSize::new(90, 28),
+                ),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        pane.on_mounted();
+        pane.on_control(
+            5,
+            1,
+            TakeResult::Taken,
+            Some(TerminalGrid { cols: 90, rows: 28 }),
+            ControlOwner::SelfOwned,
+            &[],
+        );
+        // A graceful stop unmounts every pane before the stream ends.
+        pane.on_unmounted(sigo_records::records::UnmountReason::CoreUnavailable);
+        drop(first_downstream);
+
+        let (second, mut second_upstream, second_downstream) = stream();
+        session.reattach_streams(second, None).await.unwrap();
+        let mut decoder = RecordDecoder::upstream();
+        assert!(matches!(
+            read_upstream_record(&mut second_upstream, &mut decoder).await,
+            UpstreamRecord::Mount { .. }
+        ));
+        second_downstream
+            .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
+            .unwrap();
+        let next = read_upstream_record(&mut second_upstream, &mut decoder).await;
+        assert!(matches!(next, UpstreamRecord::Take { resume: true, .. }));
+        session.shutdown().await;
+    }
+
+    /// The render loop sends the viewport's grid only while the pane does not observe, so a loop
+    /// that parked while it observed has to look again.
+    #[tokio::test]
+    async fn a_control_change_wakes_the_render_loop() {
+        let (upstream_tx, _upstream) = mpsc::unbounded_channel();
+        let (downstream, downstream_rx) = mpsc::unbounded_channel();
+        downstream
+            .send(
+                encode_downstream(&DownstreamRecord::Hello {
+                    version: TERMINAL_RECORDS_VERSION,
+                    max_record_bytes: 65_536,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        let stream = Box::new(FakeStream {
+            upstream_tx,
+            downstream_rx: AsyncMutex::new(downstream_rx),
+        });
+        let session = TerminalSession::from_streams(stream, None).await.unwrap();
+        let address = TerminalAddress {
+            environment_id: "env-1".to_owned(),
+            core_id: "core-1".to_owned(),
+            terminal_id: "t7".to_owned(),
+        };
+        let grid = sigo_terminal_machine::GridSize::new(90, 28);
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new("pane-0", address, grid),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        let wake = Arc::new(CountingWake(AtomicUsize::new(0)));
+        pane.set_wake_sink(Arc::<CountingWake>::clone(&wake));
+        pane.on_mounted();
+        let (wakes, drawn) = (wake.0.load(Ordering::SeqCst), pane.dirty_generation());
+
+        pane.on_control(
+            5,
+            1,
+            TakeResult::Taken,
+            Some(TerminalGrid { cols: 90, rows: 28 }),
+            ControlOwner::SelfOwned,
+            &[],
+        );
+        assert_eq!(pane.view_model().control_state, "Controlled");
+        assert!(wake.0.load(Ordering::SeqCst) > wakes);
+        assert_ne!(pane.dirty_generation(), drawn, "a clean pane stays parked");
+        session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn typing_reclaims_a_size_that_another_viewer_changed() {
+        let (upstream_tx, mut upstream) = mpsc::unbounded_channel();
+        let (downstream, downstream_rx) = mpsc::unbounded_channel();
+        let send = |record: &DownstreamRecord| {
+            downstream.send(encode_downstream(record).unwrap()).unwrap();
+        };
+        send(&DownstreamRecord::Hello {
+            version: TERMINAL_RECORDS_VERSION,
+            max_record_bytes: 65_536,
+        });
+        let stream = Box::new(FakeStream {
+            upstream_tx,
+            downstream_rx: AsyncMutex::new(downstream_rx),
+        });
+        let session = TerminalSession::from_streams(stream, None).await.unwrap();
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new(
+                    "pane-0",
+                    TerminalAddress {
+                        environment_id: "env-1".to_owned(),
+                        core_id: "core-1".to_owned(),
+                        terminal_id: "t7".to_owned(),
+                    },
+                    sigo_terminal_machine::GridSize::new(90, 28),
+                ),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        let mut decoder = RecordDecoder::upstream();
+        assert!(matches!(
+            read_upstream_record(&mut upstream, &mut decoder).await,
+            UpstreamRecord::Mount { mount_id: 1, .. }
+        ));
+        send(&DownstreamRecord::Mounted { mount_id: 1 });
+        send(&DownstreamRecord::Control {
+            mount_id: 1,
+            epoch: 5,
+            take_id: 1,
+            take: TakeResult::Taken,
+            grid: Some(TerminalGrid { cols: 90, rows: 28 }),
+            owner: ControlOwner::SelfOwned,
+            viewers: Vec::new(),
+        });
+        send(&DownstreamRecord::Moved {
+            mount_id: 1,
+            seq: 0,
+            cols: 200,
+            rows: 50,
+        });
+        // Output after the moved record proves the pane saw both.
+        send(&DownstreamRecord::Output {
+            mount_id: 1,
+            data: b"moved".to_vec(),
+        });
+        let mut view = pane.subscribe_view_model();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while pane.output_bytes() == 0 {
+                let _ = tokio::time::timeout(Duration::from_millis(10), view.changed()).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        pane.send_text("a");
+        let mut sent = Vec::new();
+        while !matches!(sent.last(), Some(UpstreamRecord::Input { .. })) {
+            sent.push(read_upstream_record(&mut upstream, &mut decoder).await);
+        }
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [
+                    ..,
+                    UpstreamRecord::Resize {
+                        cols: 90,
+                        rows: 28,
+                        epoch: 5,
+                        ..
+                    },
+                    UpstreamRecord::Input { .. }
+                ]
+            ),
+            "{sent:?}"
+        );
+        session.shutdown().await;
     }
 
     #[tokio::test]
@@ -788,7 +1041,7 @@ mod tests {
         let (up_tx, mut up_rx) = mpsc::unbounded_channel();
         let (down_tx, down_rx) = mpsc::unbounded_channel();
 
-        // Daemon sends Hello first on rev-7 stream.
+        // Daemon sends Hello first on stream.
         down_tx
             .send(
                 encode_downstream(&DownstreamRecord::Hello {
@@ -858,6 +1111,14 @@ mod tests {
         ));
 
         // Daemon grants Control epoch=5.
+        // A paste too large to wait for control is refused, and the pane reports that once.
+        pane.send_raw_bytes(&vec![
+            b'x';
+            sigo_terminal_machine::MAX_PENDING_INPUT_BYTES + 1
+        ]);
+        assert!(pane.take_input_refusal());
+        assert!(!pane.take_input_refusal());
+
         down_tx
             .send(
                 encode_downstream(&DownstreamRecord::Control {
@@ -865,6 +1126,7 @@ mod tests {
                     epoch: 5,
                     take_id: 1,
                     take: TakeResult::Taken,
+                    grid: Some(TerminalGrid { cols: 90, rows: 28 }),
                     owner: ControlOwner::SelfOwned,
                     viewers: vec![],
                 })
@@ -897,6 +1159,26 @@ mod tests {
                 UpstreamRecord::Input { mount_id: 1, epoch: 5, ref data, .. } if data == text.as_bytes()
             ));
         }
+
+        // Another viewer moved the PTY: buffered text puts it back first, like typed keys (ADR-0016).
+        pane.on_pty_moved(0, sigo_terminal_machine::GridSize::new(71, 21));
+        assert_eq!(
+            pane.submit_pending_text("back", false),
+            crate::PendingTextSubmission::Submitted,
+        );
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Resize {
+                epoch: 5,
+                cols: 90,
+                rows: 28,
+                ..
+            }
+        ));
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Input { ref data, .. } if data == b"back"
+        ));
 
         // Encode key 'a' via sigo-vt::KeyEncoder and verify UpstreamRecord::Input.
         let (key, unshifted) = keys::from_w3c_code("KeyA");
@@ -1001,7 +1283,7 @@ mod tests {
             }
         ));
 
-        // Multi-chunk image upload over rev-7 `UpstreamRecord::Image` -> `DownstreamRecord::Paste(Done)`.
+        // Multi-chunk image upload over `UpstreamRecord::Image` -> `DownstreamRecord::Paste(Done)`.
         let image_bytes = vec![0x89_u8; sigo_records::records::TERMINAL_IMAGE_CHUNK_BYTES + 128];
         let paste_pane = Arc::clone(&pane);
         let paste_task = tokio::spawn(async move {
