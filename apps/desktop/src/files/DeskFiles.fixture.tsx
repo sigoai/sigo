@@ -66,6 +66,7 @@ mount(() => (
         <FilesRail
           slice={railSlice}
           initialRefusedFile={boot.files === "refused" ? "collect.rs" : undefined}
+          onFocusTerminal={() => {}}
           insertTarget={() => "SIGO-13 wrap-up"}
           onRetry={() => railSlice.set(makeFixtureFilesRailSlice("ready"))}
           onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}

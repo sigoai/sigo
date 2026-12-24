@@ -101,6 +101,10 @@ impl LayoutController {
         if pane.is_input_gated() || workbench.drop_files_onto_pane(&pane, &[path]).is_err() {
             return self.report_file_not_inserted(FILE_NOT_INSERTED).await;
         }
+        drop(pane);
+        // The next key goes on with the command, wherever the keyboard was before.
+        #[cfg(target_os = "macos")]
+        crate::appkit::pane::focus_pane_by_id(pane_id).await;
         Ok(self.snapshot())
     }
 

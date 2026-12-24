@@ -71,7 +71,8 @@ function isInsertFailure(code: string): code is InsertFailure {
   return Object.hasOwn(INSERT_FAILURE_COPY, code);
 }
 
-function reportInsert(insert: () => string | null): void {
+/** Whether the text is in the terminal; a notice says why it is not. */
+function reportInsert(insert: () => string | null): boolean {
   let code: string | null;
   try {
     code = insert();
@@ -79,16 +80,17 @@ function reportInsert(insert: () => string | null): void {
     // The native side did not start, so there is no terminal either.
     code = "no_terminal";
   }
-  if (code === null) return;
+  if (code === null) return true;
   toast({
     ...INSERT_FAILURE_COPY[isInsertFailure(code) ? code : "not_ready"],
     tone: "danger",
   });
+  return false;
 }
 
 /** Puts the shell-escaped absolute `path` into the focused terminal, without Enter. */
-export function insertPath({ environmentId, coreId }: FileComputer, path: string): void {
-  reportInsert(() => SigoFiles.insertPathIntoFocusedTerminal(environmentId, coreId, path));
+export function insertPath({ environmentId, coreId }: FileComputer, path: string): boolean {
+  return reportInsert(() => SigoFiles.insertPathIntoFocusedTerminal(environmentId, coreId, path));
 }
 
 /** Puts a reference such as `src/app.ts:2-4` into the focused terminal, without Enter. */

@@ -133,6 +133,7 @@ mount(() => (
         slice={rail}
         peek={peek}
         navigation={navigation}
+        onFocusTerminal={() => {}}
         insertTarget={() => "zsh"}
         onSelectTab={(tab) => rail.set({ ...rail(), activeTab: tab })}
         onSetFilter={(open, query) => rail.set({ ...rail(), filterOpen: open, filterQuery: query })}

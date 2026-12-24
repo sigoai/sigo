@@ -158,6 +158,7 @@ export function resolveRightRailSlot(
         slice={slice}
         peek={input.filePeek}
         insertTarget={() => insertTargetName(slice(), input.snapshot(), input.layout?.())}
+        onFocusTerminal={() => focusTerminal(input.layout?.())}
       />
     ),
   };

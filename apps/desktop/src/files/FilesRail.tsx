@@ -35,6 +35,8 @@ export interface FilesRailProps {
   readonly onSetFilter?: (open: boolean, query: string) => void;
   /** Terminal that `Insert path` goes to, `null` when there is none. */
   readonly insertTarget: Accessor<string | null>;
+  /** Gives the keyboard to that terminal, so the next key goes on with the command there. */
+  readonly onFocusTerminal: () => void;
   readonly skipNativeMenuPopup?: boolean;
   /** File or folder that the offline notice refuses from the start, for the `refused` board state. */
   readonly initialRefusedFile?: string | undefined;
@@ -140,7 +142,9 @@ export function FilesRail(props: FilesRailProps) {
       insertTarget: props.insertTarget(),
       onPeek: () => peekFile(props.slice(), path, navigation),
       onOpenAsPane: () => void openAsPane(snap, fullPath),
-      onInsertPath: () => insertPath(snap, fullPath),
+      onInsertPath: () => {
+        if (insertPath(snap, fullPath)) props.onFocusTerminal();
+      },
       onCopyPath: () => copy(fullPath),
       onCopyRelativePath: () => copy(path),
       onOpenExternally: () => openInEditor(fullPath),

@@ -90,17 +90,23 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
     const press = async (
       text: string,
       keyCode: number,
-      { modifier, holder = PANE }: { modifier?: "command" | "control"; holder?: string } = {},
+      {
+        modifier,
+        holder = PANE,
+        timeout,
+      }: { modifier?: "command" | "control"; holder?: string; timeout?: number } = {},
     ) =>
       expect
-        .poll(() =>
-          client.call("test.window.keyDown", {
-            windowPaneId: PANE,
-            expectedPaneId: holder,
-            text,
-            keyCode,
-            ...(modifier && { [modifier]: true }),
-          }),
+        .poll(
+          () =>
+            client.call("test.window.keyDown", {
+              windowPaneId: PANE,
+              expectedPaneId: holder,
+              text,
+              keyCode,
+              ...(modifier && { [modifier]: true }),
+            }),
+          { ...(timeout && { timeout }) },
         )
         .toEqual({ firstResponderPaneId: holder });
     /** Enter would print a second prompt, so the whole screen is the prompt and `typed`. */
@@ -110,6 +116,10 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
       await press("\u0015", 32, { modifier: "control" });
       await expectPrompt("");
     };
+    const selectedPath = async () =>
+      z
+        .object({ rail: z.object({ selectedPath: z.string().nullable() }) })
+        .parse(await client.call("files.snapshot")).rail.selectedPath;
     const screenshot = (name: string) =>
       client.windowScreenshot({ path: test.info().outputPath(name) });
     const layoutFiles = async () =>
@@ -117,7 +127,10 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
         .parse((await layoutRpc(socket, "doc.get")).result)
         .value.spaces.flatMap(({ tabs }) => tabs.flatMap((tab) => filePanes(tab.root)));
 
-    await expectPrompt("");
+    // The pane mounts after the app is up; until then reading it is an error.
+    await expect(async () => expect(await screen()).toBe(PROMPT.trimEnd())).toPass({
+      timeout: 25_000,
+    });
     await clickView(client, "tab-files");
 
     await test.step("Insert path puts the escaped absolute path at the prompt", async () => {
@@ -136,12 +149,20 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
       await clickFileLine(client, "file-peek-code", 2);
       await clickFileLine(client, "file-peek-code", 4);
       await expectViewVisible(client, "file-peek-selection-toolbar");
-      // File Peek has the keyboard while it is open, and closing it gives the keyboard back.
+      // File Peek has the keyboard while it is open.
       await press("\r", 36, { modifier: "command", holder: "shell" });
       await expectPrompt("a b.txt:2-4");
       await screenshot("selection.png");
+      // The list that File Peek came from gets the keyboard back (decision 0081).
       await clickView(client, "file-peek-close");
-      await clearPrompt();
+      await expect
+        .poll(() => client.call("test.window.elementText", { testId: "file-peek-code" }))
+        .toEqual({ text: null });
+      await expect(async () => {
+        await client.call("test.window.clickTerminal", { paneId: PANE });
+        await press("\u0015", 32, { modifier: "control", timeout: 500 });
+      }).toPass({ timeout: 15_000 });
+      await expectPrompt("");
     });
 
     await test.step("Insert file puts the picked file at the prompt, and Cancel does nothing", async () => {
@@ -175,8 +196,13 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
     await test.step("Space opens File Peek, an arrow key changes its file, and Enter opens a pane", async () => {
       const inList = { holder: "shell" };
       // AppKit names an arrow key by its key code; the text only has to be one ASCII character.
-      const down = async () => press("d", 125, inList);
-      const up = async () => press("u", 126, inList);
+      // The next key acts on the selected row, so each arrow key waits for its row.
+      const move = async (text: string, keyCode: number, row: string) => {
+        await press(text, keyCode, inList);
+        await expect.poll(selectedPath).toBe(row);
+      };
+      const down = async (row: string) => move("d", 125, row);
+      const up = async (row: string) => move("u", 126, row);
       const peeked = () => client.call("test.window.elementText", { testId: "file-peek-code" });
       const expectPeek = (text: string) =>
         expect
@@ -186,17 +212,18 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
 
       // A click on a folder gives the keyboard to the list; the files follow it.
       await clickView(client, "files-tree-row-docs");
-      await down();
-      await down();
+      await expect.poll(selectedPath).toBe("docs");
+      await down("a b.txt");
+      await down("c.txt");
       await press(" ", 49, inList);
       await expectPeek("another file");
-      await up();
+      await up("a b.txt");
       await expectPeek("three");
       await screenshot("peek-keyboard.png");
       await press(" ", 49, inList);
       await expectClosed();
 
-      await down();
+      await down("c.txt");
       await press("\r", 36, inList);
       await expect.poll(layoutFiles, { timeout: 15_000 }).toContain(other);
       expect(await layoutFiles()).toHaveLength(2);
