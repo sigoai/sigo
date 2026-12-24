@@ -9,6 +9,7 @@
   "scripts": {
     "build": "vite build",
     "build:desktop": "vite build --config vite.desktop.config.ts",
+    "build:official": "VITE_SIGO_TEST_HOOKS= VITE_SIGO_OFFICIAL_RELEASE=1 vite build --config vite.official.config.ts",
     "test": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "types:check": "tsc --noEmit"

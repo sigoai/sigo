@@ -178,7 +178,13 @@ export function PastWorkspaceLabels({
               ? null
               : Math.max(
                   0,
-                  Math.ceil((label.deletedAt + TASK_LABEL_RESTORE_WINDOW_MS - now) / DAY_MS),
+                  Math.ceil(
+                    // The shared clock can be up to a minute behind the deletion.
+                    (label.deletedAt +
+                      TASK_LABEL_RESTORE_WINDOW_MS -
+                      Math.max(now, label.deletedAt)) /
+                      DAY_MS,
+                  ),
                 );
           const count = counts.get(label.id) ?? 0;
           const archiveTime =

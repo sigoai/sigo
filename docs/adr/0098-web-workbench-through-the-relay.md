@@ -59,14 +59,16 @@ The approval default and sign-out revocation ship before stage 4 and apply to al
 
 Guards change with the code. `post-cutover-guard` stops forbidding the Web workbench and keeps forbidding Electron and loopback paths. New checks fail when Desktop packages workbench code, or when a core capability lacks a test on any client.
 
-### Engine size (2026-12-24, SIGO-1273)
+### Engine size (2026-12-25, SIGO-1287)
 
 Printed by `pnpm build:wasm` (gzip level 9). The prototype was 7.3 MB raw and 2.1 MB gzip in total, without `wasm-opt`.
 
 | Module                                            | Compiled | gzip    | After `wasm-opt -O3` | gzip    |
 | ------------------------------------------------- | -------- | ------- | -------------------- | ------- |
 | Parser, `ghostty-vt.wasm`                         | 1038 kB  | 366 kB  | 940 kB               | 355 kB  |
-| Renderer and machine, `sigo_web_bindings_bg.wasm` | 3798 kB  | 1434 kB | 3571 kB              | 1475 kB |
+| Renderer and machine, `sigo_web_bindings_bg.wasm` | 4060 kB  | 1533 kB | 3799 kB              | 1576 kB |
+
+On 2026-12-24 (SIGO-1273), before input rules, links, search and images, the renderer and machine module was 3571 kB, 1475 kB with gzip.
 
 `-Os` and `-Oz` save under 0.5% of the renderer's gzip size, so the build uses the speed level.
 

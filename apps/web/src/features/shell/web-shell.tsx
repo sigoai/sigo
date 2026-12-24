@@ -28,6 +28,10 @@ import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inb
 import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
+import {
+  atClosedWorkbench,
+  webWorkbenchClosed,
+} from "../web-workbench-closed/web-workbench-closed.ts";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import {
   BrowserCommandPalette,
@@ -50,6 +54,8 @@ import { useSidebarBots } from "./sidebar/use-sidebar-bots.ts";
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
 // while the page changes. Desktop hosts the same pages without it.
+
+const NO_COMPUTERS: readonly string[] = [];
 
 type RouteSearch = ReturnType<typeof useShellAddress>["search"];
 
@@ -95,10 +101,14 @@ export function WebShell({
   accountId: string;
   children: ReactNode;
 }) {
-  const { environmentId } = useShellAddress();
+  const { environmentId, params, search } = useShellAddress();
   const context = useRouteContext({ from: "__root__" });
+  const covered = Boolean(search.explainers || search.workspaces);
+  const closed = atClosedWorkbench(params, search, covered);
   const session = useWebAccessState(() =>
-    environmentId ? environmentSessionForRoute(context, service, environmentId) : undefined,
+    environmentId && !closed
+      ? environmentSessionForRoute(context, service, environmentId)
+      : undefined,
   );
   return (
     <BrowserAccountServiceContext value={service}>
@@ -167,18 +177,23 @@ function ShellFrame({
   });
   const inFront = pageInFront(params, search, environmentId, terminalInFront);
   const visited = useVisitedComputers(inFront);
-  const opened = environmentId && visited.includes(environmentId) ? environmentId : undefined;
+  // Without a session the page is closed (`atClosedWorkbench`) and nothing may reach the computer.
+  const opened =
+    session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
   const computers = list.data?.environments;
-  const trusted = useTrustedComputers(service, accountId, environmentId);
+  const closed = webWorkbenchClosed();
+  const trustedComputers = useTrustedComputers(service, accountId, environmentId);
+  // Only the workbench reads computers that are not open.
+  const trusted = closed ? NO_COMPUTERS : trustedComputers;
   const known =
     useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
   useRecordedLocation(service, accountId, known);
   const inbox = useCreateAccountInbox({
     service,
-    computers,
+    computers: closed ? undefined : computers,
     trusted,
-    answering: known ? environmentId : undefined,
+    answering: known && !closed ? environmentId : undefined,
   });
 
   const activeBot =
@@ -187,7 +202,7 @@ function ShellFrame({
       : undefined;
   const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
     activeBot,
-    inFront.kind === "computer" && inFront.space !== undefined,
+    !closed && inFront.kind === "computer" && inFront.space !== undefined,
   );
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
@@ -275,12 +290,12 @@ function ShellFrame({
                   setHostElement={setHostElement}
                   toggleButtonRef={toggleButtonRef}
                 />
-                <CloseNotice />
+                {!closed && <CloseNotice />}
                 <SettingsDialog />
                 <BrowserCommandPalette
                   service={service}
                   computers={computers}
-                  readable={opened ? [opened, ...trusted] : trusted}
+                  readable={opened && !closed ? [opened, ...trusted] : trusted}
                   current={places}
                   returnFocus={palette.focus}
                   onOpen={paletteController.open}

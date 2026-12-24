@@ -5,6 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { AgentMark, Button } from "../../ui/index.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 
 export function responderLabel(responder: FollowUpResponder | undefined): string {
   return responder === "original-conversation" ? "Original conversation" : "New agent";
@@ -157,7 +158,7 @@ export function FollowUpOutcome({
       <div className="flex flex-wrap items-center gap-2 text-body-sm text-fg-muted">
         <span>In progress</span>
         <span data-slot="follow-up-responder">{responderLabel(item.responder)}</span>
-        {item.terminal && (
+        {item.terminal && !webWorkbenchClosed() && (
           <Link
             {...terminalRouteLink({
               environmentId: item.environmentId,
