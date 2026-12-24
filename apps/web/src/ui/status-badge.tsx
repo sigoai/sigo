@@ -5,7 +5,7 @@ import { spinnerClock } from "./lib/spinner-clock.ts";
 import { statusPings } from "./lib/status-pings.ts";
 import { cn } from "./lib/utils.ts";
 
-/** Four agent states for a terminal: Needs you / In progress / Done / Idle. */
+/** Four agent states for a terminal: Needs you / Working / Done / Idle. */
 type Status = "attention" | "active" | "done" | "idle";
 
 // Status colors are read only from this table; platform palettes live in token modes.
@@ -18,7 +18,7 @@ const TONE = {
 
 const LABEL = {
   attention: "Needs you",
-  active: "In progress",
+  active: "Working",
   done: "Done",
   idle: "Idle",
 } satisfies Record<Status, string>;

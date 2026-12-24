@@ -1,8 +1,4 @@
-import {
-  createDaemonRpcSession,
-  type DaemonRpcClient,
-  type DaemonRpcSession,
-} from "@sigo/daemon-protocol";
+import { createDaemonRpcSession, type DaemonRpcSession } from "@sigo/daemon-protocol";
 import {
   endDeviceTrust,
   EnvironmentUpdateRequired,
@@ -22,7 +18,6 @@ import {
   clearWebEnvironment,
   getWebAccessLease,
   webAccess,
-  type WebAccessLease,
 } from "../security/access-scopes.ts";
 import { channelAccountId, type ChannelDemand } from "./channel-port.ts";
 import {
@@ -31,41 +26,15 @@ import {
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
+import type { EnvironmentClient, EnvironmentTarget } from "./environment-client.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
   type RelayAccount,
-  type RemoteConnection,
 } from "./remote-connection.ts";
 import { RemoteAccessRefused } from "./remote-refusal.ts";
 
-/** Computer and account authority selected by the router. */
-export type EnvironmentTarget =
-  | { readonly via: "local"; readonly environmentId: string }
-  | {
-      readonly via: "relay";
-      readonly service: URL;
-      readonly environmentId: string;
-      readonly account: RelayAccount;
-    };
-
-export interface EnvironmentClient {
-  readonly target: EnvironmentTarget;
-  /** Typed RPC over the shared Environment channel, attached on first use. */
-  readonly rpc: DaemonRpcClient;
-  readonly connection: RemoteConnection | undefined;
-  readonly access?: WebAccessLease | undefined;
-  /** Channel for a call. It asks for approval only while `retainRoute` holds the computer in front. */
-  channel(): Promise<WebChannelAttachment>;
-  /** Channel for background subscriptions that may share the bounded prewarm budget without taking foreground. */
-  backgroundChannel?(signal: AbortSignal): Promise<WebChannelAttachment>;
-  prewarm?(intent: PrewarmIntent): void;
-  /** A person has this computer in front until the returned release: only then may it ask for approval. */
-  retainRoute?(): () => void;
-  /** Keeps the channel for a series of calls until the returned release, without asking for approval. */
-  retainCalls?(): () => void;
-  readonly topic: WebChannelAttachment["topic"];
-}
+export type { EnvironmentClient, EnvironmentTarget };
 
 export function environmentKey(target: EnvironmentTarget): string {
   if (target.via === "local") return `local:${target.environmentId}`;
@@ -93,6 +62,7 @@ function createClient(
   let foreground = false;
   let routes = 0;
   let calls = 0;
+  let inboxes = 0;
   let session: DaemonRpcSession | undefined;
   const available = new Set<(next: WebChannelAttachment) => void>();
 
@@ -105,6 +75,11 @@ function createClient(
   /** A verification client exists because the person pressed Reconnect or signs out. */
   function wanted(): ChannelDemand {
     return routes > 0 || verification ? "current" : "call";
+  }
+
+  /** What keeps the channel while nobody has the computer in front and no call holds it. */
+  function background(): ChannelDemand {
+    return inboxes > 0 ? "inbox" : "recent";
   }
 
   async function attach(demand: ChannelDemand): Promise<WebChannelAttachment> {
@@ -201,11 +176,12 @@ function createClient(
 
   function prewarm(intent: PrewarmIntent) {
     if (target.via !== "relay" || foreground || lifetime?.aborted) return;
+    const demand = () => (inboxes > 0 ? "inbox" : intent);
     void Promise.resolve()
       .then(() => {
         if (!foreground)
-          return acquire(intent).then((next) => {
-            if (!foreground) next.demand?.(intent);
+          return acquire(demand()).then((next) => {
+            if (!foreground) next.demand?.(demand());
           });
       })
       .catch(() => undefined);
@@ -265,6 +241,17 @@ function createClient(
     ...(lifetime && { signal: lifetime }),
   });
 
+  const connectedSession = createDaemonRpcSession({
+    async open(options) {
+      assertAccess();
+      if (!attached) throw new Error("The Computer is not connected.");
+      session ??= attached.protoSession();
+      return session.openStream(options);
+    },
+    isGateError: isWebGateError,
+    ...(lifetime && { signal: lifetime }),
+  });
+
   function raise() {
     foreground = true;
     if (attached) attached.demand?.(wanted());
@@ -273,7 +260,7 @@ function createClient(
 
   function lower() {
     foreground = routes + calls > 0;
-    if (target.via === "relay") attached?.demand?.(foreground ? wanted() : "recent");
+    if (target.via === "relay") attached?.demand?.(foreground ? wanted() : background());
   }
 
   async function backgroundChannel(signal: AbortSignal) {
@@ -286,6 +273,7 @@ function createClient(
     access,
     connection,
     rpc: rpcSession.rpc,
+    connectedRpc: connectedSession.rpc,
     channel,
     backgroundChannel,
     prewarm,
@@ -303,6 +291,14 @@ function createClient(
       return () => {
         calls--;
         lower();
+      };
+    },
+    retainInbox() {
+      inboxes++;
+      if (attached && !foreground) attached.demand?.(background());
+      return () => {
+        inboxes--;
+        if (attached && !foreground) attached.demand?.(background());
       };
     },
     async *topic(topic, signal, seed) {

@@ -262,6 +262,7 @@ export type InboxMarkAction = (typeof INBOX_MARK_ACTIONS)[number];
 export const EXTENDED_INBOX_MARK_ACTIONS = [
   "read",
   "snooze",
+  "unsnooze",
   "mute",
   "unmute",
   "unread",
