@@ -47,13 +47,13 @@ export interface SidebarActions {
   readonly pickWorktree: (mode: WorktreePickerMode, space: SpaceRef) => void;
   readonly renameAgent: (target: TerminalTargetVm, name: string) => void;
   /** Rejects with what to do when some of them still run. */
-  readonly endAgents: (agents: readonly TerminalTargetVm[]) => Promise<void>;
-  /** Takes the Space off the window. What runs in it runs on, and a notice offers the way back. */
+  readonly deleteAgents: (agents: readonly TerminalTargetVm[]) => Promise<void>;
   /** Answers an operation that has no terminal to answer it in. */
   readonly decideApproval: (
     request: OperationApprovalSliceVm,
     decision: OperationApprovalDecision,
   ) => void;
+  /** Closes the Space with what runs in it. A notice offers the way back for a moment. */
   readonly closeSpace: (space: SpaceRef) => void;
   readonly worktreeState: (space: SpaceRef) => Promise<WorktreeStateVm>;
   readonly removeWorktree: (space: SpaceRef, discardChanges: boolean) => Promise<void>;
@@ -100,11 +100,9 @@ function layout(intent: Readonly<Record<string, unknown>>) {
   return SigoLayout.dispatch(JSON.stringify(intent));
 }
 
-/** Ends programs. One that is gone already counts as ended. */
-export async function endTerminals(terminals: readonly TerminalTargetVm[]): Promise<void> {
-  const results = await Promise.allSettled(
-    terminals.map((target) => SigoInbox.endTerminal(target)),
-  );
+/** Ends agents. One that is gone already counts as deleted. */
+async function deleteAgents(agents: readonly TerminalTargetVm[]): Promise<void> {
+  const results = await Promise.allSettled(agents.map((target) => SigoInbox.endTerminal(target)));
   const left = results.filter((result) => result.status === "rejected");
   const [first] = left;
   if (!first) return;
@@ -112,7 +110,7 @@ export async function endTerminals(terminals: readonly TerminalTargetVm[]): Prom
   const { reason }: { reason: unknown } = first;
   const why = reason instanceof Error ? reason.message : "Check the computer and try again.";
   throw new Error(
-    terminals.length === 1 ? why : `${left.length} of ${terminals.length} still run. ${why}`,
+    agents.length === 1 ? why : `${left.length} of ${agents.length} still run. ${why}`,
   );
 }
 
@@ -151,7 +149,7 @@ export const nativeSidebarActions: SidebarActions = {
       terminalId,
       name,
     }).catch(refused("Could not rename this agent")),
-  endAgents: endTerminals,
+  deleteAgents,
   closeSpace: (space) =>
     void layout({ type: "closeSpace", ...spaceIntent(space) }).catch(
       refused("Could not close this Space"),

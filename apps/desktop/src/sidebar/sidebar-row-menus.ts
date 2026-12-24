@@ -7,10 +7,10 @@ import type {
 } from "sigo-native";
 
 import { askOnce, type DesktopMenuEntry, popupMenu, toast } from "../ui/index.ts";
-import { endQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
+import { deleteQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
-import { agentGroupMenu, agentMenu, requestMenu } from "./sidebar-agent-menus.ts";
+import { agentGroupMenu, agentMenu, agentsMenu, requestMenu } from "./sidebar-agent-menus.ts";
 import {
   computerMenu,
   createInSpaceMenu,
@@ -18,7 +18,7 @@ import {
   machineMenu,
   spaceMenu,
 } from "./sidebar-menus.ts";
-import { canEnd, type SidebarAgentTarget, type SidebarRow } from "./sidebar-row.ts";
+import { canDelete, type SidebarAgentTarget, type SidebarRow } from "./sidebar-row.ts";
 
 export interface RowMenusOptions {
   readonly actions: SidebarActions;
@@ -37,10 +37,10 @@ export interface RowMenusOptions {
   readonly skipNativePopup: boolean;
 }
 
-/** The terminals of the agents that can end. A task ends with its Bot. */
+/** The terminals of the agents that can be deleted. A task goes with its Bot. */
 function terminalsOf(agents: readonly SidebarAgentTarget[]): readonly TerminalTargetVm[] {
   return agents
-    .filter(canEnd)
+    .filter(canDelete)
     .flatMap(({ target }) => (target.kind === "terminal" ? [target] : []));
 }
 
@@ -88,6 +88,26 @@ export function createRowMenus(options: RowMenusOptions) {
     }
   };
 
+  /** Asks once, then deletes the agents of `rows`. */
+  const remove = (rows: readonly SidebarRow[]) => {
+    const agents = rows.flatMap(({ target, name, state }) =>
+      target.kind === "agent" ? { target: target.agent, name, working: state === "working" } : [],
+    );
+    if (agents.length === 0) return;
+    const targets = agents.map(({ target }) => target);
+    askOnce(deleteQuestion(agents, () => actions.deleteAgents(terminalsOf(targets))));
+  };
+
+  /** The menu of several selected agents. */
+  const several = (rows: readonly SidebarRow[], at?: Point) => {
+    const agents = rows.flatMap(({ target }) => (target.kind === "agent" ? target.agent : []));
+    show(
+      "sidebar-agents",
+      agentsMenu(agents, actions, () => remove(rows)),
+      at,
+    );
+  };
+
   /** Menu of the Bots label and of `New Bot`, the only way back for hidden Bots. */
   const bots = (at: Point) => {
     const { signedIn, hidden } = options.bots();
@@ -117,13 +137,8 @@ export function createRowMenus(options: RowMenusOptions) {
           show("sidebar-request", requestMenu(agent.request, actions), at);
           return;
         }
-        const onEnd = () =>
-          askOnce(
-            endQuestion({ noun: "agent", count: 1, name: row.name }, () =>
-              actions.endAgents(terminalsOf([agent])),
-            ),
-          );
-        show("sidebar-agent", agentMenu(agent, actions, { onRename, onEnd }), at);
+        const onDelete = () => remove([row]);
+        show("sidebar-agent", agentMenu(agent, actions, { onRename, onDelete }), at);
         return;
       }
       case "newBot":
@@ -218,15 +233,12 @@ export function createRowMenus(options: RowMenusOptions) {
   const group = (of: SidebarAgentGroup, at: Point) =>
     show(
       "sidebar-agent-group",
-      agentGroupMenu(of, actions, (agents) =>
-        askOnce(
-          endQuestion({ noun: "agent", count: agents.length, name: agents[0]?.entry?.title }, () =>
-            actions.endAgents(terminalsOf(agents)),
-          ),
-        ),
-      ),
+      agentGroupMenu(of, actions, (agents) => {
+        const named = agents.map(({ entry }) => ({ name: entry?.title ?? "", working: false }));
+        askOnce(deleteQuestion(named, () => actions.deleteAgents(terminalsOf(agents))));
+      }),
       at,
     );
 
-  return { context, add, addPlace, bots, group, rename };
+  return { context, several, remove, add, addPlace, bots, group, rename };
 }

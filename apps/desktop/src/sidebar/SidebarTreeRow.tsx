@@ -2,6 +2,7 @@ import {
   type Accessor,
   computed,
   effect,
+  type Modifiers,
   type Point,
   type Signal,
   signal,
@@ -25,7 +26,7 @@ import {
   StateMark,
   Tooltip,
 } from "../ui/index.ts";
-import { rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
+import { canDelete, rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
 
 /** The row a command elsewhere is about: it scrolls into view, and may take the keyboard. */
 export interface RevealedRow {
@@ -36,11 +37,15 @@ export interface RevealedRow {
 export interface SidebarTreeRowProps {
   readonly row: Accessor<SidebarRow>;
   readonly renaming: Accessor<boolean>;
+  /** One of the selected agents; `null` while none is. */
+  readonly picked: Accessor<boolean | null>;
   /** The row clears it once it has come into view. */
   readonly revealed: Signal<RevealedRow | null>;
-  readonly onOpen: (row: SidebarRow) => void;
+  /** True when the click selected the row, which then has the keyboard. */
+  readonly onOpen: (row: SidebarRow, modifiers?: Modifiers) => boolean;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
+  readonly onDelete: (row: SidebarRow) => void;
   readonly onRetry: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, at: Point, view: ViewRef | null) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
@@ -198,13 +203,19 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
     if (target.focus) node.focus();
     untracked(() => props.revealed.set(null));
   });
-  const selected = computed(() => row().selected);
+  // While several are selected, the one in front looks like the others.
+  const selected = computed(() => props.picked() ?? row().selected);
   const level = computed(() => row().level);
   const computer = computed(() => isComputer(row()));
   const lead = computed(() => row().lead);
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
   );
+  const showDelete = computed(() => {
+    const { target } = row();
+    if (!hovered() || props.renaming() || props.picked() !== null) return false;
+    return target.kind === "agent" && canDelete(target.agent);
+  });
   const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
 
   return (
@@ -231,8 +242,8 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={() => {
-        if (!props.renaming()) props.onOpen(row());
+      onPress={(event) => {
+        if (!props.renaming() && props.onOpen(row(), event.modifiers)) view()?.focus();
       }}
       onKeyDown={(event) => {
         if (props.renaming()) return;
@@ -270,7 +281,25 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </View>
         )
       }
-      {() => ((showAdd() && !computer()) || showRetry() ? null : <RowEnd row={row} />)}
+      {() =>
+        (showAdd() && !computer()) || showDelete() || showRetry() ? null : <RowEnd row={row} />
+      }
+      {() =>
+        showDelete() ? (
+          <View class="-mr-1.5">
+            <IconButton
+              testID={`sidebar-delete-${row().key}`}
+              icon="trash-2"
+              size="sm"
+              iconSize="sm"
+              tone="muted"
+              accessibilityLabel={`Delete ${row().name}`}
+              tooltip={<Tooltip>Delete…</Tooltip>}
+              onPress={() => props.onDelete(row())}
+            />
+          </View>
+        ) : null
+      }
       {() =>
         showRetry() ? (
           <View class="-mr-1.5">

@@ -9,11 +9,7 @@ export type TabIntent =
   | ({ readonly type: "createTab" } & InSpace)
   | ({ readonly type: "createAgentTab"; readonly preset: AgentPresetId } & InSpace)
   | ({ readonly type: "selectTab"; readonly tabId: string } & InSpace)
-  | ({
-      readonly type: "closeTab";
-      readonly tabId: string;
-      readonly disposition: "keep" | "end";
-    } & InSpace)
+  | ({ readonly type: "closeTab"; readonly tabId: string } & InSpace)
   | ({ readonly type: "renameTab"; readonly tabId: string; readonly name: string } & InSpace)
   | ({ readonly type: "moveTab"; readonly tabId: string; readonly index: number } & InSpace)
   | { readonly type: "openWorktreePicker"; readonly mode: "new" | "open" };

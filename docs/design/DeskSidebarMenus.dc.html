@@ -11,8 +11,8 @@
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166, 0168 and 0181: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 1740px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(4, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="14">
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 2160px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(5, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="18">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -27,6 +27,7 @@
               <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
               <span style="flex: none; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{r.extra}}</span>
               <sc-if value="{{r.add}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M5 12h14M12 5v14"></path></svg></sc-if>
+              <sc-if value="{{r.end}}" hint-placeholder-val="{{ false }}"><span role="button" aria-label="Delete {{r.name}}" title="Delete…" style="width: 24px; height: 24px; margin-right: -6px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-hover); color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.end}}"></path></svg></span></sc-if>
             </a>
           </div>
         </sc-for>
@@ -60,14 +61,22 @@
           </sc-for>
         </div>
       </sc-if>
+      <sc-if value="{{c.bar}}" hint-placeholder-val="{{ false }}">
+        <!-- Lies over the end of the agent list, 8px from its edges. The same bar as in the Task list, with only what is used often; the rest is in the menu of the rows -->
+        <div role="toolbar" aria-label="Selected agents" style="position: absolute; left: 0; top: 232px; box-sizing: border-box; width: 244px; height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 5px 0 14px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+          <span aria-live="polite" style="flex: 1; font-weight: 600; font-variant-numeric: tabular-nums">{{c.bar}} selected</span>
+          <button type="button" aria-keyshortcuts="Meta+Backspace" style="height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 11px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--danger); font: inherit">Delete…<kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌘⌫</kbd></button>
+          <button type="button" aria-label="Clear selection" aria-keyshortcuts="Escape" style="width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+        </div>
+      </sc-if>
       <sc-if value="{{c.notice}}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="position: absolute; left: 0; top: 346px; box-sizing: border-box; width: 372px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit">End them…</button><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 500">Undo</button></div>
+        <div role="status" style="position: absolute; left: 0; top: 346px; box-sizing: border-box; width: 372px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 500">Undo</button></div>
       </sc-if>
     </section>
   </sc-for>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":1740}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":2160}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -79,7 +88,7 @@ class Component extends DCLogic {
       pin: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z', check: 'M20 6 9 17l-5-5', clock: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2', mute: 'M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05',
       server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', shell: 'm4 17 6-6-6-6M12 19h8', edit: 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z',
       window: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18', splitRight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16', splitDown: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18', changes: 'M12 5v8M8 9h8M8 18h8', hide: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M6.700 6.700C4.300 8.200 2.700 10.600 2 12c1.500 3.200 5 7 10 7 1.900 0 3.600-.5 5-1.300M10 5.200C10.600 5.100 11.300 5 12 5c5 0 8.500 3.800 10 7-.5 1-1.200 2.200-2.200 3.300', spark: 'M12 3v18M3 12h18M5.600 5.600l12.800 12.800M18.400 5.600 5.600 18.400',
-      dots: 'M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01', close: 'M18 6 6 18M6 6l12 12', stop: 'M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', again: 'M3 12a9 9 0 0 1 15-6.700L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.700L3 16M3 21v-5h5',
+      dots: 'M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01', close: 'M18 6 6 18M6 6l12 12', trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', again: 'M3 12a9 9 0 0 1 15-6.700L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.700L3 16M3 21v-5h5',
       clip: 'M21 11.500l-8.600 8.600a5.500 5.500 0 0 1-7.800-7.800l8.600-8.600a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900',
       gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6', out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'
     };
@@ -91,7 +100,7 @@ class Component extends DCLogic {
       center: (x, y) => 1 - (Math.abs(x) + Math.abs(y)) / 2, ring: (x, y) => x || y ? 0.75 : 0, cross: (x, y) => Math.abs(x) === Math.abs(y) ? 0.85 : 0.1, rise: (x) => (x + 1) / 2
     };
     const mark = (shape) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => { const r = 20 / 3 * (0.17 + 0.32 * shapes[shape](x, y)), cx = 12 + 20 / 3 * x, cy = 12 + 20 / 3 * y; return 'M' + (cx - r).toFixed(2) + ' ' + cy.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z'; })).join('');
-    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, dots: o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
+    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', dots: o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
       style: 'position: relative; height: ' + (o.computer ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 ' + (o.nested ? 34 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; font-weight: 600; color: ' + (o.tone ?? 'var(--fg-muted)') + ';' : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
     const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
@@ -99,8 +108,8 @@ class Component extends DCLogic {
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : o.danger ? 'var(--danger)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, head: '', label: '' }, head = (text) => ({ sep: false, head: text, label: '' });
     const cell = (title, sub, rows, at, items, foot, menuLabel, more = {}) => ({ title, sub, rows, items, foot: foot ?? '', menuLabel: menuLabel ?? title,
-      picker: !!more.picker, notice: more.notice ?? '',
-      menuStyle: (more.picker ? 'display: none; ' : '') + 'position: absolute; z-index: 2; left: ' + at[0] + 'px; top: ' + at[1] + 'px; box-sizing: border-box; min-width: 200px; max-width: 280px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' });
+      picker: !!more.picker, notice: more.notice ?? '', bar: more.bar ?? '',
+      menuStyle: (items.length ? '' : 'display: none; ') + 'position: absolute; z-index: 2; left: ' + at[0] + 'px; top: ' + at[1] + 'px; box-sizing: border-box; min-width: 200px; max-width: 280px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' });
     const offline = { note: 'Offline', off: true };
     // The colors that are not a state: red, green, orange and what is close to them stay out (decision 0179)
     const chosen = { color: 'label-teal', shape: 'ring' }, colors = ['label-blue', 'label-violet', 'label-teal', 'label-gray'];
@@ -108,6 +117,10 @@ class Component extends DCLogic {
     const picker = [
       { label: 'Color', below: '6px', options: colors.map((token) => pick(token[6].toUpperCase() + token.slice(7), chosen.shape, token, token === chosen.color)) },
       { label: 'Dots', below: '0', options: Object.keys(shapes).map((name) => pick(name[0].toUpperCase() + name.slice(1), name, chosen.color, name === chosen.shape)) }
+    ];
+    const picked = [
+      row('Done 4', { head: true, tone: 'var(--status-done)' }), row('sigo \u00b7 Audit terminal shortcuts', { img: claude, extra: '1h', on: true }), row('sigo \u00b7 SIGO-19 mobile forms', { img: claude, extra: '3h', on: true }),
+      row('sigo \u00b7 SIGO-20 mobile overlays', { img: claude, extra: '5h', on: true }), row('sigo \u00b7 SIGO-21 mobile display', { img: claude, extra: '8h' })
     ];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', picker,
@@ -127,11 +140,11 @@ class Component extends DCLogic {
         ], [92, 98], [
           item('again', 'Reconnect', { on: true }), item('plus', 'New Space', offline), sep, item('trash', 'Remove\u2026', { danger: true })
         ], 'ssh could not reach it. Offline 2 min'),
-        cell('Space', 'Closing asks nothing: the agents run on, and a notice offers Undo', [
+        cell('Space', 'Its agents end 5 seconds later, unless Undo. It asks first when one works', [
           row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
         ], [92, 72], [
           item('pencil', 'Rename', { on: true }), item('dots', 'Icon\u2026'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
-        ], 'main \u00b7 3 commits behind remote', '', { notice: 'Closed sigo. 3 agents still run.' }),
+        ], 'main \u00b7 3 commits behind remote', '', { notice: 'Closed sigo and its 3 agents' }),
         cell('Icon of a Space', 'From Icon\u2026 in its menu. The row changes at once', [
           row('sigo', { space: 'ring', color: 'var(--label-teal)', add: true, on: true })
         ], [0, 0], [], '', '', { picker: true }),
@@ -150,15 +163,15 @@ class Component extends DCLogic {
         ], [140, 88], [
           item('shell', 'Terminal', { note: '\u2318T' }), head('Start an agent'), item('claude', 'Claude Code', { note: '1', on: true }), item('codex', 'Codex', { note: '2' }), item('agy', 'Antigravity', { note: '3' }), sep, item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], '', 'New in sigo'),
-        cell('Agent', 'The same on its tab. End\u2026 asks once', [
+        cell('Agent', 'On its tab the last row is Close. Delete\u2026 asks once', [
           row('sigo \u00b7 Audit terminal shortcuts', { img: claude, on: true })
         ], [120, 72], [
-          item('pencil', 'Rename', { on: true }), item('pin', 'Pin'), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { note: 'Push only' }), sep, item('stop', 'End\u2026', { danger: true })
+          item('pencil', 'Rename', { on: true }), item('pin', 'Pin'), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { note: 'Push only' }), sep, item('trash', 'Delete\u2026', { danger: true })
         ]),
-        cell('Group of agents', 'Done and Idle only: what works or needs you is ended one by one', [
+        cell('Group of agents', 'Done and Idle only: what works or needs you is deleted one by one', [
           row('Done 9', { head: true, tone: 'var(--status-done)', on: true }), row('sigo \u00b7 Audit terminal shortcuts', { img: claude })
         ], [92, 72], [
-          item('check', 'Mark all as read', { on: true }), sep, item('stop', 'End all 9\u2026', { danger: true })
+          item('check', 'Mark all as read', { on: true }), sep, item('trash', 'Delete all 9\u2026', { danger: true })
         ]),
         cell('Bots label', 'The Spaces label has only its +, New Space or computer', [
           row('Bots', { head: true, add: true, on: true }), row('Spaces', { head: true, add: true })
@@ -179,7 +192,19 @@ class Component extends DCLogic {
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Update Sigo', on: true })
         ], [92, 72], [
           item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { note: 'Update Sigo first', off: true }), sep, item('laptop', 'Show in My computers')
-        ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer')
+        ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer'),
+        cell('Agent under the pointer', 'The time gives way to Delete, which asks once', [
+          row('sigo \u00b7 Audit terminal shortcuts', { img: claude, end: true, on: true }), row('sigo \u00b7 SIGO-19 mobile forms', { img: claude, extra: '3h' })
+        ], [0, 0], []),
+        cell('Several agents', '\u2318-click adds or drops one, \u21e7-click takes all from the last one', picked, [0, 0], [], '', '', { bar: '3' }),
+        cell('Menu of several agents', 'On any of them. On another row it lets go of them first', picked, [120, 104], [
+          item('pin', 'Pin', { on: true }), item('check', 'Mark as read'), item('clock', 'Remind in 1 hour'), sep, item('trash', 'Delete 3\u2026', { danger: true, note: '\u2318\u232b' })
+        ]),
+        cell('Agents without a tab', 'Idle, or done for more than a day. A click shows one over the page', [
+          row('Agents 4', { head: true }), row('Without a tab 37', { head: true, on: true, extra: '\u203a' })
+        ], [146, 84], [
+          item('check', 'Mark all as read', { on: true }), sep, item('trash', 'Delete all 37\u2026', { danger: true })
+        ])
       ]
     };
   }

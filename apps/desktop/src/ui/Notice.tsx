@@ -21,8 +21,6 @@ export interface NoticeContent {
   readonly link?: NoticeAction | undefined;
   /** The way back, and the only filled button. */
   readonly action?: NoticeAction | undefined;
-  /** The way on, as quiet as the words. Only the notice of a closed Space has it. */
-  readonly other?: NoticeAction | undefined;
 }
 
 export interface NoticeProps extends NoticeContent {
@@ -75,7 +73,6 @@ export function NoticeCard(props: NoticeContent) {
         ) : null}
       </View>
       {props.link ? <Button variant="link" size="sm" {...props.link} /> : null}
-      {props.other ? <CapsuleButton tone="quiet" {...props.other} /> : null}
       {props.action ? <CapsuleButton tone="filled" {...props.action} /> : null}
     </View>
   );
