@@ -1,23 +1,12 @@
-import { queryKeys, useStore } from "@sigo/state/react";
-import { readFinishedScreen } from "@sigo/terminals/client";
+import { useStore } from "@sigo/state/react";
 import { tabLabel, type TerminalReference } from "@sigo/terminals/contract";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import {
-  AgentMark,
-  Button,
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-  waitedLabel,
-} from "../../ui/index.ts";
+import { AgentMark, Button, waitedLabel } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { terminalRouteLink } from "../environment/computer-links.ts";
-import { environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
 import { isComposingKey } from "../keyboard/shortcuts.ts";
@@ -25,39 +14,9 @@ import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { usePanesInFront } from "../workbench/panes-context.ts";
 import { TerminalScreen, useTerminalSession } from "../workbench/terminal-screen.tsx";
 import { TerminalStatus } from "../workbench/terminal-status.tsx";
+import { FinishedScreen } from "./finished-screen.tsx";
 import { PeekSheet } from "./peek-sheet.tsx";
 import type { TerminalPeekTarget } from "./peek-slot.tsx";
-
-/** The last screen of a terminal whose program has exited. */
-function FinishedScreen({ reference }: { reference: TerminalReference }) {
-  const { client } = useEnvironmentContext();
-  const { coreId, terminalId } = reference;
-  const { data, isPending } = useQuery({
-    queryKey: queryKeys.environment(environmentKey(client.target), "finished", coreId, terminalId),
-    queryFn: ({ signal }) => readFinishedScreen(client.rpc, reference, signal),
-  });
-  if (isPending) return null;
-  if (data)
-    return (
-      <pre
-        role="region"
-        aria-label="Last screen"
-        // A focusable region scrolls with the keyboard.
-        tabIndex={0}
-        className="m-0 min-h-0 flex-1 overflow-auto bg-surface-terminal px-4 py-2 font-mono text-body text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        {data}
-      </pre>
-    );
-  return (
-    <Empty role="alert">
-      <EmptyHeader>
-        <EmptyTitle>This terminal has ended</EmptyTitle>
-        <EmptyDescription>The computer no longer has its last screen.</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
 
 function PeekedTerminal({ reference, close }: { reference: TerminalReference; close: () => void }) {
   const { client } = useEnvironmentContext();
