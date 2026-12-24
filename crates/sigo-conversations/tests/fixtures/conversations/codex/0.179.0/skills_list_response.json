@@ -1,0 +1,1621 @@
+{
+  "id": 2,
+  "result": {
+    "data": [
+      {
+        "cwd": "/work/project",
+        "skills": [
+          {
+            "name": "design",
+            "description": "Sigo test fixture skill design. Replies with a fixed marker line.",
+            "path": "/work/project/.agents/skills/design/SKILL.md",
+            "scope": "repo",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "design-review",
+            "description": "Sigo test fixture skill design-review. Replies with a fixed marker line.",
+            "path": "/work/project/.agents/skills/design-review/SKILL.md",
+            "scope": "repo",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-001",
+            "description": "Personal skill 001 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-001/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-plugin-1:skill-002",
+            "description": "Personal skill 002 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-1/personal-plugin-1/1.0.0/skills/skill-002/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-1@personal-marketplace-1"
+          },
+          {
+            "name": "personal-pack:skill-003",
+            "description": "Personal skill 003 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-003/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-004",
+            "description": "Personal skill 004 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-004/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-005",
+            "description": "Personal skill 005 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-005/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-006",
+            "description": "Personal skill 006 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-006/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-007",
+            "description": "Personal skill 007 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-007/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-008",
+            "description": "Personal skill 008 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-008/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-009",
+            "description": "Personal skill 009 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-009/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-010",
+            "description": "Personal skill 010 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-010/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-011",
+            "description": "Personal skill 011 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-011/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-012",
+            "description": "Personal skill 012 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-012/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-pack:skill-013",
+            "description": "Personal skill 013 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.personal-pack/skills/skill-013/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-014",
+            "description": "Personal skill 014 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/opt/example-app/skills/personal-skill-014/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-015",
+            "description": "Personal skill 015 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-015/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-016",
+            "description": "Personal skill 016 (redacted).",
+            "path": "/home/user/.codex/skills/personal-skill-016/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-017",
+            "description": "Personal skill 017 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-017/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-018",
+            "description": "Personal skill 018 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-018/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-019",
+            "description": "Personal skill 019 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-019/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-020",
+            "description": "Personal skill 020 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-020/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-021",
+            "description": "Personal skill 021 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-021/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-022",
+            "description": "Personal skill 022 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-022/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-023",
+            "description": "Personal skill 023 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-023/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-024",
+            "description": "Personal skill 024 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-024/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-025",
+            "description": "Personal skill 025 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-025/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-026",
+            "description": "Personal skill 026 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-026/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-027",
+            "description": "Personal skill 027 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-027/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-028",
+            "description": "Personal skill 028 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-028/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-029",
+            "description": "Personal skill 029 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-029/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-030",
+            "description": "Personal skill 030 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-030/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-031",
+            "description": "Personal skill 031 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-031/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-032",
+            "description": "Personal skill 032 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-032/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-033",
+            "description": "Personal skill 033 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-033/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-034",
+            "description": "Personal skill 034 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-034/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-035",
+            "description": "Personal skill 035 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-035/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-036",
+            "description": "Personal skill 036 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-036/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-037",
+            "description": "Personal skill 037 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-037/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-038",
+            "description": "Personal skill 038 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-038/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-039",
+            "description": "Personal skill 039 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-039/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-040",
+            "description": "Personal skill 040 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-040/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-041",
+            "description": "Personal skill 041 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-041/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-042",
+            "description": "Personal skill 042 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-042/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-043",
+            "description": "Personal skill 043 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-043/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-044",
+            "description": "Personal skill 044 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-044/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-045",
+            "description": "Personal skill 045 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-045/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-046",
+            "description": "Personal skill 046 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-046/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-047",
+            "description": "Personal skill 047 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-047/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-048",
+            "description": "Personal skill 048 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-048/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-plugin-2:skill-049",
+            "description": "Personal skill 049 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-049/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-050",
+            "description": "Personal skill 050 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-050/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-051",
+            "description": "Personal skill 051 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-051/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-052",
+            "description": "Personal skill 052 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-052/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-053",
+            "description": "Personal skill 053 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-053/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-054",
+            "description": "Personal skill 054 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-054/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-055",
+            "description": "Personal skill 055 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-055/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-056",
+            "description": "Personal skill 056 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-056/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-057",
+            "description": "Personal skill 057 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-057/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-058",
+            "description": "Personal skill 058 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-058/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-059",
+            "description": "Personal skill 059 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-059/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-060",
+            "description": "Personal skill 060 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-060/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-061",
+            "description": "Personal skill 061 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-061/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-062",
+            "description": "Personal skill 062 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-062/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-063",
+            "description": "Personal skill 063 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-063/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-064",
+            "description": "Personal skill 064 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-064/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-065",
+            "description": "Personal skill 065 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-065/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-066",
+            "description": "Personal skill 066 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-066/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-067",
+            "description": "Personal skill 067 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-067/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-068",
+            "description": "Personal skill 068 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-068/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-069",
+            "description": "Personal skill 069 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-069/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-070",
+            "description": "Personal skill 070 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-070/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-071",
+            "description": "Personal skill 071 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-071/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-072",
+            "description": "Personal skill 072 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-072/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-073",
+            "description": "Personal skill 073 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-073/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-074",
+            "description": "Personal skill 074 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-074/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-plugin-2:skill-075",
+            "description": "Personal skill 075 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-2/personal-plugin-2/1.0.0/skills/skill-075/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-2@personal-marketplace-2"
+          },
+          {
+            "name": "personal-skill-076",
+            "description": "Personal skill 076 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-076/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-077",
+            "description": "Personal skill 077 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-077/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-078",
+            "description": "Personal skill 078 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-078/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-079",
+            "description": "Personal skill 079 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-079/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-080",
+            "description": "Personal skill 080 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-080/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-081",
+            "description": "Personal skill 081 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-081/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-082",
+            "description": "Personal skill 082 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-082/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-083",
+            "description": "Personal skill 083 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-083/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-084",
+            "description": "Personal skill 084 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-084/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-085",
+            "description": "Personal skill 085 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-085/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-086",
+            "description": "Personal skill 086 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-086/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-087",
+            "description": "Personal skill 087 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-087/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-088",
+            "description": "Personal skill 088 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-088/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-089",
+            "description": "Personal skill 089 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-089/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-090",
+            "description": "Personal skill 090 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-090/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-091",
+            "description": "Personal skill 091 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-091/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-092",
+            "description": "Personal skill 092 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.agents/skills/personal-skill-092/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-093",
+            "description": "Personal skill 093 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-093/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-094",
+            "description": "Personal skill 094 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-094/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-095",
+            "description": "Personal skill 095 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-095/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-096",
+            "description": "Personal skill 096 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-096/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-097",
+            "description": "Personal skill 097 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-097/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-098",
+            "description": "Personal skill 098 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-098/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-plugin-3:skill-099",
+            "description": "Personal skill 099 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-3/personal-plugin-3/1.0.0/skills/skill-099/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-3@personal-marketplace-3"
+          },
+          {
+            "name": "personal-plugin-4:skill-100",
+            "description": "Personal skill 100 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-4/personal-plugin-4/1.0.0/skills/skill-100/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-4@personal-marketplace-4"
+          },
+          {
+            "name": "personal-skill-101",
+            "description": "Personal skill 101 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/skills/personal-skill-101/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-102",
+            "description": "Personal skill 102 (redacted).",
+            "path": "/home/user/.claude/skills/personal-skill-102/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-103",
+            "description": "Personal skill 103 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-103/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-skill-104",
+            "description": "Personal skill 104 (redacted).",
+            "path": "/home/user/.agents/skills/personal-skill-104/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "personal-plugin-5:skill-105",
+            "description": "Personal skill 105 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-5/personal-plugin-5/1.0.0/skills/skill-105/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-5@personal-marketplace-5"
+          },
+          {
+            "name": "personal-plugin-5:skill-106",
+            "description": "Personal skill 106 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": "<redacted brandColor>",
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-5/personal-plugin-5/1.0.0/skills/skill-106/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-5@personal-marketplace-5"
+          },
+          {
+            "name": "personal-plugin-6:skill-107",
+            "description": "Personal skill 107 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": "<redacted iconSmall>",
+              "iconLarge": "<redacted iconLarge>",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-6/personal-plugin-6/1.0.0/skills/skill-107/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-6@personal-marketplace-6"
+          },
+          {
+            "name": "personal-plugin-7:skill-108",
+            "description": "Personal skill 108 (redacted).",
+            "interface": {
+              "displayName": "<redacted displayName>",
+              "shortDescription": "<redacted shortDescription>",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "<redacted defaultPrompt>"
+            },
+            "path": "/home/user/.codex/plugins/cache/personal-marketplace-7/personal-plugin-7/1.0.0/skills/skill-108/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": "personal-plugin-7@personal-marketplace-7"
+          },
+          {
+            "name": "personal-skill-109",
+            "description": "Personal skill 109 (redacted).",
+            "path": "/home/user/.codex/skills/personal-skill-109/SKILL.md",
+            "scope": "user",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "create-statusline",
+            "description": "Build and enable a custom MCP statusline for the Codex CLI. Use when someone wants a provider that displays information in the terminal footer.",
+            "path": "/home/user/.codex/skills/.system/create-statusline/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "imagegen",
+            "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
+            "interface": {
+              "displayName": "Image Gen",
+              "shortDescription": "Generate or edit images for websites, games, and more",
+              "iconSmall": "/home/user/.codex/skills/.system/imagegen/assets/imagegen-small.svg",
+              "iconLarge": "/home/user/.codex/skills/.system/imagegen/assets/imagegen.png",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "Use $imagegen to make or edit an image for this project."
+            },
+            "path": "/home/user/.codex/skills/.system/imagegen/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "openai-docs",
+            "description": "API first-timers, Codex/Work Q&A. If the user already has an OpenAI API integration, skip this skill for API questions and use the developer docs. Read this skill before answering how Codex or ChatGPT Work behaves, where to find a feature, or how to configure or troubleshoot this app or coding agent. This includes conversation history, model and cache behavior, instruction precedence, permissions, and tool availability. Use for API onboarding only when the user is connecting to the OpenAI API for the first time. Skip action requests, such as scheduling an automation, and tasks fully answered by supplied text or data.",
+            "interface": {
+              "displayName": "OpenAI Docs",
+              "shortDescription": "Codex and ChatGPT Work Q&A, plus first-time API setup",
+              "iconSmall": "/home/user/.codex/skills/.system/openai-docs/assets/openai-small.svg",
+              "iconLarge": "/home/user/.codex/skills/.system/openai-docs/assets/openai.png",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "Use $openai-docs to explain a Codex or ChatGPT Work feature, help with my first OpenAI API integration, or migrate a request to my chosen model."
+            },
+            "path": "/home/user/.codex/skills/.system/openai-docs/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "review-agent",
+            "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
+            "interface": {
+              "displayName": "Review Agent",
+              "shortDescription": "Find actionable bugs in code changes",
+              "iconSmall": null,
+              "iconLarge": null,
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": "Use $review-agent to review the requested code changes and return actionable findings."
+            },
+            "path": "/home/user/.codex/skills/.system/review-agent/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "skill-creator",
+            "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
+            "shortDescription": "Create or update a skill",
+            "interface": {
+              "displayName": "Skill Creator",
+              "shortDescription": "Create or update a skill",
+              "iconSmall": "/home/user/.codex/skills/.system/skill-creator/assets/skill-creator-small.svg",
+              "iconLarge": "/home/user/.codex/skills/.system/skill-creator/assets/skill-creator.png",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/skills/.system/skill-creator/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          },
+          {
+            "name": "skill-installer",
+            "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
+            "shortDescription": "Install curated skills from openai/skills or other repos",
+            "interface": {
+              "displayName": "Skill Installer",
+              "shortDescription": "Install curated skills from openai/skills or other repos",
+              "iconSmall": "/home/user/.codex/skills/.system/skill-installer/assets/skill-installer-small.svg",
+              "iconLarge": "/home/user/.codex/skills/.system/skill-installer/assets/skill-installer.png",
+              "iconSmallUrl": null,
+              "iconLargeUrl": null,
+              "brandColor": null,
+              "defaultPrompt": null
+            },
+            "path": "/home/user/.codex/skills/.system/skill-installer/SKILL.md",
+            "scope": "system",
+            "enabled": true,
+            "pluginId": null
+          }
+        ],
+        "errors": []
+      }
+    ]
+  }
+}
