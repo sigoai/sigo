@@ -163,8 +163,17 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       return;
     case "resize":
       checkId(record.epoch, "epoch");
+      checkId(record.seq, "seq");
       checkGrid(record.cols, record.rows);
       writer.u32(record.epoch);
+      writer.u32(record.seq);
+      writer.u16(record.cols);
+      writer.u16(record.rows);
+      return;
+    case "moved":
+      checkId(record.seq, "seq", 0);
+      checkGrid(record.cols, record.rows);
+      writer.u32(record.seq);
       writer.u16(record.cols);
       writer.u16(record.rows);
       return;
@@ -281,7 +290,10 @@ function writeControl(writer: Writer, record: ControlRecord) {
     writer.u16(record.grid.rows);
   }
   writer.u8(codeOf(CONTROL_OWNERS, record.owner, "owner"));
-  if (record.owner === "other") writer.holder(record.holder);
+  if (record.owner === "other") {
+    writer.u8(record.sameDevice ? 1 : 0);
+    writer.holder(record.holder);
+  }
   writer.u8(record.viewers.length);
   for (const viewer of record.viewers) writer.holder(viewer);
 }

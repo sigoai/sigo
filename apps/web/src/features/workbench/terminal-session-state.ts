@@ -1,5 +1,6 @@
 import type { UnmountReason } from "@sigo/terminals/contract";
 
+import type { WaitCause } from "./terminal-reconnect.ts";
 import type { TerminalSearch } from "./terminal-search.ts";
 import type { TerminalPosition } from "./terminal-surface.ts";
 
@@ -8,6 +9,7 @@ export type TerminalProblem =
   | "unsupported"
   | "update-required"
   | "ended"
+  | "refused"
   | "unavailable"
   | "limit"
   | "engine";
@@ -16,6 +18,10 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly link:
     | { readonly kind: "connecting" }
     | { readonly kind: "live" }
+    /** The stream ended a moment ago, and the page is already opening a new one. */
+    | { readonly kind: "lost" }
+    /** It has been gone for some seconds. The page keeps trying. */
+    | { readonly kind: "reconnecting"; readonly cause: WaitCause }
     /** The channel Worker refuses streams of a page that was hidden for long; it resumes when shown. */
     | { readonly kind: "paused" }
     | { readonly kind: "stopped"; readonly problem: TerminalProblem };
@@ -23,10 +29,14 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly holder: string | undefined;
   /** This page has control: typing goes to the program, and the program has this pane's size. */
   readonly controlled: boolean;
+  /** This page had control before the stream was lost, and waits for the computer to give it back. */
+  readonly restoring: boolean;
   /** `holder` took over a moment ago. */
   readonly justTyped: boolean;
   /** Input did not reach the program, or nobody can tell. The next typing clears it. */
   readonly inputCutOff: boolean;
+  /** Typed while there was no stream, and dropped: it must not reach the program later. */
+  readonly notSent: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
   /** Searches this terminal, once it can be drawn. */
@@ -37,8 +47,10 @@ export const INITIAL: TerminalSessionState = {
   link: { kind: "connecting" },
   holder: undefined,
   controlled: false,
+  restoring: false,
   justTyped: false,
   inputCutOff: false,
+  notSent: false,
   atLatest: true,
   atEarliest: false,
   trimmed: false,

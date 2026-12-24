@@ -113,6 +113,9 @@ export class TerminalFeed {
   #mountId = 0;
   #cursor: TerminalResumeCursor | undefined;
   #hasOutput = false;
+  /** Lines held before the output was sent again; the computer may hold fewer now. */
+  #heldBefore = 0;
+  #held = 0;
   #window: TerminalWindow | undefined;
   #changed = false;
   #drawing = false;
@@ -276,7 +279,11 @@ export class TerminalFeed {
         this.#grid = { cols: record.cols, rows: record.rows };
         this.#terminal.resize(record.cols, record.rows);
         this.#changed = true;
-        return this.#options.post({ kind: "size", ...this.#grid });
+        return;
+      case "moved": {
+        const { seq, cols, rows } = record;
+        return this.#options.post({ kind: "moved", seq, cols, rows });
+      }
       case "input_receipt":
         if (record.result === "accepted") this.#clipboard.answered();
         return this.#uplink.receipt(
@@ -298,6 +305,7 @@ export class TerminalFeed {
   /** The computer no longer has the bytes after our cursor and sends the whole output again. */
   #restart(): void {
     this.#uplink.outputReplayed();
+    this.#heldBefore = Math.max(this.#heldBefore, this.#held);
     this.#terminal.free();
     this.#terminal = this.#options.createTerminal(this.#grid.cols, this.#grid.rows);
     this.#composer.reset();
@@ -333,8 +341,11 @@ export class TerminalFeed {
     const numbered = `${info[INFO.cols]}:${info[INFO.altScreen]}`;
     if (numbered !== this.#numbered) this.#numbering += 1;
     this.#numbered = numbered;
+    this.#held = composed.total;
+    if (composed.total >= this.#heldBefore) this.#heldBefore = 0;
     const screen = {
       ...composed,
+      trimmed: composed.trimmed || this.#heldBefore > 0,
       top: composed.top + first,
       first,
       numbering: this.#numbering,

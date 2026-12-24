@@ -107,6 +107,7 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
         "resize" => UpstreamRecord::Resize {
             mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
             epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            seq: u32::try_from(v["seq"].as_u64()?).ok()?,
             cols: u16::try_from(v["cols"].as_u64()?).ok()?,
             rows: u16::try_from(v["rows"].as_u64()?).ok()?,
         },
@@ -195,11 +196,20 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
             cols: u16::try_from(v["cols"].as_u64().unwrap()).unwrap(),
             rows: u16::try_from(v["rows"].as_u64().unwrap()).unwrap(),
         },
+        "moved" => DownstreamRecord::Moved {
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+            seq: u32::try_from(v["seq"].as_u64().unwrap()).unwrap(),
+            cols: u16::try_from(v["cols"].as_u64().unwrap()).unwrap(),
+            rows: u16::try_from(v["rows"].as_u64().unwrap()).unwrap(),
+        },
         "control" => {
             let owner = match v["owner"].as_str().unwrap() {
                 "none" => ControlOwner::None,
                 "self" => ControlOwner::SelfOwned,
-                "other" => ControlOwner::Other(parse_holder(&v["holder"])),
+                "other" => ControlOwner::Other {
+                    holder: parse_holder(&v["holder"]),
+                    same_device: v["sameDevice"].as_bool().unwrap(),
+                },
                 other => panic!("unknown owner: {other}"),
             };
             let viewers = v["viewers"]

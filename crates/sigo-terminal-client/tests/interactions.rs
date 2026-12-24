@@ -477,9 +477,12 @@ async fn lose_control_to_phone(down_tx: &mpsc::UnboundedSender<Vec<u8>>, pane: &
                 take_id: 0,
                 take: TakeResult::None,
                 grid: None,
-                owner: ControlOwner::Other(sigo_records::records::ControlHolder::Device {
-                    name: Some(String::from("iPhone")),
-                }),
+                owner: ControlOwner::Other {
+                    holder: sigo_records::records::ControlHolder::Device {
+                        name: Some(String::from("iPhone")),
+                    },
+                    same_device: false,
+                },
                 viewers: vec![],
             })
             .unwrap(),

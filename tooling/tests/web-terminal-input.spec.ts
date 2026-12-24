@@ -6,14 +6,18 @@ import { expect, test, type Browser, type CDPSession, type Page } from "@playwri
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
-import { canvas, openTerminal, screen, viewport } from "./web-terminal-page.ts";
 import {
-  MAC_CHROME,
+  canvas,
+  input,
   observing,
-  startProgram as startLoggingProgram,
+  openTerminal,
+  paneGrid,
+  paste,
+  screen,
   takeControl,
-  WINDOWS_CHROME,
-} from "./web-terminal-program.ts";
+  viewport,
+} from "./web-terminal-page.ts";
+import { MAC_CHROME, startProgram, WINDOWS_CHROME } from "./web-terminal-program.ts";
 
 // Typing in the Web workbench (ADR-0098): a real isolated core, the local Relay, the page from
 // `pnpm build:test`, and a program that logs every byte it reads. Chromium's own composition events
@@ -46,8 +50,6 @@ test.afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const startProgram = () => startLoggingProgram(core, root);
-
 async function openPage(
   browser: Browser,
   address: string,
@@ -66,39 +68,14 @@ async function openPage(
   return page;
 }
 
-const input = (page: Page) => page.getByRole("textbox", { name: "Terminal input" });
-
-/**
- * The grid that the page draws, when less than one cell of its pane is left over. The caret's size in
- * CSS is rounded, so it cannot tell alone how many cells fit.
- */
-async function paneGrid(page: Page): Promise<string> {
-  const [pane, cells, caret] = await Promise.all([
-    viewport(page).evaluate(({ clientWidth, clientHeight }) => ({ clientWidth, clientHeight })),
-    canvas(page).evaluate((element: HTMLCanvasElement) => ({
-      width: element.width,
-      height: element.height,
-    })),
-    input(page).evaluate((element) => {
-      const { width, height } = element.getBoundingClientRect();
-      return { width, height };
-    }),
-  ]);
-  const left = [pane.clientWidth - cells.width, pane.clientHeight - cells.height] as const;
-  if (left[0] < 0 || left[1] < 0 || left[0] > caret.width + 1 || left[1] > caret.height + 1)
-    return `the screen leaves ${left.join("x")} px`;
-  return `${Math.round(cells.width / caret.width)}x${Math.round(cells.height / caret.height)}`;
-}
-
-async function paste(page: Page, text: string) {
-  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
-  await page.keyboard.press("Meta+V");
-}
-
 test("a click, a key and a paste take control, and the program gets the pane's size", async ({
   browser,
 }) => {
-  const [clicked, typed, pasted] = [startProgram(), startProgram(), startProgram()];
+  const [clicked, typed, pasted] = [
+    startProgram(core, root),
+    startProgram(core, root),
+    startProgram(core, root),
+  ];
   const page = await openPage(browser, clicked.address);
   const before = clicked.size();
 
@@ -141,7 +118,7 @@ test("a click, a key and a paste take control, and the program gets the pane's s
 });
 
 test("after another device types, this page observes and names it", async ({ browser }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const first = await openPage(browser, program.address);
   await takeControl(first);
   const second = await openPage(browser, program.address);
@@ -160,7 +137,7 @@ test("after another device types, this page observes and names it", async ({ bro
 });
 
 test("keys and chords give the bytes Desktop gives", async ({ browser }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const page = await openPage(browser, program.address);
   await takeControl(page);
   const press = async (keys: Record<string, string>) => {
@@ -231,7 +208,7 @@ test("keys and chords give the bytes Desktop gives", async ({ browser }) => {
 });
 
 test("large and hostile pastes arrive whole and stay a paste", async ({ browser }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const page = await openPage(browser, program.address);
   await takeControl(page);
   program.print("\x1b[?2004hBRACKETED");
@@ -267,7 +244,7 @@ async function compose(cdp: CDPSession, ...steps: string[]) {
 test("composed text is drawn at the cursor and typed once, when it is committed", async ({
   browser,
 }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const page = await openPage(browser, program.address);
   await takeControl(page);
   const cdp = await page.context().newCDPSession(page);
@@ -328,13 +305,13 @@ test("composed text is drawn at the cursor and typed once, when it is committed"
 test("a commit around a lost connection never gains a leading space", async ({ browser }) => {
   const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
   try {
-    const program = startProgram();
+    const program = startProgram(core, root);
     const page = await openPage(browser, program.address, (opened) =>
       useRelayProxy(opened, linked.site.service.origin, relay),
     );
     await takeControl(page);
     const cdp = await page.context().newCDPSession(page);
-    const status = page.getByRole("status").filter({ hasText: "Connecting" });
+    const status = page.getByRole("status").filter({ hasText: /Reconnecting|Computer offline/ });
     const space = async () => {
       // How a Pinyin input method takes the space that chooses a candidate.
       const key = { key: "Process", code: "Space", windowsVirtualKeyCode: 229 };
@@ -388,7 +365,7 @@ test("a paste with control bytes stays text in zsh", async ({ browser }) => {
 });
 
 test("Option is Alt also on the keys that hold a dead key", async ({ browser }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const page = await openPage(browser, program.address);
   await takeControl(page);
   const cdp = await page.context().newCDPSession(page);
@@ -412,7 +389,7 @@ test("Option is Alt also on the keys that hold a dead key", async ({ browser }) 
 });
 
 test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
-  const program = startProgram();
+  const program = startProgram(core, root);
   const page = await openPage(browser, program.address, undefined, WINDOWS_CHROME);
   await takeControl(page);
   await page.evaluate(() => {
@@ -440,7 +417,7 @@ test("losing control in the middle of a paste ends it, and typing works again", 
   // A slow way to the computer: the paste is still going out when the other page takes over.
   const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 100);
   try {
-    const program = startProgram();
+    const program = startProgram(core, root);
     const first = await openPage(browser, program.address, (opened) =>
       useRelayProxy(opened, linked.site.service.origin, relay),
     );
@@ -457,10 +434,12 @@ test("losing control in the middle of a paste ends it, and typing works again", 
     const received = () => program.received().toString("latin1");
     expect(received().startsWith("\x1b[200~0123")).toBe(true);
     expect(received().length).toBeLessThan(full.length);
-    expect(received()).not.toContain("\x1b[201~");
+    // The computer ends the paste with the control that it belonged to, and only once.
+    await expect.poll(() => received().slice(-6)).toBe("\x1b[201~");
     await input(first).focus();
     await first.keyboard.type("z");
     await expect.poll(() => received().slice(-7)).toBe("\x1b[201~z");
+    expect(received().split("\x1b[201~")).toHaveLength(2);
     await expect(first.getByText("Your last input was cut off")).toHaveCount(0);
   } finally {
     await relay.close();

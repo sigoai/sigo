@@ -27,11 +27,13 @@ afterEach(() => {
   copied.length = 0;
 });
 
-/** A one-line parser: the screen's first cell holds the number of bytes written so far. */
+/** A one-line parser: the screen's first cell holds the number of bytes, and each newline is one line of history. */
 function createTerminal(cols: number, rows: number) {
   let written = 0;
+  let scrollback = 0;
   return {
     writeCounting(data: Uint8Array) {
+      scrollback += data.filter((byte) => byte === 10).length;
       written += data.byteLength;
       return dropping;
     },
@@ -49,6 +51,7 @@ function createTerminal(cols: number, rows: number) {
       const info = new Uint32Array(INFO_WORDS);
       info[INFO.cols] = cols;
       info[INFO.rows] = rows;
+      info[INFO.scrollback] = scrollback;
       const cells = new Uint32Array(cols * rows * CELL_WORDS);
       cells[0] = written;
       return {
@@ -144,6 +147,27 @@ test("the page gets one screen at a time, and the next one holds everything sinc
   expect(screens()).toHaveLength(2);
 });
 
+test("output sent again with fewer lines than before says that earlier output is gone", async () => {
+  const { feed, screens, connect } = setup();
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  const stream = connect();
+  await stream.receive(hello);
+  const replay = async (mountId: number, output: string) => {
+    feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+    await stream.receive(
+      { kind: "size", mountId, cols: 3, rows: 1 },
+      { kind: "resume_started", mountId, id: `stream-${mountId}`, offset: 0, snapshot: true },
+      { kind: "output", mountId, data: bytes(output) },
+    );
+    feed.handle({ kind: "drawn" });
+    return screens().at(-1)?.trimmed;
+  };
+  expect(await replay(1, "1\n2\n3\n4")).toBe(false);
+  expect(await replay(2, "3\n4")).toBe(true);
+  // The computer sent everything this time.
+  expect(await replay(3, "1\n2\n3\n4")).toBe(false);
+});
+
 test("a new stream resumes after the last byte parsed, and a snapshot replaces the output", async () => {
   const { feed, events, screens, connect } = setup();
   feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
@@ -207,7 +231,7 @@ test("another record revision is reported, and a broken stream closes", async ()
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ kind: "closed", reason: "closed" }));
 });
 
-test("typed input is resolved after the output before it, and sizes keep their place", async () => {
+test("typed input is resolved after the output before it, and moves keep their place", async () => {
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
@@ -215,14 +239,14 @@ test("typed input is resolved after the output before it, and sizes keep their p
   const paste = { kind: "paste", text: "p" } as const;
   feed.handle({ kind: "type", input: paste });
   await stream.receive(
-    { kind: "size", mountId: 1, cols: 100, rows: 30 },
+    { kind: "moved", mountId: 1, seq: 2, cols: 100, rows: 30 },
     { kind: "control", mountId: 1, epoch: 2, takeId: 0, take: "none", viewers: [], owner: "none" },
     { kind: "output", mountId: 1, data: bytes("x") },
   );
   feed.handle({ kind: "type", input: paste });
   expect(events.slice(1)).toMatchObject([
     { kind: "typed", input: paste, modes: { bracketedPaste: false } },
-    { kind: "size", cols: 100, rows: 30 },
+    { kind: "moved", seq: 2, cols: 100, rows: 30 },
     { kind: "control" },
     { kind: "typed", input: paste, modes: { bracketedPaste: true } },
   ]);
@@ -243,7 +267,7 @@ test("a large paste goes out as the computer confirms it, and later actions wait
     actions: [
       { kind: "mount", visible: true },
       ...inputs,
-      { kind: "resize", epoch: 1, cols: 90, rows: 20 },
+      { kind: "resize", epoch: 1, seq: 1, cols: 90, rows: 20 },
     ],
   });
   const sent = () => stream.sent.flatMap((record) => (record.kind === "input" ? [record.seq] : []));

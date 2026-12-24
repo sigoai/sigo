@@ -9,11 +9,11 @@ use herdr_client::session::{AttachFeatures, CoreTerminalChannel};
 use herdr_client::types::{Terminal as CoreTerminal, TerminalState};
 use sigo_records::records::{TerminalGrid, TerminalReference, UnmountReason};
 use sigo_types::sync::MutexExt;
-use tokio::sync::{Mutex, Notify, oneshot};
+use tokio::sync::{Mutex, Notify, oneshot, watch};
 
 use crate::cursor::encode_cursor_id;
 use crate::handoff::HandoffStream;
-use crate::resume_ring::ResumeRing;
+use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing};
 use crate::terminal_images::{MachineLandingTarget, TerminalLandingRoute};
 
 pub(crate) struct StreamInnerState {
@@ -42,6 +42,8 @@ pub(crate) struct SharedTerminalStream {
     pub(crate) reader_stop_tx: Mutex<Option<oneshot::Sender<()>>>,
     pub(crate) reader_handle: Mutex<Option<tokio::task::JoinHandle<CoreTerminalChannel>>>,
     pub(crate) detach_timer: StdMutex<Option<tokio::task::JoinHandle<()>>>,
+    /// How far the mount that opened this stream has read; `None` when no such mount reads it.
+    pub(crate) first_reader: watch::Sender<Option<u64>>,
 }
 
 impl SharedTerminalStream {
@@ -73,6 +75,25 @@ impl SharedTerminalStream {
         if let Some(handle) = self.detach_timer.lock_unpoisoned().take() {
             handle.abort();
         }
+    }
+
+    /// Waits until the ring can take `incoming` bytes without dropping any that the first mount has
+    /// not read, or until `deadline`. Core sends all the history it holds at once, and that can be
+    /// more than the ring keeps.
+    pub(crate) async fn keep_for_first_reader(
+        &self,
+        incoming: usize,
+        deadline: tokio::time::Instant,
+    ) {
+        if tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        let end = self.state.lock_unpoisoned().ring.end_offset() + incoming as u64;
+        let fits = |read: &Option<u64>| {
+            read.is_none_or(|read| end.saturating_sub(read) <= RESUME_RING_CAPACITY as u64)
+        };
+        let mut reader = self.first_reader.subscribe();
+        let _ = tokio::time::timeout_at(deadline, reader.wait_for(fits)).await;
     }
 
     pub(crate) fn is_detached(&self) -> bool {
@@ -142,3 +163,7 @@ pub(crate) fn synthetic_terminal(hs: &HandoffStream, grid: TerminalGrid) -> Core
         turn: 0,
     }
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

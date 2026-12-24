@@ -5,14 +5,17 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { canvas, openTerminal, screen, viewport } from "./web-terminal-page.ts";
+import { canvas, openTerminal, screen } from "./web-terminal-page.ts";
 
 // A program that logs every byte it reads, for specs of the Web terminal's input and mouse.
 
-/** Logs input to `argv[1]` and the terminal size to `.size`, and prints what a test adds to `.print`. */
+/** Logs input to `argv[1]` and the terminal size to `.size`, counts size changes in `.winches`, and prints what a test adds to `.print`. */
 const PROGRAM = `
-import os, select, sys, tty
+import os, select, signal, sys, tty
 log = sys.argv[1]
+def resized(*_):
+    with open(log + ".winches", "a") as out: out.write("w")
+signal.signal(signal.SIGWINCH, resized)
 tty.setraw(0)
 os.write(1, b"READY ")
 size = None
@@ -49,6 +52,8 @@ export function startProgram(core: Awaited<ReturnType<typeof startCore>>, root: 
   let seen = 0;
   return {
     address,
+    /** How often its terminal changed size. */
+    winches: () => read(`${log}.winches`).length,
     size: () => read(`${log}.size`).toString(),
     received: () => read(log),
     print: (text: string) => appendFileSync(`${log}.print`, text),
@@ -91,13 +96,6 @@ export async function cellPoint(page: Page, size: string, col: number, row: numb
     x: box.x + ((col + 0.5) * box.width) / cols,
     y: box.y + ((row + 0.5) * box.height) / lines,
   };
-}
-
-export const observing = (page: Page) => page.getByRole("status").filter({ hasText: "Observing" });
-
-export async function takeControl(page: Page) {
-  await viewport(page).click();
-  await expect(observing(page)).toHaveCount(0);
 }
 
 /** Prepares a real isolated core and the local Relay for one spec file. */

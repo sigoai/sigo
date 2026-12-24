@@ -211,9 +211,12 @@ mod tests {
                     take_id: 0,
                     take: TakeResult::None,
                     grid: None,
-                    owner: ControlOwner::Other(ControlHolder::Device {
-                        name: Some(String::from("Ada's iPhone")),
-                    }),
+                    owner: ControlOwner::Other {
+                        holder: ControlHolder::Device {
+                            name: Some(String::from("Ada's iPhone")),
+                        },
+                        same_device: false,
+                    },
                     viewers: vec![ControlHolder::Device {
                         name: Some(String::from("Ada's iPhone")),
                     }],

@@ -593,16 +593,20 @@ async fn spawn_lane(
                             pane.on_file_uploaded(paste_id, status);
                         }
                     }
-                    DownstreamRecord::Size {
+                    DownstreamRecord::Moved {
                         mount_id,
+                        seq,
                         cols,
                         rows,
                     } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_pty_resized(sigo_terminal_machine::GridSize::new(cols, rows));
+                            pane.on_pty_moved(
+                                seq,
+                                sigo_terminal_machine::GridSize::new(cols, rows),
+                            );
                         }
                     }
-                    DownstreamRecord::InputReceipt { .. } => {}
+                    DownstreamRecord::Size { .. } | DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }
@@ -910,12 +914,13 @@ mod tests {
             owner: ControlOwner::SelfOwned,
             viewers: Vec::new(),
         });
-        send(&DownstreamRecord::Size {
+        send(&DownstreamRecord::Moved {
             mount_id: 1,
+            seq: 0,
             cols: 200,
             rows: 50,
         });
-        // Output after the size record proves the pane saw both.
+        // Output after the moved record proves the pane saw both.
         send(&DownstreamRecord::Output {
             mount_id: 1,
             data: b"moved".to_vec(),
@@ -1156,7 +1161,7 @@ mod tests {
         }
 
         // Another viewer moved the PTY: buffered text puts it back first, like typed keys (ADR-0016).
-        pane.on_pty_resized(sigo_terminal_machine::GridSize::new(71, 21));
+        pane.on_pty_moved(0, sigo_terminal_machine::GridSize::new(71, 21));
         assert_eq!(
             pane.submit_pending_text("back", false),
             crate::PendingTextSubmission::Submitted,

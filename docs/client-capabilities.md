@@ -13,7 +13,7 @@ Status comes from reading the code on 2026-12-23 (Web terminals and Inbox: 2026-
 | Take control and type, including CJK input | Present | Present | Present |
 | Chat: read a conversation and reply        | Missing | Present | Present |
 | Review code changes                        | Missing | Present | Present |
-| Recover from network loss, sleep, restart  | Missing | Present | Present |
+| Recover from network loss, sleep, restart  | Present | Present | Present |
 
 ## Allowed differences
 

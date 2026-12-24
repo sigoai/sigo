@@ -55,9 +55,6 @@ pub const MAX_PENDING_INPUT_BYTES: usize = 1024 * 1024;
 /// Parser replies kept until a take is granted.
 const MAX_PENDING_REPLIES: usize = 64;
 
-/// Resizes remembered until the PTY reports them.
-const MAX_UNCONFIRMED_GRIDS: usize = 64;
-
 /// Grid dimensions in terminal columns and rows (clamped to >= 1x1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GridSize {
@@ -225,10 +222,12 @@ pub enum TerminalEvent {
     },
     /// Terminal scheme or appearance changed the default colors programs should see.
     DefaultColorsChanged { colors: DefaultColors },
-    /// The PTY changed size (`DownstreamRecord::Size`), by this pane's own resize or by another
-    /// viewer such as Herdr App. It is never attention: a size this pane did not send stays until
-    /// the user types or takes control (ADR-0016).
-    PtyResized { grid: GridSize },
+    /// The PTY has a size this pane did not ask for, or its own again (`DownstreamRecord::Moved`).
+    /// `seq` is the last resize of this pane that it follows. It is never attention: another
+    /// viewer's size stays until the user types or takes control (ADR-0016).
+    PtyMoved { seq: u32, grid: GridSize },
+    /// The user asked the program to draw its screen again: one row less, then the pane's size.
+    RedrawRequested,
     /// Host daemon sent a `DownstreamRecord::Control` update.
     ControlUpdate {
         epoch: u32,
@@ -265,8 +264,12 @@ pub enum TerminalAction {
         grid: GridSize,
         resume: bool,
     },
-    /// Send `UpstreamRecord::Resize` (always with non-zero `epoch`).
-    SendResize { epoch: u32, grid: GridSize },
+    /// Send `UpstreamRecord::Resize` (always with non-zero `epoch` and `seq`).
+    SendResize {
+        epoch: u32,
+        seq: u32,
+        grid: GridSize,
+    },
     /// Send `UpstreamRecord::Cell` (non-zero device-pixel cell metrics).
     SendCell { cell: CellSize },
     /// Send `UpstreamRecord::Colors` (cached by the Host daemon until this mount holds control).
@@ -289,7 +292,7 @@ struct PendingTake {
     /// User attention (opening the pane, typing, Take control) waits for this mount or for a
     /// measured grid. It ends with the stream, like the input typed with it.
     attention: bool,
-    /// Survives a replaced records stream.
+    /// Survives a replaced records stream, and a take that was not answered before it.
     resume: Option<ResumeClaim>,
 }
 
@@ -301,52 +304,14 @@ struct ResumeClaim {
     cell: Option<CellSize>,
 }
 
-/// What this mount knows about the PTY's size. Size records follow the terminal's output, so older
-/// sizes can still arrive after this pane asked for a newer one.
-#[derive(Debug, Clone, Default)]
-struct PtyGrid {
-    /// The size in the latest size record.
-    reported: Option<GridSize>,
-    /// Grids this pane asked for that no size record confirmed yet, oldest first.
-    unconfirmed: VecDeque<GridSize>,
-    /// `reported` is a size this pane did not ask for, and it asked for none since.
-    strayed: bool,
-}
-
-impl PtyGrid {
-    /// This pane asks for `grid`; core reports it back unless the PTY already has it.
-    fn expect(&mut self, grid: GridSize) {
-        self.strayed = false;
-        if self.unconfirmed.is_empty() && self.reported == Some(grid) {
-            return;
-        }
-        if self.unconfirmed.len() >= MAX_UNCONFIRMED_GRIDS {
-            self.unconfirmed.pop_front();
-        }
-        self.unconfirmed.push_back(grid);
-    }
-
-    /// A size record arrived while the pane's viewport fits `own`.
-    fn observe(&mut self, reported: GridSize, own: Option<GridSize>) {
-        self.reported = Some(reported);
-        self.strayed = false;
-        if let Some(sent) = self.unconfirmed.iter().position(|sent| *sent == reported) {
-            // Core may skip sizes that a later resize replaced, so this confirms those before it.
-            self.unconfirmed.drain(..=sent);
-        } else {
-            self.strayed = own != Some(reported);
-        }
-    }
-
-    /// Whether another viewer moved the PTY for certain: every size this pane asked for was
-    /// confirmed before. The pane then stops following its layout until the user attends to it
-    /// again (ADR-0016). A layout that reaches the PTY's size ends that.
-    fn moved_by_another_viewer(&mut self, own: GridSize) -> bool {
-        if self.unconfirmed.is_empty() && self.reported == Some(own) {
-            self.strayed = false;
-        }
-        self.strayed && self.unconfirmed.is_empty()
-    }
+/// The PTY's size while this pane holds control.
+#[derive(Debug, Clone, Copy, Default)]
+struct PtySize {
+    /// How many resizes this pane sent since its last take.
+    sent: u32,
+    /// The size something else gave the PTY since then. The pane then stops following its layout
+    /// until the user attends to it again (ADR-0016).
+    moved: Option<GridSize>,
 }
 
 /// Input that waits for a take, oldest first.
@@ -370,6 +335,14 @@ impl PendingInput {
     }
 }
 
+/// Whether the pane had its first mount. Before it, attention waits for the mount. After a lost
+/// connection a click only asks the client to connect again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Opening,
+    Opened,
+}
+
 /// Pure sans-IO state machine for one mounted terminal pane.
 ///
 /// Owns the mount state that must survive a replaced records stream (protocol visibility, the
@@ -386,7 +359,8 @@ pub struct TerminalMachine {
     default_colors: Option<DefaultColors>,
     viewers: Vec<ViewerPresence>,
     last_take_outcome: TakeOutcome,
-    pty: PtyGrid,
+    pty: PtySize,
+    phase: Phase,
     pending_cell: Option<CellSize>,
     pending_inputs: PendingInput,
     pending_replies: VecDeque<Vec<u8>>,
@@ -415,7 +389,8 @@ impl TerminalMachine {
             default_colors: None,
             viewers: Vec::new(),
             last_take_outcome: TakeOutcome::None,
-            pty: PtyGrid::default(),
+            pty: PtySize::default(),
+            phase: Phase::Opening,
             pending_cell: None,
             pending_inputs: PendingInput::default(),
             pending_replies: VecDeque::new(),
@@ -532,7 +507,7 @@ impl TerminalMachine {
                 }
                 self.visible = visible;
                 self.pending_take = PendingTake {
-                    attention: take == TakePolicy::Auto,
+                    attention: take == TakePolicy::Auto || self.pending_take.attention,
                     resume: None,
                 };
                 self.mount(&mut actions);
@@ -568,10 +543,11 @@ impl TerminalMachine {
                 self.attention_active = active;
             }
             TerminalEvent::TakeRequested => match self.state {
+                ControlState::Unmounted => {
+                    self.pending_take.attention = self.phase == Phase::Opening;
+                }
                 // Before the mount is confirmed, the request waits for it.
-                ControlState::Unmounted
-                | ControlState::Mounting
-                | ControlState::Observing { .. } => {
+                ControlState::Mounting | ControlState::Observing { .. } => {
                     self.pending_take.attention = true;
                     self.claim(&mut actions);
                 }
@@ -642,7 +618,10 @@ impl TerminalMachine {
                 }
                 match self.state {
                     ControlState::Controlled { epoch } => {
-                        if grid_changed && !self.pty.moved_by_another_viewer(normalized) {
+                        if self.pty.moved == Some(normalized) {
+                            // The layout reached the size the PTY has.
+                            self.pty.moved = None;
+                        } else if grid_changed && self.pty.moved.is_none() {
                             self.send_resize(epoch, normalized, &mut actions);
                         }
                         if cell_changed && let Some(cell_size) = self.cell {
@@ -670,9 +649,22 @@ impl TerminalMachine {
                     }
                 }
             }
-            TerminalEvent::PtyResized { grid } => {
-                self.pty
-                    .observe(GridSize::new(grid.cols, grid.rows), self.grid);
+            TerminalEvent::PtyMoved { seq, grid } => {
+                // A later resize of this pane replaced a size that an older one follows.
+                if self.is_controlled() && seq == self.pty.sent {
+                    let grid = GridSize::new(grid.cols, grid.rows);
+                    self.pty.moved = (self.grid != Some(grid)).then_some(grid);
+                }
+            }
+            TerminalEvent::RedrawRequested => {
+                if let (ControlState::Controlled { epoch }, Some(grid)) = (&self.state, self.grid)
+                    && grid.rows > 1
+                {
+                    let epoch = *epoch;
+                    let shorter = GridSize::new(grid.cols, grid.rows - 1);
+                    self.send_resize(epoch, shorter, &mut actions);
+                    self.send_resize(epoch, grid, &mut actions);
+                }
             }
             TerminalEvent::ControlUpdate {
                 epoch,
@@ -695,12 +687,11 @@ impl TerminalMachine {
                 }
                 if take != TakeOutcome::None {
                     self.last_take_outcome = take;
+                    // The take was answered, so nothing is left to resume.
+                    self.pending_take.resume = None;
                 }
                 match owner {
                     LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
-                        if !self.is_controlled() {
-                            self.pty.strayed = false;
-                        }
                         self.state = ControlState::Controlled { epoch };
                         // The PTY follows this pane's viewport while it holds control.
                         if let (Some(stated), Some(grid)) = (stated_grid, self.grid)
@@ -789,32 +780,29 @@ impl TerminalMachine {
 
     /// The records stream ended without an unmount: a holder's lease waits for it in the Host
     /// daemon's Control grace, so remember to resume it. Attention ends with the input typed for
-    /// it; attention given while no stream is mounted waits for the next mount.
+    /// it: a click never takes control from another device long after it was made.
     fn end_stream(&mut self) {
-        if !matches!(self.state, ControlState::Unmounted) {
-            self.pending_take.attention = false;
-        }
-        match self.state {
-            ControlState::Controlled { .. } => {
-                self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
-            }
-            ControlState::Taking { resume, .. } => {
-                // An attention take was never confirmed; its input is dropped below.
-                self.pending_take.resume = resume.then_some(ResumeClaim { cell: self.cell });
-            }
-            ControlState::Unmounted | ControlState::Mounting | ControlState::Observing { .. } => {}
+        self.pending_take.attention = false;
+        // A take that was not answered keeps the claim it had before; its input is dropped below.
+        if self.is_controlled() {
+            self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
         }
         self.clear_mount();
     }
 
     fn send_resize(&mut self, epoch: u32, grid: GridSize, actions: &mut Vec<TerminalAction>) {
-        self.pty.expect(grid);
-        actions.push(TerminalAction::SendResize { epoch, grid });
+        self.pty.sent = self.pty.sent.saturating_add(1);
+        self.pty.moved = None;
+        actions.push(TerminalAction::SendResize {
+            epoch,
+            seq: self.pty.sent,
+            grid,
+        });
     }
 
     /// User attention on a held pane puts the PTY back at the pane's size when it has another one.
     fn reclaim_size(&mut self, epoch: u32, actions: &mut Vec<TerminalAction>) {
-        if self.pty.strayed
+        if self.pty.moved.is_some()
             && let Some(grid) = self.grid
         {
             self.send_resize(epoch, grid, actions);
@@ -822,7 +810,8 @@ impl TerminalMachine {
     }
 
     fn clear_mount(&mut self) {
-        self.pty = PtyGrid::default();
+        self.pty = PtySize::default();
+        self.phase = Phase::Opened;
         self.pending_inputs = PendingInput::default();
         self.pending_replies.clear();
         self.pending_cell = None;
@@ -841,14 +830,13 @@ impl TerminalMachine {
         if resume && !(self.visible && self.pending_take.resume.is_some()) {
             return;
         }
-        self.pending_take = PendingTake::default();
+        self.pending_take.attention = false;
         self.emit_take(grid, resume, actions);
     }
 
     fn emit_take(&mut self, grid: GridSize, resume: bool, actions: &mut Vec<TerminalAction>) {
         let take_id = self.alloc_take_id();
-        self.pty.unconfirmed.clear();
-        self.pty.expect(grid);
+        self.pty = PtySize::default();
         self.state = ControlState::Taking {
             take_id,
             grid,
@@ -970,6 +958,7 @@ mod tests {
             vec![
                 TerminalAction::SendResize {
                     epoch: 7,
+                    seq: 1,
                     grid: GridSize::new(120, 40),
                 },
                 TerminalAction::SendCell {
@@ -1280,7 +1269,8 @@ mod tests {
             grid: Some(GridSize::new(100, 30)),
             owner: LeaseOwner::SelfOwned,
         });
-        let _ = machine.transition(TerminalEvent::PtyResized {
+        let _ = machine.transition(TerminalEvent::PtyMoved {
+            seq: 0,
             grid: GridSize::new(100, 30),
         });
         assert!(machine.is_controlled());
@@ -1356,6 +1346,7 @@ mod tests {
             }),
             vec![TerminalAction::SendResize {
                 epoch: 3,
+                seq: 1,
                 grid: GridSize::new(120, 40),
             }]
         );
@@ -1553,7 +1544,11 @@ mod tests {
         };
         assert_eq!(
             machine.transition(stated(Some(GridSize::new(200, 120)))),
-            vec![TerminalAction::SendResize { epoch: 9, grid }]
+            vec![TerminalAction::SendResize {
+                epoch: 9,
+                seq: 1,
+                grid
+            }]
         );
         for unchanged in [Some(grid), None] {
             assert_eq!(
@@ -1566,11 +1561,16 @@ mod tests {
     fn a_holder_moved_by_another_viewer_reclaims_its_size_with_the_next_attention() {
         let ours = GridSize::new(100, 30);
         let theirs = GridSize::new(80, 24);
-        let resize = |grid| TerminalAction::SendResize { epoch: 2, grid };
+        let resize = |seq, grid| TerminalAction::SendResize {
+            epoch: 2,
+            seq,
+            grid,
+        };
+        let moved = |seq, grid| TerminalEvent::PtyMoved { seq, grid };
 
         let mut machine = controlling_machine();
         assert_eq!(
-            machine.transition(TerminalEvent::PtyResized { grid: theirs }),
+            machine.transition(moved(0, theirs)),
             Vec::<TerminalAction>::new(),
             "being moved is not attention"
         );
@@ -1592,7 +1592,7 @@ mod tests {
             data: b"a".to_vec(),
         });
         assert!(
-            matches!(typed.as_slice(), [first, TerminalAction::SendInput { .. }] if *first == resize(ours)),
+            matches!(typed.as_slice(), [first, TerminalAction::SendInput { .. }] if *first == resize(1, ours)),
             "the resize goes first: {typed:?}"
         );
         assert!(
@@ -1607,18 +1607,25 @@ mod tests {
             "one resize is enough"
         );
 
-        let _ = machine.transition(TerminalEvent::PtyResized { grid: ours });
-        let _ = machine.transition(TerminalEvent::PtyResized { grid: theirs });
+        let _ = machine.transition(moved(1, theirs));
+        let _ = machine.transition(moved(1, ours));
         assert_eq!(
             machine.transition(TerminalEvent::TakeRequested),
-            vec![resize(ours)]
+            Vec::<TerminalAction>::new(),
+            "the PTY has this pane's size again"
+        );
+        let _ = machine.transition(moved(1, theirs));
+        assert_eq!(
+            machine.transition(TerminalEvent::TakeRequested),
+            vec![resize(2, ours)]
         );
     }
 
     #[test]
     fn a_moved_holder_stops_following_its_layout_until_the_next_attention() {
         let mut machine = controlling_machine();
-        let _ = machine.transition(TerminalEvent::PtyResized {
+        let _ = machine.transition(TerminalEvent::PtyMoved {
+            seq: 0,
             grid: GridSize::new(80, 24),
         });
         let wider = GridSize::new(140, 30);
@@ -1633,113 +1640,81 @@ mod tests {
             machine.transition(TerminalEvent::TakeRequested),
             vec![TerminalAction::SendResize {
                 epoch: 2,
+                seq: 1,
                 grid: wider,
             }]
         );
     }
 
+    /// The Host daemon answered about an older resize while a newer one was on its way.
     #[test]
-    fn late_echoes_of_a_holders_own_resizes_do_not_stop_it_following_its_layout() {
+    fn a_size_that_a_later_resize_replaced_does_not_stop_a_holder_following_its_layout() {
         let mut machine = controlling_machine();
         let grid = |cols| GridSize::new(cols, 30);
         let resized = |cols| TerminalEvent::GridResized {
             grid: grid(cols),
             cell: None,
         };
-        let _ = machine.transition(resized(110));
-        let _ = machine.transition(resized(120));
-        for echo in [110, 120] {
-            let _ = machine.transition(TerminalEvent::PtyResized { grid: grid(echo) });
-            assert!(
-                matches!(
-                    machine
-                        .transition(TerminalEvent::UserInput {
-                            data: b"a".to_vec()
-                        })
-                        .as_slice(),
-                    [TerminalAction::SendInput { .. }]
-                ),
-                "echo of {echo}"
-            );
-        }
-        assert_eq!(
-            machine.transition(resized(130)),
-            vec![TerminalAction::SendResize {
-                epoch: 2,
-                grid: grid(130),
-            }]
-        );
-    }
-
-    /// A layout that goes 110, 120, 110 is echoed as 110, 120, 110. The first echo confirms only the
-    /// first resize; the second must still be recognized as this pane's own.
-    #[test]
-    fn a_layout_that_returns_to_an_earlier_size_keeps_following() {
-        let grid = |cols| GridSize::new(cols, 30);
-        let mut machine = controlling_machine();
-        for cols in [110, 120, 110] {
-            let _ = machine.transition(TerminalEvent::GridResized {
-                grid: grid(cols),
-                cell: None,
-            });
-        }
-        for echo in [110, 120] {
-            let _ = machine.transition(TerminalEvent::PtyResized { grid: grid(echo) });
-        }
+        let sent = |seq, cols| TerminalAction::SendResize {
+            epoch: 2,
+            seq,
+            grid: grid(cols),
+        };
+        assert_eq!(machine.transition(resized(110)), vec![sent(1, 110)]);
+        assert_eq!(machine.transition(resized(120)), vec![sent(2, 120)]);
+        let _ = machine.transition(TerminalEvent::PtyMoved {
+            seq: 1,
+            grid: grid(72),
+        });
         assert!(
             matches!(
-                machine
-                    .transition(TerminalEvent::UserInput {
-                        data: b"a".to_vec()
-                    })
-                    .as_slice(),
+                machine.transition(typed(b"a")).as_slice(),
                 [TerminalAction::SendInput { .. }]
             ),
-            "nobody else moved the PTY"
+            "the PTY has this pane's size"
         );
-        let _ = machine.transition(TerminalEvent::PtyResized { grid: grid(110) });
+        assert_eq!(machine.transition(resized(110)), vec![sent(3, 110)]);
+    }
+
+    #[test]
+    fn a_holder_follows_its_layout_again_once_it_reached_the_size_of_the_pty() {
+        let mut machine = controlling_machine();
+        let resized = |cols| TerminalEvent::GridResized {
+            grid: GridSize::new(cols, 30),
+            cell: None,
+        };
+        let _ = machine.transition(TerminalEvent::PtyMoved {
+            seq: 0,
+            grid: GridSize::new(72, 30),
+        });
+        for passive in [90, 72] {
+            assert_eq!(
+                machine.transition(resized(passive)),
+                Vec::<TerminalAction>::new()
+            );
+        }
         assert!(matches!(
-            machine
-                .transition(TerminalEvent::GridResized {
-                    grid: grid(130),
-                    cell: None,
-                })
-                .as_slice(),
+            machine.transition(resized(80)).as_slice(),
             [TerminalAction::SendResize { .. }]
         ));
     }
 
     #[test]
-    fn a_size_from_before_the_take_does_not_stop_a_holder_following_its_layout() {
-        let mut machine = TerminalMachine::new();
-        let phone = GridSize::new(72, 22);
-        let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: Some(GridSize::new(114, 29)),
-            cell: None,
-            visible: true,
-            take: TakePolicy::Observe,
-        });
-        let _ = machine.transition(TerminalEvent::MountedAck);
-        let _ = machine.transition(TerminalEvent::TakeRequested);
-        let _ = machine.transition(TerminalEvent::ControlUpdate {
+    fn a_redraw_takes_one_row_away_and_gives_it_back() {
+        let mut machine = controlling_machine();
+        let grid = machine.grid().expect("measured");
+        let sent = |seq, rows| TerminalAction::SendResize {
             epoch: 2,
-            take_id: 1,
-            take: TakeOutcome::Taken,
-            grid: Some(GridSize::new(114, 29)),
-            owner: LeaseOwner::SelfOwned,
-        });
-        // Size records follow the terminal's output, so they can trail the control record.
-        let _ = machine.transition(TerminalEvent::PtyResized { grid: phone });
-        // The Observing bar is gone, so the pane has more rows.
+            seq,
+            grid: GridSize::new(grid.cols, rows),
+        };
         assert_eq!(
-            machine.transition(TerminalEvent::GridResized {
-                grid: GridSize::new(114, 35),
-                cell: None,
-            }),
-            vec![TerminalAction::SendResize {
-                epoch: 2,
-                grid: GridSize::new(114, 35),
-            }]
+            machine.transition(TerminalEvent::RedrawRequested),
+            vec![sent(1, grid.rows - 1), sent(2, grid.rows)]
+        );
+        assert_eq!(
+            mounting_machine().transition(TerminalEvent::RedrawRequested),
+            Vec::<TerminalAction>::new()
         );
     }
 
@@ -1813,7 +1788,7 @@ mod tests {
     }
 
     #[test]
-    fn take_control_while_connecting_waits_for_the_mount() {
+    fn take_control_while_connecting_counts_for_that_connection_only() {
         let mut machine = mounting_machine();
         let _ = machine.transition(TerminalEvent::TakeRequested);
         assert!(matches!(
@@ -1821,14 +1796,73 @@ mod tests {
             [TerminalAction::SendTake { resume: false, .. }]
         ));
 
+        // While disconnected, however long that lasts, a click does nothing here.
         let mut machine = mounting_machine();
         let _ = machine.transition(TerminalEvent::StreamReset);
         let _ = machine.transition(TerminalEvent::TakeRequested);
         let _ = machine.transition(TerminalEvent::Remount);
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
+    }
+
+    /// The pane opens before its first connection is up, and the user may click right away.
+    #[test]
+    fn take_control_before_the_first_mount_waits_for_it() {
+        let mount = || TerminalEvent::MountRequested {
+            grid: Some(GridSize::new(100, 30)),
+            cell: None,
+            visible: true,
+            take: TakePolicy::Observe,
+        };
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::TakeRequested);
+        let _ = machine.transition(mount());
         assert!(matches!(
             machine.transition(TerminalEvent::MountedAck).as_slice(),
             [TerminalAction::SendTake { resume: false, .. }]
         ));
+
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::TakeRequested);
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(mount());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new(),
+            "the connection it was made for failed"
+        );
+    }
+
+    #[test]
+    fn a_holder_whose_take_was_not_answered_before_another_reset_still_resumes() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(typed(b"x"));
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: false, .. }]
+        ));
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: true, .. }]
+        ));
+        // An answer ends it.
+        let _ = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 3,
+            take_id: 4,
+            take: TakeOutcome::Conflict,
+            grid: None,
+            owner: LeaseOwner::None,
+        });
+        assert!(machine.is_observing());
     }
 
     #[test]
@@ -1906,9 +1940,13 @@ mod tests {
                     height: 32,
                 }),
             }),
-            (1_u16..300, 1_u16..100).prop_map(|(cols, rows)| TerminalEvent::PtyResized {
-                grid: GridSize { cols, rows },
+            (0_u32..3, 1_u16..300, 1_u16..100).prop_map(|(seq, cols, rows)| {
+                TerminalEvent::PtyMoved {
+                    seq,
+                    grid: GridSize { cols, rows },
+                }
             }),
+            Just(TerminalEvent::RedrawRequested),
             (0_u32..50, 0_u8..4, 0_u8..3, 1_u16..300, 1_u16..100).prop_map(
                 |(epoch, take_idx, owner_idx, cols, rows)| {
                     let take = match take_idx {
@@ -1962,7 +2000,7 @@ mod tests {
                 let pending_before = machine.pending_take;
                 let is_remount = matches!(event, TerminalEvent::Remount);
                 let is_mounted_ack = matches!(event, TerminalEvent::MountedAck);
-                let is_pty_size = matches!(event, TerminalEvent::PtyResized { .. });
+                let is_pty_size = matches!(event, TerminalEvent::PtyMoved { .. });
                 let actions = machine.transition(event);
                 if is_remount {
                     // A replaced stream only mounts; it never takes control by itself (ADR-0095).
@@ -2034,8 +2072,9 @@ mod tests {
                             prop_assert!(take_id >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
                         }
-                        TerminalAction::SendResize { epoch, grid } => {
+                        TerminalAction::SendResize { epoch, seq, grid } => {
                             prop_assert!(epoch >= 1);
+                            prop_assert!(seq >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
                         }
                         TerminalAction::SendCell { cell } => {

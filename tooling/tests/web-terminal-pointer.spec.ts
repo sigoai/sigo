@@ -1,13 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { rows, screen, viewport } from "./web-terminal-page.ts";
-import {
-  cellPoint,
-  observing,
-  takeControl,
-  useWebTerminals,
-  WINDOWS_CHROME,
-} from "./web-terminal-program.ts";
+import { observing, rows, screen, takeControl, viewport } from "./web-terminal-page.ts";
+import { cellPoint, useWebTerminals, WINDOWS_CHROME } from "./web-terminal-program.ts";
 
 // The mouse in the Web terminal (ADR-0096, ADR-0098): what a program that asks for it receives, and
 // what selects, copies and opens links here. The rules themselves are tested in crates/sigo-terminal-input.

@@ -56,10 +56,16 @@ pub fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
     match owner {
         ControlOwner::None => LeaseOwner::None,
         ControlOwner::SelfOwned => LeaseOwner::SelfOwned,
-        ControlOwner::Other(ControlHolder::Computer) => LeaseOwner::Other {
+        ControlOwner::Other {
+            holder: ControlHolder::Computer,
+            ..
+        } => LeaseOwner::Other {
             holder: Some(String::from("This computer")),
         },
-        ControlOwner::Other(ControlHolder::Device { name }) => LeaseOwner::Other { holder: name },
+        ControlOwner::Other {
+            holder: ControlHolder::Device { name },
+            ..
+        } => LeaseOwner::Other { holder: name },
     }
 }
 
@@ -98,9 +104,12 @@ mod tests {
             take_id: 0,
             take: map_take_result(TakeResult::None),
             grid: None,
-            owner: map_control_owner(ControlOwner::Other(ControlHolder::Device {
-                name: Some(String::from("Ada's iPhone")),
-            })),
+            owner: map_control_owner(ControlOwner::Other {
+                holder: ControlHolder::Device {
+                    name: Some(String::from("Ada's iPhone")),
+                },
+                same_device: false,
+            }),
         });
 
         let snap = project_control_snapshot(&machine);

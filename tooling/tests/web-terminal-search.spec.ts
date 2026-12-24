@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { canvas, rows, screen } from "./web-terminal-page.ts";
-import { takeControl, useWebTerminals } from "./web-terminal-program.ts";
+import { canvas, rows, screen, takeControl } from "./web-terminal-page.ts";
+import { useWebTerminals } from "./web-terminal-program.ts";
 
 // Searching a terminal in the Web workbench, with a real core. The matching itself is the parser's.
 

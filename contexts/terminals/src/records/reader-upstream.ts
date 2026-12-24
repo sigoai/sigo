@@ -52,7 +52,8 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
     }
     case 0x05: {
       const epoch = reader.id("epoch");
-      return { kind: "resize", mountId, epoch, ...reader.grid() };
+      const seq = reader.id("seq");
+      return { kind: "resize", mountId, epoch, seq, ...reader.grid() };
     }
     case 0x06:
     case 0x0c: {

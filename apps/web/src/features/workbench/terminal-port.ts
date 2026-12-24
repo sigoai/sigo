@@ -88,8 +88,13 @@ export type TerminalWorkerEvent =
   | { readonly kind: "mounted" }
   | { readonly kind: "unmounted"; readonly reason: UnmountReason }
   | { readonly kind: "control"; readonly record: ControlRecord }
-  /** The terminal has a new size. In order with `control`. */
-  | { readonly kind: "size"; readonly cols: number; readonly rows: number }
+  /** Something else gave the held terminal this size after the page's resize `seq`. In order with `control`. */
+  | {
+      readonly kind: "moved";
+      readonly seq: number;
+      readonly cols: number;
+      readonly rows: number;
+    }
   | {
       readonly kind: "typed";
       readonly input: TypedInput;

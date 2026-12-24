@@ -261,7 +261,12 @@ impl TakeResult {
 pub enum ControlOwner {
     None,
     SelfOwned,
-    Other(ControlHolder),
+    Other {
+        holder: ControlHolder,
+        /// The holder is another running client of the viewer's own device, such as a second tab
+        /// of the same browser. The Host daemon knows it from the devices it authenticated.
+        same_device: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,6 +414,8 @@ pub enum UpstreamRecord {
     Resize {
         mount_id: u32,
         epoch: u32,
+        /// Counts this mount's resizes since its last take, from 1.
+        seq: u32,
         cols: u16,
         rows: u16,
     },
@@ -466,7 +473,7 @@ pub enum UpstreamRecord {
     },
 }
 
-/// Downstream record sent from Host daemon -> Client (`0x41..=0x4c`).
+/// Downstream record sent from Host daemon -> Client (`0x41..=0x4d`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DownstreamRecord {
     Hello {
@@ -486,6 +493,14 @@ pub enum DownstreamRecord {
     },
     Size {
         mount_id: u32,
+        cols: u16,
+        rows: u16,
+    },
+    /// The holder's PTY has a size the holder did not ask for, or has its own size again.
+    Moved {
+        mount_id: u32,
+        /// The last resize since the take that core had applied, 0 for none.
+        seq: u32,
         cols: u16,
         rows: u16,
     },
@@ -818,14 +833,17 @@ pub fn encode_upstream_into(
             UpstreamRecord::Resize {
                 mount_id,
                 epoch,
+                seq,
                 cols,
                 rows,
             } => {
                 check_id(*mount_id, "mountId")?;
                 check_id(*epoch, "epoch")?;
+                check_id(*seq, "seq")?;
                 check_grid(*cols, *rows)?;
                 w.u32(*mount_id);
                 w.u32(*epoch);
+                w.u32(*seq);
                 w.u16(*cols);
                 w.u16(*rows);
             }
@@ -1000,6 +1018,7 @@ pub fn encode_downstream_into(
         DownstreamRecord::InputReceipt { .. } => 0x49,
         DownstreamRecord::FileUploaded { .. } => 0x4b,
         DownstreamRecord::ResumeStarted { .. } => 0x4c,
+        DownstreamRecord::Moved { .. } => 0x4d,
     };
 
     let start = out.len();
@@ -1046,6 +1065,19 @@ pub fn encode_downstream_into(
                 w.u16(*cols);
                 w.u16(*rows);
             }
+            DownstreamRecord::Moved {
+                mount_id,
+                seq,
+                cols,
+                rows,
+            } => {
+                check_id(*mount_id, "mountId")?;
+                check_grid(*cols, *rows)?;
+                w.u32(*mount_id);
+                w.u32(*seq);
+                w.u16(*cols);
+                w.u16(*rows);
+            }
             DownstreamRecord::Control {
                 mount_id,
                 epoch,
@@ -1079,8 +1111,12 @@ pub fn encode_downstream_into(
                 match owner {
                     ControlOwner::None => w.u8(0),
                     ControlOwner::SelfOwned => w.u8(1),
-                    ControlOwner::Other(holder) => {
+                    ControlOwner::Other {
+                        holder,
+                        same_device,
+                    } => {
                         w.u8(2);
+                        w.u8(u8::from(*same_device));
                         w.holder(holder)?;
                     }
                 }
@@ -1414,10 +1450,12 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
             }
             0x05 => {
                 let epoch = r.id("epoch")?;
+                let seq = r.id("seq")?;
                 let grid = r.grid()?;
                 UpstreamRecord::Resize {
                     mount_id,
                     epoch,
+                    seq,
                     cols: grid.cols,
                     rows: grid.rows,
                 }
@@ -1550,7 +1588,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
     let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
     };
-    if !(0x41..=0x4c).contains(&code) {
+    if !(0x41..=0x4d).contains(&code) {
         return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(fields);
@@ -1589,6 +1627,16 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                         rows: grid.rows,
                     }
                 }
+                0x4d => {
+                    let seq = r.u32()?;
+                    let grid = r.grid()?;
+                    DownstreamRecord::Moved {
+                        mount_id,
+                        seq,
+                        cols: grid.cols,
+                        rows: grid.rows,
+                    }
+                }
                 0x46 => {
                     let epoch = r.id("epoch")?;
                     let take_id = r.u32()?;
@@ -1605,7 +1653,17 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                     let owner = match r.u8()? {
                         0 => ControlOwner::None,
                         1 => ControlOwner::SelfOwned,
-                        2 => ControlOwner::Other(r.holder()?),
+                        2 => {
+                            let same_device = match r.u8()? {
+                                0 => false,
+                                1 => true,
+                                _ => return Err(TerminalRecordError::out_of_range("same device")),
+                            };
+                            ControlOwner::Other {
+                                holder: r.holder()?,
+                                same_device,
+                            }
+                        }
                         _ => return Err(TerminalRecordError::out_of_range("owner")),
                     };
                     let count = usize::from(r.u8()?);

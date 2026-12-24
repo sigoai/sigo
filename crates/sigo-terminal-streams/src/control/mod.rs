@@ -13,6 +13,7 @@
 pub(crate) mod attach;
 pub(crate) mod core;
 mod last_control;
+mod paste;
 mod registry;
 mod shell;
 
@@ -46,6 +47,14 @@ impl ControllerId {
     pub fn can_return(&self) -> bool {
         !matches!(self, Self::Anonymous { .. })
     }
+
+    /// Whether both callers are the same Trusted device, whatever its enrollment.
+    fn same_device(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Device { device_id: a, .. }, Self::Device { device_id: b, .. }) if a == b
+        )
+    }
 }
 
 /// One running client that can hold control. A device can run several, such as two browser tabs, so
@@ -70,6 +79,8 @@ pub(crate) struct PtyInstance {
 pub(crate) struct LastControl {
     pub(crate) client: Client,
     pub(crate) pty: Option<PtyInstance>,
+    /// The Host daemon ended a paste that this client left open, so the client must not end it too.
+    pub(crate) ended_paste: bool,
 }
 
 /// Why a viewer left its control group.

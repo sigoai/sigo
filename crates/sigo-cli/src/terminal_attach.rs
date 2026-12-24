@@ -747,6 +747,8 @@ struct AttachState {
     resume_control: bool,
     epoch: Option<u32>,
     sent_size: Option<TerminalGrid>,
+    /// Resizes sent since the last take.
+    resize_seq: u32,
     seq: u32,
     in_flight_seq: Option<u32>,
     take_id: u32,
@@ -768,6 +770,7 @@ impl AttachState {
             resume_control: false,
             epoch: None,
             sent_size: None,
+            resize_seq: 0,
             seq: 0,
             in_flight_seq: None,
             take_id: 0,
@@ -899,6 +902,7 @@ impl AttachState {
         self.pending_take = Some((self.take_id, resume));
         let grid = self.geometry.grid();
         self.sent_size = Some(grid);
+        self.resize_seq = 0;
         UpstreamRecord::Take {
             mount_id: MOUNT_ID,
             take_id: self.take_id,
@@ -915,9 +919,11 @@ impl AttachState {
             return None;
         }
         self.sent_size = Some(grid);
+        self.resize_seq = self.resize_seq.saturating_add(1);
         Some(UpstreamRecord::Resize {
             mount_id: MOUNT_ID,
             epoch,
+            seq: self.resize_seq,
             cols: grid.cols,
             rows: grid.rows,
         })
@@ -1386,7 +1392,7 @@ async fn run_single_connection(
                                         );
                                     }
                                 }
-                            } else if matches!(owner, ControlOwner::Other(_)) {
+                            } else if matches!(owner, ControlOwner::Other { .. }) {
                                 let was_controlling = state.epoch.take().is_some();
                                 state.resume_control = false;
                                 if was_controlling {

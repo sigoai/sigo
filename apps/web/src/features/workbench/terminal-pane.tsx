@@ -23,6 +23,7 @@ import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import type { KeyPolicy } from "./terminal-input.ts";
+import type { WaitCause } from "./terminal-reconnect.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
 import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
@@ -46,6 +47,12 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
     title: "This terminal has ended",
     detail: "Its program exited on the computer. Choose another terminal.",
     retry: false,
+  },
+  refused: {
+    title: "This browser lost access to this computer",
+    detail:
+      "The computer removed this browser, or it is no longer in your account. Open My computers to connect it again. Your program is still running.",
+    retry: true,
   },
   unavailable: {
     title: "This terminal is not available",
@@ -109,16 +116,31 @@ const keys: KeyPolicy = {
     matchesTerminalExit(event, readTerminalExit("web") ?? DESKTOP_TERMINAL_EXIT),
 };
 
-function linkStatus({ link, controlled }: TerminalSessionState): string | undefined {
-  if (link.kind === "stopped") return undefined;
+const WAITING: Record<WaitCause, string> = {
+  unknown: "Reconnecting…",
+  offline: "Computer offline",
+  approval: "Waiting for approval on the computer",
+};
+
+function linkStatus({ link, controlled, restoring }: TerminalSessionState): string | undefined {
+  if (link.kind === "stopped" || link.kind === "lost") return undefined;
+  if (link.kind === "reconnecting") return WAITING[link.cause];
   if (link.kind === "connecting") return "Connecting…";
   if (link.kind === "paused") return "Paused while this page is hidden";
+  if (restoring) return "Restoring control…";
   return controlled ? undefined : "Observing";
 }
 
-function holderNote({ holder, justTyped }: TerminalSessionState): string | undefined {
-  if (!holder) return undefined;
+function holderNote(state: TerminalSessionState): string | undefined {
+  const { holder, justTyped, link, restoring } = state;
+  // Who types while this page is away is unknown, and its own lost connection is nobody else.
+  if (!holder || restoring || link.kind !== "live") return undefined;
   return justTyped ? `${holder} just typed` : `${holder} has control`;
+}
+
+function lostInputNote({ inputCutOff, notSent }: TerminalSessionState): string | undefined {
+  if (notSent) return "Typed while disconnected, not sent";
+  return inputCutOff ? "Your last input was cut off" : undefined;
 }
 
 /** The capsules of the TerminalViewport board: the edge of the history, and the way back. */
@@ -182,7 +204,7 @@ function TerminalView({
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
-  const cutOff = useStore(session.store, (state) => state.inputCutOff);
+  const lostInput = useStore(session.store, lostInputNote);
   const search = useStore(session.store, (state) => state.search);
   const section = useRef<HTMLElement>(null);
   const { left, onFocus, onBlur } = useTerminalLeft();
@@ -199,6 +221,11 @@ function TerminalView({
     if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
   }, [setShown, shown, focused]);
   useEffect(() => setHeld(held), [setHeld, held]);
+  const retryNow = () => {
+    session.retry();
+    // The button goes away; the keys belong to the terminal.
+    input.current?.focus({ preventScroll: true });
+  };
   useShortcut("terminal-search", () => search?.open(), {
     available: shown && search !== undefined,
     viewport: section,
@@ -226,9 +253,14 @@ function TerminalView({
           </span>
         )}
         {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
-        {cutOff && (
+        {link.kind === "reconnecting" && (
+          <Button type="button" variant="secondary" size="small" onClick={retryNow}>
+            Retry now
+          </Button>
+        )}
+        {lostInput && (
           <span role="status" className="flex-none text-label text-fg-muted">
-            Your last input was cut off
+            {lostInput}
           </span>
         )}
         {actions && <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>}
