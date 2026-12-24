@@ -10,6 +10,7 @@
     "paths": {
       "nsh": ["./.nsh/types/nsh/index.d.ts", "./types/nsh/index.d.ts"],
       "nsh/*": ["./.nsh/types/nsh/*.d.ts", "./types/nsh/*.d.ts"],
+      "fs/promises": ["./.nsh/types/fs/promises.d.ts", "./types/nsh/fs/promises.d.ts"],
       "sigo-native": ["./.nsh/types/sigo-native.d.ts", "./types/sigo-native.d.ts"]
     }
   },

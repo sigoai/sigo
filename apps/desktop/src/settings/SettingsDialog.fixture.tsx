@@ -5,6 +5,7 @@ import type {
   ComputerSnapshot,
   ComputersSnapshot,
   LayoutShellSnapshot,
+  LoginItemIssue,
   ShellSnapshot,
   ShortcutsSnapshot,
   UpdaterSnapshot,
@@ -47,6 +48,7 @@ async function readBoot() {
         section: "general" as DesktopSettingsSection,
         signedIn: true,
         degraded: false,
+        loginItemIssue: "none" as const,
         theme,
       };
     }
@@ -57,6 +59,7 @@ async function readBoot() {
       section: normalizeDesktopSettingsSection(rawSection, signedIn),
       signedIn,
       degraded: parsed["view"] === "degraded",
+      loginItemIssue: (parsed["loginItemIssue"] ?? "none") as LoginItemIssue,
       theme,
     };
   } catch {
@@ -64,6 +67,7 @@ async function readBoot() {
       section: "general" as DesktopSettingsSection,
       signedIn: true,
       degraded: false,
+      loginItemIssue: "none" as const,
       theme: "dark" as const,
     };
   }
@@ -77,11 +81,10 @@ const lastThemeChoice = signal<ThemeChoice>(boot.theme);
 const webViewCount = signal(1);
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
+  loginItemIssue: boot.loginItemIssue,
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",
   degradedModules: boot.degraded
@@ -127,6 +130,7 @@ const accountSnap = signal<AccountSnapshot>({
 });
 const computersSnap = signal<ComputersSnapshot>({
   signedIn: boot.signedIn,
+  listed: true,
   quota: 5,
   activeEnvironmentId: "env-local",
   activeSpaceId: "space-sigo",
@@ -197,7 +201,6 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   scratchOpen: false,
   newTerminalDialogOpen: false,
   newTerminalTargetSpaceId: "",
-  pageZoomSteps: 0,
   diagnosticOpen: false,
   diagnosticFocused: false,
   diagnosticContext: "",

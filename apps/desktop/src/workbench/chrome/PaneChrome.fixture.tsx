@@ -1,4 +1,4 @@
-import { mount, signal, Storage, Text, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
@@ -9,16 +9,22 @@ import {
 } from "sigo-native";
 
 import {
+  makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
+  makeFixtureSidebarInbox,
 } from "../../shell/fixture-snapshots.ts";
-import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
 import {
-  DEFAULT_PANE_FIXTURE_BOOT,
+  Button,
+  getLastPopupMenuSnapshot,
+  selectLastPopupMenuItem,
+  ToastViewport,
+} from "../../ui/index.ts";
+import {
   makeFixtureLivePane,
   makeFixturePaneSlice,
   mapBootToFixtureSlice,
-  type PaneFixtureBoot,
+  readPaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
 import { NO_PANE_SPACE } from "./pane-space.ts";
@@ -55,33 +61,14 @@ export const FIXTURE_STATES = [
   { status: "exited", focused: "false", view: "terminal", chatAvailable: "false", agent: "shell" },
 ] as const;
 
-async function readBoot(): Promise<PaneFixtureBoot> {
-  try {
-    const rawState = await Storage.getItem("sigo_fixture_state");
-    const rawTheme = await Storage.getItem("sigo_fixture_theme");
-    const theme = rawTheme === "light" ? "light" : "dark";
-    if (!rawState) return { ...DEFAULT_PANE_FIXTURE_BOOT, theme };
-    const parsed = JSON.parse(rawState) as Record<string, unknown>;
-    const s = typeof parsed["status"] === "string" ? parsed["status"] : "attention";
-    const status = s === "active" || s === "idle" || s === "exited" ? s : "attention";
-    const a = typeof parsed["agent"] === "string" ? parsed["agent"] : "claude";
-    const agent = a === "codex" || a === "agy" || a === "shell" ? a : "claude";
-    return {
-      interactive: false,
-      theme,
-      status,
-      focused: parsed["focused"] !== "false" && parsed["focused"] !== false,
-      chatAvailable: parsed["chatAvailable"] === "true" || parsed["chatAvailable"] === true,
-      agent,
-    };
-  } catch {
-    return DEFAULT_PANE_FIXTURE_BOOT;
-  }
-}
-
-const boot = await readBoot();
+const boot = await readPaneFixtureBoot();
 const around: PaneSurroundings = {
-  space: () => ({ ...NO_PANE_SPACE, name: "sigo", branch: "main" }),
+  space: () => ({
+    ...NO_PANE_SPACE,
+    name: "sigo",
+    branch: "main",
+    worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+  }),
   split: () => boot.interactive,
   tucked: () => [],
   files: {
@@ -89,9 +76,7 @@ const around: PaneSurroundings = {
     changes: () => ({ added: 12, removed: 3 }),
   },
 };
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sliceP1 = signal<PaneChromeSliceVm>(
   boot.interactive
     ? makeFixturePaneSlice({ paneId: "p1", title: "Claude refactor", agentState: "Idle" })
@@ -122,6 +107,7 @@ const shellSnap = signal<ShellSnapshot>({
 });
 const offlineP1 = signal(false);
 const transferP1 = signal<PaneTransferNotice | null>(null);
+const inboxP1 = signal(makeFixtureSidebarInbox());
 const menuIdLabel = signal("menu:none");
 const menuCopyLabel = signal("copy:none");
 
@@ -236,6 +222,19 @@ mount(() => (
               }
             />
             <Button
+              testID="btn-p1-approval"
+              size="sm"
+              label="Ask Approval"
+              onPress={() => {
+                const { environmentId, coreId, terminalId } = sliceP1();
+                inboxP1.set(
+                  makeFixtureSidebarInbox({
+                    approvals: [makeFixtureApproval({ environmentId, coreId, terminalId })],
+                  }),
+                );
+              }}
+            />
+            <Button
               testID="btn-p1-search"
               size="sm"
               label="Toggle Search"
@@ -253,7 +252,31 @@ mount(() => (
               testID="btn-p1-scrollback"
               size="sm"
               label="Scroll Up"
-              onPress={() => patchLivePane("p1", { atBottom: false, scrollbackRowsFromBottom: 42 })}
+              onPress={() =>
+                patchLivePane("p1", {
+                  atBottom: false,
+                  scrollbackRowsFromBottom: 42,
+                  historyBoundary: "",
+                })
+              }
+            />
+            <Button
+              testID="btn-p1-history-earliest"
+              size="sm"
+              label="History Top"
+              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "earliest" })}
+            />
+            <Button
+              testID="btn-p1-history-trimmed"
+              size="sm"
+              label="History Trimmed"
+              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "trimmed" })}
+            />
+            <Button
+              testID="btn-p1-alternate-screen"
+              size="sm"
+              label="Alternate Screen"
+              onPress={() => patchLivePane("p1", { atBottom: true, historyBoundary: "" })}
             />
             <Button
               testID="btn-p1-replace-terminal"
@@ -266,6 +289,28 @@ mount(() => (
               size="sm"
               label="Toggle Solo"
               onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
+            />
+            <Button
+              testID="btn-p1-resizing"
+              size="sm"
+              label="Advance Resize"
+              onPress={() => {
+                const current = layoutSnap();
+                const [rect] = current.stagePanes ?? [];
+                if (!rect) return;
+                const resizing = current.paneResize?.paneId === "p1";
+                const tight = resizing && rect.width === 140;
+                layoutSnap.set({
+                  ...current,
+                  stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+                  paneResize: {
+                    paneId: tight ? "" : "p1",
+                    dividers: [],
+                    stoppedId: 0,
+                    stoppedPaneId: "",
+                  },
+                });
+              }}
             />
             <Button
               testID="btn-contrast-colors"
@@ -288,12 +333,13 @@ mount(() => (
                 menuCopyLabel.set(copyItem?.label ?? "copy:none");
               }}
             />
-            <Button
-              testID="btn-select-rename-menu"
-              size="sm"
-              label="Select Rename"
-              onPress={() => selectLastPopupMenuItem("rename-pane")}
-            />
+            {["rename-pane", "new-worktree"].map((id) => (
+              <Button
+                testID={`btn-select-${id}`}
+                label={`Select ${id}`}
+                onPress={() => selectLastPopupMenuItem(id)}
+              />
+            ))}
           </View>
           <View class="flex-row items-center gap-3 px-1">
             <Text testID="pane-menu-id" class="text-(--text-caption) text-fg-muted">
@@ -312,6 +358,7 @@ mount(() => (
               around={around}
               offline={offlineP1}
               transfer={transferP1}
+              inbox={inboxP1}
               skipNativeMenuPopup={true}
             />
             <PaneChrome
@@ -323,6 +370,7 @@ mount(() => (
               skipNativeMenuPopup={true}
             />
           </View>
+          <ToastViewport />
         </View>
       ) : (
         <View class="flex-1 p-1.5 bg-surface-ground">

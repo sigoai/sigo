@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
@@ -28,25 +29,27 @@ test("new-terminal model names what is missing and builds the intents", () => {
     "Codex and Antigravity are not installed on Mac mini.",
   );
 
+  const space = { environmentId: "local", coreId: "core", spaceId: "sp-1" };
   expect(
     buildCreateTerminalIntent({
-      spaceId: "sp-1",
+      space,
       command: "claude --model opus",
       name: "SIGO-1111",
       placement: "newTab",
     }),
   ).toEqual({
     type: "createTab",
+    target: { environmentId: "local", coreId: "core" },
     spaceId: "sp-1",
     command: "claude --model opus",
     name: "SIGO-1111",
   });
   expect(
-    buildCreateTerminalIntent({ spaceId: "sp-1", command: "", name: "", placement: "splitRight" }),
+    buildCreateTerminalIntent({ space, command: "", name: "", placement: "splitRight" }),
   ).toEqual({ type: "createSplit", direction: "right" });
   expect(
     buildCreateTerminalIntent({
-      spaceId: "sp-1",
+      space,
       command: "codex",
       name: " Review ",
       placement: "splitBelow",
@@ -113,7 +116,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   expect(resolveOutsideClickOutcome(true)).toEqual({ closePeek: true, restoreFocus: false });
 
   // Inbox up/down wrap-around browsing.
-  const inbox = {
+  const inbox: SidebarInboxSliceVm = {
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 1,
@@ -128,12 +131,16 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     ],
     entries: [
       {
-        environmentId: "local",
+        target: {
+          kind: "terminal",
+          environmentId: "local",
+          coreId: "c1",
+          terminalId: "t2k",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "c1",
-        terminalId: "t2k",
         group: "in-progress",
         state: "In progress",
         title: "Run e2e regression",
@@ -155,12 +162,16 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         permission: null,
       },
       {
-        environmentId: "local",
+        target: {
+          kind: "terminal",
+          environmentId: "local",
+          coreId: "c1",
+          terminalId: "t3m",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "c1",
-        terminalId: "t3m",
         group: "done",
         state: "Done",
         title: "Compare API docs",
@@ -185,8 +196,80 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     approvals: [],
     handoff: null,
   };
-  expect(resolveAdjacentInboxTarget(inbox, "t2k", 1)?.terminalId).toBe("t3m");
-  expect(resolveAdjacentInboxTarget(inbox, "t2k", -1)?.terminalId).toBe("t3m");
+  // A Bot task between two terminals is skipped, and alone it leaves nothing to browse.
+  const [first, second] = inbox.entries;
+  const botRow: InboxEntrySliceVm = {
+    ...first!,
+    target: { kind: "botTask", environmentId: "local", botId: "iris", taskId: "task" },
+  };
+  const peeked = { environmentId: "local", coreId: "c1", terminalId: "t2k" };
+  const withBot = { ...inbox, entries: [first!, botRow, second!] };
+  expect(resolveAdjacentInboxTarget(withBot, peeked, 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget({ ...inbox, entries: [botRow] }, peeked, 1)).toBe(null);
+  expect(resolveAdjacentInboxTarget(inbox, peeked, 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget(inbox, peeked, -1)?.terminalId).toBe("t3m");
+});
+
+test("Terminal Peek shows the pane search bar, and Escape closes the search before the Peek", async () => {
+  const dispatched: string[] = [];
+  const app = await open("./WorkbenchOverlays.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+    modules: {
+      "sigo-native": {
+        "SigoShell.dispatch": (intent: string) => {
+          dispatched.push(intent);
+          return null;
+        },
+      },
+    },
+  });
+  await app.press("id:harness-open-peek-observing");
+  await app.waitFor("id:terminal-peek-dialog");
+  expect(app.shows("id:terminal-search-p1")).toBe(false);
+
+  await app.press("id:harness-open-search");
+  await app.waitFor("id:terminal-search-p1");
+  // The search field has the keyboard: arrows stay in it, and Escape reaches only the search.
+  await app.keyboard.press("ArrowDown");
+  expect(app.shows("text:intent:browseInbox")).toBe(false);
+  await app.keyboard.press("Escape");
+  const closeSearch = '{"type":"setPaneSearchOpen","open":false,"paneId":"p1"}';
+  expect(dispatched).toEqual([closeSearch]);
+  expect(app.shows("id:terminal-peek-dialog")).toBe(true);
+
+  await app.press("id:harness-close-search");
+  expect(app.shows("id:terminal-search-p1")).toBe(false);
+  expect(app.shows("id:terminal-peek-dialog")).toBe(true);
+  await app.keyboard.press("ArrowDown");
+  await app.waitFor("text:intent:browseInbox");
+  await app.keyboard.press("Escape");
+  await app.waitFor('text:intent:{"type":"closePeek"}');
+  expect(app.shows("id:terminal-peek-dialog")).toBe(false);
+  expect(dispatched).toEqual([closeSearch]);
+});
+
+test("an agent without a pane is answered in its Peek", async () => {
+  const decided: unknown[][] = [];
+  const app = await open("./WorkbenchOverlays.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+    modules: {
+      "sigo-native": {
+        "SigoInbox.decideOperationApproval": (...args: unknown[]) => {
+          decided.push(args);
+          return "approved";
+        },
+      },
+    },
+  });
+  await app.press("id:harness-open-peek-observing");
+  await app.waitFor("id:pane-approval-bar-peek");
+  await app.press("id:pane-approval-approve-peek");
+  await app.waitUntil(() => decided.length === 1);
+  expect(decided[0]?.slice(1)).toEqual(["operation-1", "approve"]);
 });
 
 test("floating workbench overlays open and close without changing pane stage or PTY dimensions", async () => {

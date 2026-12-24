@@ -697,13 +697,21 @@ pub trait EnvironmentConnectionPort: Send + Sync {
     /// Closes the underlying transport session.
     fn close(&self);
 
-    /// Resolves with a close reason when the underlying transport session closes unexpectedly.
+    /// Resolves with what ended the channel when the underlying transport session closes unexpectedly.
     ///
     /// Default implementation stays pending forever so fake ports that drive disconnects via RPC
     /// errors do not close spuriously.
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
         Box::pin(std::future::pending())
     }
+}
+
+/// What ended a channel. The transport that knows the wording of its peer decides, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelClose {
+    /// The computer refused or revoked this device.
+    DeviceRevoked,
+    Lost(String),
 }
 
 /// Connector port opening a new [`EnvironmentConnectionPort`] for a [`TransportTarget`].

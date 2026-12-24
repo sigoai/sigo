@@ -3,11 +3,15 @@
  * `sigo-conversation-client` via `SigoChat` (ADR-0086, ADR-0087, SIGO-1108).
  */
 
+import type { OperationApprovalVm } from "../inbox/index.ts";
+
 export {
   parseConversationSnapshot,
   parseViewModeMap,
   reconcileChatRows,
 } from "./snapshot-parser.ts";
+
+import type { LimitsAgent } from "./chat-usage.ts";
 
 export type PaneViewMode = "terminal" | "chat";
 export type ChatDetailMode = "normal" | "detailed";
@@ -75,27 +79,12 @@ export interface QueuedMessageVm {
   readonly text: string;
 }
 
-export type OperationApprovalState =
-  | "pending"
-  | "approved"
-  | "declined"
-  | "expired"
-  | "unavailable";
-
-export interface OperationApprovalVm {
-  readonly id: string;
-  readonly action: string;
-  readonly agent: string;
-  readonly fromComputer: string;
-  readonly targetComputer: string;
-  readonly state: OperationApprovalState;
-  readonly decidedBy: string | null;
-}
-
 export interface ComposerAttachmentVm {
   readonly id: string;
-  readonly label: string;
-  readonly uploading: boolean;
+  /** What its thumbnail shows; null until the file is read, or for an image from an older message. */
+  readonly preview: string | null;
+  /** The quoted path a message names it by; null while it uploads. */
+  readonly reference: string | null;
 }
 
 export interface ChatContextVm {
@@ -203,6 +192,10 @@ export interface ConversationSnapshotVm {
   readonly conversationId: string;
   readonly terminalLabel: string;
   readonly agentName: string;
+  /** The agent whose limits can be read; null until it is known. */
+  readonly limitsAgent?: LimitsAgent | null;
+  /** Whether the agent drafts the user's next message (decision 0127). */
+  readonly suggestsNextMessage?: boolean;
   readonly rows: readonly ChatRowVm[];
   readonly activePermission: PermissionPromptVm | null;
   readonly activePlan: readonly PlanTaskVm[];

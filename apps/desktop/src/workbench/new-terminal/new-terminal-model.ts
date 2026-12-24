@@ -1,5 +1,7 @@
 import type { AgentAvailabilityVm } from "sigo-native";
 
+import { spaceIntent, type SpaceRef } from "../../shell/space-ref.ts";
+
 export type NewTerminalAgentKey = "claude" | "codex" | "antigravity" | "shell";
 export type NewTerminalPlacement = "newTab" | "splitRight" | "splitBelow";
 
@@ -11,7 +13,8 @@ export interface NewTerminalAgent {
 }
 
 export interface NewTerminalSubmitInput {
-  readonly spaceId: string;
+  /** `null` when no Space can be reached: the core in front decides. */
+  readonly space: SpaceRef | null;
   readonly command: string;
   readonly name: string;
   readonly placement: NewTerminalPlacement;
@@ -60,5 +63,5 @@ export function buildCreateTerminalIntent(input: NewTerminalSubmitInput): Record
       ...runs,
     };
   }
-  return { type: "createTab", ...(input.spaceId && { spaceId: input.spaceId }), ...runs };
+  return { type: "createTab", ...(input.space && spaceIntent(input.space)), ...runs };
 }

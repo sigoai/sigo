@@ -18,17 +18,16 @@ use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_environment_client::{
-    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
-    WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo,
-    WorktreeSourceInfo,
+    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnvironmentClient,
 };
 #[cfg(target_os = "macos")]
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
-    LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
-    PeekStackFrame, SolvedLayoutGeometry, SplitChildSize, SplitDirection, SplitNode, StageSize,
-    TerminalLaunch, ThemeMode, presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
+    MovePaneZone, PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry,
+    SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
+    presize_grid_from_rect, solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -36,7 +35,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
-use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager};
+use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager, computer_offline};
+pub use targets::LayoutTarget;
+use worktree_picker::WorktreeEntry;
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
 pub const PEEK_PANE_ID: &str = "__sigo_peek__";
@@ -58,11 +59,18 @@ fn current_input_binding<'a>(
 }
 
 mod closing;
+mod file_actions;
+mod pane_resize;
 mod row_actions;
 mod shell_completion;
+mod targets;
+mod worktree_picker;
 
 pub use closing::CloseQuestionVm;
+pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
 pub use row_actions::WorktreeStateVm;
+use row_actions::target_of;
+pub(crate) use targets::refusal;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const CLOSED_HISTORY_VERSION: u32 = 2;
@@ -151,7 +159,17 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
     }
 }
 
-/// The Space last in front on each core, by core id; empty when the file cannot be read.
+/// Where the last Space of a target is kept: its core ID, after its Computer when that is another
+/// one, because core IDs repeat across Computers.
+fn last_space_key(handle: &ConnectedCoreHandle) -> String {
+    if handle.own_computer {
+        handle.core_id.clone()
+    } else {
+        format!("{}/{}", handle.environment_id, handle.core_id)
+    }
+}
+
+/// The Space last in front on each target; empty when the file cannot be read.
 fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, String> {
     std::fs::read_to_string(state_dir.join(LAST_SPACES_FILE))
         .ok()
@@ -159,10 +177,10 @@ fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn save_last_space(state_dir: &Path, core_id: &str, space_id: &str) {
+fn save_last_space(state_dir: &Path, key: &str, space_id: &str) {
     let mut spaces = load_last_spaces(state_dir);
     if spaces
-        .insert(core_id.to_owned(), space_id.to_owned())
+        .insert(key.to_owned(), space_id.to_owned())
         .as_deref()
         == Some(space_id)
     {
@@ -280,7 +298,6 @@ pub struct WorktreeEntryVm {
 pub struct WorktreePickerVm {
     pub open: bool,
     pub mode: String,
-    pub loading: bool,
     pub query: String,
     pub error: String,
     pub source_common_dir: String,
@@ -371,12 +388,11 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
+    /// Computer whose layout this is. Two Computers can use one `core_id`, so neither it nor a
+    /// terminal ID says where a pane runs.
+    pub environment_id: String,
     pub core_id: String,
     pub version: u64,
     pub revision: u64,
@@ -385,7 +401,6 @@ pub struct LayoutShellSnapshot {
     /// `"dark"` or `"light"`.
     pub theme: String,
     pub full_screen: bool,
-    pub sidebar_collapsed: bool,
     pub sidebar_toggle_x: u16,
     pub search_icon_x: u16,
     pub sidebar_toggle_aligned_with_search: bool,
@@ -399,6 +414,8 @@ pub struct LayoutShellSnapshot {
     pub pane_edit_notice: String,
     pub pane_edit_notice_id: u32,
     pub zoomed_pane_id: String,
+    /// `"left"`, `"right"`, `"up"` and `"down"`, where the focus can move to another pane.
+    pub focus_directions: Vec<String>,
     pub spaces: Vec<SpaceSummaryVm>,
     pub tabs: Vec<TabSummaryVm>,
     pub panes: Vec<PaneChromeVm>,
@@ -413,6 +430,9 @@ pub struct LayoutShellSnapshot {
     /// Inter-pane gap in points (`PANE_GAP`).
     #[serde(default)]
     pub stage_gap: f64,
+    /// Keyboard Resize mode (decision 0183).
+    #[serde(default)]
+    pub pane_resize: PaneResizeVm,
     pub peek: PeekSnapshotVm,
     pub undo_toast: UndoToastVm,
     pub close_question: Option<CloseQuestionVm>,
@@ -429,13 +449,13 @@ impl Default for LayoutShellSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
+            environment_id: String::new(),
             core_id: String::new(),
             version: 0,
             revision: 0,
             window_title: String::from("Sigo"),
             theme: String::from("dark"),
             full_screen: false,
-            sidebar_collapsed: false,
             sidebar_toggle_x: 84,
             search_icon_x: 12,
             sidebar_toggle_aligned_with_search: false,
@@ -449,6 +469,7 @@ impl Default for LayoutShellSnapshot {
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
             zoomed_pane_id: String::new(),
+            focus_directions: Vec::new(),
             spaces: Vec::new(),
             tabs: Vec::new(),
             panes: Vec::new(),
@@ -456,6 +477,7 @@ impl Default for LayoutShellSnapshot {
             stage_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
+            pane_resize: PaneResizeVm::default(),
             peek: PeekSnapshotVm::default(),
             undo_toast: UndoToastVm::default(),
             close_question: None,
@@ -486,7 +508,9 @@ pub enum LayoutShellIntent {
         recovery_id: String,
     },
     /// Closes every tab of a Space under one undo notice.
+    /// Its target goes in front first, because the notice belongs to the layout in front.
     CloseSpace {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: String,
     },
@@ -497,6 +521,7 @@ pub enum LayoutShellIntent {
     },
     /// Names a terminal in whichever tab shows it, without bringing it to the front.
     RenameTerminal {
+        target: Option<LayoutTarget>,
         #[serde(rename = "terminalId")]
         terminal_id: String,
         name: String,
@@ -517,6 +542,7 @@ pub enum LayoutShellIntent {
         machine_id: String,
     },
     CreateTab {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
         command: Option<String>,
@@ -549,6 +575,23 @@ pub enum LayoutShellIntent {
         direction: SplitDirection,
         title: Option<String>,
     },
+    /// Opens a file beside the focused pane, or focuses the pane of the Tab that already shows it.
+    /// The computer is the one that has the file.
+    OpenFilePane {
+        #[serde(rename = "environmentId")]
+        environment_id: String,
+        #[serde(rename = "coreId")]
+        core_id: String,
+        path: String,
+        direction: Option<SplitDirection>,
+    },
+    /// Asks for a file and inserts its path into the terminal of `paneId`, or of the focused pane
+    /// (Decision 0045).
+    InsertFile {
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+    },
+    /// Closes `paneId` wherever it is, or the focused pane.
     ClosePane {
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
@@ -582,6 +625,7 @@ pub enum LayoutShellIntent {
     FlushRapidCloses,
     ReopenClosed,
     RenameSpace {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
         name: String,
@@ -608,9 +652,6 @@ pub enum LayoutShellIntent {
         #[serde(rename = "tabId")]
         tab_id: String,
         index: usize,
-    },
-    ReorderSpaces {
-        order: Vec<String>,
     },
     MovePane {
         #[serde(rename = "spaceId")]
@@ -685,7 +726,21 @@ pub enum LayoutShellIntent {
         total_rows: Option<u16>,
     },
     FinishDividerDrag,
+    /// Starts keyboard Resize mode on `paneId`, or on the focused pane (decision 0183).
+    BeginPaneResize {
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+    },
+    StepPaneResize {
+        direction: SplitDirection,
+    },
+    /// Saves the sizes on screen.
+    FinishPaneResize,
+    /// Puts every divider back.
+    CancelPaneResize,
+    /// Selects a Space, and puts its target in front when it is not there yet.
     SelectSpace {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: String,
     },
@@ -703,6 +758,7 @@ pub enum LayoutShellIntent {
         pane_id: String,
     },
     FocusTerminal {
+        target: Option<LayoutTarget>,
         #[serde(rename = "terminalId")]
         terminal_id: String,
     },
@@ -752,12 +808,15 @@ pub enum LayoutShellIntent {
         direction: Option<SplitDirection>,
     },
     ClosePeek,
-    CopyTerminalId,
+    /// Copies `terminalId` as given, or the ID of the terminal in front.
+    CopyTerminalId {
+        #[serde(rename = "terminalId")]
+        terminal_id: Option<String>,
+    },
     SetFullScreen {
         #[serde(rename = "fullScreen")]
         full_screen: bool,
     },
-    ToggleSidebar,
     SetTheme {
         theme: ThemeMode,
     },
@@ -768,8 +827,13 @@ pub enum LayoutShellIntent {
         seq: Option<u64>,
     },
     /// Opens the header Create -> Open/New worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`, `DU-012`).
+    ///
+    /// The picker acts on `space_id`, or on the active Space when it is omitted, until it closes.
     OpenWorktreePicker {
+        target: Option<LayoutTarget>,
         mode: Option<String>,
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
     },
     /// Switches the open Worktree picker between `"open"` and `"new"` modes (`DU-012`).
     SetWorktreePickerMode {
@@ -825,7 +889,7 @@ impl NativeDividerDrag {
             &self.root,
             self.stage_size,
             None,
-            Some((&self.preview.split_id, &self.preview.preview_weights)),
+            &[(&self.preview.split_id, &self.preview.preview_weights)],
         )
     }
 }
@@ -852,6 +916,9 @@ impl ActiveLayout {
 
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
+    computers: OnceLock<crate::computers::ComputersManager>,
+    /// The only `WatchLayout` stream of each connected Computer while the window is open.
+    watch_hubs: Mutex<Vec<(EnvironmentClient, LayoutWatchHub)>>,
     client: RwLock<Option<ActiveLayout>>,
     reconcile_lock: tokio::sync::Mutex<()>,
     attach_lock: tokio::sync::Mutex<()>,
@@ -872,7 +939,7 @@ struct LayoutControllerInner {
     /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
     preferred_theme: RwLock<ThemeMode>,
     /// Active Worktree picker dialog state (`DP-078`).
-    worktree_picker: Mutex<WorktreePickerState>,
+    worktree_picker: Mutex<worktree_picker::WorktreePickerState>,
     /// Latest measured flat pane stage dimensions in points (`SIGO-1117`).
     stage_size: RwLock<StageSize>,
     /// Cancellation token for the active window-open layout subscription/coalesce task.
@@ -880,75 +947,9 @@ struct LayoutControllerInner {
     sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
     sidebar_inbox: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarInboxSlice>>,
     close_questions: Mutex<closing::CloseQuestions>,
-    worktree_paths: Mutex<BTreeMap<String, String>>,
-}
-
-#[derive(Debug, Default, Clone)]
-struct WorktreePickerState {
-    open: bool,
-    mode: String,
-    loading: bool,
-    query: String,
-    error: String,
-    source: Option<WorktreeSourceInfo>,
-    all_entries: Vec<WorktreeEntryVm>,
-}
-
-fn normalize_worktree_mode(mode: Option<&str>) -> String {
-    match mode {
-        Some("new") => String::from("new"),
-        _ => String::from("open"),
-    }
-}
-
-pub(crate) fn compute_worktree_branch_path(source_checkout: &str, branch: &str) -> String {
-    let trimmed_checkout = source_checkout.trim_end_matches('/');
-    let sanitized = branch.trim().replace('/', "+");
-    if trimmed_checkout.is_empty() || sanitized.is_empty() {
-        return String::new();
-    }
-    format!("{trimmed_checkout}.worktrees/{sanitized}")
-}
-
-impl WorktreePickerState {
-    fn to_vm(&self) -> WorktreePickerVm {
-        let needle = self.query.trim().to_ascii_lowercase();
-        let entries = if needle.is_empty() {
-            self.all_entries.clone()
-        } else {
-            self.all_entries
-                .iter()
-                .filter(|entry| {
-                    entry.path.to_ascii_lowercase().contains(&needle)
-                        || entry.branch.to_ascii_lowercase().contains(&needle)
-                        || entry.space_name.to_ascii_lowercase().contains(&needle)
-                })
-                .cloned()
-                .collect()
-        };
-        WorktreePickerVm {
-            open: self.open,
-            mode: if self.mode == "new" {
-                String::from("new")
-            } else {
-                String::from("open")
-            },
-            loading: self.loading,
-            query: self.query.clone(),
-            error: self.error.clone(),
-            source_common_dir: self
-                .source
-                .as_ref()
-                .map(|s| s.common_dir.clone())
-                .unwrap_or_default(),
-            source_checkout: self
-                .source
-                .as_ref()
-                .map(|s| s.checkout.clone())
-                .unwrap_or_default(),
-            entries,
-        }
-    }
+    worktree_paths: Mutex<BTreeMap<(LayoutTarget, String), String>>,
+    /// One edit of a layout in the background at a time, so edits of one core do not collide.
+    background_edit: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
@@ -967,6 +968,8 @@ impl LayoutController {
         Self {
             inner: Arc::new(LayoutControllerInner {
                 workbench,
+                computers: OnceLock::new(),
+                watch_hubs: Mutex::default(),
                 client: RwLock::new(None),
                 reconcile_lock: tokio::sync::Mutex::new(()),
                 attach_lock: tokio::sync::Mutex::new(()),
@@ -983,13 +986,14 @@ impl LayoutController {
                 pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 preferred_theme: RwLock::new(ThemeMode::Dark),
-                worktree_picker: Mutex::new(WorktreePickerState::default()),
+                worktree_picker: Mutex::default(),
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
                 active_task_cancel: Mutex::new(None),
                 sidebar: OnceLock::new(),
                 sidebar_inbox: OnceLock::new(),
                 close_questions: Mutex::default(),
                 worktree_paths: Mutex::default(),
+                background_edit: Arc::default(),
             }),
         }
     }
@@ -1081,16 +1085,15 @@ impl LayoutController {
 
     pub(crate) fn observe_shell_completion(
         &self,
-        env: &sigo_environment_client::EnvironmentClient,
+        env: &EnvironmentClient,
         event: &sigo_environment_client::EnvironmentStreamEvent,
         spawner: &RuntimeSpawner,
     ) {
-        if !self
-            .inner
-            .workbench
-            .active_environment()
-            .is_some_and(|active| active.same_client(env))
-        {
+        let in_use = |current: Option<EnvironmentClient>| {
+            current.is_some_and(|current| current.same_client(env))
+        };
+        let front = self.inner.workbench.connected_core().map(|core| core.env);
+        if !in_use(self.inner.workbench.active_environment()) && !in_use(front) {
             return;
         }
         self.inner
@@ -1220,6 +1223,7 @@ impl LayoutController {
             active.client.shutdown().await;
             self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
         }
+        self.release_watch_hubs().await;
     }
 
     /// Reattaches the layout stream for the current connected core after window reopen.
@@ -1379,7 +1383,7 @@ impl LayoutController {
             .workbench
             .connected_core()
             .filter(|handle| handle.core_id == view.core_id)
-            .map(|handle| handle.env.snapshot().environment_id)
+            .map(|handle| handle.environment_id)
     }
 
     #[cfg(target_os = "macos")]
@@ -1490,15 +1494,11 @@ impl LayoutController {
         let Some(tab) = active_tab else {
             return SolvedLayoutGeometry::default();
         };
-        let preview_override: Option<(&str, &[(String, f64)])> = view
-            .divider_drag
-            .as_ref()
-            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
         solve_layout_geometry_with_overrides(
             &tab.root,
             self.current_stage_size(),
             view.zoomed_pane_id.as_deref(),
-            preview_override,
+            &live_weights(view),
         )
     }
 
@@ -1526,7 +1526,7 @@ impl LayoutController {
             &tab.root,
             stage_size,
             view.zoomed_pane_id.as_deref(),
-            None,
+            &[],
         );
         let extent = geometry.divider(split_id, divider_index)?.container_extent;
         if extent <= 0.0 {
@@ -1586,7 +1586,15 @@ impl LayoutController {
         &self,
         intent: LayoutShellIntent,
     ) -> Result<LayoutShellSnapshot, ShellError> {
-        let Some(intent) = self.ask_before_closing(intent) else {
+        // The question is about the layout in front, so a Space of another target goes there first.
+        if let LayoutShellIntent::CloseSpace {
+            target: target @ Some(_),
+            ..
+        } = &intent
+        {
+            Box::pin(self.open_target(target.as_ref())).await?;
+        }
+        let Some(intent) = self.ask_before_closing(intent)? else {
             return Ok(match self.current_client() {
                 Some(client) => self.publish_from_view(&client.snapshot()),
                 None => self.snapshot(),
@@ -1594,8 +1602,8 @@ impl LayoutController {
         };
         // Keep the bridge future small when callers dispatch through their own async commands.
         let outcome = Box::pin(self.apply_layout_intent(intent)).await;
-        if let Ok((env, client)) = self.active_layout() {
-            self.end_closed_programs(env, client);
+        if let Some((at, env, client)) = self.active_layout() {
+            self.end_closed_programs(at, env, client);
         }
         outcome
     }
@@ -1659,14 +1667,40 @@ impl LayoutController {
             let _ = recovery_id;
             return Ok(self.reconcile_and_publish().await);
         }
-        let client = match &intent {
+        let intent = match intent {
             LayoutShellIntent::CreateSpace {
-                environment_id: Some(environment_id),
+                name,
+                folder,
+                command,
+                environment_id,
                 machine_id,
-                ..
             } => {
-                self.select_layout_target(environment_id, machine_id.as_deref())
-                    .await?
+                return self
+                    .create_space(
+                        environment_id.as_deref(),
+                        machine_id.as_deref(),
+                        (name, folder, terminal_launch(command)),
+                    )
+                    .await;
+            }
+            LayoutShellIntent::RenameSpace {
+                target,
+                space_id,
+                name,
+            } => return self.rename_space(target, space_id, name).await,
+            LayoutShellIntent::RenameTerminal {
+                target,
+                terminal_id,
+                name,
+            } => return self.rename_terminal(target, &terminal_id, name).await,
+            other => other,
+        };
+        let client = match &intent {
+            LayoutShellIntent::CreateTab { target, .. }
+            | LayoutShellIntent::CloseSpace { target, .. }
+            | LayoutShellIntent::SelectSpace { target, .. }
+            | LayoutShellIntent::FocusTerminal { target, .. } => {
+                self.open_target(target.as_ref()).await?
             }
             LayoutShellIntent::SelectRemoteMachine {
                 environment_id,
@@ -1715,35 +1749,16 @@ impl LayoutController {
                 }
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CreateSpace {
-                name,
-                folder,
-                command,
-                ..
-            } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
-                let _ = client
-                    .create_space(name, folder, run)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.reconcile_and_publish().await)
-            }
             LayoutShellIntent::CreateTab {
                 space_id,
                 command,
                 name,
+                ..
             } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
                 let _ = client
-                    .create_tab(space_id, run, name)
+                    .create_tab(space_id, terminal_launch(command), name)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    .map_err(|err| self.front_error(&err))?;
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateAgentTab {
@@ -1775,7 +1790,7 @@ impl LayoutController {
                     .inner
                     .workbench
                     .connected_core()
-                    .map(|core| core.env.snapshot().environment_id);
+                    .map(|core| core.environment_id);
                 let result = client
                     .create_split_with_preview(pane_id.as_deref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
@@ -1825,7 +1840,7 @@ impl LayoutController {
                     .inner
                     .workbench
                     .connected_core()
-                    .map(|core| core.env.snapshot().environment_id);
+                    .map(|core| core.environment_id);
                 let result = client
                     .split_existing_terminal((sp, tb, pn), terminal, direction, title, |id| {
                         #[cfg(target_os = "macos")]
@@ -1850,6 +1865,21 @@ impl LayoutController {
                 }
                 Ok(self.reconcile_and_publish().await)
             }
+            LayoutShellIntent::OpenFilePane {
+                environment_id,
+                core_id,
+                path,
+                direction,
+            } => {
+                let file = file_actions::FileOnComputer {
+                    environment_id,
+                    core_id,
+                    path,
+                };
+                self.open_file_pane(&client, file, direction.unwrap_or(SplitDirection::Right))
+                    .await
+            }
+            LayoutShellIntent::InsertFile { pane_id } => self.insert_file(&client, pane_id).await,
             LayoutShellIntent::ClosePane {
                 space_id,
                 tab_id,
@@ -1857,15 +1887,15 @@ impl LayoutController {
                 disposition,
             } => {
                 let snap = client.snapshot();
-                let sp = space_id
-                    .or(snap.active_space_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-                let tb = tab_id
-                    .or(snap.active_tab_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
-                let pn = pane_id
-                    .or(snap.focused_pane_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
+                let (sp, tb, pn) = pane_to_close(
+                    &snap.model,
+                    (space_id, tab_id, pane_id),
+                    (
+                        snap.active_space_id,
+                        snap.active_tab_id,
+                        snap.focused_pane_id,
+                    ),
+                )?;
                 let disposition = disposition.unwrap_or(CloseDisposition::Keep);
                 match client.close_pane(sp, tb, pn, disposition).await {
                     Err(error) => {
@@ -1940,24 +1970,8 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CloseSpace { space_id } => self.close_space(&client, space_id).await,
-            LayoutShellIntent::RenameTerminal { terminal_id, name } => {
-                client
-                    .rename_terminal(&terminal_id, name)
-                    .await
-                    .map_err(ShellError::from_layout)?;
-                Ok(self.publish_from_view(&client.snapshot()))
-            }
-            LayoutShellIntent::RenameSpace { space_id, name } => {
-                let snap = client.snapshot();
-                let sp = space_id
-                    .or(snap.active_space_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-                let _ = client
-                    .rename_space_or_tab(sp, None, name)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.publish_from_view(&client.snapshot()))
+            LayoutShellIntent::CloseSpace { space_id, .. } => {
+                self.close_space(&client, space_id).await
             }
             LayoutShellIntent::RenameTab {
                 space_id,
@@ -1978,10 +1992,11 @@ impl LayoutController {
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::RerunPane { pane_id } => {
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
+                let connected = self
+                    .inner
+                    .workbench
+                    .connected_core()
+                    .ok_or_else(|| ShellError::Notice(computer_offline("")))?;
                 let terminal_id = client
                     .with_current_view(|view| {
                         view.model
@@ -1991,13 +2006,9 @@ impl LayoutController {
                     .ok_or_else(|| ShellError::Workbench("no terminal in this pane".into()))?;
                 connected
                     .env
-                    .rerun_terminal(
-                        &connected.env.snapshot().environment_id,
-                        &connected.core_id,
-                        &terminal_id,
-                    )
+                    .rerun_terminal(&connected.environment_id, &connected.core_id, &terminal_id)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    .map_err(|err| ShellError::from_environment(&connected.computer_name, err))?;
                 client
                     .refresh()
                     .await
@@ -2037,13 +2048,6 @@ impl LayoutController {
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
                 let _ = client
                     .move_tab(sp, tab_id, index)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.publish_from_view(&client.snapshot()))
-            }
-            LayoutShellIntent::ReorderSpaces { order } => {
-                let _ = client
-                    .reorder_spaces(order)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
@@ -2145,7 +2149,10 @@ impl LayoutController {
             | LayoutShellIntent::CopyPendingInput { .. }
             | LayoutShellIntent::DiscardPendingInput { .. }
             | LayoutShellIntent::AnswerCloseQuestion { .. }
-            | LayoutShellIntent::SelectRemoteMachine { .. } => Ok(self.snapshot()),
+            | LayoutShellIntent::SelectRemoteMachine { .. }
+            | LayoutShellIntent::CreateSpace { .. }
+            | LayoutShellIntent::RenameSpace { .. }
+            | LayoutShellIntent::RenameTerminal { .. } => Ok(self.snapshot()),
             LayoutShellIntent::EqualizeSplit { split_id } => {
                 self.equalize_split_async(&split_id).await
             }
@@ -2177,13 +2184,21 @@ impl LayoutController {
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::FinishDividerDrag => self.finish_divider_drag_async().await,
-            LayoutShellIntent::SelectSpace { space_id } => {
+            LayoutShellIntent::BeginPaneResize { pane_id } => {
+                Ok(self.begin_pane_resize(pane_id.as_deref()))
+            }
+            LayoutShellIntent::StepPaneResize { direction } => Ok(self.step_pane_resize(direction)),
+            LayoutShellIntent::FinishPaneResize => Ok(self.finish_pane_resize_async().await),
+            LayoutShellIntent::CancelPaneResize => Ok(self.cancel_pane_resize()),
+            LayoutShellIntent::SelectSpace { space_id, .. } => {
                 client.select_space(&space_id);
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SelectTab { space_id, tab_id } => {
+                let view = client.snapshot();
                 let sp = space_id
-                    .or_else(|| client.snapshot().active_space_id)
+                    .or_else(|| Some(view.model.space_of_tab(&tab_id)?.id.clone()))
+                    .or(view.active_space_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
                 client.select_tab(&sp, &tab_id);
                 Ok(self.reconcile_and_publish().await)
@@ -2196,7 +2211,7 @@ impl LayoutController {
                 client.focus_pane(&pane_id);
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::FocusTerminal { terminal_id } => {
+            LayoutShellIntent::FocusTerminal { terminal_id, .. } => {
                 client.focus_terminal(&terminal_id);
                 Ok(self.reconcile_and_publish().await)
             }
@@ -2371,10 +2386,28 @@ impl LayoutController {
             LayoutShellIntent::ClosePeek => {
                 self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
                 client.close_peek();
+                // The Peek held the keyboard; the terminal below gets it back.
+                #[cfg(target_os = "macos")]
+                if let Some(pane_id) = self.selected_pane() {
+                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
+                }
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CopyTerminalId => {
-                let copied = client.active_copy_terminal_id().unwrap_or_default();
+            LayoutShellIntent::CopyTerminalId { terminal_id } => {
+                let copied = terminal_id
+                    .or_else(|| client.active_copy_terminal_id())
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| ShellError::Workbench(String::from("no terminal to copy")))?;
+                if !self
+                    .inner
+                    .workbench
+                    .interactions()
+                    .write_clipboard_text(&copied)
+                {
+                    return Err(ShellError::Workbench(String::from(
+                        "the clipboard refused the terminal ID",
+                    )));
+                }
                 *self
                     .inner
                     .clipboard
@@ -2386,10 +2419,6 @@ impl LayoutController {
                 let view = client.set_full_screen(full_screen);
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::ToggleSidebar => {
-                let view = client.toggle_sidebar();
-                Ok(self.publish_from_view(&view))
-            }
             LayoutShellIntent::SetTheme { theme } => {
                 let view = client.set_theme(theme);
                 Ok(self.publish_from_view(&view))
@@ -2398,223 +2427,33 @@ impl LayoutController {
                 let view = client.dismiss_undo_toast(seq);
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::OpenWorktreePicker { mode } => {
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let catalog = connected
-                    .env
-                    .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+            LayoutShellIntent::OpenWorktreePicker {
+                target,
+                mode,
+                space_id,
+            } => {
+                self.open_worktree_picker(&client, mode.as_deref(), target, space_id)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-
-                let mut picker = self
-                    .inner
-                    .worktree_picker
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                picker.open = true;
-                picker.mode = normalize_worktree_mode(mode.as_deref());
-                picker.loading = false;
-                picker.query.clear();
-                if catalog.kind == WorktreeCatalogKindInfo::Repository {
-                    picker.error.clear();
-                    picker.source = catalog.source;
-                    picker.all_entries = catalog
-                        .checkouts
-                        .into_iter()
-                        .map(|c| WorktreeEntryVm {
-                            is_main: c.path == catalog.main,
-                            path: c.path,
-                            branch: c.branch.unwrap_or_default(),
-                            head: c.head.unwrap_or_default(),
-                            space_id: c.space.as_ref().map(|s| s.id.clone()).unwrap_or_default(),
-                            space_name: c.space.map(|s| s.name).unwrap_or_default(),
-                        })
-                        .collect();
-                } else {
-                    picker.error = String::from("Current Space is not a Git repository.");
-                    picker.source = None;
-                    picker.all_entries.clear();
-                }
-                drop(picker);
-                Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::SetWorktreePickerMode { mode } => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.mode = normalize_worktree_mode(Some(mode.as_str()));
-                    picker.error.clear();
-                }
+                self.worktree_picker().set_mode(&mode);
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::FilterWorktrees { query } => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.query = query;
-                }
+                self.worktree_picker().set_query(query);
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::CloseWorktreePicker => {
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
+                self.worktree_picker().close();
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::EnterWorktree { path } => {
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let source = {
-                    let picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.source.clone()
-                };
-                let source = if let Some(src) = source {
-                    src
-                } else {
-                    let catalog = connected
-                        .env
-                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    catalog.source.ok_or_else(|| {
-                        ShellError::Workbench("Current Space is not a Git repository.".into())
-                    })?
-                };
-                let entered = connected
-                    .env
-                    .enter_worktree_open(&connected.core_id, &space_id, &source, &path)
+                self.enter_worktree(&client, WorktreeEntry::Checkout(path))
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
-                let _ = client
-                    .refresh()
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                client.select_space(&entered.space_id);
-                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::EnterWorktreeBranch { branch } => {
-                let trimmed = branch.trim().to_owned();
-                if trimmed.is_empty() {
-                    {
-                        let mut picker = self
-                            .inner
-                            .worktree_picker
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        picker.error = String::from("Branch name cannot be empty.");
-                    }
-                    return Ok(self.publish_from_view(&client.snapshot()));
-                }
-                let connected =
-                    self.inner.workbench.connected_core().ok_or_else(|| {
-                        ShellError::Workbench("local core is not connected".into())
-                    })?;
-                let space_id = client
-                    .snapshot()
-                    .active_space_id
-                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-                let source = {
-                    let picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.source.clone()
-                };
-                let source = if let Some(src) = source {
-                    src
-                } else {
-                    let catalog = connected
-                        .env
-                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    catalog.source.ok_or_else(|| {
-                        ShellError::Workbench("Current Space is not a Git repository.".into())
-                    })?
-                };
-                let target_path = compute_worktree_branch_path(&source.checkout, &trimmed);
-                let choice = EnterWorktreeChoice::Branch {
-                    branch: trimmed,
-                    expected: WorktreeBranchPlanInfo {
-                        kind: WorktreeBranchPlanKindInfo::NewBranch,
-                        path: target_path,
-                    },
-                };
-                let entered = match connected
-                    .env
-                    .enter_worktree(&connected.core_id, &space_id, &source, &choice)
+                self.enter_worktree(&client, WorktreeEntry::NewBranch(branch))
                     .await
-                {
-                    Ok(info) => info,
-                    Err(err) => {
-                        {
-                            let mut picker = self
-                                .inner
-                                .worktree_picker
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            picker.error = err.to_string();
-                        }
-                        return Ok(self.publish_from_view(&client.snapshot()));
-                    }
-                };
-                {
-                    let mut picker = self
-                        .inner
-                        .worktree_picker
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    picker.open = false;
-                    picker.query.clear();
-                    picker.error.clear();
-                }
-                let _ = client
-                    .refresh()
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                client.select_space(&entered.space_id);
-                Ok(self.reconcile_and_publish().await)
             }
         }
     }
@@ -2758,6 +2597,17 @@ impl LayoutController {
             .map(|active| active.client.clone())
     }
 
+    /// The Computer whose layout is in front, or empty before the first one.
+    fn environment_of_layout(&self) -> String {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|active| active.handle.environment_id.clone())
+            .unwrap_or_default()
+    }
+
     fn client_for_target(&self, handle: &ConnectedCoreHandle) -> Option<LayoutClient> {
         self.inner
             .client
@@ -2776,19 +2626,6 @@ impl LayoutController {
             ShellError::Workbench(String::from("layout client not connected to a core"))
         })?;
         self.attach_connected_core(handle, None).await
-    }
-
-    async fn select_layout_target(
-        &self,
-        environment_id: &str,
-        machine_id: Option<&str>,
-    ) -> Result<LayoutClient, ShellError> {
-        let (handle, catalog) = self
-            .inner
-            .workbench
-            .layout_target(environment_id, machine_id)
-            .await?;
-        self.attach_connected_core(handle, Some(catalog)).await
     }
 
     async fn attach_connected_core(
@@ -2818,9 +2655,12 @@ impl LayoutController {
             ShellError::Workbench(String::from("Desktop layout is starting. Try again."))
         })?;
         let store: Arc<dyn ClosedHistoryStore> = Arc::new(FileClosedHistoryStore::new(&handle));
-        let client = LayoutClient::connect_environment(
-            handle.env.clone(),
+        let hub = self.watch_hub(&handle.env).ok_or_else(|| {
+            ShellError::Workbench(String::from("The workbench window is closed."))
+        })?;
+        let client = LayoutClient::connect_with_ports(
             handle.core_id.clone(),
+            hub.transport(),
             store,
             LayoutClientConfig::default(),
         )
@@ -2834,13 +2674,13 @@ impl LayoutController {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         client.set_theme(preferred);
         let names = Arc::downgrade(&self.inner);
-        let core_id = handle.core_id.clone();
+        let at = target_of(&handle);
         client.set_terminal_title(move |terminal_id| {
             let inner = names.upgrade()?;
-            LayoutController { inner }.title_on_screen(&core_id, terminal_id)
+            LayoutController { inner }.title_on_screen(&at, terminal_id)
         });
         // The Space used last is in front again (decision 0179); one that is gone changes nothing.
-        if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&handle.core_id) {
+        if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&last_space_key(&handle)) {
             client.select_space(space_id);
         }
         #[cfg(target_os = "macos")]
@@ -2886,9 +2726,10 @@ impl LayoutController {
             #[cfg(target_os = "macos")]
             old.presenter_active.store(false, Ordering::Release);
             // Its notice goes with it. On the same core it only connected again.
-            if old.handle.core_id != handle.core_id {
+            let left = target_of(&old.handle);
+            if left != target_of(&handle) {
                 old.client.dismiss_undo_toast(None);
-                self.end_closed_programs(old.handle.env.clone(), old.client.clone());
+                self.end_closed_programs(left, old.handle.env.clone(), old.client.clone());
             }
             old.client.shutdown().await;
             self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
@@ -2930,7 +2771,7 @@ impl LayoutController {
                             && front.active_space_id != last_space
                         {
                             last_space = front.active_space_id;
-                            save_last_space(&handle.state_dir, &handle.core_id, &last_space);
+                            save_last_space(&handle.state_dir, &last_space_key(&handle), &last_space);
                         }
                     }
                     _ = coalesce_tick.tick() => {
@@ -2948,6 +2789,18 @@ impl LayoutController {
                             && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
                         {
                             active_client.mark_peek_frame_arrived();
+                            continue;
+                        }
+                        // The first key in the Peek takes control inside the terminal client.
+                        if let Some(peek) = &current.peek
+                            && peek.control_mode == PeekControlMode::Observing
+                            && controller
+                                .inner
+                                .workbench
+                                .terminal_pane(PEEK_PANE_ID)
+                                .is_some_and(|pane| pane.control_snapshot().is_controlled)
+                        {
+                            active_client.peek_take_control();
                             continue;
                         }
                         let _reconcile = controller.inner.reconcile_lock.lock().await;
@@ -3116,7 +2969,7 @@ impl LayoutController {
         else {
             return;
         };
-        let environment_id = handle.env.snapshot().environment_id;
+        let environment_id = handle.environment_id.clone();
 
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {
@@ -3350,10 +3203,7 @@ impl LayoutController {
             })
             .unwrap_or_default();
 
-        let preview_override: Option<(&str, &[(String, f64)])> = view
-            .divider_drag
-            .as_ref()
-            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
+        let live_weights = live_weights(view);
 
         let solved = active_tab
             .map(|tab| {
@@ -3361,7 +3211,7 @@ impl LayoutController {
                     &tab.root,
                     self.current_stage_size(),
                     view.zoomed_pane_id.as_deref(),
-                    preview_override,
+                    &live_weights,
                 )
             })
             .unwrap_or_default();
@@ -3407,7 +3257,7 @@ impl LayoutController {
                         weight: 1.0,
                     }
                 } else {
-                    encode_active_tree(&tab.root, preview_override)
+                    encode_active_tree(&tab.root, &live_weights)
                 };
                 serde_json::to_string(&tree).ok()
             })
@@ -3472,12 +3322,7 @@ impl LayoutController {
             None => UndoToastVm::default(),
         };
 
-        let worktree_picker = self
-            .inner
-            .worktree_picker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .to_vm();
+        let worktree_picker = self.worktree_picker().to_vm();
 
         let (pane_edit_notice_id, pane_edit_notice) = self
             .inner
@@ -3489,6 +3334,7 @@ impl LayoutController {
             pane_edit_notice_id,
             pane_edit_notice,
             connected: true,
+            environment_id: self.environment_of_layout(),
             core_id: view.core_id.clone(),
             version: view.version,
             revision: next_rev,
@@ -3498,7 +3344,6 @@ impl LayoutController {
                 ThemeMode::Light => String::from("light"),
             },
             full_screen: view.chrome.full_screen,
-            sidebar_collapsed: view.chrome.sidebar_collapsed,
             sidebar_toggle_x: view.chrome.sidebar_toggle_x,
             search_icon_x: view.chrome.search_icon_x,
             sidebar_toggle_aligned_with_search: view.chrome.sidebar_toggle_aligned_with_search,
@@ -3513,6 +3358,7 @@ impl LayoutController {
             closing_pane_ids: view.closing_pane_ids.clone(),
             pane_edit_frame: view.pane_edit_frame,
             zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
+            focus_directions: focus_direction_names(&view.focus_directions),
             spaces,
             tabs,
             panes,
@@ -3520,6 +3366,7 @@ impl LayoutController {
             stage_panes,
             stage_dividers,
             stage_gap,
+            pane_resize: PaneResizeVm::from_view(view),
             peek,
             undo_toast,
             close_question: self.close_question(),
@@ -3535,6 +3382,8 @@ impl LayoutController {
     fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
         let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let next = self.build_snapshot(view, rev);
+        #[cfg(target_os = "macos")]
+        crate::appkit::resize_keys::set_active(!next.pane_resize.pane_id.is_empty());
         let _ = self.inner.scene_tx.send_replace(Some(view.clone()));
         let _ = self.inner.snapshot_tx.send_replace(next.clone());
         next
@@ -3550,9 +3399,51 @@ impl LayoutController {
     }
 }
 
+/// The Space, Tab and pane a close is about: what the intent names, then where the layout has that
+/// pane, then what is in front. A pane does not have to be in front to be closed by its ID alone.
+fn pane_to_close(
+    model: &LayoutModel,
+    named: (Option<String>, Option<String>, Option<String>),
+    front: (Option<String>, Option<String>, Option<String>),
+) -> Result<(String, String, String), ShellError> {
+    let missing = |what: &str| ShellError::Workbench(String::from(what));
+    let pane = named
+        .2
+        .or(front.2)
+        .ok_or_else(|| missing("no focused Pane"))?;
+    let (at_space, at_tab) = model
+        .locate_pane(&pane)
+        .map(|(space, tab, _)| (space.id.clone(), tab.id.clone()))
+        .unzip();
+    let space = named
+        .0
+        .or(at_space)
+        .or(front.0)
+        .ok_or_else(|| missing("no active Space"))?;
+    let tab = named
+        .1
+        .or(at_tab)
+        .or(front.1)
+        .ok_or_else(|| missing("no active Tab"))?;
+    Ok((space, tab, pane))
+}
+
+/// Preview weights of the splits being resized by the mouse or the keyboard.
+fn live_weights(view: &LayoutSceneView) -> Vec<(&str, &[(String, f64)])> {
+    let mut live: Vec<_> = view
+        .divider_drag
+        .iter()
+        .map(|drag| (drag.split_id.as_str(), drag.preview_weights.as_slice()))
+        .collect();
+    if let Some(resize) = &view.pane_resize {
+        live.extend(resize.preview_weights());
+    }
+    live
+}
+
 fn encode_active_tree(
     node: &SplitNode,
-    preview_override: Option<(&str, &[(String, f64)])>,
+    live_weights: &[(&str, &[(String, f64)])],
 ) -> ActiveTreeNodeJson {
     match node {
         SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
@@ -3566,12 +3457,13 @@ fn encode_active_tree(
             children,
             ..
         } => {
-            let weights_for_this =
-                preview_override.and_then(|(sid, ws)| (sid == id.as_str()).then_some(ws));
+            let weights_for_this = live_weights
+                .iter()
+                .find_map(|(sid, ws)| (*sid == id.as_str()).then_some(*ws));
             let encoded_children = children
                 .iter()
                 .map(|c| {
-                    let mut child_node = encode_active_tree(c, preview_override);
+                    let mut child_node = encode_active_tree(c, live_weights);
                     if let Some(ws) = weights_for_this
                         && let Some((_, override_w)) = ws.iter().find(|(cid, _)| cid == c.id())
                     {
@@ -3613,8 +3505,26 @@ fn find_split_child_ids(node: &SplitNode, target_split_id: &str) -> Option<Vec<S
     }
 }
 
+/// Starts `command`, or the shell when there is none.
+fn terminal_launch(command: Option<String>) -> TerminalLaunch {
+    match command {
+        Some(command) if !command.trim().is_empty() => TerminalLaunch::Command { command },
+        _ => TerminalLaunch::Shell,
+    }
+}
+
 fn same_connected_core(a: &ConnectedCoreHandle, b: &ConnectedCoreHandle) -> bool {
     a.core_id == b.core_id && a.state_dir == b.state_dir && a.env.same_client(&b.env)
+}
+
+fn focus_direction_names(directions: &[SplitDirection]) -> Vec<String> {
+    let name = |direction: &SplitDirection| match direction {
+        SplitDirection::Left => "left",
+        SplitDirection::Right => "right",
+        SplitDirection::Up => "up",
+        SplitDirection::Down => "down",
+    };
+    directions.iter().map(|one| name(one).to_owned()).collect()
 }
 
 #[cfg(test)]
@@ -3656,6 +3566,131 @@ mod tests {
             2
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn intent(json: &str) -> LayoutShellIntent {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn file_intents_parse_with_and_without_their_optional_fields() {
+        let opened = |direction| LayoutShellIntent::OpenFilePane {
+            environment_id: String::from("env-1"),
+            core_id: String::from("core-1"),
+            path: String::from("/repo/a.rs"),
+            direction,
+        };
+        assert_eq!(
+            intent(
+                r#"{"type":"openFilePane","environmentId":"env-1","coreId":"core-1","path":"/repo/a.rs","direction":"down"}"#
+            ),
+            opened(Some(SplitDirection::Down))
+        );
+        assert_eq!(
+            intent(
+                r#"{"type":"openFilePane","environmentId":"env-1","coreId":"core-1","path":"/repo/a.rs"}"#
+            ),
+            opened(None)
+        );
+        assert_eq!(
+            intent(r#"{"type":"insertFile","paneId":"p-1"}"#),
+            LayoutShellIntent::InsertFile {
+                pane_id: Some(String::from("p-1"))
+            }
+        );
+        assert_eq!(
+            intent(r#"{"type":"insertFile"}"#),
+            LayoutShellIntent::InsertFile { pane_id: None }
+        );
+    }
+
+    /// A TSX caller drops the error of a failed dispatch, so an intent without a variant is a
+    /// control that does nothing.
+    #[test]
+    fn every_layout_intent_sent_by_the_window_has_a_variant() {
+        const CALLS: [&str; 3] = [
+            "dispatchLayout({",
+            " layout({",
+            "SigoLayout.dispatch(JSON.stringify({",
+        ];
+        let mut sent = BTreeMap::<String, PathBuf>::new();
+        let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path
+                    .extension()
+                    .is_some_and(|ext| ext == "ts" || ext == "tsx")
+                {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    for call in CALLS {
+                        for (_, body) in source
+                            .match_indices(call)
+                            .map(|(at, found)| source.split_at(at + found.len()))
+                        {
+                            if let Some(name) = body
+                                .trim_start()
+                                .strip_prefix("type: \"")
+                                .and_then(|rest| rest.split('"').next())
+                            {
+                                sent.insert(name.to_owned(), path.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(sent.contains_key("insertFile") && sent.contains_key("closePane"));
+        sent.retain(|name, _| {
+            serde_json::from_value::<LayoutShellIntent>(serde_json::json!({ "type": name }))
+                .is_err_and(|err| err.to_string().contains("unknown variant"))
+        });
+        assert!(sent.is_empty(), "without a variant: {sent:?}");
+    }
+
+    #[test]
+    fn a_close_finds_its_pane_anywhere_in_the_layout() {
+        let model = sigo_layout_client::VersionedLayoutDocument::from_value(
+            1,
+            Some(serde_json::json!({ "spaces": [
+                { "id": "sp-a", "name": "a", "tabs": [{ "id": "tb-a", "name": "a",
+                    "root": { "id": "p-a", "type": "block", "content": { "terminal": "t1" } } }] },
+                { "id": "sp-b", "name": "b", "tabs": [{ "id": "tb-b", "name": "b",
+                    "root": { "id": "p-b", "type": "block", "content": { "terminal": "t2" } } }] },
+            ] })),
+        )
+        .unwrap()
+        .model;
+        let id = |value: &str| Some(String::from(value));
+        let ids = |space: &str, tab: &str, pane: &str| {
+            (space.to_owned(), tab.to_owned(), pane.to_owned())
+        };
+        let front = || (id("sp-a"), id("tb-a"), id("p-a"));
+        assert_eq!(
+            pane_to_close(&model, (None, None, id("p-b")), front()).unwrap(),
+            ids("sp-b", "tb-b", "p-b")
+        );
+        assert_eq!(
+            pane_to_close(&model, (None, None, None), front()).unwrap(),
+            ids("sp-a", "tb-a", "p-a")
+        );
+        assert!(pane_to_close(&model, (None, None, None), (None, None, None)).is_err());
+    }
+
+    #[test]
+    fn copy_terminal_id_parses_with_and_without_a_terminal() {
+        assert_eq!(
+            intent(r#"{"type":"copyTerminalId","terminalId":"t9"}"#),
+            LayoutShellIntent::CopyTerminalId {
+                terminal_id: Some(String::from("t9"))
+            }
+        );
+        assert_eq!(
+            intent(r#"{"type":"copyTerminalId"}"#),
+            LayoutShellIntent::CopyTerminalId { terminal_id: None }
+        );
     }
 
     #[test]
@@ -3719,55 +3754,22 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"closeSpace","spaceId":"sp-1"}"#),
             LayoutShellIntent::CloseSpace {
+                target: None,
                 space_id: String::from("sp-1")
             }
         );
         assert_eq!(
-            parse(r#"{"type":"renameTerminal","terminalId":"t1","name":""}"#),
+            parse(
+                r#"{"type":"renameTerminal","target":{"environmentId":"vps","coreId":"gpu"},"terminalId":"t1","name":""}"#
+            ),
             LayoutShellIntent::RenameTerminal {
+                target: Some(LayoutTarget {
+                    environment_id: String::from("vps"),
+                    core_id: String::from("gpu"),
+                }),
                 terminal_id: String::from("t1"),
                 name: String::new()
             }
-        );
-    }
-
-    #[test]
-    fn parses_worktree_picker_modes_and_computes_branch_target_path() {
-        let default_open: LayoutShellIntent =
-            serde_json::from_str(r#"{"type":"openWorktreePicker"}"#).expect("open default");
-        assert_eq!(
-            default_open,
-            LayoutShellIntent::OpenWorktreePicker { mode: None }
-        );
-
-        let explicit_new: LayoutShellIntent =
-            serde_json::from_str(r#"{"type":"openWorktreePicker","mode":"new"}"#)
-                .expect("open new mode");
-        assert_eq!(
-            explicit_new,
-            LayoutShellIntent::OpenWorktreePicker {
-                mode: Some(String::from("new"))
-            }
-        );
-
-        let enter_branch: LayoutShellIntent = serde_json::from_str(
-            r#"{"type":"enterWorktreeBranch","branch":"feature/worktree-menu"}"#,
-        )
-        .expect("enter branch");
-        assert_eq!(
-            enter_branch,
-            LayoutShellIntent::EnterWorktreeBranch {
-                branch: String::from("feature/worktree-menu")
-            }
-        );
-
-        assert_eq!(
-            compute_worktree_branch_path("/Users/dev/Code/sigo", "feature/worktree-menu"),
-            "/Users/dev/Code/sigo.worktrees/feature+worktree-menu"
-        );
-        assert_eq!(
-            compute_worktree_branch_path("/Users/dev/Code/sigo/", "  fix/auth/login  "),
-            "/Users/dev/Code/sigo.worktrees/fix+auth+login"
         );
     }
 }

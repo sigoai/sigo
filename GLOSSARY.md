@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work from the desktop app and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
+Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work from the desktop app, mobile devices, and a browser ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), [ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)).
 
 ## Language
 
@@ -46,12 +46,16 @@ Another core linked from the local core via `hc machine`, shown as a target unde
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
 
 **AI workbench**:
-Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
+Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). A **workbench** is its large-screen surface, with Spaces, tabs, and panes: the Desktop app window or the **Web workbench**. Mobile is a surface of the AI workbench without being a workbench.
 _Avoid_: ADE, agent development environment, IDE
 
 **Local workbench**:
 The Desktop app's workbench opened directly against the local environment on the same computer. It works without an account or relay for local terminals, and can also open other computers after signing in.
 _Avoid_: Local web, Companion page, localhost page
+
+**Web workbench**:
+The workbench in a browser, opened after signing in to an account. It reaches every computer through the relay, including the one the browser runs on, so it is never a **Local workbench**. It is not a **Web surface**, and the Desktop app never hosts it ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)).
+_Avoid_: Browser workbench, Web terminal, Web client
 
 **Web surface**:
 One Web page (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).

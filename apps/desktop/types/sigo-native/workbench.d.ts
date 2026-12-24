@@ -1,4 +1,5 @@
 import type { Accessor } from "../nsh/index.d.ts";
+import type { PaneResizeVm } from "./pane-resize.d.ts";
 
 /** Which coding agents this computer has (`SigoLayout.agentAvailability()`). */
 export type AgentPresetAvailability = "available" | "missing" | "unspecified";
@@ -24,6 +25,8 @@ export interface PaneSummarySnapshot {
   readonly viewerPresenceLabel: string;
   readonly scrollbackRowsFromBottom: number;
   readonly atBottom: boolean;
+  /** `"earliest"` or `"trimmed"` at the top of local history; empty elsewhere and without scrollable history. */
+  readonly historyBoundary: "" | "earliest" | "trimmed";
   readonly searchOpen: boolean;
   readonly searchQuery: string;
   readonly searchCaseSensitive: boolean;
@@ -58,9 +61,6 @@ export interface ShellSnapshot {
   readonly terminalCopyOnSelect: boolean;
   readonly secureKeyboardEntry: boolean;
   readonly secureKeyboardEntryManual: boolean;
-  readonly filePeekOpen: boolean;
-  readonly filePeekPath: string;
-  readonly filePeekCanOpenExternally: boolean;
   readonly panes: readonly PaneSummarySnapshot[];
 }
 
@@ -147,7 +147,6 @@ export interface WorktreeEntryVm {
 export interface WorktreePickerVm {
   readonly open: boolean;
   readonly mode?: string;
-  readonly loading: boolean;
   readonly query: string;
   readonly error: string;
   readonly sourceCommonDir: string;
@@ -163,8 +162,20 @@ export interface UndoToastVm {
   readonly text: string;
   readonly detail: string;
   readonly canUndo: boolean;
-  /** Terminals the close took off the screen; empty for the result of an undo. */
-  readonly terminalIds: readonly string[];
+}
+
+/** Asks before a close that would end an agent at work. */
+export interface CloseQuestionVm {
+  /** Names the question in the answer. */
+  readonly seq: number;
+  /** `"pane"`, `"tab"` or `"space"`. */
+  readonly kind: string;
+  /** Name of the Space, when one closes. */
+  readonly name: string;
+  /** Titles of the agents that work. */
+  readonly working: readonly string[];
+  /** Titles of the agents that wait for the person. */
+  readonly waiting: readonly string[];
 }
 
 /** What removing the worktree of a Space would mean, read before the question is asked. */
@@ -201,13 +212,14 @@ export interface StageDividerRectVm {
 
 export interface LayoutShellSnapshot {
   readonly connected: boolean;
+  /** Computer whose layout this is. `coreId` alone can repeat across Computers. */
+  readonly environmentId: string;
   readonly coreId: string;
   readonly version: number;
   readonly revision: number;
   readonly windowTitle: string;
   readonly theme: string;
   readonly fullScreen: boolean;
-  readonly sidebarCollapsed: boolean;
   readonly sidebarToggleX: number;
   readonly searchIconX: number;
   readonly sidebarToggleAlignedWithSearch: boolean;
@@ -221,6 +233,8 @@ export interface LayoutShellSnapshot {
   readonly paneEditNotice?: string;
   readonly paneEditNoticeId?: number;
   readonly zoomedPaneId: string;
+  /** Where the focus can move from the focused pane. */
+  readonly focusDirections: readonly ("left" | "right" | "up" | "down")[];
   readonly spaces: readonly SpaceSummaryVm[];
   readonly tabs: readonly TabSummaryVm[];
   readonly panes: readonly PaneChromeVm[];
@@ -228,8 +242,12 @@ export interface LayoutShellSnapshot {
   readonly stagePanes: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
+  readonly paneResize?: PaneResizeVm;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
+  readonly closeQuestion?: CloseQuestionVm | null;
+  /** Terminals of closes on this core. Their programs end, so no list shows them any more. */
+  readonly closingTerminalIds: readonly string[];
   readonly worktreePicker: WorktreePickerVm;
   readonly closedHistoryLen: number;
   readonly editWriteCount: number;
@@ -240,12 +258,16 @@ export interface LayoutShellSnapshot {
 export interface SigoLayoutModule {
   snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
-  focusTerminalAt(position: number): Promise<void>;
   resolveDropZone(queryJson: string): string;
   agentAvailability(): Promise<AgentAvailabilityVm>;
-  worktreeState(spaceId: string): Promise<WorktreeStateVm>;
+  worktreeState(environmentId: string, coreId: string, spaceId: string): Promise<WorktreeStateVm>;
   /** Deletes the folder, ends the programs of the Space and closes it. The branch stays. */
-  removeWorktree(spaceId: string, discardChanges: boolean): Promise<void>;
+  removeWorktree(
+    environmentId: string,
+    coreId: string,
+    spaceId: string,
+    discardChanges: boolean,
+  ): Promise<void>;
 }
 
 export interface ChatViewModesSnapshot {
@@ -268,119 +290,22 @@ export interface SigoChatModule {
     keysJson: string,
     label: string,
   ): Promise<string>;
-  decideOperationApproval(requestId: string, decision: "approve" | "decline"): Promise<string>;
   stopTurn(sessionId: string): Promise<string>;
   loadOlder(sessionId: string): Promise<string>;
   setConfig(sessionId: string, configId: string, value: string): Promise<string>;
+  uploadImage(
+    sessionId: string,
+    uploadId: string,
+    mediaType: string,
+    bytes: Uint8Array,
+  ): Promise<string>;
+  /** JSON of the limits the agent last reported; `null` when it reported none. */
+  readAgentLimits(sessionId: string): Promise<string>;
+  /** JSON of the next message the agent suggests now; `null` when it suggests none. */
+  readSuggestion(sessionId: string): Promise<string>;
+  cancelImage(sessionId: string, uploadId: string): boolean;
   clearDraftConflict(sessionId: string): boolean;
   retry(sessionId: string): boolean;
   close(sessionId: string): boolean;
   nowMs(): number;
-}
-
-export interface InboxEntryVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly group: string;
-  readonly state: string;
-  readonly title: string;
-  readonly agent: string;
-  readonly kind: string;
-  readonly cwd: string;
-  readonly parentTerminalId: string;
-  readonly depth: number;
-  readonly unread: boolean;
-  readonly muted: boolean;
-  readonly snoozed: boolean;
-  readonly pinned: boolean;
-  readonly since: number;
-  readonly turn: number;
-}
-
-export interface InboxGroupVm {
-  readonly label: string;
-  readonly count: number;
-  readonly collapsed: boolean;
-}
-
-export interface InboxFallbackVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly title: string;
-}
-
-export interface InboxJumpResultVm {
-  readonly jumped: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly paneId: string;
-  readonly isPeek: boolean;
-}
-
-export interface InboxSnapshotVm {
-  readonly connected: boolean;
-  readonly inboxCollapsed: boolean;
-  readonly needsYouCount: number;
-  readonly hasFallback: boolean;
-  readonly fallback: readonly InboxFallbackVm[];
-  readonly groups: readonly InboxGroupVm[];
-  readonly entries: readonly InboxEntryVm[];
-  readonly handoffActive: boolean;
-  readonly handoffTerminalId: string;
-  readonly handoffTitle: string;
-  readonly handoffLeftAt: number;
-  readonly handoffExpiresAt: number;
-  readonly revision: number;
-}
-
-export interface HandoffStateVm {
-  readonly phase: string;
-  readonly away: boolean;
-  readonly focusedCoreId: string;
-  readonly focusedTerminalId: string;
-  readonly focusedSinceMs: number;
-  readonly handoffActive: boolean;
-  readonly handoffTerminalId: string;
-  readonly handoffTitle: string;
-  readonly handoffLeftAt: number;
-  readonly handoffExpiresAt: number;
-  readonly focusReportsSent: number;
-  readonly presenceReportsSent: number;
-  readonly revision: number;
-}
-
-export interface InboxDeviceApproval {
-  readonly environmentId: string;
-  readonly deviceId: string;
-  readonly name: string;
-  readonly code: string;
-  readonly expiresAtMs: number;
-}
-
-export interface SigoInboxModule {
-  deviceApprovals(): Promise<readonly InboxDeviceApproval[]>;
-  approveDevice(
-    environmentId: string,
-    deviceId: string,
-    code: string,
-    expiresAtMs: number,
-  ): Promise<boolean>;
-  refresh(): Promise<InboxSnapshotVm>;
-  openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
-  reply(
-    coreId: string,
-    terminalId: string,
-    createdAt: number,
-    turn: number,
-    blockedAt: number,
-    keysJson: string,
-  ): Promise<string>;
-  markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
-  /** Ends the program, wherever it runs, and takes its entry out of the list. */
-  endEntry(coreId: string, terminalId: string): Promise<void>;
-  toggleCollapsed(): Promise<InboxSnapshotVm>;
-  toggleGroup(group: string): Promise<InboxSnapshotVm>;
-  handoffState(): Promise<HandoffStateVm>;
 }

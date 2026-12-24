@@ -268,13 +268,19 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
       })
       .toBeGreaterThan(hiddenAfter);
 
-    // Unmounting pane-1 drops its NativeComponent and cleanly joins its render thread.
-    await session.client.dispatchIntent({ type: "unmountPane", paneId: "pane-1" });
+    // A pane keeps its view, its last frame and its thread while the layout names it, also between
+    // two mounts of its terminal (SIGO-1117). Closing it drops the view, which joins the thread.
+    await session.client.layoutDispatchIntent({
+      type: "closePane",
+      paneId: "right",
+      disposition: "keep",
+    });
     await expect
-      .poll(async () => (await session!.client.paneMetrics("pane-1")).renderThreadAlive, {
+      .poll(async () => (await session!.client.paneMetrics("right")).renderThreadAlive, {
         timeout: 10_000,
       })
       .toBe(false);
+    expect((await session.client.paneMetrics("left")).renderThreadAlive).toBe(true);
   });
 
   test("DP-026 & DP-028: connects over Unix socket for hello/status/diagnostics and reconnects silently after daemon restart", async () => {

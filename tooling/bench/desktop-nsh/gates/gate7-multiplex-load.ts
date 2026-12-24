@@ -139,7 +139,7 @@ async function runSingleWorkload(
     try {
       let sidebarCollapsed = false;
       if (app.client) {
-        const snap = await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        const snap = await app.client.toggleSidebar();
         sidebarCollapsed = snap.sidebarCollapsed;
         await app.client.layoutDispatchIntent({ type: "focusPane", paneId: "pane-11" });
       }

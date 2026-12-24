@@ -69,12 +69,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
     ],
     entries: [
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-pin-1",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-pin-1",
         group: "Pinned",
         state: "Needs you",
         title: "SIGO-13 wrap-up",
@@ -96,12 +100,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-needs-2",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-needs-2",
         group: "Needs you",
         state: "Needs you",
         title: "Computer slowdown check",
@@ -123,12 +131,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-done-1",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-done-1",
         group: "Done",
         state: "Done",
         title: "Audit terminal shortcuts",
@@ -150,12 +162,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-work-1",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "edgex-web",
-        coreId: "core-1",
-        terminalId: "t-work-1",
         group: "In progress",
         state: "In progress",
         title: "Review MR 769",
@@ -177,12 +193,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-helper-1",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "edgex-web",
-        coreId: "core-1",
-        terminalId: "t-helper-1",
         group: "In progress",
         state: "In progress",
         title: "Run e2e regression",
@@ -204,12 +224,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-idle-1",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "acme",
-        coreId: "core-1",
-        terminalId: "t-idle-1",
         group: "Idle",
         state: "Idle",
         title: "Check GitHub Runner",
@@ -241,9 +265,7 @@ const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.th
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makePinnedInboxSlice());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>(makeFixtureComputerSnapshot("connected"));
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 

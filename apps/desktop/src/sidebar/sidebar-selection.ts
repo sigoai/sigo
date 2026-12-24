@@ -3,7 +3,7 @@ import { type Accessor, computed, linkedSignal, type Modifiers } from "nsh";
 import { canDelete, type SidebarRow } from "./sidebar-row.ts";
 
 /**
- * Several agents, selected as files are in Finder (decision 0182). Only what is in view is
+ * Several agents, selected as files are in Finder (decision 0184). Only what is in view is
  * selected: an agent that leaves the list, or whose group is folded, is let go of.
  */
 export function createAgentSelection(shown: Accessor<readonly SidebarRow[]>) {

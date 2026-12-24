@@ -22,7 +22,6 @@ export interface SigoProjectionModule {
   windowChrome(): Promise<Accessor<WindowChromeSliceVm>>;
   sidebarSpaces(): Promise<Accessor<SidebarSpacesSliceVm>>;
   sidebarBots(): Promise<Accessor<SidebarBotsSliceVm>>;
-  hideBotFromSidebar(botId: string): void;
   sidebarInbox(): Promise<Accessor<SidebarInboxSliceVm>>;
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   paneChrome(paneId: string): Promise<Accessor<PaneChromeSliceVm>>;

@@ -1,4 +1,11 @@
-import { buildExtendedDeskPaletteFixtureScene } from "./palette-fixture-label-views.ts";
+import {
+  buildExtendedDeskPaletteFixtureScene,
+  icon,
+  plain,
+  row,
+  tile,
+} from "./palette-fixture-label-views.ts";
+import { SPACE_ACTIONS } from "./palette-fixture-row-actions.ts";
 import type { QuickSwitchPhase } from "./palette-model.ts";
 import type {
   DeskPaletteViewId,
@@ -16,51 +23,6 @@ export interface DeskPaletteFixtureScene {
   readonly projection: PaletteQueryResultVm;
   readonly actions: readonly PaletteActionRowVm[];
 }
-
-function row(
-  id: string,
-  itemKind: string,
-  lead: PaletteResultRowVm["lead"],
-  title: PaletteResultRowVm["title"],
-  meta: string,
-  opts?: Partial<PaletteResultRowVm>,
-): PaletteResultRowVm {
-  return {
-    id,
-    itemKind,
-    kindLabel: opts?.kindLabel ?? "",
-    lead,
-    title,
-    fullTitle: `${title.pre}${title.hit}${title.post}`,
-    metaMatch: opts?.metaMatch ?? null,
-    meta,
-    openCountLabel: opts?.openCountLabel ?? null,
-    statusDot: opts?.statusDot ?? null,
-    kbd: opts?.kbd ?? null,
-    disabled: opts?.disabled ?? false,
-    current: opts?.current ?? false,
-    enterable: opts?.enterable ?? itemKind === "space",
-    targetId: opts?.targetId ?? id,
-    targetRoute: opts?.targetRoute ?? "",
-    environmentId: opts?.environmentId ?? "local",
-    spaceId: opts?.spaceId ?? null,
-    spaceName: opts?.spaceName ?? null,
-  };
-}
-
-const tile = (value: string, tone: number) => ({ kind: "tile", value, tone });
-const icon = (value: string) => ({ kind: "icon", value, tone: 0 });
-const plain = (pre: string) => ({ pre, hit: "", post: "" });
-
-const SPACE_ACTIONS: readonly PaletteActionRowVm[] = [
-  { id: "space.open", title: "Open", kbd: "↵" },
-  { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
-  { id: "space.new-tab", title: "New terminal here", kbd: "⌘T" },
-  { id: "space.rename", title: "Rename", kbd: "⌘R" },
-  { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
-  { id: "space.favorite", title: "Add to Favorites", kbd: "⇧⌘F" },
-  { id: "space.close", title: "Close Space", destructive: true },
-];
 
 const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
   row(
@@ -83,6 +45,14 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     { kindLabel: "Terminal", statusDot: "attention", targetId: "t7" },
   ),
   row(
+    "bot-conversation:iris",
+    "bot-conversation",
+    tile("I", 4),
+    { pre: "The ", hit: "sig", post: "nal handler is fixed" },
+    "Iris",
+    { kindLabel: "Conversation", targetId: "iris", targetRoute: "/?bot=iris&env=local" },
+  ),
+  row(
     "task:SIGO-723",
     "task",
     icon("check-circle-2"),
@@ -99,6 +69,18 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     {
       kindLabel: "Space",
       targetId: "sp-mobile",
+    },
+  ),
+  row(
+    "project:pr-signal",
+    "project",
+    icon("target"),
+    { pre: "", hit: "Sig", post: "nal routing" },
+    "Design Crit",
+    {
+      kindLabel: "Project",
+      targetId: "pr-signal",
+      targetRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
     },
   ),
   row("command:sign-out", "command", icon("command"), { pre: "", hit: "Sig", post: "n out" }, "", {
@@ -235,7 +217,7 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "space:sp-sigo",
-          hintsLeft: ["↑↓ Select", "↵ Open", "⌘↵ Open in new window", "⌘K Actions"],
+          hintsLeft: ["↑↓ Select", "↵ Open", "⌘K Actions"],
           hintsRight: ["esc Clear"],
           groups: [{ id: "results", label: "Results", rows: [...RESULTS_ROWS] }],
         },
@@ -358,3 +340,51 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
       return buildExtendedDeskPaletteFixtureScene(view, SPACE_ACTIONS);
   }
 }
+
+/** Palette with one waiting Bot task, as `query_palette` projects it from Inbox. */
+export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
+  placeholder: "Search or run a command",
+  listLabel: "Needs you",
+  chips: [],
+  groups: [
+    {
+      id: "needs-you",
+      label: "Needs you",
+      rows: [
+        {
+          id: "inbox:bot:iris:task-ask",
+          itemKind: "inbox",
+          kindLabel: "Bot",
+          lead: { kind: "tile", value: "I", tone: 1 },
+          title: { pre: "Guardrail approval", hit: "", post: "" },
+          fullTitle: "Guardrail approval",
+          metaMatch: null,
+          meta: "Waiting for reply · Iris",
+          openCountLabel: null,
+          statusDot: "attention",
+          kbd: null,
+          disabled: false,
+          current: false,
+          enterable: false,
+          targetId: "task-ask",
+          targetRoute: "",
+          inboxTarget: {
+            kind: "botTask",
+            environmentId: "env-local",
+            botId: "iris",
+            taskId: "task-ask",
+          },
+          paneId: null,
+          copyId: null,
+          environmentId: "env-local",
+          coreId: null,
+          spaceId: null,
+          spaceName: "Iris",
+        },
+      ],
+    },
+  ],
+  defaultSelectedId: "inbox:bot:iris:task-ask",
+  hintsLeft: [],
+  hintsRight: [],
+};

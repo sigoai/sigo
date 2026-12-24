@@ -1,7 +1,8 @@
+import { sameTerminal } from "../shell/terminal-ref.ts";
 import { AGENT_STATE_WORDS, resolveAgentMark } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import {
-  entryKey,
+  agentKey,
   isOpen,
   PLAIN_ROW,
   type SidebarAgentTarget,
@@ -37,7 +38,7 @@ export interface SidebarAgentsOptions {
   readonly nowMs: number;
 }
 
-/** The last group. What is in it is not in the number beside `Agents` (decision 0182). */
+/** The last group. What is in it is not in the number beside `Agents` (decision 0184). */
 export const WITHOUT_TAB_GROUP = "group:without-tab";
 
 const DAY_MS = 86_400_000;
@@ -51,8 +52,8 @@ const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
 ];
 
 function inFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
-  const { terminalId } = agent.target;
-  return current.work && terminalId !== "" && terminalId === current.terminalId;
+  const { target } = agent.target;
+  return current.work && target.kind === "terminal" && sameTerminal(current.terminal, target);
 }
 
 function familyInFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
@@ -70,7 +71,7 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
   ].filter(Boolean);
   return {
     ...PLAIN_ROW,
-    key: `agent:${entryKey(target)}`,
+    key: agentKey(target),
     target: { kind: "agent", agent: target },
     name: title,
     lead: withPlace ? place.name : "",

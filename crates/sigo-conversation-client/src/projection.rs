@@ -1,9 +1,10 @@
 //! Pure, sans-IO state reducer turning domain `ConversationsService` + `InboxService` events into
 //! acyclic [`ConversationSnapshot`]s ready for NSH's virtualized `<List>` (ADR-0086, ADR-0087).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use crate::agent_limits::LimitsAgent;
 use crate::proto_edge::format_unified_diff;
 use crate::types::{
     AgentConfigOption, ChatEntryKind, ChatRow, ChatToolCallRow, ComposerState,
@@ -14,10 +15,31 @@ use crate::types::{
     ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
 };
 
+/// The only agent that hands an unanswered message back on Stop (`handsBack` in
+/// `contexts/conversations/src/contract/agents.ts`).
+const HANDS_BACK_AGENT: &str = "claude-code";
+/// The only agent that drafts the user's next message (decision 0127).
+const SUGGESTING_AGENT: &str = "claude-code";
+
 #[derive(Debug, Clone)]
 struct ToolCallMeta {
     file: Option<String>,
     raw_index: usize,
+}
+
+/// A user message the agent has not started to answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnansweredMessage {
+    /// Transcript entry, or `None` while the agent has not recorded the message yet.
+    entry_id: Option<String>,
+    text: String,
+}
+
+/// The transcript's position when a message is sent, to tell whether it has been recorded since.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SendMark {
+    rows: usize,
+    working: bool,
 }
 
 /// Pure, sans-IO reducer building flat acyclic [`ConversationSnapshot`] rows from domain events.
@@ -38,6 +60,12 @@ pub struct ConversationProjection {
     config_options: Vec<AgentConfigOption>,
     commands: Vec<SlashCommand>,
     draft_conflict: Option<String>,
+    /// The agent as core reports it (`claude-code`); empty until the Inbox names one.
+    agent_app: String,
+    /// Sent text the transcript has not recorded yet.
+    unrecorded_text: Option<String>,
+    /// Entries the agent handed back; they stay out of the stream when the transcript reopens.
+    handed_back_ids: HashSet<String>,
     unavailable_reason: Option<UnavailableReason>,
     needs_terminal_reason: Option<NeedsTerminalReason>,
     last_error: Option<String>,
@@ -244,6 +272,7 @@ impl ConversationProjection {
                 } = *entry;
                 self.inbox_agent_state = state;
                 if !agent.trim().is_empty() {
+                    self.agent_app.clone_from(&agent);
                     self.set_agent_name(agent);
                 }
                 match state {
@@ -338,55 +367,99 @@ impl ConversationProjection {
         self.bump_version();
     }
 
-    pub fn apply_send_result(
-        &mut self,
-        ok: bool,
-        failure: Option<(SendFailureKind, Option<String>)>,
-    ) {
-        if ok {
-            self.draft_conflict = None;
-            self.last_error = None;
-        } else if let Some((reason, draft)) = failure {
-            if reason == SendFailureKind::HasDraft {
-                self.draft_conflict = draft.or_else(|| Some(String::new()));
-                self.last_error = Some(String::from(
-                    "Terminal input has an unsent draft; choose Replace and send or Open terminal.",
-                ));
-            } else {
-                self.draft_conflict = None;
-                self.last_error = Some(format!("Send failed: {reason:?}"));
-            }
+    pub(crate) fn send_mark(&self) -> SendMark {
+        SendMark {
+            rows: self.raw_rows.len(),
+            working: self.streaming,
+        }
+    }
+
+    pub(crate) fn apply_sent(&mut self, text: String, mark: SendMark) {
+        self.draft_conflict = None;
+        // A message sent while the agent works waits in its queue, so Stop ends the earlier turn.
+        if !mark.working && self.raw_rows.len() == mark.rows {
+            self.unrecorded_text = Some(text);
         }
         self.bump_version();
+    }
+
+    pub(crate) fn apply_send_failed(&mut self, reason: SendFailureKind, draft: Option<String>) {
+        self.draft_conflict =
+            (reason == SendFailureKind::HasDraft).then(|| draft.unwrap_or_default());
+        self.bump_version();
+    }
+
+    /// Whether the agent drafts the user's next message (decision 0127).
+    pub(crate) fn suggests_next_message(&self) -> bool {
+        self.agent_app == SUGGESTING_AGENT
+    }
+
+    /// The message Stop would hand back now (decision 0119 section 8).
+    pub(crate) fn unanswered_message(&self) -> Option<UnansweredMessage> {
+        if self.agent_app != HANDS_BACK_AGENT {
+            return None;
+        }
+        if let Some(text) = &self.unrecorded_text {
+            return Some(UnansweredMessage {
+                entry_id: None,
+                text: text.clone(),
+            });
+        }
+        self.raw_rows
+            .last()
+            .filter(|row| is_user_message(row))
+            .map(|row| UnansweredMessage {
+                entry_id: Some(row.id.clone()),
+                text: row.text.clone(),
+            })
+    }
+
+    /// Takes the message a finished Stop handed back out of the stream and returns its text.
+    ///
+    /// `at_stop` is the unanswered message when Stop was pressed: the agent may drop it from the
+    /// transcript before it confirms, while an answer that began in between keeps it in place.
+    pub(crate) fn take_handed_back(
+        &mut self,
+        at_stop: Option<UnansweredMessage>,
+    ) -> Option<String> {
+        let message = self
+            .unanswered_message()
+            .or_else(|| at_stop.filter(|message| !self.has_recorded(message)))?;
+        self.unrecorded_text = None;
+        if let Some(id) = message.entry_id {
+            self.raw_rows.retain(|row| row.id != id);
+            self.rebuild_indices();
+            self.handed_back_ids.insert(id);
+        }
+        self.bump_version();
+        Some(message.text)
+    }
+
+    fn has_recorded(&self, message: &UnansweredMessage) -> bool {
+        match &message.entry_id {
+            Some(id) => self.index_by_id.contains_key(id),
+            None => self
+                .raw_rows
+                .iter()
+                .any(|row| is_user_message(row) && row.text == message.text),
+        }
     }
 
     pub fn clear_draft_conflict(&mut self) {
         if self.draft_conflict.is_some() {
             self.draft_conflict = None;
-            self.last_error = None;
             self.bump_version();
         }
     }
 
-    pub fn apply_answer_result(
-        &mut self,
-        entry_id: &str,
-        ok: bool,
-        chosen_label: Option<String>,
-        error: Option<String>,
-    ) {
-        if ok {
-            self.last_error = None;
-            if let Some(perm) = self.active_permission.as_mut()
-                && (perm.entry_id == entry_id || entry_id.is_empty())
-            {
-                perm.settled = true;
-                perm.settled_label = chosen_label.or_else(|| Some(String::from("Answered")));
-            }
-            self.inbox_request = None;
-        } else {
-            self.last_error = error.or_else(|| Some(String::from("Answer failed")));
+    pub(crate) fn apply_answered(&mut self, entry_id: &str, chosen_label: Option<String>) {
+        if let Some(perm) = self.active_permission.as_mut()
+            && (perm.entry_id == entry_id || entry_id.is_empty())
+        {
+            perm.settled = true;
+            perm.settled_label = chosen_label.or_else(|| Some(String::from("Answered")));
         }
+        self.inbox_request = None;
         self.bump_version();
     }
 
@@ -451,6 +524,8 @@ impl ConversationProjection {
             conversation_id: self.conversation_id.clone(),
             terminal_label: self.terminal_label.clone(),
             agent_name: self.agent_name.clone(),
+            limits_agent: LimitsAgent::from_app(&self.agent_app),
+            suggests_next_message: self.suggests_next_message(),
             stats: ConversationStats {
                 total_events: self.total_events,
                 snapshots_published: self.snapshots_published,
@@ -516,6 +591,11 @@ impl ConversationProjection {
     }
 
     fn apply_entry(&mut self, entry: ConversationEntryDomain) {
+        if matches!(&entry, ConversationEntryDomain::Message { id, .. } if self.handed_back_ids.contains(id))
+        {
+            return;
+        }
+        self.unrecorded_text = None;
         match entry {
             ConversationEntryDomain::Message {
                 id,
@@ -1344,6 +1424,10 @@ fn first_line_preview(text: &str) -> String {
         let truncated: String = first.chars().take(77).collect();
         format!("{truncated}...")
     }
+}
+
+fn is_user_message(row: &ChatRow) -> bool {
+    row.kind == ChatEntryKind::Message && row.role == "user"
 }
 
 fn normalize_agent_display_name(raw: &str) -> String {

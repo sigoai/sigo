@@ -33,13 +33,14 @@ use dispatch2::DispatchQueue;
 use nsh_core::{FocusDirection, JsonValue};
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
-use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
+use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use sigo_terminal_client::{DefaultColors, TerminalPane};
 use tokio::sync::oneshot;
 
 use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
+pub(crate) use crate::appkit::pane::keys::keystroke;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::{
     GridPadding, LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
@@ -153,6 +154,13 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
     rx.await.unwrap_or(false)
 }
 
+/// Whether a terminal, or Scratch while it opens, is `window`'s first responder.
+pub(crate) fn terminal_has_keyboard(window: &NSWindow) -> bool {
+    window
+        .firstResponder()
+        .is_some_and(|first| first.downcast::<SigoPaneImeView>().is_ok())
+}
+
 pub(crate) async fn has_focused_terminal() -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
@@ -226,6 +234,17 @@ impl PaneComponent {
         }
     }
 
+    /// Takes this view out of the registries, unless a newer view of the pane replaced it there.
+    fn unregister_views(&self) {
+        let Some(pane_id) = self.pane_id.as_deref() else {
+            return;
+        };
+        resize_tx::unregister_surface(pane_id, &self.surface_view);
+        LIVE_PANE_RESPONDERS.with(|cell| {
+            resize_tx::remove_own(&mut cell.borrow_mut(), pane_id, &self.ime_view);
+        });
+    }
+
     fn attach_pane(&mut self, pane_id: &str) {
         let handles = crate::workbench_handles();
         let mounted = handles
@@ -243,12 +262,7 @@ impl PaneComponent {
             return;
         }
         // Drop and join any previous render thread before attaching the new pane.
-        if let Some(prev) = self.pane_id.as_deref() {
-            resize_tx::unregister_surface(prev);
-            LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow_mut().remove(prev);
-            });
-        }
+        self.unregister_views();
         self.detach_ime_automation();
         self.render_handle = None;
         self.input_view.set_pane(None);
@@ -306,12 +320,7 @@ impl Drop for PaneComponent {
     fn drop(&mut self) {
         // Detach observers & input/IME views and synchronously join the render thread before the
         // `CAMetalLayer` owned by `surface_view` is deallocated.
-        if let Some(prev) = self.pane_id.as_deref() {
-            resize_tx::unregister_surface(prev);
-            LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow_mut().remove(prev);
-            });
-        }
+        self.unregister_views();
         self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
         self.surface_view.stop_scroll_vsync();

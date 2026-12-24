@@ -5,9 +5,11 @@ import {
   DESKTOP_COMMAND_IDS,
   desktopPageZoomAction,
   isHardProtectedShortcut,
+  matchesTerminalEntry,
   parseKeyboardPreferencesBackup,
   reservedByHost,
   shortcutTriggerLabel,
+  TERMINAL_EDIT_SHORTCUTS,
   type EffectiveShortcutBindings,
   type KeyboardPreferences,
   type ShortcutId,
@@ -18,6 +20,8 @@ import {
 
 import {
   buildNshKeymapSpecs,
+  buildTerminalEditBindings,
+  defaultNshKeystrokes,
   MACOS_DESKTOP_ENVIRONMENT,
   resolveDesktopBindings,
   shortcutTriggerToNshKeystroke,
@@ -102,12 +106,45 @@ export function evaluateShortcutDiagnostic(
     }
   }
 
+  const terminalKey = terminalKeyAt(press, nshKey, context, effective);
+  if (terminalKey) {
+    return {
+      chord,
+      owner: "app",
+      actionTitle: SHORTCUT_COMMAND_COPY[terminalKey.action][0],
+      executable: terminalKey.executable,
+    };
+  }
+
   return {
     chord,
     owner: "terminal",
     actionTitle: "Passed to terminal",
     executable: context === "terminal-input",
   };
+}
+
+/** The action of a key that a focused terminal takes itself, so that is not in the app's keymap. */
+function terminalKeyAt(
+  press: ShortcutPress,
+  nshKey: string | undefined,
+  context: DiagnosticPreviewContext,
+  effective: EffectiveShortcutBindings,
+): { readonly action: ShortcutId; readonly executable: boolean } | undefined {
+  if (matchesTerminalEntry(press)) {
+    // While the person types, Enter belongs to the program.
+    return context === "terminal-output"
+      ? { action: "enter-terminal-input", executable: true }
+      : undefined;
+  }
+  const edited = buildTerminalEditBindings(effective).find(({ keystroke }) => keystroke === nshKey);
+  const edit = TERMINAL_EDIT_SHORTCUTS.find((id) => id === edited?.action);
+  if (edit) return { action: edit, executable: context === "terminal-input" };
+  // The Enter keys of search work only in the search field.
+  const step = (["search-next", "search-previous"] as const).find(
+    (action) => press.metaKey && nshKey && defaultNshKeystrokes(action).includes(nshKey),
+  );
+  return step && { action: step, executable: context !== "workbench" };
 }
 
 export interface BackupImportPreview {
@@ -117,6 +154,8 @@ export interface BackupImportPreview {
   readonly conflictActions: readonly ShortcutId[];
 }
 
+const IMPORTABLE_IDS: readonly ShortcutId[] = [...DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS];
+
 export function previewKeyboardBackupImport(rawJson: string): BackupImportPreview {
   const parsed = parseKeyboardPreferencesBackup(rawJson);
   if (parsed.status !== "ready") {
@@ -125,7 +164,7 @@ export function previewKeyboardBackupImport(rawJson: string): BackupImportPrevie
   const knownOverrides: ShortcutOverride[] = [];
   const unknownActions: string[] = [];
   for (const entry of parsed.value.bindings) {
-    const known = DESKTOP_COMMAND_IDS.find((id) => id === entry.action);
+    const known = IMPORTABLE_IDS.find((id) => id === entry.action);
     if (!known) {
       unknownActions.push(entry.action);
       continue;

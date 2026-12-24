@@ -231,6 +231,8 @@ impl DaemonHostCoordinator {
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             guard.startup_health = health;
+                            // An elapsed deadline left behind would wake the supervisor forever.
+                            guard.next_restart_at = None;
                             let _ = guard.machine.transition(
                                 DaemonEvent::StartupFailed {
                                     consecutive_failures: failures,
@@ -376,6 +378,7 @@ mod tests {
         stop_count: AtomicU64,
         removed: AtomicBool,
         startup_health: Mutex<Option<StartupHealthSummary>>,
+        refuses_spawn: AtomicBool,
     }
 
     impl FakeHostPort {
@@ -387,12 +390,16 @@ mod tests {
                 stop_count: AtomicU64::new(0),
                 removed: AtomicBool::new(false),
                 startup_health: Mutex::new(None),
+                refuses_spawn: AtomicBool::new(false),
             }
         }
     }
 
     impl DaemonHostPort for FakeHostPort {
         fn spawn_managed_daemon(&self, _state_dir: &Path) -> Result<u64, EnvironmentClientError> {
+            if self.refuses_spawn.load(Ordering::Acquire) {
+                return Err(EnvironmentClientError::Transport("refused".to_owned()));
+            }
             let pid = self.next_pid.fetch_add(1, Ordering::Relaxed);
             self.spawn_count.fetch_add(1, Ordering::Relaxed);
             self.alive_pid.store(pid, Ordering::Release);
@@ -420,6 +427,36 @@ mod tests {
             self.removed.store(true, Ordering::Release);
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_refused_respawn_fails_once_and_leaves_no_elapsed_timer() {
+        let port = Arc::new(FakeHostPort::new());
+        let clock = Arc::new(FakeClock::new(UnixMs(1_000)));
+        let coord = DaemonHostCoordinator::new(
+            PathBuf::from("/tmp/fake-state"),
+            true,
+            BackoffConfig {
+                initial_ms: 200,
+                max_ms: 1_000,
+                max_jitter_percent: 0,
+            },
+            Arc::<FakeHostPort>::clone(&port),
+            Arc::<FakeClock>::clone(&clock),
+        );
+        coord
+            .handle_event(DaemonEvent::ExistingHolderDetected {
+                holder: DaemonHolder::DesktopManaged { pid: 400 },
+            })
+            .unwrap();
+        coord.poll_liveness().unwrap();
+        assert!(coord.next_restart_at().is_some());
+
+        port.refuses_spawn.store(true, Ordering::Release);
+        clock.advance(Duration::from_millis(250));
+        coord.poll_liveness().unwrap_err();
+        assert_eq!(coord.snapshot().phase, ComputerServicePhase::StartFailed);
+        assert_eq!(coord.next_restart_at(), None);
     }
 
     #[test]

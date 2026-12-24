@@ -89,7 +89,7 @@ mod tests {
             );
             assert!(served.is_ok());
             assert!(
-                matches!(result, Err(EnvironmentClientError::LocalProtocolMismatch { update_desktop: direction, daemon_version: Some(report) }) if direction == update_desktop && report == version)
+                matches!(result, Err(EnvironmentClientError::VersionMismatch { update_desktop: direction, daemon_version: Some(report) }) if direction == update_desktop && report == version)
             );
             std::fs::remove_file(socket).unwrap();
         }

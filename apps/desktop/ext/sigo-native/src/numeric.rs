@@ -13,16 +13,6 @@ pub(crate) fn narrow_f32(value: f64) -> f32 {
     value as f32
 }
 
-/// A TSX number (a time in milliseconds or a counter) as `u64`.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "TSX sends back whole numbers below 2^53 that came from u64; others saturate"
-)]
-pub(crate) fn u64_from_f64(value: f64) -> u64 {
-    value as u64
-}
-
 /// `value` as `f32` pixel geometry.
 #[expect(
     clippy::cast_precision_loss,

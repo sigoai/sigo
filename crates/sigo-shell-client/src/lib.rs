@@ -20,12 +20,15 @@ pub use coalesce::{
 };
 pub use error::ShellClientError;
 pub use files::{
-    FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
-    ShellFilesPort, build_direct_chat_patch_peek, build_loading_pane_file_slice,
-    build_local_fallback_peek, build_local_pane_file_slice,
+    FILES_SNAPSHOT_VERSION, FileFreshness, FileLineRange, FileLink, FilePeekSlice, FileViewId,
+    FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot, FilesProjection,
+    FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
+    ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
+    build_loading_file_slice, parse_file_link,
 };
 pub use inbox::{
-    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
+    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
+    project_unified_inbox,
 };
 pub use palette::{
     PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
@@ -37,16 +40,17 @@ pub use ports::{
     BoxFuture, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot,
 };
 pub use projection::{
-    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
+    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
     parse_last_seen_at_ms,
 };
 pub use slices::{
-    ComputerGroupSlice, Density, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
-    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice,
-    InboxPermissionOptionSlice, InboxPermissionPromptSlice, OperationApprovalSlice, PaletteBotItem,
-    PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
-    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
-    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
-    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
-    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
+    BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
+    InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
+    InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget,
+    OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
+    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
+    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
+    TerminalTarget, ThemePreference, WindowChromeSlice,
 };

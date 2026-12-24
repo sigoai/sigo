@@ -248,7 +248,7 @@ test.describe("native Desktop pane focus @desktop-native", () => {
       await expect
         .poll(async () => (await client.paneGridText(restored.paneId)).text.trimEnd())
         .toMatch(/v$/);
-      // Closed and not undone: the program ends when the notice goes, not before (decision 0182).
+      // Closed and not undone: the program ends when the notice goes, not before (decision 0184).
       await client.layoutDispatchIntent({ type: "closePane", paneId: restored.paneId });
       expect(core.get?.(terminalId).state).toBe("live");
       const terminals = z.object({ terminals: z.array(z.object({ address: z.string() })) });

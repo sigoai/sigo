@@ -1,145 +1,320 @@
 import { expect, test } from "nsh/test";
-import type { SidebarSpaceSliceVm } from "sigo-native";
+import type {
+  ComputerGroupSliceVm,
+  RemoteMachineGroupSliceVm,
+  SidebarSpaceSliceVm,
+} from "sigo-native";
 
 import { makeFixtureInboxEntry, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import { closeQuestion, deleteQuestion, removeWorktreeQuestion } from "./end-questions.ts";
-import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
-import { agentGroupMenu, agentMenu, agentsMenu, machineMenu, spaceMenu } from "./sidebar-menus.ts";
+import type { SidebarActions } from "./sidebar-actions.ts";
+import { agentGroupMenu, agentMenu, agentsMenu } from "./sidebar-agent-menus.ts";
+import {
+  computerMenu,
+  createInSpaceMenu,
+  createPlaceMenu,
+  machineMenu,
+  spaceMenu,
+} from "./sidebar-menus.ts";
 import type { SidebarAgentTarget } from "./sidebar-row.ts";
 import { spaceIconOf } from "./space-icons.ts";
+import { resolveSpacePath } from "./space-path.ts";
 
-const NOTHING = () => undefined;
-const HOUR = 3_600_000;
+const NOW_MS = 1_750_000_000_000;
+const [local] = makeFixtureSidebarSpaces().computers as [ComputerGroupSliceVm];
+const [git] = local.spaces as [SidebarSpaceSliceVm];
+const notGit = { ...git, spaceId: "space-notes", branch: null, checkoutPath: null };
+const other = { ...local, environmentId: "tokyo", name: "vps-tokyo", isSelf: false };
+const off = { status: "offline", online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
 
-/** A row as a person reads it: `-` is a line, `()` is off. */
-const says = (entries: readonly DesktopMenuEntry[]) =>
-  entries.flatMap((entry) => {
-    if (!entry) return [];
-    if ("type" in entry && entry.type === "separator") return ["-"];
-    const label = "label" in entry ? (entry.label ?? "") : "";
-    return ["disabled" in entry && entry.disabled ? `(${label})` : label];
+function recordingActions() {
+  const calls: unknown[][] = [];
+  const actions = new Proxy({} as SidebarActions, {
+    get:
+      (_, name) =>
+      (...args: unknown[]) =>
+        calls.push([name, ...args]),
   });
-const pick = (entries: readonly DesktopMenuEntry[], label: string) => {
-  const found = entries.find((entry) => entry && "label" in entry && entry.label === label);
-  if (found && "onSelect" in found) found.onSelect?.();
+  return { calls, actions };
+}
+
+/** Each visible row as its label, with `(off)` after a row that cannot be used. */
+function rows(entries: readonly DesktopMenuEntry[]): string[] {
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry) continue;
+    if ("type" in entry) out.push("---");
+    else out.push(entry.disabled ? `${entry.label} (off)` : (entry.label ?? ""));
+  }
+  return out;
+}
+
+const computerRows = (computer: ComputerGroupSliceVm) =>
+  rows(
+    computerMenu({ kind: "computer", computer }, recordingActions().actions, {
+      serviceOrigin: "https://sigo.test",
+      nowMs: NOW_MS,
+    }),
+  );
+const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) => ({
+  kind: "space" as const,
+  computer,
+  space,
+});
+const NOTHING = () => undefined;
+const spaceOptions = {
+  onRename: NOTHING,
+  onIcon: null,
+  onClose: NOTHING,
+  onRemoveWorktree: NOTHING,
+};
+const spaceRows = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) =>
+  rows(spaceMenu(spaceTarget(space, computer), recordingActions().actions, spaceOptions));
+
+function pick(entries: readonly DesktopMenuEntry[], label: string) {
+  for (const entry of entries) {
+    if (entry && "onSelect" in entry && entry.label === label) entry.onSelect?.();
+  }
+}
+
+const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): SidebarAgentTarget => {
+  const entry = makeFixtureInboxEntry({ terminalId, unread: false });
+  return { target: entry.target, entry, placed: true, ...over };
+};
+const ofBot = (taskId: string): SidebarAgentTarget => {
+  const target = { kind: "botTask", environmentId: "local", botId: "iris", taskId } as const;
+  return { target, entry: makeFixtureInboxEntry({ target }), placed: false };
 };
 
-const slice = makeFixtureSidebarSpaces();
-const computer = slice.computers.find((one) => one.isSelf) ?? slice.computers[0];
-const first = computer?.spaces[0];
-if (!computer || !first) throw new Error("The fixture has no Space");
-
-const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): SidebarAgentTarget => ({
-  environmentId: "local",
-  coreId: "core",
-  terminalId,
-  entry: makeFixtureInboxEntry({ terminalId, unread: false }),
-  placed: true,
-  ...over,
+test("a computer menu: this computer, another online, offline, and not reachable", () => {
+  expect(computerRows(local)).toEqual([
+    "New Space",
+    "---",
+    "Show in My computers",
+    "Computer settings…",
+  ]);
+  expect(computerRows(other)).toEqual(["New Space", "---", "Show in My computers"]);
+  expect(computerRows({ ...other, ...off })).toEqual([
+    "New Space (offline) (off)",
+    "---",
+    "Show in My computers",
+    "---",
+    "Offline 12 min (off)",
+  ]);
+  expect(computerRows({ ...other, status: "refused", online: false })).toEqual([
+    "New Space (unable to access) (off)",
+    "---",
+    "Show in My computers",
+  ]);
 });
 
-test("sidebar menus: a Space can change its icon and close, and a worktree can be removed", () => {
-  let closed = 0;
-  const actions = nativeSidebarActions;
-  const options = {
-    nowMs: 0,
-    onRename: NOTHING,
-    onIcon: NOTHING,
-    onClose: () => {
-      closed += 1;
-    },
-    onRemoveWorktree: NOTHING,
-  };
-  const checkout: SidebarSpaceSliceVm = {
-    ...first,
-    spaceId: "web",
-    displayName: "edgex-web",
-    checkoutPath: "/repo/web",
-    branch: "main",
-    behind: null,
-  };
-  const menu = spaceMenu({ kind: "space", computer, space: checkout }, actions, options);
-  expect(says(menu)).toEqual([
+test("a computer that cannot work with this version says which side to update", () => {
+  const { calls, actions } = recordingActions();
+  const menuOf = (status: string) =>
+    computerMenu(
+      { kind: "computer", computer: { ...other, status, online: false, canCreate: false } },
+      actions,
+      { serviceOrigin: "", nowMs: NOW_MS },
+    );
+  expect(rows(menuOf("update_computer"))).toEqual([
+    "Try again",
+    "---",
+    "New Space (needs an update) (off)",
+    "---",
+    "---",
+    "Update Sigo on vps-tokyo (off)",
+  ]);
+  const app = menuOf("update_app");
+  expect(rows(app)).toEqual([
+    "Update Sigo…",
+    "Try again",
+    "---",
+    "New Space (update Sigo first) (off)",
+    "---",
+    "---",
+    "vps-tokyo has a newer Sigo. Update Sigo on this computer (off)",
+  ]);
+  for (const entry of app) if (entry && "onSelect" in entry) entry.onSelect?.();
+  expect(calls).toEqual([
+    ["openSettings", "general"],
+    ["retryComputer", "tokyo"],
+  ]);
+});
+
+test("a Space menu: Git, behind remote, not Git, and this computer offline", () => {
+  const usable = [
     "Rename",
-    "Icon…",
     "Open in Finder",
     "Copy path",
-    "-",
+    "---",
     "New worktree…",
     "Open worktree…",
-    "-",
+    "---",
     "Close Space",
-    "-",
-    "(main)",
+    "---",
+  ];
+  expect(spaceRows(git, local)).toEqual([...usable, "main (off)"]);
+  expect(spaceRows({ ...git, behind: 3 }, local)).toEqual([
+    ...usable,
+    "main · 3 commits behind remote (off)",
   ]);
+  expect(spaceRows(notGit, local)).toEqual([
+    "Rename",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "New worktree… (not a Git repository) (off)",
+    "Open worktree… (not a Git repository) (off)",
+    "---",
+    "Close Space",
+  ]);
+  expect(spaceRows(git, { ...local, ...off })).toEqual([
+    "Rename (offline) (off)",
+    "Open in Finder",
+    "Copy path",
+    "---",
+    "New worktree… (offline) (off)",
+    "Open worktree… (offline) (off)",
+    "---",
+    "Close Space (offline) (off)",
+    "---",
+    "main (off)",
+  ]);
+});
+
+test("a Space on another computer has no Finder and says how far behind it is", () => {
+  expect(spaceRows({ ...git, behind: 1 }, other)).toEqual([
+    "Rename",
+    "Copy path",
+    "---",
+    "New worktree…",
+    "Open worktree…",
+    "---",
+    "Close Space",
+    "---",
+    "main · 1 commit behind remote (off)",
+  ]);
+  expect(spaceRows(git, { ...other, ...off })).toEqual([
+    "Rename (offline) (off)",
+    "Copy path",
+    "---",
+    "New worktree… (offline) (off)",
+    "Open worktree… (offline) (off)",
+    "---",
+    "Close Space (offline) (off)",
+    "---",
+    "main (off)",
+  ]);
+});
+
+test("a Space of a Remote machine has no Finder, and says why it has no worktree actions", () => {
+  const remote = { ...git, isRemoteMachine: true, machineName: "gpu-box" };
+  expect(spaceRows(remote, local)).toEqual([
+    "Rename",
+    "Copy path",
+    "---",
+    "New worktree… (not available on a Remote machine) (off)",
+    "Open worktree… (not available on a Remote machine) (off)",
+    "---",
+    "Close Space",
+    "---",
+    "main (off)",
+  ]);
+  // The computer is online, the Remote machine is not.
+  expect(spaceRows({ ...remote, online: false }, local)).toContain("Rename (offline) (off)");
+});
+
+test("a Space can change its icon and close, and a worktree can be removed", () => {
+  const { actions } = recordingActions();
+  let closed = 0;
+  const options = { ...spaceOptions, onIcon: NOTHING, onClose: () => (closed += 1) };
+  const menu = spaceMenu(spaceTarget(git, local), actions, options);
+  expect(rows(menu).slice(0, 3)).toEqual(["Rename", "Icon…", "Open in Finder"]);
   pick(menu, "Close Space");
   expect(closed).toBe(1);
 
   const worktree = {
-    ...checkout,
+    ...git,
     spaceId: "pay",
     linked: true,
     nested: true,
-    parentSpaceId: "web",
+    parentSpaceId: git.spaceId,
     branch: "fix/pay",
   };
-  const withBoth = { ...computer, spaces: [checkout, worktree] };
-  expect(
-    says(
-      spaceMenu({ kind: "space", computer: withBoth, space: worktree }, actions, {
-        ...options,
-        onIcon: null,
-      }),
-    ),
-  ).toEqual([
+  const withBoth = { ...local, spaces: [git, worktree] };
+  expect(spaceRows(worktree, withBoth)).toEqual([
     "Rename",
     "Open in Finder",
     "Copy path",
-    "-",
+    "---",
     "Close Space",
     "Remove worktree…",
-    "-",
-    "(Worktree of edgex-web)",
+    "---",
+    `Worktree of ${git.displayName} (off)`,
   ]);
+  expect(spaceRows(worktree, { ...withBoth, ...off })).toContain(
+    "Remove worktree… (offline) (off)",
+  );
+});
 
-  const away = { ...withBoth, isSelf: false, online: false, lastSeenAtMs: 0 };
-  const offline = spaceMenu({ kind: "space", computer: away, space: worktree }, actions, options);
-  expect(says(offline)).toEqual([
-    "(Rename)",
-    "Icon…",
-    "Copy path",
-    "-",
-    "(Close Space)",
-    "(Remove worktree…)",
-    "-",
-    "(Offline)",
+test("a worktree action opens the picker on the clicked Space without going there", () => {
+  const { calls, actions } = recordingActions();
+  const target = spaceTarget(git, local);
+  const menus = [
+    spaceMenu(target, actions, spaceOptions),
+    createInSpaceMenu(target, actions, { scratch: undefined, onOpenNewTerminal: () => {} }),
+  ];
+  for (const entry of menus.flat()) {
+    if (entry && "id" in entry && entry.id?.endsWith("-worktree")) entry.onSelect?.();
+  }
+  expect(calls).toEqual([
+    ["pickWorktree", "new", git],
+    ["pickWorktree", "open", git],
+    ["pickWorktree", "new", git],
+    ["pickWorktree", "open", git],
   ]);
 });
 
-test("sidebar menus: an agent is deleted from its menu, what a Bot works on is not", () => {
+test("a Space path is its checkout root, then its folder", () => {
+  expect(resolveSpacePath({ checkoutPath: "/repo", folder: "/repo/apps" })).toBe("/repo");
+  expect(resolveSpacePath({ checkoutPath: null, folder: "/notes" })).toBe("/notes");
+  expect(resolveSpacePath({ checkoutPath: "", folder: "/notes" })).toBe("/notes");
+  expect(resolveSpacePath({ checkoutPath: null, folder: " " })).toBe(null);
+});
+
+test("the + of Spaces says why no Space can be made", () => {
+  const { calls, actions } = recordingActions();
+  const menu = createPlaceMenu(other, actions);
+  expect(rows(menu)).toEqual(["New Space", "New computer…"]);
+  pick(menu, "New Space");
+  expect(calls).toEqual([["createSpace", "tokyo"]]);
+  expect(rows(createPlaceMenu({ ...other, ...off }, actions))[0]).toBe("New Space (offline) (off)");
+});
+
+test("an agent is deleted from its menu, what a Bot works on is not", () => {
+  const { calls, actions } = recordingActions();
   const options = { onRename: NOTHING, onDelete: NOTHING };
-  const own = says(agentMenu(agent("t1"), nativeSidebarActions, options));
-  expect(own[0]).toBe("Rename");
-  expect(own.slice(-2)).toEqual(["-", "Delete…"]);
+  const menu = agentMenu(agent("t1"), actions, options);
+  expect(rows(menu)[0]).toBe("Rename");
+  expect(rows(menu).slice(-2)).toEqual(["---", "Delete…"]);
+  // A mark goes to the computer and core of the terminal.
+  pick(menu, "Pin");
+  expect(calls).toEqual([["markAgent", agent("t1").target, "pin"]]);
   // Outside the Spaces there is no pane that could keep a name.
   const loose = agent("t2", { placed: false, entry: null });
-  expect(says(agentMenu(loose, nativeSidebarActions, options))).toEqual(["-", "Delete…"]);
-  const ofBot = agent("t3", { coreId: "bot:bot-iris", placed: false });
-  expect(says(agentMenu(ofBot, nativeSidebarActions, options))).not.toContain("Delete…");
+  expect(rows(agentMenu(loose, actions, options))).toEqual(["---", "Delete…"]);
+  expect(rows(agentMenu(ofBot("task"), actions, options))).toEqual([]);
 });
 
-test("sidebar menus: Done and Idle are read and deleted together, the other groups are not", () => {
-  const marked: string[] = [];
+test("Done and Idle are read and deleted together, the other groups are not", () => {
+  const { calls, actions } = recordingActions();
   let deleting: readonly SidebarAgentTarget[] = [];
-  const actions: SidebarActions = {
-    ...nativeSidebarActions,
-    markAgent: (_, terminalId, mark) => void marked.push(`${terminalId} ${mark}`),
-  };
+  const unread = agent("t1", { entry: makeFixtureInboxEntry({ terminalId: "t1", unread: true }) });
   const members = [
-    agent("t1", { entry: makeFixtureInboxEntry({ terminalId: "t1", unread: true }) }),
+    unread,
     agent("t2"),
-    agent("t3", { coreId: "bot:bot-iris" }),
+    ofBot("task"),
     agent("t4", {
       entry: makeFixtureInboxEntry({ terminalId: "t4", unread: false, computerOffline: true }),
     }),
@@ -148,64 +323,71 @@ test("sidebar menus: Done and Idle are read and deleted together, the other grou
     deleting = agents;
   });
   // The one of a Bot and the one out of reach stay.
-  expect(says(menu)).toEqual(["Mark all as read", "-", "Delete all 2…"]);
+  expect(rows(menu)).toEqual(["Mark all as read", "---", "Delete all 2…"]);
   pick(menu, "Mark all as read");
   pick(menu, "Delete all 2…");
-  expect(marked).toEqual(["t1 read"]);
-  expect(deleting.map((one) => one.terminalId)).toEqual(["t1", "t2"]);
+  expect(calls).toEqual([["markAgent", unread.target, "read"]]);
+  expect(deleting).toEqual(members.slice(0, 2));
   for (const state of ["needs", "working", "snoozed", null] as const) {
     expect(agentGroupMenu({ state, members }, actions, NOTHING)).toEqual([]);
   }
 });
 
-test("sidebar menus: a row of several agents means those it is not true of yet", () => {
-  const marked: string[] = [];
-  const actions: SidebarActions = {
-    ...nativeSidebarActions,
-    markAgent: (_, terminalId, mark) => void marked.push(`${terminalId} ${mark}`),
-  };
+test("a row of several agents means those it is not true of yet", () => {
+  const { calls, actions } = recordingActions();
   const read = { unread: false, pinned: true };
   const agents = [
     agent("t1", { entry: makeFixtureInboxEntry({ terminalId: "t1", ...read }) }),
-    agent("t2", { entry: makeFixtureInboxEntry({ terminalId: "t2", unread: false }) }),
+    agent("t2"),
   ];
-  const menu = agentsMenu(agents, actions, () => void marked.push("delete"));
-  expect(says(menu)).toEqual(["Pin", "(Mark as read)", "Remind in 1 hour", "-", "Delete 2…"]);
+  let deleted = 0;
+  const menu = agentsMenu(agents, actions, () => (deleted += 1));
+  expect(rows(menu)).toEqual(["Pin", "Mark as read (off)", "Remind in 1 hour", "---", "Delete 2…"]);
   pick(menu, "Pin");
   pick(menu, "Remind in 1 hour");
   pick(menu, "Delete 2…");
-  expect(marked).toEqual(["t2 pin", "t1 snooze", "t2 snooze", "delete"]);
+  const [one, two] = agents.map(({ target }) => target);
+  expect(calls).toEqual([
+    ["markAgent", two, "pin"],
+    ["markAgent", one, "snooze"],
+    ["markAgent", two, "snooze"],
+  ]);
+  expect(deleted).toBe(1);
 });
 
-test("sidebar menus: a remote machine out of reach says why and can be tried again or removed", () => {
-  const options = { nowMs: 2 * HOUR, onReconnect: NOTHING, onRemove: NOTHING };
-  const machine = {
+test("a Remote machine out of reach says why and can be tried again or removed", () => {
+  const { actions } = recordingActions();
+  const options = { nowMs: NOW_MS, onReconnect: NOTHING, onRemove: NOTHING };
+  const machine: RemoteMachineGroupSliceVm = {
     environmentId: "local",
     id: "build-box",
     name: "build-box",
     state: "offline",
     why: "cannot reach box: ssh: connect to host box port 22: Operation timed out",
-    sinceMs: HOUR,
+    sinceMs: NOW_MS - 3_600_000,
     host: null,
     online: false,
     freshness: "live",
     terminalCount: 0,
+    spaceCount: 0,
   };
-  expect(says(machineMenu({ kind: "machine", machine }, nativeSidebarActions, options))).toEqual([
+  expect(rows(machineMenu({ kind: "machine", machine }, actions, options))).toEqual([
     "Reconnect",
-    "(New Space)",
-    "-",
+    "New Space (offline) (off)",
+    "---",
     "Remove…",
-    "-",
-    "(Operation timed out. Offline 1h)",
+    "---",
+    "Operation timed out. Offline 1h (off)",
   ]);
   const online = { ...machine, online: true };
-  expect(
-    says(machineMenu({ kind: "machine", machine: online }, nativeSidebarActions, options)),
-  ).toEqual(["New Space", "-", "Remove…"]);
+  expect(rows(machineMenu({ kind: "machine", machine: online }, actions, options))).toEqual([
+    "New Space",
+    "---",
+    "Remove…",
+  ]);
 });
 
-test("sidebar menus: a question says what is lost and what stays", () => {
+test("a question says what is lost and what stays", () => {
   const end = async () => undefined;
   const agents = [true, false, false].map((working, n) => ({ name: `Agent ${n}`, working }));
   const one = deleteQuestion(agents.slice(0, 1), end);
@@ -236,7 +418,7 @@ test("sidebar menus: a question says what is lost and what stays", () => {
   );
 });
 
-test("sidebar menus: closing names the agent it would end", () => {
+test("closing names the agent it would end", () => {
   const asks = (working: string[], waiting: string[], kind = "tab", name = "") => {
     const { title, description, action } = closeQuestion(
       { seq: 1, kind, name, working, waiting },
@@ -257,7 +439,7 @@ test("sidebar menus: closing names the agent it would end", () => {
   ]);
 });
 
-test("sidebar menus: a picked icon wins over the one of the turn", () => {
+test("a picked icon wins over the one of the turn", () => {
   const picked = { color: "label-gray", shape: "ring" } as const;
   expect(spaceIconOf({ "space:local:a": picked }, "space:local:a", 1)).toEqual(picked);
   expect(spaceIconOf({}, "space:local:b", 4)).toEqual({

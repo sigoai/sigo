@@ -9,7 +9,7 @@ date: 2026-12-23
 
 > 2026-12-23, decided by the owner on the board [DeskSidebarMenus](../DeskSidebarMenus.dc.html), after using the window of [0179](./0179-tabs-on-top-places-and-agents.md) with their own sessions. It adds to the menus of [0166](./0166-sidebar-context-menus-and-one-menu-row.md).
 >
-> Changed by [0182](./0182-closing-ends-and-agents-are-deleted.md) (2026-12-24): closing ends the programs after 5 seconds, `End…` is `Delete…`, and several agents can be selected.
+> Changed by [0184](./0184-closing-ends-and-agents-are-deleted.md) (2026-12-24): closing ends the programs after 5 seconds, `End…` is `Delete…`, and several agents can be selected.
 
 ## Background
 

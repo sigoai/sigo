@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_access::SessionCaller;
 use sigo_explainer_capture::{CaptureError, capture_public};
+use sigo_protocol::environment::v1::EnvironmentExplainerReady;
 use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
@@ -44,6 +46,9 @@ enum PublicationStatus {
     Published(ExplainerPublication),
 }
 
+/// Tells the Environment streams that are open now about a publication that reached Sigo.
+pub(crate) type AnnounceReady = Arc<dyn Fn(EnvironmentExplainerReady) + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct ExplainerOutbox(Arc<Inner>);
 
@@ -51,6 +56,7 @@ struct Inner {
     state_dir: PathBuf,
     store: Outbox,
     credential: Option<ReplicaCredentialReader>,
+    announce: AnnounceReady,
     wake: Notify,
     link_changes: watch::Receiver<u64>,
     sending: Mutex<()>,
@@ -65,11 +71,13 @@ impl ExplainerOutbox {
         credential: Option<ReplicaCredentialReader>,
         shutdown: watch::Receiver<bool>,
         link_changes: watch::Receiver<u64>,
+        announce: AnnounceReady,
     ) -> Result<Self, StoreError> {
         let outbox = Self(Arc::new(Inner {
             state_dir: state_dir.to_owned(),
             store: Outbox::open(state_dir)?,
             credential,
+            announce,
             wake: Notify::new(),
             link_changes,
             sending: Mutex::new(()),
@@ -89,15 +97,7 @@ impl ExplainerOutbox {
     }
 
     pub(crate) fn scope(&self) -> Option<Scope> {
-        read_environment_snapshot(&self.0.state_dir)
-            .ok()
-            .flatten()
-            .filter(|link| link.unlinked_at.is_none())
-            .map(|link| Scope {
-                service: link.service_origin,
-                account: link.account_id,
-                environment: link.environment_id,
-            })
+        linked_scope(&self.0.state_dir)
     }
 
     fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
@@ -305,6 +305,10 @@ impl ExplainerOutbox {
                     return Ok(PublicationStatus::Queued);
                 }
                 self.0.store.complete(scope, &entry.id, &receipt)?;
+                // Only after the entry has left the queue, so a retry cannot announce it twice.
+                if let Some(ready) = ready_event(&entry.input, &receipt, SystemClock.now().0) {
+                    (self.0.announce)(ready);
+                }
                 Ok(PublicationStatus::Published(receipt))
             }
             Err(ServiceError::Status {
@@ -335,6 +339,45 @@ impl ExplainerOutbox {
             .store
             .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
     }
+}
+
+fn linked_scope(state_dir: &Path) -> Option<Scope> {
+    read_environment_snapshot(state_dir)
+        .ok()
+        .flatten()
+        .filter(|link| link.unlinked_at.is_none())
+        .map(|link| Scope {
+            service: link.service_origin,
+            account: link.account_id,
+            environment: link.environment_id,
+        })
+}
+
+/// Whether `caller` may see what the linked Account publishes. A Relay session that began under
+/// another Account may not, even while it stays open.
+pub(crate) fn sees_publications(state_dir: &Path, caller: &SessionCaller) -> bool {
+    caller.relay_context().is_none_or(|relay| {
+        let scope = relay.session_attachment::<Scope>();
+        scope.is_some() && scope == linked_scope(state_dir)
+    })
+}
+
+/// The ready event of a delivered publication, or `None` when no terminal published it.
+fn ready_event(
+    input: &Publication,
+    receipt: &ExplainerPublication,
+    published_at_ms: i64,
+) -> Option<EnvironmentExplainerReady> {
+    let terminal = input.origin.as_ref()?.terminal.as_ref()?;
+    Some(EnvironmentExplainerReady {
+        explainer_id: receipt.id.clone(),
+        version: receipt.version,
+        title: input.title.clone(),
+        core_id: terminal.core_id.clone(),
+        terminal_id: terminal.address.clone(),
+        published_at_ms,
+        has_thumbnail: receipt.thumbnail.map(|held| held != 0),
+    })
 }
 
 /// Converts the earliest queued retry deadline into a bounded wake delay.
@@ -376,7 +419,8 @@ mod tests {
         sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         let (_link_tx, link_rx) = watch::channel(0u64);
-        let outbox = ExplainerOutbox::start(&dir, None, stop_rx, link_rx).unwrap();
+        let outbox =
+            ExplainerOutbox::start(&dir, None, stop_rx, link_rx, Arc::new(|_| {})).unwrap();
         // Let the runner perform its single startup pass and park.
         tokio::time::sleep(Duration::from_millis(1)).await;
         let startup_wakeups = outbox.0.wakeups.load(AtomicOrdering::Relaxed);
@@ -393,5 +437,224 @@ mod tests {
         stop_tx.send(true).unwrap();
         outbox.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A service that answers publications with `statuses` in order, then with 503.
+    async fn service(statuses: &'static [&'static str]) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut statuses = statuses.iter();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while !String::from_utf8_lossy(&request).contains("\"publishId\"")
+                    || !request.ends_with(b"}")
+                {
+                    match socket.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let status = statuses.next().copied().unwrap_or("503 Unavailable");
+                let body = if status.starts_with("201") {
+                    r#"{"id":"0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10","version":2,"thumbnail":1}"#
+                } else {
+                    r#"{"code":"UNAVAILABLE"}"#
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        origin
+    }
+
+    struct Fixture {
+        dir: PathBuf,
+        outbox: ExplainerOutbox,
+        ready: Arc<std::sync::Mutex<Vec<EnvironmentExplainerReady>>>,
+        stop: watch::Sender<bool>,
+        _link: watch::Sender<u64>,
+    }
+
+    impl Fixture {
+        async fn new(statuses: &'static [&'static str]) -> Self {
+            let origin = service(statuses).await;
+            let dir = temp_dir("sigo-outbox-ready");
+            sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
+            let environment = sigo_host_core::EnvironmentStore::new(&dir);
+            environment.load_or_create_environment_id().unwrap();
+            environment
+                .save_account_link_at(&origin, "account-1", 1, None, None)
+                .unwrap();
+            let credential: ReplicaCredentialReader = Arc::new(|_| {
+                Some(sigo_workspace_replica::StoredReplicaCredential {
+                    receipt_id: "receipt".into(),
+                    bearer: "token".to_owned().into(),
+                    account_id: "account-1".into(),
+                })
+            });
+            let ready = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let announced = Arc::clone(&ready);
+            let (stop, stop_rx) = watch::channel(false);
+            let (link, link_rx) = watch::channel(0u64);
+            let outbox = ExplainerOutbox::start(
+                &dir,
+                Some(credential),
+                stop_rx,
+                link_rx,
+                Arc::new(move |event| announced.lock().unwrap().push(event)),
+            )
+            .unwrap();
+            Self {
+                dir,
+                outbox,
+                ready,
+                stop,
+                _link: link,
+            }
+        }
+
+        async fn publish(&self, terminal: Option<(&str, &str)>) -> PublicationStatus {
+            let scope = self.outbox.scope().unwrap();
+            let input = Publication {
+                title: "Retry policy".into(),
+                html: "<p>Three attempts</p>".into(),
+                source_note: "Fixture.".into(),
+                origin: Some(sigo_service_client::explainers::ExplainerOrigin {
+                    terminal: terminal.map(|(core, address)| {
+                        sigo_service_client::explainers::ExplainerTerminal {
+                            core_id: core.into(),
+                            address: address.into(),
+                        }
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            self.outbox.submit(&scope, input, None).await.unwrap().1
+        }
+
+        fn consent(&self) {
+            let scope = self.outbox.scope().unwrap();
+            let request = self.outbox.pending(&scope).unwrap().unwrap();
+            assert!(self.outbox.decide(&scope, &request.id, true).unwrap());
+        }
+
+        fn ready(&self) -> Vec<EnvironmentExplainerReady> {
+            self.ready.lock().unwrap().clone()
+        }
+
+        async fn stop(self) {
+            self.stop.send(true).unwrap();
+            self.outbox.shutdown().await;
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delivered_publication_is_announced_once_with_its_terminal() {
+        let fixture = Fixture::new(&["201 Created"]).await;
+        assert!(matches!(
+            fixture.publish(Some(("core-1", "term-7"))).await,
+            PublicationStatus::WaitingForOwner
+        ));
+        assert!(fixture.ready().is_empty(), "nothing reached Sigo yet");
+
+        fixture.consent();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while fixture.ready().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        // A second pass of the queue finds nothing left to announce.
+        fixture.outbox.0.wake.notify_one();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let ready = fixture.ready();
+        assert_eq!(ready.len(), 1);
+        assert_eq!(
+            ready[0].explainer_id,
+            "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10"
+        );
+        assert_eq!(ready[0].version, 2);
+        assert_eq!(ready[0].title, "Retry policy");
+        assert_eq!(ready[0].core_id, "core-1");
+        assert_eq!(ready[0].terminal_id, "term-7");
+        assert_eq!(ready[0].has_thumbnail, Some(true));
+        assert!(ready[0].published_at_ms > 0);
+        fixture.stop().await;
+    }
+
+    #[tokio::test]
+    async fn queued_rejected_and_terminal_less_publications_are_not_announced() {
+        let fixture = Fixture::new(&["201 Created", "400 Bad Request", "503 Unavailable"]).await;
+        let _ = fixture.publish(None).await;
+        fixture.consent();
+        let scope = fixture.outbox.scope().unwrap();
+        // The first publication, from no terminal, reaches Sigo.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while fixture
+                .outbox
+                .0
+                .store
+                .next_due_ms(&scope)
+                .unwrap()
+                .is_some()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let input = |title: &str| Publication {
+            title: title.into(),
+            html: "<p>Page</p>".into(),
+            source_note: "Fixture.".into(),
+            origin: Some(sigo_service_client::explainers::ExplainerOrigin {
+                terminal: Some(sigo_service_client::explainers::ExplainerTerminal {
+                    core_id: "core-1".into(),
+                    address: "term-7".into(),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        // Another pass may hold the queue; then the publication is delivered by that pass.
+        let rejected = fixture.outbox.submit(&scope, input("Rejected"), None).await;
+        assert!(!matches!(
+            rejected,
+            Ok((_, PublicationStatus::Published(_)))
+        ));
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while fixture
+                .outbox
+                .0
+                .store
+                .next_due_ms(&scope)
+                .unwrap()
+                .is_some()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let queued = fixture
+            .outbox
+            .submit(&scope, input("Queued"), None)
+            .await
+            .unwrap();
+        assert!(matches!(queued.1, PublicationStatus::Queued));
+        assert_eq!(fixture.ready(), []);
+        fixture.stop().await;
     }
 }

@@ -1,11 +1,11 @@
 ---
-id: 0182
+id: 0184
 title: "Closing ends, agents are deleted, and several can be selected"
 group: Main window (decided 2026-12-22)
 date: 2026-12-24
 ---
 
-# 0182 Closing ends, agents are deleted, and several can be selected
+# 0184 Closing ends, agents are deleted, and several can be selected
 
 > 2026-12-24, decided by the owner on the boards [DeskSidebarMenus](../DeskSidebarMenus.dc.html) and [MainUndoClose](../MainUndoClose.dc.html), with herdr-app as the example. Desktop only. It changes what closing does in [0181](./0181-every-row-can-be-renamed-closed-and-ended.md) and how long a close can be undone in [0153](./0153-close-keys-and-repeatable-undo.md).
 
@@ -46,6 +46,7 @@ date: 2026-12-24
 - Idle agents that no tab shows, and those done for more than a day, are one folded group at the end, `Without a tab`. It is not in the number beside `Agents`. Its menu is that of `Done` and `Idle`.
 - A click shows one over the page, in a Peek, and `⌘⏎` puts it beside the panes.
 - What needs you, works, or was done today stays in its own group, with or without a tab. A pinned agent stays in `Pinned`.
+- An agent of another computer is in it only once the tabs there are listed, so `Delete all` never takes one whose tab is not known yet.
 
 ## Rationale
 

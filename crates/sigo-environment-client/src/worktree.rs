@@ -18,6 +18,9 @@ use crate::EnvironmentClient;
 use crate::client::Replay;
 use crate::types::EnvironmentClientError;
 
+/// Git writes a whole checkout and a shell starts, which takes long in a large repository.
+const ENTER_WORKTREE_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Git repository location anchoring worktree catalog and entry requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeSourceInfo {
@@ -485,7 +488,8 @@ impl EnvironmentClient {
         choice: &EnterWorktreeChoice,
     ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
-        conn.enter_worktree(core_id, space_id, source, choice, self.rpc_timeout())
+        let timeout = self.rpc_timeout().max(ENTER_WORKTREE_TIMEOUT);
+        conn.enter_worktree(core_id, space_id, source, choice, timeout)
             .await
     }
 

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -12,6 +13,11 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 // - `sigo://open` brings the native workbench forward and hides an active Web surface tab.
 // - `sigo://workbench/computers/<env>?core=<core>&space=<space>` selects the target Space.
 // - `sigo://workbench/computers/<env>/terminals/<core>/<term>` focuses the target Terminal.
+// `<env>` and `<core>` are the ids the CLI and the Web app put in a link; there is no alias.
+
+const computersSchema = z.object({
+  computers: z.array(z.object({ environmentId: z.string(), isSelf: z.boolean() })),
+});
 
 function resolveSigoBin(): string | undefined {
   try {
@@ -109,9 +115,19 @@ test("native Desktop opens workbench deep links and brings selected Spaces forwa
       .poll(async () => (await session!.client.webviewState()).presentation.kind)
       .toBe("workbench");
 
+    // This computer is listed as soon as its Environment connects, also while signed out (SIGO-1205).
+    const thisComputer = async () =>
+      computersSchema
+        .parse(await session!.client.call("computers.snapshot"))
+        .computers.find((computer) => computer.isSelf)?.environmentId ?? "";
+    await expect.poll(thisComputer, { timeout: 15_000 }).not.toBe("");
+    const environment = encodeURIComponent(await thisComputer());
+    const coreId = encodeURIComponent((await session.client.layoutSnapshot()).coreId);
+    expect(coreId).not.toBe("");
+
     // Switch to sp-beta via `sigo://workbench/computers/<env>?core=<core>&space=<space>`.
     const spaceRes = await session.client.injectWorkbenchDeepLink(
-      "sigo://workbench/computers/local?core=local&space=sp-beta",
+      `sigo://workbench/computers/${environment}?core=${coreId}&space=sp-beta`,
     );
     expect(spaceRes.workbenchHandled).toBe(true);
     expect(spaceRes.workbenchTarget).toMatchObject({
@@ -124,7 +140,7 @@ test("native Desktop opens workbench deep links and brings selected Spaces forwa
 
     // Focus terminal t7 (in sp-alpha) via `sigo://workbench/computers/<env>/terminals/<core>/<term>`.
     const termRes = await session.client.injectWorkbenchDeepLink(
-      "sigo://workbench/computers/local/terminals/local/t7",
+      `sigo://workbench/computers/${environment}/terminals/${coreId}/t7`,
     );
     expect(termRes.workbenchHandled).toBe(true);
     expect(termRes.workbenchTarget).toMatchObject({

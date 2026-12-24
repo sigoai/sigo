@@ -1,14 +1,15 @@
-//! Read-only Bots client subset for Desktop native sidebar, Inbox, and Command palette
-//! (`ListBots`, `StreamBots`, `GetBotInbox`; ADR-0087, SIGO-1106).
+//! Bots client subset for Desktop native sidebar, Inbox, and Command palette (`ListBots`,
+//! `StreamBots`, `GetBotInbox`; ADR-0087, SIGO-1106).
 //!
-//! All Bot write operations and conversations remain exclusively in the Web surface.
+//! The one write is `mark_read` on a Bot task (SIGO-1203). Every other Bot write and all
+//! conversations stay in the Web surface.
 //! `sigo_protocol` types are strictly private to this module and never appear in the public API.
 
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
     BotSummary as ProtoBotSummary, GetBotInboxRequest, GetBotInboxResponse, ListBotsRequest,
-    ListBotsResponse, StreamBotsRequest, StreamBotsResponse,
+    ListBotsResponse, StreamBotsRequest, StreamBotsResponse, UpdateBotTaskRequest,
 };
 
 use crate::EnvironmentClient;
@@ -18,6 +19,7 @@ use crate::types::EnvironmentClientError;
 pub(crate) const BOTS_LIST_PATH: &str = "/sigo.bots.v1.BotsService/ListBots";
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
+pub(crate) const BOTS_UPDATE_TASK_PATH: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
 
 /// Visual avatar seed and accent tone (`1..=5`) for a Bot dot-matrix avatar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -184,6 +186,16 @@ pub(crate) fn encode_get_bot_inbox_request() -> Vec<u8> {
     GetBotInboxRequest {}.encode_to_vec()
 }
 
+pub(crate) fn encode_mark_bot_task_read_request(bot_id: &str, task_id: &str) -> Vec<u8> {
+    UpdateBotTaskRequest {
+        bot_id: bot_id.to_owned(),
+        task_id: task_id.to_owned(),
+        action: String::from("mark_read"),
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
 pub(crate) fn decode_get_bot_inbox_response(
     bytes: &[u8],
 ) -> Result<BotInboxInfo, EnvironmentClientError> {
@@ -257,6 +269,19 @@ impl EnvironmentClient {
         let req = encode_get_bot_inbox_request();
         let bytes = self.unary_rpc_bytes(BOTS_GET_INBOX_PATH, req, true).await?;
         decode_get_bot_inbox_response(&bytes)
+    }
+
+    /// Marks a Bot task read through `BotsService/UpdateBotTask`. Marking twice changes nothing,
+    /// so the call retries once after a silent reconnect.
+    pub async fn mark_bot_task_read(
+        &self,
+        bot_id: &str,
+        task_id: &str,
+    ) -> Result<(), EnvironmentClientError> {
+        let req = encode_mark_bot_task_read_request(bot_id, task_id);
+        self.unary_rpc_bytes(BOTS_UPDATE_TASK_PATH, req, true)
+            .await?;
+        Ok(())
     }
 }
 
@@ -354,6 +379,23 @@ mod tests {
         assert_eq!(decoded.entries[0].task_id, "task-43");
         assert_eq!(decoded.entries[0].inbox_group, "needs_you");
         assert!(decoded.entries[0].unread);
+    }
+
+    #[test]
+    fn mark_read_changes_nothing_else_on_the_task() {
+        let raw = encode_mark_bot_task_read_request("bot-1", "task-43");
+        let request = UpdateBotTaskRequest::decode(raw.as_slice()).unwrap();
+        assert_eq!(
+            request,
+            UpdateBotTaskRequest {
+                bot_id: "bot-1".into(),
+                task_id: "task-43".into(),
+                action: "mark_read".into(),
+                status: String::new(),
+                has_criteria: false,
+                criteria_json: Vec::new(),
+            }
+        );
     }
 
     #[test]

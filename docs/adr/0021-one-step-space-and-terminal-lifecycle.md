@@ -4,7 +4,7 @@ status: accepted
 
 # One-Step Space Creation: Inherit Focused Directory, Share `herdr.*` Labels, Separate Close from End
 
-> Desktop since [design decision 0182](../design/decisions/0182-closing-ends-and-agents-are-deleted.md) (2026-12-24): closing still sends `keep`, and Desktop ends the programs with `EndTerminal` when the undo notice goes. The wire contract below is unchanged.
+> Desktop since [design decision 0184](../design/decisions/0184-closing-ends-and-agents-are-deleted.md) (2026-12-24): closing still sends `keep`, and Desktop ends the programs with `EndTerminal` when the undo notice goes. The wire contract below is unchanged.
 
 SIGO-195 requires clicking `+` once to land directly in a new Space with a running login shell, and keeping Spaces, tabs, and terminals interoperable across Herdr App, rodeo, and Sigo on the same core. Previously, the creation dialog prompted for a name first and always started in the home directory, and terminals carried only Sigo's private `sigo.space` label—unrecognized by other clients and prone to re-attaching after closing a pane.
 

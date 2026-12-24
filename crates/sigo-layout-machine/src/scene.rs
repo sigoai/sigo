@@ -16,6 +16,7 @@ use crate::model::{
     AgentState, LayoutModel, NormalizedRect, PaneContent, PaneNode, SpaceModel, SplitAxis,
     SplitChildSize, SplitDirection, SplitNode, TabModel, VersionedLayoutDocument, normalize_weight,
 };
+use crate::pane_resize::{PaneResizeSave, PaneResizeSession, PaneResizeStop};
 
 /// Maximum closed entries kept in the Reopen Closed history stack.
 pub const MAX_CLOSED_HISTORY: usize = 20;
@@ -217,6 +218,32 @@ impl DividerDragSession {
         self.dirty = (next_left - init_left).abs() > 1e-4;
     }
 
+    /// Moves the divider by `step`, a share of the two sides together, from where it is now.
+    /// Returns whether it moved.
+    pub fn nudge(&mut self, step: f64) -> bool {
+        let (Some((before, pair)), Some((initial, _))) = (
+            pair_at(&self.preview_weights, self.divider_index),
+            pair_at(&self.initial_weights, self.divider_index),
+        ) else {
+            return false;
+        };
+        let total: f64 = self
+            .initial_weights
+            .iter()
+            .map(|(_, w)| normalize_weight(*w))
+            .sum();
+        self.apply_delta((before + step * pair - initial) / total);
+        pair_at(&self.preview_weights, self.divider_index)
+            .is_some_and(|(after, _)| (after - before).abs() > 1e-9)
+    }
+
+    /// Share of the side before the divider, `0.0..=1.0` of the two sides together.
+    #[must_use]
+    pub fn first_share(&self) -> Option<f64> {
+        let (first, pair) = pair_at(&self.preview_weights, self.divider_index)?;
+        Some(first / pair)
+    }
+
     /// Converts the finished drag into a single `LayoutIntent::ResizeSplit` if weights changed.
     #[must_use]
     pub fn into_resize_intent(&self) -> Option<LayoutIntent> {
@@ -265,7 +292,6 @@ pub struct UndoToastState {
 #[serde(rename_all = "camelCase")]
 pub struct WindowChromeMetrics {
     pub full_screen: bool,
-    pub sidebar_collapsed: bool,
     /// Horizontal offset (points) of the sidebar toggle button (`84` windowed next to traffic
     /// lights; `12` in macOS native full screen, aligned directly with the Search icon).
     pub sidebar_toggle_x: u16,
@@ -277,12 +303,11 @@ pub struct WindowChromeMetrics {
 
 impl WindowChromeMetrics {
     #[must_use]
-    pub const fn compute(full_screen: bool, sidebar_collapsed: bool) -> Self {
+    pub const fn compute(full_screen: bool) -> Self {
         let search_icon_x = 12;
         let sidebar_toggle_x = if full_screen { search_icon_x } else { 84 };
         Self {
             full_screen,
-            sidebar_collapsed,
             sidebar_toggle_x,
             search_icon_x,
             sidebar_toggle_aligned_with_search: full_screen && sidebar_toggle_x == search_icon_x,
@@ -312,6 +337,8 @@ pub struct WorkbenchSceneMachine {
     zoomed_pane_id: Option<String>,
     peek: Option<PeekSession>,
     divider_drag: Option<DividerDragSession>,
+    pane_resize: Option<PaneResizeSession>,
+    pane_resize_stop: PaneResizeStop,
     closed_history: Vec<ClosedEntry>,
     undo_toast: Option<UndoToastState>,
     /// Last `seq` handed to a notice; never reused within this machine.
@@ -328,7 +355,6 @@ pub struct WorkbenchSceneMachine {
     /// the core can report one a moment longer.
     ending: Vec<String>,
     full_screen: bool,
-    sidebar_collapsed: bool,
     theme: ThemeMode,
     /// Window title stays `"Sigo"` even when panes are renamed (`DP-059`).
     window_title: String,
@@ -351,6 +377,8 @@ impl WorkbenchSceneMachine {
             zoomed_pane_id: None,
             peek: None,
             divider_drag: None,
+            pane_resize: None,
+            pane_resize_stop: PaneResizeStop::default(),
             closed_history: Vec::new(),
             undo_toast: None,
             undo_toast_seq: 0,
@@ -359,7 +387,6 @@ impl WorkbenchSceneMachine {
             to_end: Vec::new(),
             ending: Vec::new(),
             full_screen: false,
-            sidebar_collapsed: false,
             theme: ThemeMode::Dark,
             window_title: String::from("Sigo"),
         }
@@ -368,6 +395,13 @@ impl WorkbenchSceneMachine {
     /// Reconciles an authoritative versioned layout document from the Host daemon while preserving
     /// valid active space/tab/pane selection and clearing stale zoom/drag state.
     pub fn apply_document(&mut self, doc: VersionedLayoutDocument) {
+        if self
+            .pane_resize
+            .as_ref()
+            .is_some_and(|resize| !resize.is_saving() && resize.version != doc.version)
+        {
+            self.stop_pane_resize();
+        }
         if let Some(space_id) = self.active_space_id.as_deref()
             && let Some(tab_id) = self.active_tab_id()
         {
@@ -394,7 +428,7 @@ impl WorkbenchSceneMachine {
                     self.remember_tab(&space_id, &tab_id);
                 }
                 self.zoomed_pane_id = None;
-                self.divider_drag = None;
+                self.clear_live_resize();
             }
         }
         self.recent_tabs_by_space.retain(|space_id, tabs| {
@@ -501,7 +535,7 @@ impl WorkbenchSceneMachine {
 
     #[must_use]
     pub const fn chrome_metrics(&self) -> WindowChromeMetrics {
-        WindowChromeMetrics::compute(self.full_screen, self.sidebar_collapsed)
+        WindowChromeMetrics::compute(self.full_screen)
     }
 
     pub fn set_full_screen(&mut self, full_screen: bool) -> WindowChromeMetrics {
@@ -509,42 +543,31 @@ impl WorkbenchSceneMachine {
         self.chrome_metrics()
     }
 
-    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) -> WindowChromeMetrics {
-        self.sidebar_collapsed = collapsed;
-        self.chrome_metrics()
-    }
-
-    pub fn toggle_sidebar(&mut self) -> WindowChromeMetrics {
-        self.sidebar_collapsed = !self.sidebar_collapsed;
-        self.chrome_metrics()
-    }
-
     /// Selects a Space and restores its last active tab and focused pane.
     pub fn select_space(&mut self, space_id: &str) -> bool {
-        let Some(space) = self.document.model.space(space_id) else {
+        if self.document.model.space(space_id).is_none() {
             return false;
-        };
+        }
         if self.active_space_id.as_deref() != Some(space_id) {
             self.zoomed_pane_id = None;
-            self.divider_drag = None;
+            self.clear_live_resize();
         }
-        self.active_space_id = Some(space.id.clone());
+        self.active_space_id = Some(space_id.to_owned());
         self.reconcile_selection();
         true
     }
 
     /// Selects a Tab within the active Space (or locates its owning Space) and restores focus.
     pub fn select_tab(&mut self, space_id: &str, tab_id: &str) -> bool {
-        let Some(tab) = self.document.model.tab(space_id, tab_id) else {
+        if self.document.model.tab(space_id, tab_id).is_none() {
             return false;
-        };
+        }
         if self.active_tab_id() != Some(tab_id) {
             self.zoomed_pane_id = None;
-            self.divider_drag = None;
+            self.clear_live_resize();
         }
         self.active_space_id = Some(space_id.to_owned());
-        let tab_id = tab.id.clone();
-        self.remember_tab(space_id, &tab_id);
+        self.remember_tab(space_id, tab_id);
         self.reconcile_selection();
         true
     }
@@ -577,7 +600,7 @@ impl WorkbenchSceneMachine {
         let space_id = space.id.clone();
         let tab_id = tab.id.clone();
         if self.active_tab_id() != Some(tab_id.as_str()) {
-            self.divider_drag = None;
+            self.clear_live_resize();
         }
         // Going to a pane that zoom hides brings the split back (Decision 0168).
         if self.zoomed_pane_id.as_deref() != Some(pane_id) {
@@ -603,6 +626,13 @@ impl WorkbenchSceneMachine {
 
     /// Moves keyboard focus to the nearest pane in `direction` within the active tab.
     pub fn focus_pane_direction(&mut self, direction: SplitDirection) -> Option<String> {
+        let target_id = self.pane_toward(direction)?;
+        self.focus_pane(&target_id).then_some(target_id)
+    }
+
+    /// The nearest pane in `direction` from the focused one, within the active tab.
+    #[must_use]
+    pub fn pane_toward(&self, direction: SplitDirection) -> Option<String> {
         let tab = self.active_tab()?;
         let current_id = self.focused_pane_id()?;
         let mut rects = Vec::new();
@@ -635,8 +665,7 @@ impl WorkbenchSceneMachine {
                 best = Some((score, id.clone()));
             }
         }
-        let target_id = best?.1;
-        self.focus_pane(&target_id).then_some(target_id)
+        best.map(|(_, id)| id)
     }
 
     /// Cycles focus linearly (`delta = +1` next pane, `-1` previous pane) within the active tab.
@@ -657,6 +686,7 @@ impl WorkbenchSceneMachine {
 
     /// Toggles zoom on the focused pane (`DP-076`). Preserves split tree & running processes.
     pub fn toggle_zoom_focused_pane(&mut self) -> Option<String> {
+        self.clear_live_resize();
         let focused = self.focused_pane_id()?.to_owned();
         let pane_count = self.active_tab().map_or(0, |t| t.panes().len());
         if pane_count <= 1 {
@@ -729,6 +759,90 @@ impl WorkbenchSceneMachine {
         let drag = self.divider_drag.as_mut()?;
         drag.apply_delta(delta_fraction);
         Some(drag)
+    }
+
+    fn clear_live_resize(&mut self) {
+        self.divider_drag = None;
+        self.pane_resize = None;
+    }
+
+    #[must_use]
+    pub const fn pane_resize(&self) -> Option<&PaneResizeSession> {
+        self.pane_resize.as_ref()
+    }
+
+    #[must_use]
+    pub const fn pane_resize_stop(&self) -> &PaneResizeStop {
+        &self.pane_resize_stop
+    }
+
+    fn stop_pane_resize(&mut self) {
+        if let Some(resize) = self.pane_resize.take() {
+            self.pane_resize_stop = PaneResizeStop {
+                count: self.pane_resize_stop.count.wrapping_add(1),
+                pane_id: resize.pane_id,
+            };
+        }
+    }
+
+    /// Starts Resize mode on `pane_id` (the focused pane without one) and focuses it. Refuses when
+    /// the tab shows no divider next to the pane.
+    pub fn begin_pane_resize(&mut self, pane_id: Option<&str>, writer_mode: bool) -> bool {
+        if self.pane_resize.is_some() || self.zoomed_pane_id.is_some() {
+            return false;
+        }
+        let version = self.document.version;
+        let (Some(space_id), Some(tab), Some(pane_id)) = (
+            self.active_space_id(),
+            self.active_tab(),
+            pane_id.or_else(|| self.focused_pane_id()),
+        ) else {
+            return false;
+        };
+        let Some(resize) = PaneResizeSession::start(space_id, tab, pane_id, version, writer_mode)
+        else {
+            return false;
+        };
+        let pane_id = resize.pane_id.clone();
+        self.divider_drag = None;
+        self.focus_pane(&pane_id);
+        self.pane_resize = Some(resize);
+        true
+    }
+
+    pub fn step_pane_resize(&mut self, direction: SplitDirection) -> bool {
+        self.pane_resize
+            .as_mut()
+            .is_some_and(|resize| resize.step(direction))
+    }
+
+    /// Ends Resize mode and puts every divider back. Too late once the sizes are being saved.
+    pub fn cancel_pane_resize(&mut self) -> bool {
+        self.pane_resize
+            .take_if(|resize| !resize.is_saving())
+            .is_some()
+    }
+
+    /// Stops taking keys and returns what to save. The preview stays until
+    /// [`Self::settle_pane_resize`], so the panes do not jump back while the core answers.
+    pub fn begin_pane_resize_save(&mut self) -> Option<PaneResizeSave> {
+        self.pane_resize.as_mut()?.begin_save()
+    }
+
+    /// Drops the preview after a save. A refused save counts as a layout change from elsewhere.
+    pub fn settle_pane_resize(&mut self, saved: bool) {
+        if !self
+            .pane_resize
+            .as_ref()
+            .is_some_and(PaneResizeSession::is_saving)
+        {
+            return;
+        }
+        if saved {
+            self.pane_resize = None;
+        } else {
+            self.stop_pane_resize();
+        }
     }
 
     /// Finishes the live divider drag and returns a single `ResizeSplit` intent if weights changed.
@@ -1235,7 +1349,7 @@ impl WorkbenchSceneMachine {
         else {
             self.active_space_id = None;
             self.zoomed_pane_id = None;
-            self.divider_drag = None;
+            self.clear_live_resize();
             return;
         };
         let active_space_id = active_space.id.clone();
@@ -1249,7 +1363,7 @@ impl WorkbenchSceneMachine {
         else {
             self.recent_tabs_by_space.remove(&active_space_id);
             self.zoomed_pane_id = None;
-            self.divider_drag = None;
+            self.clear_live_resize();
             return;
         };
         let chosen_tab_id = chosen_tab.id.clone();
@@ -1306,6 +1420,13 @@ fn surviving_split_neighbor<'a>(
             .filter(|pane| !matches!(pane.content, PaneContent::Empty))
             .map(|_| pane.id.as_str())
     })
+}
+
+/// Weight before the divider and of both its sides together.
+fn pair_at(weights: &[(String, f64)], divider_index: usize) -> Option<(f64, f64)> {
+    let first = normalize_weight(weights.get(divider_index)?.1);
+    let second = normalize_weight(weights.get(divider_index + 1)?.1);
+    Some((first, first + second))
 }
 
 fn find_split_children<'a>(
@@ -1409,6 +1530,26 @@ mod tests {
         // Step right wraps back to `tb-1` and remembers `p-left`.
         assert_eq!(machine.step_tab(1).as_deref(), Some("p-left"));
         assert_eq!(machine.active_tab_id(), Some("tb-1"));
+    }
+
+    #[test]
+    fn a_tab_is_found_in_the_space_that_holds_it() {
+        let raw = json!({
+            "spaces": [
+                { "id": "sp-1", "name": "One", "folder": "/tmp/one", "tabs": [{
+                    "id": "tb-1", "name": "A",
+                    "root": { "id": "p-1", "type": "block", "content": { "terminal": "t1" } }
+                }] },
+                { "id": "sp-2", "name": "Two", "folder": "/tmp/two", "tabs": [{
+                    "id": "tb-2", "name": "B",
+                    "root": { "id": "p-2", "type": "block", "content": { "terminal": "t2" } }
+                }] }
+            ]
+        });
+        let doc = VersionedLayoutDocument::from_value(1, Some(raw)).unwrap();
+        let space_of = |tab| doc.model.space_of_tab(tab).map(|space| space.id.as_str());
+        assert_eq!(space_of("tb-2"), Some("sp-2"));
+        assert_eq!(space_of("tb-gone"), None);
     }
 
     #[test]

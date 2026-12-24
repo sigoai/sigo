@@ -13,21 +13,66 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.page{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+/* The one dialog (rules D1, D2 and D4): it only shows something, so it has a close button and no Cancel */
+.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:640px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 16px;color:var(--fg-muted)}
+.close{position:absolute;top:20px;right:20px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.log{margin:0;padding:0;max-height:320px;overflow:auto;list-style:none;display:flex;flex-direction:column;gap:6px}
+.log li{display:flex;gap:10px}
 </style>
 </helmet>
-<div style="width: 100%; height: 900px">
+<div class="page {{themeClass}}">
   <dc-import name="DeskShell" theme="{{theme}}" dim-main="{{dimPanes}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <sc-if value="{{logOpen}}" hint-placeholder-val="{{ false }}">
+    <!-- Read each time it opens. The entries are the program's own words, for a bug report; Escape closes -->
+    <div class="scrim"></div>
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="log-title" aria-describedby="log-lead">
+      <h2 id="log-title">Connection log</h2>
+      <p id="log-lead" class="lead">What the connections of this computer reported, newest first.</p>
+      <button type="button" class="close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+      <sc-if value="{{logLoading}}" hint-placeholder-val="{{ false }}">
+        <div role="status" aria-label="Reading connection log"><sc-for list="{{logBars}}" as="b" hint-placeholder-count="3"><div style="height: 38px; display: flex; align-items: center"><span style="{{b.style}}"></span></div></sc-for></div>
+      </sc-if>
+      <sc-if value="{{logFailed}}" hint-placeholder-val="{{ false }}">
+        <div role="alert" style="display: flex; align-items: center; gap: 12px; color: var(--fg-muted)">Could not read connection log.<button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Try again</button></div>
+      </sc-if>
+      <sc-if value="{{logEmpty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: var(--fg-muted)">No entries yet.</p></sc-if>
+      <sc-if value="{{hasLogEntries}}" hint-placeholder-val="{{ false }}">
+        <ol class="log" aria-label="Connection entries" style="font-family: var(--font-mono); font-size: 12px; line-height: 18px">
+          <sc-for list="{{logEntries}}" as="e" hint-placeholder-count="6"><li><span style="flex: none; color: var(--fg-muted)">{{e.time}}</span><span style="flex: 1; min-width: 0">{{e.text}}</span></li></sc-for>
+        </ol>
+      </sc-if>
+    </section>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"phase":{"editor":"enum","options":["reconnecting","warning"],"default":"reconnecting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"phase":{"editor":"enum","options":["reconnecting","warning"],"default":"reconnecting"},"log":{"editor":"enum","options":["closed","entries","loading","empty","failed"],"default":"closed"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // The terminals of this computer stopped answering. The first second shows nothing. reconnecting = Sigo tries by itself; warning = it did not work for 10 seconds.
-    // Reconnect also starts again what runs the terminals, if that has stopped, and never ends an agent that is still running. Nothing else is asked: details are in Settings
+    // Reconnect also starts again what runs the terminals, if that has stopped, and never ends an agent that is still running. Nothing else is asked. What was tried is in the connection log; choosing what runs the terminals is in Settings
     const phase = this.props.phase ?? 'reconnecting';
     const notice = phase === 'reconnecting' ? { title: 'Reconnecting to your terminals…', neutral: true }
-      : { title: 'Your terminals do not answer', detail: 'Your agents may still be running. What you see is from a minute ago.', primary: 'Reconnect' };
-    return { theme: this.props.theme ?? 'dark', dimPanes: true, notice };
+      : { title: 'Your terminals do not answer', detail: 'Your agents may still be running. What you see is from a minute ago.', primary: 'Reconnect', link: 'View connection log' };
+    // For whoever looks into a connection that keeps failing: what was tried, and how it ended
+    const log = phase === 'warning' ? this.props.log ?? 'closed' : 'closed';
+    const theme = this.props.theme ?? 'dark';
+    return {
+      theme, dimPanes: true, notice, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      logOpen: log !== 'closed', logLoading: log === 'loading', logFailed: log === 'failed', logEmpty: log === 'empty', hasLogEntries: log === 'entries',
+      logBars: ['34%', '26%', '40%'].map((width) => ({ style: 'width: ' + width + '; height: 8px; border-radius: var(--radius-capsule); background: var(--fill-regular)' })),
+      logEntries: [
+        { time: '14:03:24', text: 'Local core · Connect · Connection failed · Failed · 2 ms' },
+        { time: '14:03:16', text: 'Local core · Connect · Connection failed · Failed · 3 ms' },
+        { time: '14:03:09', text: 'Terminal Host · Close · Terminal Host disconnected · Reconnecting · Retry #1' },
+        { time: '14:03:08', text: 'Local core · Heartbeat · Timed out · Failed · 5000 ms' },
+        { time: '09:12:40', text: 'Computer connection · Connect · Recovered' },
+        { time: '09:12:31', text: 'Local core · RPC · OK' }
+      ]
+    };
   }
 }
 </script>

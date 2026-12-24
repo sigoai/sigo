@@ -50,6 +50,27 @@ export interface OperationApprovalSliceVm {
   readonly explainer: ExplainerOperationApprovalSliceVm | null;
 }
 
+export interface TerminalTargetVm {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+}
+
+/** What an Inbox item opens. Terminal marks accept only `TerminalTargetVm`. */
+export type InboxTargetVm =
+  | ({ readonly kind: "terminal" } & TerminalTargetVm)
+  | {
+      readonly kind: "botTask";
+      readonly environmentId: string;
+      readonly botId: string;
+      readonly taskId: string;
+    };
+
+export interface BotAvatarSliceVm {
+  readonly seed: number;
+  readonly tone: number;
+}
+
 export interface InboxGroupSliceVm {
   readonly label: string;
   readonly count: number;
@@ -57,12 +78,13 @@ export interface InboxGroupSliceVm {
 }
 
 export interface InboxEntrySliceVm {
-  readonly environmentId: string;
+  readonly target: InboxTargetVm;
+  /** Set on Bot task rows only. */
+  readonly botAvatar: BotAvatarSliceVm | null;
   readonly computerName: string;
   readonly computerOffline: boolean;
+  /** Space name of a terminal row, or Bot name of a Bot task row. */
   readonly spaceName: string;
-  readonly coreId: string;
-  readonly terminalId: string;
   readonly group: string;
   readonly state: string;
   readonly title: string;

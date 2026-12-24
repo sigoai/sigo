@@ -52,11 +52,12 @@ pub use paths::{
 pub use service::{
     ASSOCIATED_BUNDLE_ID, InstallServiceOutcome, LEGACY_TS_SERVICE_PREFIX, RUST_SERVICE_PREFIX,
     ServiceController, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
-    ServiceStatus, daemon_registration, has_service_definition, install_service,
+    ServiceStatus, TeamId, daemon_registration, has_service_definition, install_service,
     query_service_status, query_systemd_linger, read_service_logs, render_launchd_plist,
-    render_systemd_unit, resolve_current_runtime, restart_service, start_service, stop_service,
-    systemd_user_dir, uninstall_service, unregister_legacy_ts_services,
-    unregister_legacy_ts_services_with, verify_runtime_signature, verify_runtime_signature_with,
+    render_systemd_unit, resolve_current_runtime, restart_service, signing_team, start_service,
+    stop_service, systemd_user_dir, uninstall_service, unregister_legacy_ts_services,
+    unregister_legacy_ts_services_with, verify_runtime_signature,
+    verify_runtime_signature_for_team, verify_runtime_signature_with,
 };
 pub use supervisor::{DegradedCode, SupervisionRegistry, degraded_code_str};
 

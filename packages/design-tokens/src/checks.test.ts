@@ -352,6 +352,19 @@ test("壳引用：Tailwind 颜色类指向不存在的 token 时报出类名和�
   assert.match(issues[0]?.message ?? "", /apps\/web\/src\/a\.tsx.*text-text-2/);
 });
 
+test("shell references: SVG attributes in a string are not color classes", () => {
+  const issues = checkShellReferences(
+    [
+      {
+        path: "apps/desktop/src/a.tsx",
+        content: '`<svg><path stroke-width="2" fill-opacity=".4"/></svg>`; const c = "fill-gone";',
+      },
+    ],
+    THEME,
+  );
+  assert.deepEqual(summary(issues), ["shell-reference fill-gone *"]);
+});
+
 test("壳引用：var(--x) 指向不存在的 token 时报错，非 token 命名空间和本地定义放行", () => {
   const issues = checkShellReferences(
     [

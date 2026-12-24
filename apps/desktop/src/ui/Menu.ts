@@ -30,8 +30,6 @@ export type DesktopMenuItem =
       readonly checked?: boolean;
       readonly destructive?: boolean;
       readonly icon?: IconName | ImageAsset;
-      /** Optional explanatory hint for disabled menu rows (recorded in the native menu probe). */
-      readonly hint?: string;
       /** Foreground-activity status dot on a menu row icon (`Scratch` hidden running shell). */
       readonly statusDot?: boolean;
       readonly symbol?: string;
@@ -39,6 +37,15 @@ export type DesktopMenuItem =
       readonly inline?: boolean;
       readonly onSelect?: () => void;
     };
+
+/**
+ * Label of a menu row, with the reason when it cannot be used: `NSMenu` has no room for a note
+ * (decisions 0156 and 0183).
+ */
+export function menuLabel(label: string, unavailableReason: string | null): string {
+  if (unavailableReason === null) return label;
+  return `${label} (${unavailableReason.charAt(0).toLowerCase()}${unavailableReason.slice(1)})`;
+}
 
 export type DesktopMenuEntry = DesktopMenuItem | null | undefined | false;
 
@@ -53,7 +60,6 @@ export interface SerializedMenuProbeItem {
   readonly destructive: boolean;
   readonly hasIcon: boolean;
   readonly icon?: string;
-  readonly hint?: string;
   readonly statusDot?: boolean;
   readonly symbol?: string;
   readonly submenu: readonly SerializedMenuProbeItem[];
@@ -159,7 +165,6 @@ function serializeForProbe(
       destructive: entry.destructive === true,
       hasIcon: entry.icon !== undefined,
       ...(typeof entry.icon === "string" && { icon: entry.icon }),
-      ...(entry.hint !== undefined && { hint: entry.hint }),
       ...(entry.statusDot !== undefined && { statusDot: entry.statusDot }),
       ...(entry.symbol !== undefined && { symbol: entry.symbol }),
       submenu: entry.submenu ? serializeForProbe(entry.submenu, handlers) : [],
@@ -321,7 +326,6 @@ function buildApplicationMenuPlan(
       x: entry.destructive === true,
       sym: entry.symbol ?? null,
       ic: resolvedIcon !== undefined,
-      hint: entry.hint ?? null,
       sd: entry.statusDot ?? null,
       inl: entry.inline === true,
       hasFn: entry.onSelect !== undefined,
@@ -396,10 +400,13 @@ export interface ConfirmAlertOptions {
 }
 
 /**
- * Displays a native macOS `NSAlert` sheet via `nsh/base` `AlertDialog.show`.
- * Preserves existing Rust `test.confirmDialog` and `test.quitDialog` automation probes.
+ * Displays a native macOS `NSAlert` sheet via `nsh/base` `AlertDialog.show`. Automation builds
+ * record its text for `test.alert.list`.
  */
 export async function showAlertDialog(options: AlertDialogOptions): Promise<AlertDialogResult> {
+  if (SigoShell.automationEnabled()) {
+    SigoMenuProbe.recordAlert(options.title ?? "", options.description ?? "");
+  }
   return NshAlertDialog.show(options);
 }
 

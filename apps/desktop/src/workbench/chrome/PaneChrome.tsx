@@ -1,30 +1,36 @@
-import { type Accessor, cleanup, computed, effect, type Point, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
 import {
-  type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
   type PaneChromeSliceVm,
   type PaneSummarySnapshot,
   type ShellSnapshot,
+  type SidebarInboxSliceVm,
   SigoChat,
   SigoLayout,
   SigoProjection,
   SigoShell,
 } from "sigo-native";
 
-import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
-import { registerComponentCommand } from "../../shortcuts/index.ts";
+import { type ChatDetailMode, type PaneViewMode } from "../../chat/index.ts";
+import { handleTargetedCommand, registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, keepNoticesAboveField, popupMenu, toast } from "../../ui/index.ts";
+import { copyTerminalId } from "../copy-terminal-id.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
+import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
   fallbackPaneSliceFromLegacy,
   formatCopyTerminalId,
   offlineLook,
+  paneKeyboardStatus,
   type PaneTransferNotice,
   resolvePaneFocusSurface,
 } from "./pane-chrome-model.ts";
+import { usePaneResize } from "./pane-resize.ts";
 import { NO_PANE_SPACE } from "./pane-space.ts";
 import { buildPaneTitleMenu } from "./pane-title-menu.ts";
+import { usePaneViewMode } from "./pane-view-mode.ts";
+import { PaneApprovalBar } from "./PaneApprovalBar.tsx";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
 import {
   PaneBottomBar,
@@ -61,6 +67,8 @@ export interface PaneChromeProps {
   readonly offline?: Accessor<boolean>;
   /** Optional active file upload / transfer notice for this pane. */
   readonly transfer?: Accessor<PaneTransferNotice | null>;
+  /** What waits on every computer, for fixtures. */
+  readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
   /** Optional test hook to skip opening the modal native OS popup while still recording probe state. */
   readonly skipNativeMenuPopup?: boolean;
   /** Optional override forcing the 55% source dim wash visible (for design fixtures). */
@@ -92,8 +100,8 @@ export function PaneChrome(props: PaneChromeProps) {
   const around = props.around ?? ALONE;
   const renaming = signal(false);
   const renameDraft = signal("");
+  const chatDetailMode = signal<ChatDetailMode>("normal");
   const projectedSliceAccessor = signal<Accessor<PaneChromeSliceVm> | undefined>(undefined);
-  const viewModesAccessor = signal<Accessor<ChatViewModesSnapshot> | undefined>(undefined);
 
   if (!props.paneSlice) {
     void SigoProjection.paneChrome(props.paneId)
@@ -104,14 +112,6 @@ export function PaneChrome(props: PaneChromeProps) {
         // Standalone fixtures may not boot the projection runtime; fall back to layout snapshot.
       });
   }
-
-  void SigoChat.viewModes()
-    .then((sig) => {
-      viewModesAccessor.set(sig);
-    })
-    .catch(() => {
-      // Standalone fixtures may not boot SigoChat; default to terminal mode.
-    });
 
   // Per-pane slice accessor: once `paneSlice` (injected) or `SigoProjection.paneChrome(paneId)`
   // is active, this computed does NOT subscribe to `props.layout()` so sibling pane updates do
@@ -143,27 +143,15 @@ export function PaneChrome(props: PaneChromeProps) {
     const { computer, computerOnline } = around.space();
     return computer !== "" && !computerOnline;
   });
-  const transfer = computed(() => props.transfer?.() ?? null);
 
   const chatAvailable = computed(() => slice().chatAvailable);
-  const viewMode = computed<PaneViewMode>(() => {
-    if (!chatAvailable()) return "terminal";
-    const modes = viewModesAccessor()?.();
-    if (modes) {
-      const byPane = parseViewModeMap(modes.paneModesJson)[props.paneId];
-      if (byPane) return byPane;
-      const tid = terminalId();
-      if (tid.length > 0) {
-        const byTerm = parseViewModeMap(modes.terminalPrefsJson)[tid];
-        if (byTerm) return byTerm;
-      }
-    }
-    return "terminal";
-  });
+  const viewMode = usePaneViewMode(props.paneId, terminalId, chatAvailable);
 
   const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
   const paneVisible = computed(() => !hiddenByStage() && slice().visible);
   const filePath = computed(() => slice().filePath ?? "");
+  const environmentId = computed(() => slice().environmentId);
+  const coreId = computed(() => slice().coreId);
   const isFilePane = computed(() => filePath().length > 0);
   const showTerminal = computed(() => paneVisible() && !isFilePane() && viewMode() === "terminal");
   const showChat = computed(() => paneVisible() && !isFilePane() && viewMode() === "chat");
@@ -206,14 +194,7 @@ export function PaneChrome(props: PaneChromeProps) {
   });
   const keyboardStatus = computed(() => {
     if (!props.snapshot || !showTerminal() || connectionIssue() || exited()) return "";
-    const pane = livePane();
-    if (!pane || pane.terminalId !== terminalId() || pane.controlState === "Mounting") {
-      return "Waiting for terminal...";
-    }
-    if (pane.inputGated) return "Waiting for terminal input...";
-    if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
-    if (pane.controlState === "Taking") return "Taking control...";
-    return "";
+    return paneKeyboardStatus(livePane(), terminalId());
   });
   const otherHolder = computed(() => slice().otherHolder);
   const isAgent = computed(() => slice().isAgent);
@@ -269,6 +250,8 @@ export function PaneChrome(props: PaneChromeProps) {
     }
   };
 
+  const resize = usePaneResize(props.paneId, props.layout, focusTerminalSurface);
+
   const startRename = () => {
     renameDraft.set(title());
     renaming.set(true);
@@ -281,6 +264,12 @@ export function PaneChrome(props: PaneChromeProps) {
       return true;
     }),
   );
+
+  handleTargetedCommand("rename-pane", (paneId) => {
+    if (paneId !== props.paneId || !focused()) return false;
+    untracked(startRename);
+    return true;
+  });
 
   const commitRename = () => {
     if (!renaming()) return;
@@ -298,17 +287,20 @@ export function PaneChrome(props: PaneChromeProps) {
 
   const openPaneMenu = (at?: Point) => {
     const current = slice();
+    const copyableTerminalId = formatCopyTerminalId(
+      current.terminalId,
+      current.isRemoteMachine,
+      current.machineName,
+    );
     const items = buildPaneTitleMenu(
       {
         space: around.space(),
         tucked: around.tucked(),
         terminalId: current.terminalId,
-        copyableTerminalId: formatCopyTerminalId(
-          current.terminalId,
-          current.isRemoteMachine,
-          current.machineName,
-        ),
+        copyableTerminalId,
         fontSizePx: fontSizePx(),
+        chatView: current.chatAvailable ? chatDetailMode() : null,
+        split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
         canShowChanges: around.files !== null,
         changes: around.files?.changes() ?? null,
       },
@@ -318,9 +310,12 @@ export function PaneChrome(props: PaneChromeProps) {
         split: (direction) =>
           dispatchLayout({ type: "createSplit", paneId: props.paneId, direction }),
         openWorktree: (spaceId) => dispatchLayout({ type: "selectSpace", spaceId }),
-        pickWorktree: (mode) => dispatchLayout({ type: "openWorktreePicker", mode }),
+        pickWorktree: openWorktreePicker,
         showChanges: () => around.files?.showChanges(),
-        copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
+        insertFile: () => dispatchLayout({ type: "insertFile", paneId: props.paneId }),
+        copyTerminalId: () => copyTerminalId(copyableTerminalId),
+        setChatView: (view) => chatDetailMode.set(view),
+        resize: resize.begin,
         stepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
         close: handleClosePane,
       },
@@ -339,11 +334,11 @@ export function PaneChrome(props: PaneChromeProps) {
 
   const handleRerun = () => {
     void SigoLayout.dispatch(JSON.stringify({ type: "rerunPane", paneId: props.paneId })).catch(
-      () =>
+      (error: unknown) =>
         toast({
           tone: "danger",
           title: `Could not run ${title()} again`,
-          description: "Open a new terminal instead.",
+          description: error instanceof Error ? error.message : "Open a new terminal instead.",
         }),
     );
   };
@@ -371,6 +366,8 @@ export function PaneChrome(props: PaneChromeProps) {
         around={around}
         viewMode={viewMode}
         renaming={renaming}
+        resizing={resize.active}
+        resizeFit={resize.fit}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
         onRenameDraftChange={(value) => renameDraft.set(value)}
@@ -379,6 +376,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onFocus={focusThisPane}
         onSetViewMode={setViewMode}
         onOpenMenu={openPaneMenu}
+        onCancelResize={resize.cancel}
+        onSaveResize={resize.save}
         onOnlyThisOne={() => dispatchLayout({ type: "toggleZoomPane" })}
         onShow={(paneId) => dispatchLayout({ type: "focusPane", paneId })}
       />
@@ -388,8 +387,11 @@ export function PaneChrome(props: PaneChromeProps) {
         surface={focusSurface}
         isFilePane={isFilePane}
         filePath={filePath}
+        environmentId={environmentId}
+        coreId={coreId}
         showTerminal={showTerminal}
         showChat={showChat}
+        chatDetailMode={chatDetailMode}
         focused={focused}
         livePane={livePane}
         terminalId={terminalId}
@@ -401,7 +403,17 @@ export function PaneChrome(props: PaneChromeProps) {
         keyboardStatus={keyboardStatus}
       />
 
-      <PaneUploadBar paneId={props.paneId} transfer={transfer} />
+      <PaneApprovalBar
+        paneId={props.paneId}
+        terminal={() => ({
+          environmentId: environmentId(),
+          coreId: coreId(),
+          terminalId: terminalId(),
+        })}
+        shown={() => showTerminal() && !offline() && !exited()}
+        {...(props.inbox && { inbox: props.inbox })}
+      />
+      <PaneUploadBar paneId={props.paneId} transfer={() => props.transfer?.() ?? null} />
       <PaneObservingBar
         paneId={props.paneId}
         observing={() => observing() && observingSettled() && keyboardStatus() === ""}

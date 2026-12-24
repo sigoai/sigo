@@ -1,11 +1,16 @@
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
+  InboxTargetVm,
+  OperationApprovalSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarBotItemSliceVm,
   SidebarSpaceSliceVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
 
 /** What stands at the end of a row: the mark of an agent, or the clock of a reminder. */
@@ -29,8 +34,8 @@ export interface SidebarCurrent {
   readonly work: boolean;
   /** Route of the page over the work area, or empty. */
   readonly route: string;
-  /** Terminal in front (a Peek first, then the focused pane), or empty. */
-  readonly terminalId: string;
+  /** Terminal in front: a Peek first, then the focused pane. */
+  readonly terminal: TerminalTargetVm | null;
 }
 
 /** What a person opened and folded. It wins over what is open by itself. */
@@ -40,12 +45,13 @@ export interface SidebarFolds {
 }
 
 export interface SidebarAgentTarget {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
+  /** The terminal of the agent, or the task that a Bot works on. */
+  readonly target: InboxTargetVm;
   readonly entry: InboxEntrySliceVm | null;
-  /** A Space of the computer in front has a pane of it, which can be given a name. */
+  /** A Space within reach has a pane of it, which can be given a name. */
   readonly placed: boolean;
+  /** An operation to approve that came from outside a terminal, so it has no tab to open. */
+  readonly request?: OperationApprovalSliceVm;
 }
 
 export type SidebarRowTarget =
@@ -89,6 +95,10 @@ export interface SidebarRow {
   readonly expanded: boolean | null;
   /** Name of the `+` button; empty when the row has none. */
   readonly addLabel: string;
+  /** The `+` cannot be used; its name says why. */
+  readonly addOff: boolean;
+  /** Name of the button that tries a computer again; empty when the row has none. */
+  readonly retryLabel: string;
   /** Last row of a computer, followed by a little room. */
   readonly last: boolean;
   readonly tip: string;
@@ -111,25 +121,33 @@ export const PLAIN_ROW = {
   extra: "",
   expanded: null,
   addLabel: "",
+  addOff: false,
+  retryLabel: "",
   last: false,
 } as const satisfies Partial<SidebarRow>;
 
-export const BOT_CORE_PREFIX = "bot:";
-
 /** What a Bot works on goes with its Bot, and what cannot be reached cannot be deleted. */
-export function canDelete({ coreId, entry }: SidebarAgentTarget): boolean {
-  return !coreId.startsWith(BOT_CORE_PREFIX) && !entry?.computerOffline;
+export function canDelete({ target, entry, request }: SidebarAgentTarget): boolean {
+  return target.kind === "terminal" && !request && !entry?.computerOffline;
 }
 
-export function entryKey(item: Pick<InboxEntrySliceVm, "coreId" | "terminalId">): string {
-  return `${item.coreId}:${item.terminalId}`;
+/** Identity of an agent, the same as the one of its place in `Needs you`. */
+export function agentIdentity({ target, request }: SidebarAgentTarget): string {
+  return request ? approvalKey(request) : inboxTargetKey(target);
 }
 
+export function agentKey(agent: SidebarAgentTarget): string {
+  return `agent:${agentIdentity(agent)}`;
+}
+
+/** Row and fold key of a computer. */
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
-export function spaceKey(environmentId: string, spaceId: string): string {
-  return `space:${environmentId}:${spaceId}`;
+
+/** Row key of a Space, and the key its icon is kept under. */
+export function spaceKey(space: SpaceRef): string {
+  return `space:${spaceRefKey(space)}`;
 }
 
 export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
@@ -159,4 +177,11 @@ export function computerIcon(computer: ComputerGroupSliceVm): IconName {
   const name = computer.name.toLowerCase();
   if (/\b(imac|mini|studio|mac pro|desktop)\b/.test(name)) return "mini";
   return computer.isSelf || /macbook|laptop/.test(name) ? "laptop" : "server";
+}
+
+/** What a key does on a row that has the keyboard. */
+export function rowKeyAction(key: string): "open" | "fold" | "unfold" | null {
+  if (key === "Enter" || key === " ") return "open";
+  if (key === "ArrowRight") return "unfold";
+  return key === "ArrowLeft" ? "fold" : null;
 }

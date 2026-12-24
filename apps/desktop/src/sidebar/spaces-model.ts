@@ -5,11 +5,43 @@ import type {
   SidebarSpaceSliceVm,
 } from "sigo-native";
 
+import { spaceRefKey } from "../shell/space-ref.ts";
+
 export interface ComputerStatusInfo {
   /** Words at the right of the row, or `null` when there is nothing to say. */
   readonly label: string | null;
   /** The computer cannot be reached: its rows go quiet. */
   readonly offlineVisual: boolean;
+}
+
+export interface ComputerUpdateNotice {
+  /** Which side is too old: the Computer in the row, or this app. */
+  readonly side: "computer" | "app";
+  readonly label: string;
+  /** What to do about it, in one sentence. */
+  readonly detail: string;
+}
+
+/** What to update when a Computer and this app cannot work together, or `null` when they can. */
+export function resolveComputerUpdate(
+  computer: Pick<ComputerGroupSliceVm, "name" | "status">,
+): ComputerUpdateNotice | null {
+  switch (computer.status) {
+    case "update_computer":
+      return {
+        side: "computer",
+        label: "Needs an update",
+        detail: `Update Sigo on ${computer.name}`,
+      };
+    case "update_app":
+      return {
+        side: "app",
+        label: "Update Sigo",
+        detail: `${computer.name} has a newer Sigo. Update Sigo on this computer`,
+      };
+    default:
+      return null;
+  }
 }
 
 /** The computer in front of the person needs no name: its host name is long and says nothing new. */
@@ -70,6 +102,9 @@ export function resolveComputerStatusInfo(
   const status = computer.status.trim().toLowerCase();
   const freshness = computer.freshness.trim().toLowerCase();
 
+  const update = resolveComputerUpdate(computer);
+  if (update) return { label: update.label, offlineVisual: true };
+
   if (status === "refused") {
     return {
       label: "Unable to access",
@@ -123,22 +158,29 @@ export function resolveComputerStatusInfo(
   };
 }
 
+/** Key of the Space a worktree is listed under, or `null` when it has a row of its own. */
+export function listedParentKey(
+  space: SidebarSpaceSliceVm,
+  spaces: readonly SidebarSpaceSliceVm[],
+): string | null {
+  if (!space.nested || !space.parentSpaceId) return null;
+  // Two cores can use the same Space id.
+  const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId });
+  return spaces.some((other) => spaceRefKey(other) === key) ? key : null;
+}
+
 /** A Space with its worktrees after it. A worktree whose checkout is not there stands alone. */
 export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly {
   readonly space: SidebarSpaceSliceVm;
   /** The Space itself first. */
   readonly members: readonly SidebarSpaceSliceVm[];
 }[] {
-  const ids = new Set(spaces.map((space) => space.spaceId));
-  const parentOf = (space: SidebarSpaceSliceVm) =>
-    space.nested && space.parentSpaceId && ids.has(space.parentSpaceId)
-      ? space.parentSpaceId
-      : null;
+  const parentOf = (space: SidebarSpaceSliceVm) => listedParentKey(space, spaces);
   return spaces
     .filter((space) => parentOf(space) === null)
     .map((space) => ({
       space,
-      members: [space, ...spaces.filter((other) => parentOf(other) === space.spaceId)],
+      members: [space, ...spaces.filter((other) => parentOf(other) === spaceRefKey(space))],
     }));
 }
 
@@ -148,8 +190,8 @@ export function worktreeOf(
   computer: Pick<ComputerGroupSliceVm, "spaces">,
 ): string | null {
   if (!space.linked && !space.nested) return null;
-  const parent = computer.spaces.find((other) => other.spaceId === space.parentSpaceId);
-  return parent?.displayName ?? "";
+  const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId ?? "" });
+  return computer.spaces.find((other) => spaceRefKey(other) === key)?.displayName ?? "";
 }
 
 /**
@@ -161,20 +203,18 @@ export function isGitCheckoutSpace(space: SidebarSpaceSliceVm | undefined): bool
 }
 
 /**
- * Formats the status description for a Remote machine (`hc machine`) entry under its host Computer.
+ * What the row of a Remote machine (`hc machine`) says, or `null` when it is online and has
+ * Spaces, which stand below it.
  */
 export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): {
   readonly label: string;
-  readonly showNewSpace: boolean;
-} {
+  readonly detail: string;
+} | null {
   if (!machine.online) {
     const reason = machine.why?.trim() || machine.state.trim() || "Disconnected";
-    return { label: reason, showNewSpace: false };
+    return { label: "Offline", detail: reason };
   }
-  if (machine.terminalCount === 0) {
-    return { label: "No Spaces yet", showNewSpace: true };
-  }
-  return { label: "", showNewSpace: true };
+  return machine.spaceCount === 0 ? { label: "No Spaces", detail: "No Spaces" } : null;
 }
 
 /** Codes that a pending computer asks the person to compare. */
@@ -192,14 +232,18 @@ export function currentTimeMs(): number {
   return Date.now();
 }
 
+/** Unix milliseconds of `time`, which can be in Unix seconds. */
+export function toUnixMs(time: number): number {
+  return time < 10_000_000_000 ? time * 1000 : time;
+}
+
 /**
  * Formats a relative timestamp (e.g., `"Now"`, `"4m"`, `"1h"`, `"2d"`).
  * Accepts either Unix milliseconds or Unix seconds.
  */
 export function formatRelativeTime(since: number, nowMs: number): string {
   if (!Number.isFinite(since) || since <= 0) return "";
-  const sinceMs = since < 10_000_000_000 ? since * 1000 : since;
-  const mins = Math.floor(Math.max(0, nowMs - sinceMs) / 60_000);
+  const mins = Math.floor(Math.max(0, nowMs - toUnixMs(since)) / 60_000);
   if (mins < 1) return "Now";
   if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);

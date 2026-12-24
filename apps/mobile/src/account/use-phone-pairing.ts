@@ -84,6 +84,11 @@ export function usePhonePairing(
             replacement.current = { ready, finish };
           } else {
             await authorizeMobileService(origin, activate);
+            // A closed Service left the session cached as signed out, and it never goes stale.
+            void cache.invalidateQueries({
+              queryKey: accountQueryKeys.session(origin),
+              exact: true,
+            });
           }
         } catch (error) {
           if (error instanceof PairingContextChanged) throw error;

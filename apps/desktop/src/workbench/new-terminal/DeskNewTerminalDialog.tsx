@@ -1,6 +1,7 @@
 import { type Accessor, computed, effect, signal, View } from "nsh";
 import { type AgentAvailabilityVm, type SidebarSpacesSliceVm, SigoLayout } from "sigo-native";
 
+import { spaceRefKey } from "../../shell/space-ref.ts";
 import { placeMenu } from "../../sidebar/place-menu.ts";
 import { computerName as nameOf, isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
 import {
@@ -16,6 +17,7 @@ import {
   SettingsField,
   SettingsInput,
 } from "../../ui/index.ts";
+import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
   buildCreateTerminalIntent,
   missingAgents,
@@ -25,7 +27,7 @@ import {
   type NewTerminalPlacement,
   NO_AGENT,
 } from "./new-terminal-model.ts";
-import { resolvePlace } from "./new-terminal-place.ts";
+import { isActiveSpace, resolvePlace } from "./new-terminal-place.ts";
 
 export interface DeskNewTerminalDialogProps {
   readonly open: Accessor<boolean>;
@@ -44,7 +46,8 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   // Kept while the dialog is closed: what was used last is chosen already (rule D7).
   const lastAgent = signal<NewTerminalAgentKey>("claude");
   const availability = signal<AgentAvailabilityVm | null>(null);
-  const pickedSpaceId = signal("");
+  /** `spaceRefKey` of the chosen Space. Empty: the one in front. */
+  const pickedKey = signal("");
   /** What the person typed. `null` until then: the command of the chosen agent. */
   const typedCommand = signal<string | null>(null);
   const name = signal("");
@@ -53,7 +56,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   const starting = signal(false);
   const problem = signal("");
 
-  const place = computed(() => resolvePlace(props.sidebarSpaces?.(), pickedSpaceId()));
+  const place = computed(() => resolvePlace(props.sidebarSpaces?.(), pickedKey()));
   const computerName = () => nameOf(place()?.computer ?? { isSelf: true, name: "" });
   const missing = computed(() => {
     const environmentId = place()?.computer.environmentId;
@@ -68,8 +71,8 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   const command = () => typedCommand() ?? agent().command;
   /** A split goes beside the pane in front, so only in the Space in front. */
   const canSplit = () => {
-    const chosen = place()?.space.spaceId;
-    return !chosen || chosen === props.sidebarSpaces?.().activeSpaceId;
+    const chosen = place();
+    return !chosen || isActiveSpace(props.sidebarSpaces?.(), chosen.space);
   };
   const shownAs = () => (canSplit() ? placement() : "newTab");
 
@@ -82,7 +85,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   effect(() => {
     const isOpen = props.open();
     if (isOpen && !wasOpen) {
-      pickedSpaceId.set("");
+      pickedKey.set("");
       typedCommand.set(null);
       name.set("");
       placement.set("newTab");
@@ -99,26 +102,23 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   });
 
   const openPlaces = () => {
-    const spaces = props.sidebarSpaces?.();
-    const front = resolvePlace(spaces, "")?.space;
+    const space = place()?.space;
     const items: DesktopMenuEntry[] = [
-      ...placeMenu(spaces, place()?.space.spaceId, (spaceId) => {
-        pickedSpaceId.set(spaceId);
+      ...placeMenu(props.sidebarSpaces?.(), space, (picked) => {
+        pickedKey.set(spaceRefKey(picked));
         problem.set("");
       }),
     ];
-    if (front && front.spaceId === spaces?.activeSpaceId && isGitCheckoutSpace(front)) {
+    if (space && isGitCheckoutSpace(space)) {
       items.push(
         { type: "separator" },
         {
           id: "new-worktree",
-          label: `New worktree of ${front.displayName}…`,
+          label: `New worktree of ${space.displayName}…`,
           icon: "git-branch",
           onSelect: () => {
             props.onOpenChange(false);
-            dispatch({ type: "openWorktreePicker", mode: "new" }).catch(() => {
-              // The window already says that the computer cannot be reached.
-            });
+            openWorktreePicker("new", space);
           },
         },
       );
@@ -133,7 +133,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
     try {
       await dispatch(
         buildCreateTerminalIntent({
-          spaceId: place()?.space.spaceId ?? "",
+          space: place()?.space ?? null,
           command: command(),
           name: name(),
           placement: shownAs(),

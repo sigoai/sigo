@@ -12,9 +12,10 @@ use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
     AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
     CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget,
-    PaneContent, PeekSession, PeekStackFrame, SplitChildSize, SplitDirection, TerminalLaunch,
-    ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine,
-    apply_topic_patch, capture_closed_entry,
+    PaneContent, PaneResizeSave, PaneResizeSession, PaneResizeStop, PeekSession, PeekStackFrame,
+    SplitChildSize, SplitDirection, TerminalLaunch, ThemeMode, UndoToastState,
+    VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine, apply_topic_patch,
+    capture_closed_entry,
 };
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
@@ -50,6 +51,10 @@ pub struct LayoutSceneView {
     pub visible_pane_ids: Vec<String>,
     pub peek: Option<PeekSession>,
     pub divider_drag: Option<DividerDragSession>,
+    pub pane_resize: Option<PaneResizeSession>,
+    pub pane_resize_stop: PaneResizeStop,
+    /// Where the focus can move from the focused pane.
+    pub focus_directions: Vec<SplitDirection>,
     pub undo_toast: Option<UndoToastState>,
     pub closed_history_len: usize,
     /// Terminals of closes, from the close on. No list shows them any more.
@@ -810,6 +815,31 @@ impl LayoutClient {
         Ok(outcome)
     }
 
+    /// Opens the file at an absolute `path` beside the pane `target` names, or focuses the pane of
+    /// that Tab that already shows it (Decision 0081).
+    pub async fn open_file_pane(
+        &self,
+        target: (String, String, String),
+        path: String,
+        direction: SplitDirection,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let (space_id, tab_id, pane_id) = target;
+        let outcome = self
+            .edit_cas(LayoutIntent::OpenFilePane {
+                id: Uuid::new_v4().to_string(),
+                space_id,
+                tab_id,
+                pane_id,
+                path,
+                direction,
+            })
+            .await?;
+        if matches!(outcome, LayoutEditResult::Settled { obsolete: true, .. }) {
+            return Err(split_target_changed());
+        }
+        Ok(outcome)
+    }
+
     /// Closes a pane, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
     pub async fn close_pane(
         &self,
@@ -1234,14 +1264,6 @@ impl LayoutClient {
         .await
     }
 
-    /// Reorders Spaces in the sidebar.
-    pub async fn reorder_spaces(
-        &self,
-        order: Vec<String>,
-    ) -> Result<LayoutEditResult, LayoutClientError> {
-        self.edit_cas(LayoutIntent::ReorderSpaces { order }).await
-    }
-
     /// Moves or swaps a pane inside a Tab.
     pub async fn move_pane(
         &self,
@@ -1543,6 +1565,54 @@ impl LayoutClient {
         }
     }
 
+    /// Starts keyboard Resize mode on `pane_id`, or on the focused pane (decision 0183).
+    pub fn begin_pane_resize(&self, pane_id: Option<&str>, writer_mode: bool) -> bool {
+        let mut started = false;
+        self.mutate_scene(|m| started = m.begin_pane_resize(pane_id, writer_mode));
+        started
+    }
+
+    /// Moves the divider of `direction`'s axis one step. Issues no RPC.
+    pub fn step_pane_resize(&self, direction: SplitDirection) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.step_pane_resize(direction);
+        })
+    }
+
+    /// Leaves Resize mode with every divider back where it was.
+    pub fn cancel_pane_resize(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.cancel_pane_resize();
+        })
+    }
+
+    /// Stops taking keys and returns what [`Self::save_pane_resize`] has to send, once.
+    #[must_use]
+    pub fn begin_pane_resize_save(&self) -> Option<PaneResizeSave> {
+        let mut save = None;
+        self.mutate_scene(|m| save = m.begin_pane_resize_save());
+        save
+    }
+
+    /// Saves the sizes against the version the mode started from, one edit per moved divider.
+    pub async fn save_pane_resize(&self, save: PaneResizeSave) -> Result<(), LayoutClientError> {
+        let mut version = save.version;
+        let mut result = Ok(());
+        for intent in save.intents {
+            match self.edit_at_version(version, intent).await {
+                Ok(LayoutEditResult::Settled { document, .. }) => version = document.version,
+                Ok(_) => {}
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        let conflict = matches!(result, Err(LayoutClientError::ConflictExhausted { .. }));
+        self.mutate_scene(|m| m.settle_pane_resize(!conflict));
+        result
+    }
+
     /// Local scene selection / navigation mutations (synchronous, zero RPCs).
     pub fn select_space(&self, space_id: &str) -> LayoutSceneView {
         let mut state = self
@@ -1776,12 +1846,6 @@ impl LayoutClient {
     pub fn set_full_screen(&self, full_screen: bool) -> LayoutSceneView {
         self.mutate_scene(|m| {
             let _ = m.set_full_screen(full_screen);
-        })
-    }
-
-    pub fn toggle_sidebar(&self) -> LayoutSceneView {
-        self.mutate_scene(|m| {
-            let _ = m.toggle_sidebar();
         })
     }
 
@@ -2415,6 +2479,17 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         visible_pane_ids: machine.visible_pane_ids(),
         peek: machine.peek().cloned(),
         divider_drag: machine.divider_drag().cloned(),
+        pane_resize: machine.pane_resize().cloned(),
+        pane_resize_stop: machine.pane_resize_stop().clone(),
+        focus_directions: [
+            SplitDirection::Left,
+            SplitDirection::Right,
+            SplitDirection::Up,
+            SplitDirection::Down,
+        ]
+        .into_iter()
+        .filter(|direction| machine.pane_toward(*direction).is_some())
+        .collect(),
         undo_toast: machine.undo_toast().cloned(),
         closed_history_len: machine.closed_history().len(),
         closing_terminal_ids: machine.closing_terminals(),
@@ -2774,6 +2849,7 @@ mod tests {
         let view = client.snapshot();
         let waiting = view.waiting_pane_ids[0].as_str();
         assert_eq!(view.focused_pane_id.as_deref(), Some(waiting));
+        assert_eq!(view.focus_directions, [SplitDirection::Left]);
         assert_eq!(
             client
                 .focus_pane_direction(SplitDirection::Left)
@@ -3312,6 +3388,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn open_file_pane_splits_the_origin_and_focuses_the_pane_that_already_shows_the_file() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            Arc::<FakeLayoutServer>::clone(&server),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        let target = |pane: &str| {
+            (
+                String::from("sp-1"),
+                String::from("tb-1"),
+                String::from(pane),
+            )
+        };
+        let open = |pane: &str| {
+            client.open_file_pane(
+                target(pane),
+                String::from("/tmp/notes.md"),
+                SplitDirection::Right,
+            )
+        };
+        let file_panes = || {
+            server
+                .snapshot()
+                .model
+                .tab("sp-1", "tb-1")
+                .unwrap()
+                .panes()
+                .iter()
+                .map(|pane| match &pane.content {
+                    PaneContent::File { path } => path.clone(),
+                    _ => pane.id.clone(),
+                })
+                .collect::<Vec<_>>()
+        };
+
+        client.focus_pane("p-left");
+        open("p-left").await.unwrap();
+        assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
+        let opened = client.snapshot().focused_pane_id.unwrap();
+
+        client.focus_pane("p-right");
+        open("p-right").await.unwrap();
+        assert_eq!(file_panes(), ["p-left", "/tmp/notes.md", "p-right"]);
+        assert_eq!(client.snapshot().focused_pane_id, Some(opened));
+
+        // The pane can close on another device before the edit arrives.
+        assert!(matches!(
+            client
+                .open_file_pane(
+                    target("p-gone"),
+                    String::from("/tmp/other.md"),
+                    SplitDirection::Right,
+                )
+                .await,
+            Err(LayoutClientError::Rejected { code }) if code == "split_target_changed"
+        ));
+    }
+
+    #[tokio::test]
     async fn rejecting_a_split_prunes_only_its_dependent_requests() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
@@ -3567,6 +3705,64 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(client.snapshot().edit_write_count, 1);
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn pane_resize_saves_once_and_never_over_another_device() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            Arc::<FakeLayoutServer>::clone(&server),
+            Arc::new(MemoryClosedHistoryStore::default()),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        let share = |client: &LayoutClient| {
+            let view = client.snapshot();
+            let tab = view.model.tab("sp-1", "tb-1").unwrap().clone();
+            let sigo_layout_machine::SplitNode::Split { children, .. } = tab.root else {
+                panic!("expected a split");
+            };
+            let total: f64 = children
+                .iter()
+                .map(sigo_layout_machine::SplitNode::weight)
+                .sum();
+            children[0].weight() / total
+        };
+        let before = share(&client);
+
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Right);
+        client.step_pane_resize(SplitDirection::Right);
+        assert_eq!(client.snapshot().edit_write_count, 0);
+        let save = client.begin_pane_resize_save().unwrap();
+        assert_eq!(client.begin_pane_resize_save(), None);
+        client.save_pane_resize(save).await.unwrap();
+        let view = client.snapshot();
+        assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
+        assert_eq!(view.pane_resize_stop.count, 0);
+        assert!((share(&client) - before - 0.1).abs() < 1e-6);
+
+        // Escape sends nothing.
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Left);
+        assert_eq!(client.cancel_pane_resize().pane_resize, None);
+        assert_eq!(client.begin_pane_resize_save(), None);
+
+        // Another device wrote first: its layout stays, and the mode reports why it ended.
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Left);
+        server.inject_conflict_once();
+        let save = client.begin_pane_resize_save().unwrap();
+        assert!(matches!(
+            client.save_pane_resize(save).await,
+            Err(LayoutClientError::ConflictExhausted { .. })
+        ));
+        let view = client.snapshot();
+        assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
+        assert_eq!(view.pane_resize_stop.count, 1);
         client.shutdown().await;
     }
 

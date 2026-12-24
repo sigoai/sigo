@@ -34,7 +34,7 @@ use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
 use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u16, saturating_u32};
-use crate::workbench::PaneRenderMetrics;
+use crate::workbench::{CursorLine, PaneRenderMetrics};
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
@@ -460,6 +460,7 @@ impl WakeSink for SharedWakeSink {
 pub(crate) struct PaneRenderHandle {
     pane: Arc<TerminalPane>,
     shared: Arc<PaneRenderShared>,
+    wake_sink: Arc<dyn WakeSink>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -472,7 +473,8 @@ impl PaneRenderHandle {
         rt_handle: tokio::runtime::Handle,
     ) -> Result<Self, PaneRenderError> {
         shared.quit.store(false, Ordering::Release);
-        pane.set_wake_sink(Some(Arc::new(SharedWakeSink(Arc::clone(&shared)))));
+        let wake_sink: Arc<dyn WakeSink> = Arc::new(SharedWakeSink(Arc::clone(&shared)));
+        pane.set_wake_sink(Arc::clone(&wake_sink));
         let thread_name = format!("sigo-render-{}", pane.pane_id());
         let thread_pane = Arc::clone(&pane);
         let thread_shared = Arc::clone(&shared);
@@ -487,6 +489,7 @@ impl PaneRenderHandle {
         Ok(Self {
             pane,
             shared,
+            wake_sink,
             thread: Some(handle),
         })
     }
@@ -494,7 +497,7 @@ impl PaneRenderHandle {
 
 impl Drop for PaneRenderHandle {
     fn drop(&mut self) {
-        self.pane.set_wake_sink(None);
+        self.pane.clear_wake_sink(&self.wake_sink);
         self.shared.quit.store(true, Ordering::Release);
         self.shared.signal();
         if let Some(handle) = self.thread.take() {
@@ -507,7 +510,7 @@ struct AliveGuard(Arc<PaneRenderMetrics>);
 
 impl Drop for AliveGuard {
     fn drop(&mut self) {
-        self.0.set_thread_alive(false);
+        self.0.record_thread_exit();
     }
 }
 
@@ -563,7 +566,6 @@ fn render_loop(
     rt_handle: &tokio::runtime::Handle,
 ) {
     metrics_sink.record_thread_spawn();
-    metrics_sink.set_thread_alive(true);
     let _alive = AliveGuard(Arc::clone(metrics_sink));
 
     let mut last_qos_focused = pane.is_focused();
@@ -947,6 +949,12 @@ fn render_loop(
             cell_width_pt: cell_metrics.cell_width,
             cell_height_pt: cell_metrics.cell_height,
             padding,
+        });
+        let line_top =
+            f32::from(padding.top) + f32::from(captured_cursor.1) * cell_metrics.cell_height;
+        metrics_sink.record_cursor_line(CursorLine {
+            top: saturating_u32(f64::from(line_top.floor())),
+            bottom: saturating_u32(f64::from((line_top + cell_metrics.cell_height).ceil())),
         });
 
         let preedit_gen = shared.preedit_generation();

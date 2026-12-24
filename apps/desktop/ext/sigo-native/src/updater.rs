@@ -12,7 +12,7 @@ use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use nsh_core::prelude::JsObject;
 use reqwest::redirect::Policy;
@@ -26,8 +26,10 @@ use thiserror::Error;
 use tokio::sync::watch;
 use url::Url;
 
+use crate::power::PowerEventStream;
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellStore, TrayItemProjection, tray_action, validate_external_url};
+use crate::updater_schedule::{self, Attendance, STARTUP_CHECK_DELAY, Unattended, UpdateWork};
 
 /// Production official R2 feed URL for Apple Silicon NSH Desktop updates.
 pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/latest.json";
@@ -100,6 +102,22 @@ pub enum UpdaterStateKind {
 }
 
 impl UpdaterStateKind {
+    const ALL: [Self; 9] = [
+        Self::UpToDate,
+        Self::Checking,
+        Self::Available,
+        Self::Downloading,
+        Self::ReadyToRestart,
+        Self::UpdateComplete,
+        Self::MinimumVersionRequired,
+        Self::Paused,
+        Self::Error,
+    ];
+
+    fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+
     /// Canonical camelCase state string exposed to NSH TSX and automation snapshots.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -113,6 +131,13 @@ impl UpdaterStateKind {
             Self::Paused => "paused",
             Self::Error => "error",
         }
+    }
+}
+
+impl UpdaterSnapshot {
+    /// The state behind its name. A name no state has is not something this app wrote.
+    fn kind(&self) -> UpdaterStateKind {
+        UpdaterStateKind::parse(&self.state).unwrap_or(UpdaterStateKind::Error)
     }
 }
 
@@ -212,7 +237,7 @@ impl Default for UpdatePreferences {
 }
 
 /// Window bounds persisted across an update relaunch (DP-125).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowBounds {
     pub x: i32,
@@ -222,7 +247,7 @@ pub struct WindowBounds {
 }
 
 /// `0600` handoff receipt persisted right before update relaunch and consumed once on next startup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateHandoffReceipt {
     /// Target version being installed.
@@ -337,6 +362,22 @@ struct CandidateRelease {
     archive_sha256: Option<String>,
     archive_size: Option<u64>,
     staged_archive_path: Option<PathBuf>,
+    /// An install failed, so only the user may start another one.
+    install_failed: bool,
+}
+
+/// How Sigo comes back after an install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Relaunch {
+    /// In front, because the user asked for it.
+    Front,
+    /// With its window, but behind the app in use.
+    Behind,
+    /// In the menu bar only. Not coming back would stop the Host daemon that Desktop runs, and
+    /// with it the phone's connection to this computer.
+    Hidden,
+    /// Not at all: the user quit.
+    Never,
 }
 
 #[derive(Debug)]
@@ -345,6 +386,9 @@ struct InnerUpdater {
     preferences: UpdatePreferences,
     snapshot: UpdaterSnapshot,
     candidate: Option<CandidateRelease>,
+    /// When the feed last answered, by the wall clock.
+    last_check: Option<SystemTime>,
+    /// Set from the start of an install until it fails.
     pending_handoff: Option<UpdateHandoffReceipt>,
     restored_handoff: Option<UpdateHandoffReceipt>,
     window_placement: Option<WindowBounds>,
@@ -415,6 +459,7 @@ impl UpdaterStore {
                 preferences,
                 snapshot: snapshot.clone(),
                 candidate: None,
+                last_check: None,
                 pending_handoff: None,
                 restored_handoff,
                 window_placement: None,
@@ -430,6 +475,22 @@ impl UpdaterStore {
         };
         store.sync_tray_items(&snapshot);
         store
+    }
+
+    /// A store that never checks nor installs, for tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn disabled(shell_store: ShellStore) -> Self {
+        Self::new(
+            UpdaterConfig {
+                current_version: String::from("0.1.0"),
+                feed_url: OFFICIAL_UPDATE_FEED_URL.to_owned(),
+                public_key: None,
+                data_dir: std::env::temp_dir().join("sigo-updater-disabled"),
+                disabled: true,
+                allow_loopback_http: false,
+            },
+            shell_store,
+        )
     }
 
     /// Returns the latest updater view-model snapshot.
@@ -478,16 +539,11 @@ impl UpdaterStore {
         let current_snapshot = self.snapshot()?;
         if current_snapshot.disabled
             || current_snapshot.restarting
-            || current_snapshot.state == "readyToRestart"
+            || current_snapshot.kind() == UpdaterStateKind::ReadyToRestart
         {
             return Ok(current_snapshot);
         }
-        let checking = self.mutate(|inner| {
-            UpdaterStateKind::Checking
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
-            inner.snapshot.error_message.clear();
-        })?;
+        let checking = self.begin_check(manual)?;
         let store = self.clone();
         runtime.spawn_tracked(async move {
             let _operation = operation;
@@ -505,15 +561,13 @@ impl UpdaterStore {
             return self.snapshot();
         };
         let current = self.snapshot()?;
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return Ok(current);
         }
-        let checking = self.mutate(|inner| {
-            UpdaterStateKind::Checking
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
-            inner.snapshot.error_message.clear();
-        })?;
+        let checking = self.begin_check(true)?;
         let store = self.clone();
         runtime.spawn_tracked(async move {
             let _operation = operation;
@@ -528,12 +582,12 @@ impl UpdaterStore {
                             String::from("Could not open the Desktop download page.");
                     });
                 }
-            } else if checked.state == UpdaterStateKind::UpToDate.as_str() {
+            } else if checked.kind() == UpdaterStateKind::UpToDate {
                 let _ = store.mutate(|inner| {
                     inner.snapshot.error_message =
                         String::from("No newer Desktop version is available.");
                 });
-            } else if checked.state == UpdaterStateKind::Paused.as_str() {
+            } else if checked.kind() == UpdaterStateKind::Paused {
                 let _ = store.mutate(|inner| {
                     inner.snapshot.error_message =
                         String::from("Desktop updates are currently paused.");
@@ -549,16 +603,32 @@ impl UpdaterStore {
             return self.snapshot_or_fallback();
         };
         let current = self.snapshot_or_fallback();
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return current;
         }
-        let _ = self.mutate(|inner| {
-            UpdaterStateKind::Checking
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
-            inner.snapshot.error_message.clear();
-        });
+        let _ = self.begin_check(manual);
         self.run_check_locked(manual, false).await
+    }
+
+    /// Shows that a check runs. A background check changes nothing that the user can act on or has
+    /// not read yet, such as an available update or the notice of a completed one.
+    fn begin_check(&self, manual: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+        self.mutate(|inner| {
+            if manual
+                || matches!(
+                    inner.snapshot.kind(),
+                    UpdaterStateKind::UpToDate | UpdaterStateKind::Paused | UpdaterStateKind::Error
+                )
+            {
+                UpdaterStateKind::Checking
+                    .as_str()
+                    .clone_into(&mut inner.snapshot.state);
+                inner.snapshot.error_message.clear();
+            }
+        })
     }
 
     async fn run_check_locked(&self, manual: bool, download_requested: bool) -> UpdaterSnapshot {
@@ -566,7 +636,7 @@ impl UpdaterStore {
             Ok(guard) => {
                 if guard.config.disabled
                     || guard.snapshot.restarting
-                    || guard.snapshot.state == "readyToRestart"
+                    || guard.snapshot.kind() == UpdaterStateKind::ReadyToRestart
                 {
                     return guard.snapshot.clone();
                 }
@@ -636,6 +706,7 @@ impl UpdaterStore {
             && let Ok(min_semver) = SemVer::parse(&policy.minimum_version)
             && min_semver > current_semver
         {
+            self.record_completed_check();
             return self
                 .apply_minimum_version_required(policy)
                 .unwrap_or_else(|_| self.snapshot_or_fallback());
@@ -654,6 +725,13 @@ impl UpdaterStore {
         let Ok(candidate_semver) = SemVer::parse(&manifest.version) else {
             return self.finish_check_error(manual);
         };
+        self.record_completed_check();
+
+        let offers_update =
+            candidate_semver > current_semver && manifest.macos_arm64_asset().is_some();
+        if !manual && !offers_update && self.shows_update_complete() {
+            return self.snapshot_or_fallback();
+        }
 
         if candidate_semver <= current_semver {
             return self
@@ -716,6 +794,7 @@ impl UpdaterStore {
             archive_sha256: asset.sha256.clone(),
             archive_size: asset.size,
             staged_archive_path: None,
+            install_failed: false,
         };
 
         let auto_check = match self.mutate(|inner| {
@@ -745,6 +824,16 @@ impl UpdaterStore {
         self.snapshot_or_fallback()
     }
 
+    fn record_completed_check(&self) {
+        if let Ok(mut inner) = self.inner.write() {
+            inner.last_check = Some(SystemTime::now());
+        }
+    }
+
+    fn shows_update_complete(&self) -> bool {
+        self.snapshot_or_fallback().kind() == UpdaterStateKind::UpdateComplete
+    }
+
     /// Starts downloading the currently available archive asynchronously on the owned runtime.
     pub fn spawn_download(&self, runtime: &ShellRuntime) -> Result<UpdaterSnapshot, UpdaterError> {
         let Ok(operation) = Arc::clone(&self.operation).try_lock_owned() else {
@@ -752,7 +841,9 @@ impl UpdaterStore {
         };
         let (has_archive, download_url) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            if guard.snapshot.restarting || guard.snapshot.state == "readyToRestart" {
+            if guard.snapshot.restarting
+                || guard.snapshot.kind() == UpdaterStateKind::ReadyToRestart
+            {
                 return Ok(guard.snapshot.clone());
             }
             match &guard.candidate {
@@ -787,7 +878,10 @@ impl UpdaterStore {
             return self.snapshot_or_fallback();
         };
         let current = self.snapshot_or_fallback();
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return current;
         }
         self.run_download_locked().await
@@ -937,55 +1031,91 @@ impl UpdaterStore {
         .unwrap_or_else(|_| self.snapshot_or_fallback())
     }
 
-    /// Installs the staged verified update and triggers relaunch (explicit or silent).
+    /// Installs the staged verified update and restarts Sigo.
     pub fn install_and_restart(&self, silent: bool) -> Result<UpdaterSnapshot, UpdaterError> {
         let Ok(_operation) = self.operation.try_lock() else {
             return self.snapshot();
         };
-        let (
-            target_version,
-            release_notes_url,
-            staged_archive,
-            data_dir,
-            route,
-            active_tab,
-            bounds,
-        ) = {
+        let relaunch = if silent {
+            Relaunch::Behind
+        } else {
+            Relaunch::Front
+        };
+        self.install_locked(silent, relaunch, &|| true)
+    }
+
+    /// Applies a ready update while the user quits, without starting Sigo again. A failure only
+    /// leaves the update for later: it never keeps the user from quitting.
+    pub async fn apply_on_quit(&self) {
+        if !self.can_install_unasked() {
+            return;
+        }
+        // While an update is ready, only an install holds the lock. Exiting in the middle of one
+        // could leave a broken app, so wait for it.
+        let operation = Arc::clone(&self.operation).lock_owned().await;
+        if !self.can_install_unasked() {
+            return;
+        }
+        let store = self.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _operation = operation;
+            store.install_locked(true, Relaunch::Never, &|| true)
+        })
+        .await;
+        if let Ok(Err(error)) = result {
+            tracing::warn!(%error, "could not apply the desktop update while quitting");
+        }
+    }
+
+    /// Whether a verified update waits, no install of it runs or is done, and none failed.
+    fn can_install_unasked(&self) -> bool {
+        self.inner.read().is_ok_and(|inner| {
+            inner.snapshot.kind() == UpdaterStateKind::ReadyToRestart
+                && inner.pending_handoff.is_none()
+                && inner
+                    .candidate
+                    .as_ref()
+                    .is_some_and(|candidate| !candidate.install_failed)
+        })
+    }
+
+    /// Installs the staged update. `still_wanted` decides once more after the slow preparation,
+    /// right before the app is replaced; `false` leaves everything as it was.
+    fn install_locked(
+        &self,
+        silent: bool,
+        relaunch: Relaunch,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let (receipt, staged_archive, data_dir) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            if guard.snapshot.state != UpdaterStateKind::ReadyToRestart.as_str() {
+            if guard.snapshot.kind() != UpdaterStateKind::ReadyToRestart
+                || guard.pending_handoff.is_some()
+            {
                 return Err(UpdaterError::NotReady);
             }
             let Some(candidate) = &guard.candidate else {
                 return Err(UpdaterError::NotReady);
             };
+            let receipt = UpdateHandoffReceipt {
+                target_version: candidate.version.clone(),
+                release_notes_url: candidate.release_notes_url.clone(),
+                route: guard.active_route.clone(),
+                active_tab: guard.active_tab.clone(),
+                window_bounds: guard.window_placement.clone(),
+                silent,
+            };
             (
-                candidate.version.clone(),
-                candidate.release_notes_url.clone(),
+                receipt,
                 candidate.staged_archive_path.clone(),
                 guard.config.data_dir.clone(),
-                guard.active_route.clone(),
-                guard.active_tab.clone(),
-                guard.window_placement.clone(),
             )
         };
 
-        let Some(archive_path) = staged_archive.filter(|path| path.is_file()) else {
-            return Err(UpdaterError::NotReady);
-        };
-
-        let receipt = UpdateHandoffReceipt {
-            target_version,
-            release_notes_url,
-            route,
-            active_tab,
-            window_bounds: bounds,
-            silent,
-        };
-
         // Mark restarting and suppress transient connection notices through exit (DP-128).
-        let restarting_snapshot = self.mutate(|inner| {
+        let installing = self.mutate(|inner| {
             inner.pending_handoff = Some(receipt.clone());
-            inner.snapshot.restarting = true;
+            inner.snapshot.restarting = relaunch != Relaunch::Never;
             inner.snapshot.suppress_connection_notices = true;
             inner.snapshot.error_message.clear();
             #[cfg(feature = "automation")]
@@ -994,54 +1124,120 @@ impl UpdaterStore {
             }
         })?;
 
-        #[cfg(feature = "automation")]
-        let test_behavior = {
-            let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            guard.test_install_behavior
-        };
-
-        #[cfg(feature = "automation")]
-        let install_result: Result<(), UpdaterError> = match test_behavior {
-            TestInstallBehavior::Fail => Err(UpdaterError::OperationFailed(
-                REDACTED_INSTALL_ERROR.to_owned(),
-            )),
-            TestInstallBehavior::SucceedAndQuit => {
-                write_handoff_receipt(&data_dir, &receipt).map_err(|_| {
-                    UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned())
-                })?;
-                Ok(())
-            }
-        };
-
-        #[cfg(not(feature = "automation"))]
-        let install_result: Result<(), UpdaterError> = {
-            write_handoff_receipt(&data_dir, &receipt)
-                .map_err(|_| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))
-                .and_then(|()| apply_packaged_macos_update(&archive_path))
-        };
-
-        match install_result {
-            Ok(()) => {
+        let installed = staged_archive
+            .filter(|path| path.is_file())
+            .ok_or_else(install_error)
+            .and_then(|archive| {
+                write_handoff_receipt(&data_dir, &receipt).map_err(|_| install_error())?;
+                self.apply_update(&archive, relaunch, still_wanted)
+            });
+        if matches!(installed, Ok(true)) {
+            if relaunch != Relaunch::Never {
                 // Skip quit confirmation dialogs and terminate cleanly so the new bundle runs.
                 self.shell_store.request_app_quit();
-                let _ = archive_path;
-                Ok(restarting_snapshot)
             }
-            Err(err) => {
-                let _ = fs::remove_file(handoff_path(&data_dir));
-                let _ = self.mutate(|inner| {
-                    inner.pending_handoff = None;
-                    inner.snapshot.restarting = false;
-                    inner.snapshot.suppress_connection_notices = false;
-                    UpdaterStateKind::ReadyToRestart
-                        .as_str()
-                        .clone_into(&mut inner.snapshot.state);
-                    REDACTED_INSTALL_ERROR.clone_into(&mut inner.snapshot.error_message);
-                    inner.snapshot.toast_visible = true;
-                });
-                Err(err)
-            }
+            return Ok(installing);
         }
+
+        let _ = fs::remove_file(handoff_path(&data_dir));
+        let restored = self.mutate(|inner| {
+            inner.pending_handoff = None;
+            inner.snapshot.restarting = false;
+            inner.snapshot.suppress_connection_notices = false;
+            if installed.is_err() {
+                if let Some(candidate) = &mut inner.candidate {
+                    candidate.install_failed = true;
+                }
+                REDACTED_INSTALL_ERROR.clone_into(&mut inner.snapshot.error_message);
+                inner.snapshot.toast_visible = true;
+            }
+        })?;
+        installed.map(|_| restored)
+    }
+
+    #[cfg(not(feature = "automation"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "the automation build reads the scripted install behavior from the store"
+    )]
+    fn apply_update(
+        &self,
+        archive: &Path,
+        relaunch: Relaunch,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<bool, UpdaterError> {
+        apply_packaged_macos_update(archive, relaunch, still_wanted)
+    }
+
+    /// Records the install in `test-installs.log` instead of replacing the app under test, so a
+    /// spec can read it after the app is gone.
+    #[cfg(feature = "automation")]
+    fn apply_update(
+        &self,
+        _archive: &Path,
+        relaunch: Relaunch,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<bool, UpdaterError> {
+        let (behavior, data_dir) = {
+            let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
+            (guard.test_install_behavior, guard.config.data_dir.clone())
+        };
+        if behavior == TestInstallBehavior::Fail {
+            return Err(install_error());
+        }
+        if !still_wanted() {
+            return Ok(false);
+        }
+        let mut log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(data_dir.join("test-installs.log"))
+            .map_err(|_| install_error())?;
+        writeln!(log, "{relaunch:?}").map_err(|_| install_error())?;
+        Ok(true)
+    }
+
+    /// Starts the scheduled checks and the installs nobody has to ask for. Does nothing when
+    /// updates are disabled or this build has no key to verify them with.
+    pub fn start_background(
+        &self,
+        runtime: &ShellRuntime,
+        power: PowerEventStream,
+        attendance: Attendance,
+    ) {
+        let Some(task) = self.background_task(power, attendance, startup_check_delay()) else {
+            return;
+        };
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let _ = shutdown.run_until_cancelled(task).await;
+        });
+    }
+
+    fn background_task(
+        &self,
+        power: PowerEventStream,
+        attendance: Attendance,
+        startup_delay: Duration,
+    ) -> Option<impl Future<Output = ()> + Send + use<>> {
+        let can_check = self.inner.read().is_ok_and(|inner| {
+            !inner.config.disabled
+                && inner
+                    .config
+                    .public_key
+                    .as_deref()
+                    .is_some_and(|key| !key.trim().is_empty())
+        });
+        can_check.then(|| {
+            let work = BackgroundUpdates {
+                store: self.clone(),
+                attendance: Arc::new(attendance),
+            };
+            async move {
+                let attendance = Arc::clone(&work.attendance);
+                updater_schedule::run(&work, &attendance, power, startup_delay).await;
+            }
+        })
     }
 
     /// Dismisses the current optional update toast and persists the dismissed version with `0600`.
@@ -1107,7 +1303,7 @@ impl UpdaterStore {
     /// Clears the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         self.mutate(|inner| {
-            if inner.snapshot.state == UpdaterStateKind::UpdateComplete.as_str() {
+            if inner.snapshot.kind() == UpdaterStateKind::UpdateComplete {
                 UpdaterStateKind::UpToDate
                     .as_str()
                     .clone_into(&mut inner.snapshot.state);
@@ -1224,7 +1420,7 @@ impl UpdaterStore {
                 REDACTED_CHECK_ERROR.clone_into(&mut inner.snapshot.error_message);
             } else {
                 // Background failures remain silent (DP-126).
-                if inner.snapshot.state == UpdaterStateKind::Checking.as_str() {
+                if inner.snapshot.kind() == UpdaterStateKind::Checking {
                     UpdaterStateKind::UpToDate
                         .as_str()
                         .clone_into(&mut inner.snapshot.state);
@@ -1264,27 +1460,29 @@ impl UpdaterStore {
     }
 
     fn sync_tray_items(&self, snapshot: &UpdaterSnapshot) {
-        let tray_update = match snapshot.state.as_str() {
-            "available" if !snapshot.available_version.is_empty() => Some((
+        let tray_update = match snapshot.kind() {
+            UpdaterStateKind::Available if !snapshot.available_version.is_empty() => Some((
                 format!("Download Update (v{})", snapshot.available_version),
                 true,
                 tray_action::UPDATE_DOWNLOAD,
             )),
-            "downloading" => Some((
+            UpdaterStateKind::Downloading => Some((
                 format!("Downloading Update ({}%)...", snapshot.progress_percent),
                 false,
                 tray_action::UPDATE_DOWNLOAD,
             )),
-            "readyToRestart" if !snapshot.available_version.is_empty() => Some((
+            UpdaterStateKind::ReadyToRestart if !snapshot.available_version.is_empty() => Some((
                 format!("Restart to Update (v{})", snapshot.available_version),
                 true,
                 tray_action::UPDATE_INSTALL,
             )),
-            "minimumVersionRequired" if !snapshot.minimum_version.is_empty() => Some((
-                format!("Update Required (v{})", snapshot.minimum_version),
-                true,
-                tray_action::UPDATE_OPEN_DOWNLOAD,
-            )),
+            UpdaterStateKind::MinimumVersionRequired if !snapshot.minimum_version.is_empty() => {
+                Some((
+                    format!("Update Required (v{})", snapshot.minimum_version),
+                    true,
+                    tray_action::UPDATE_OPEN_DOWNLOAD,
+                ))
+            }
             _ => None,
         };
         let _ = self.shell_store.with_tray_mut(|tray| {
@@ -1360,6 +1558,71 @@ impl UpdaterStore {
     }
 }
 
+/// The store as the background schedule drives it.
+struct BackgroundUpdates {
+    store: UpdaterStore,
+    attendance: Arc<Attendance>,
+}
+
+impl UpdateWork for BackgroundUpdates {
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+
+    fn last_check(&self) -> Option<SystemTime> {
+        self.store.inner.read().ok()?.last_check
+    }
+
+    async fn check(&self) {
+        let _ = self.store.run_check(false).await;
+    }
+
+    async fn ready(&self) {
+        let mut snapshots = self.store.subscribe_snapshots();
+        // Without automatic updates, a ready update waits for the user or for a quit.
+        while !(self.store.can_install_unasked() && snapshots.borrow_and_update().auto_check) {
+            if snapshots.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    async fn install(&self, reason: Unattended) {
+        let Ok(operation) = Arc::clone(&self.store.operation).try_lock_owned() else {
+            return;
+        };
+        let store = self.store.clone();
+        let attendance = Arc::clone(&self.attendance);
+        let relaunch = match reason {
+            Unattended::NoWindow => Relaunch::Hidden,
+            Unattended::IdleWindow => Relaunch::Behind,
+        };
+        let result = tokio::task::spawn_blocking(move || {
+            let _operation = operation;
+            store.install_locked(true, relaunch, &|| attendance.unattended() == Some(reason))
+        })
+        .await;
+        if let Ok(Err(error)) = result {
+            tracing::warn!(%error, "could not install the desktop update in the background");
+        }
+    }
+}
+
+fn install_error() -> UpdaterError {
+    UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned())
+}
+
+/// The startup delay, which automation builds may shorten.
+fn startup_check_delay() -> Duration {
+    #[cfg(feature = "automation")]
+    if let Some(ms) =
+        non_empty_env("SIGO_TEST_UPDATE_STARTUP_DELAY_MS").and_then(|raw| raw.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    STARTUP_CHECK_DELAY
+}
+
 fn recompute_derived_fields(snapshot: &mut UpdaterSnapshot) {
     if snapshot.disabled {
         snapshot.menu_label = String::from("Check for Updates...");
@@ -1367,24 +1630,24 @@ fn recompute_derived_fields(snapshot: &mut UpdaterSnapshot) {
         snapshot.toast_visible = false;
         return;
     }
-    match snapshot.state.as_str() {
-        "checking" => {
+    match snapshot.kind() {
+        UpdaterStateKind::Checking => {
             snapshot.menu_label = String::from("Checking for Updates...");
             snapshot.menu_enabled = false;
         }
-        "available" => {
+        UpdaterStateKind::Available => {
             snapshot.menu_label = format!("Download Update (v{})...", snapshot.available_version);
             snapshot.menu_enabled = true;
         }
-        "downloading" => {
+        UpdaterStateKind::Downloading => {
             snapshot.menu_label = format!("Downloading Update ({}%)...", snapshot.progress_percent);
             snapshot.menu_enabled = false;
         }
-        "readyToRestart" => {
+        UpdaterStateKind::ReadyToRestart => {
             snapshot.menu_label = format!("Restart to Update (v{})...", snapshot.available_version);
             snapshot.menu_enabled = true;
         }
-        "minimumVersionRequired" => {
+        UpdaterStateKind::MinimumVersionRequired => {
             snapshot.menu_label = format!("Update Required (v{})...", snapshot.minimum_version);
             snapshot.menu_enabled = true;
             snapshot.banner_required = true;
@@ -1637,27 +1900,27 @@ fn create_private_file(path: &Path) -> Result<fs::File, std::io::Error> {
 }
 
 #[cfg(not(feature = "automation"))]
-fn apply_packaged_macos_update(archive_path: &Path) -> Result<(), UpdaterError> {
+fn apply_packaged_macos_update(
+    archive_path: &Path,
+    relaunch: Relaunch,
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<bool, UpdaterError> {
     #[cfg(target_os = "macos")]
     {
         use std::process::Command;
 
-        let exe = std::env::current_exe()
-            .map_err(|_| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))?;
+        let exe = std::env::current_exe().map_err(|_| install_error())?;
         let app_bundle = exe
             .parent()
             .and_then(Path::parent)
             .and_then(Path::parent)
             .filter(|p| p.extension().is_some_and(|e| e == "app"))
-            .ok_or_else(|| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))?;
-        let parent = app_bundle
-            .parent()
-            .ok_or_else(|| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))?;
+            .ok_or_else(install_error)?;
+        let parent = app_bundle.parent().ok_or_else(install_error)?;
 
         let stage_dir = parent.join(format!(".sigo-update-stage-{}", std::process::id()));
         let _ = fs::remove_dir_all(&stage_dir);
-        fs::create_dir_all(&stage_dir)
-            .map_err(|_| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))?;
+        fs::create_dir_all(&stage_dir).map_err(|_| install_error())?;
 
         let extract_ok = Command::new("/usr/bin/tar")
             .arg("-xzf")
@@ -1669,9 +1932,7 @@ fn apply_packaged_macos_update(archive_path: &Path) -> Result<(), UpdaterError> 
         let new_app = stage_dir.join("Sigo.app");
         if !extract_ok || !new_app.is_dir() {
             let _ = fs::remove_dir_all(&stage_dir);
-            return Err(UpdaterError::OperationFailed(
-                REDACTED_INSTALL_ERROR.to_owned(),
-            ));
+            return Err(install_error());
         }
 
         // Verify the extracted bundle's full deep code signature before swapping Contents.
@@ -1682,9 +1943,12 @@ fn apply_packaged_macos_update(archive_path: &Path) -> Result<(), UpdaterError> 
             .is_ok_and(|s| s.success());
         if !verified {
             let _ = fs::remove_dir_all(&stage_dir);
-            return Err(UpdaterError::OperationFailed(
-                REDACTED_INSTALL_ERROR.to_owned(),
-            ));
+            return Err(install_error());
+        }
+
+        if !still_wanted() {
+            let _ = fs::remove_dir_all(&stage_dir);
+            return Ok(false);
         }
 
         // Swap Contents in place so pinned macOS Dock tiles remain bound to the same .app inode.
@@ -1693,31 +1957,30 @@ fn apply_packaged_macos_update(archive_path: &Path) -> Result<(), UpdaterError> 
         let new_contents = new_app.join("Contents");
         if fs::rename(&current_contents, &backup_contents).is_err() {
             let _ = fs::remove_dir_all(&stage_dir);
-            return Err(UpdaterError::OperationFailed(
-                REDACTED_INSTALL_ERROR.to_owned(),
-            ));
+            return Err(install_error());
         }
         if fs::rename(&new_contents, &current_contents).is_err() {
             let _ = fs::rename(&backup_contents, &current_contents);
             let _ = fs::remove_dir_all(&stage_dir);
-            return Err(UpdaterError::OperationFailed(
-                REDACTED_INSTALL_ERROR.to_owned(),
-            ));
+            return Err(install_error());
         }
         let _ = fs::remove_dir_all(&stage_dir);
-        let _ = Command::new("/usr/bin/open")
-            .arg("-n")
-            .arg(app_bundle)
-            .spawn();
-        Ok(())
+        let mut open = Command::new("/usr/bin/open");
+        open.arg("-n");
+        match relaunch {
+            Relaunch::Never => return Ok(true),
+            Relaunch::Front => open.arg(app_bundle),
+            Relaunch::Behind => open.arg("-g").arg(app_bundle),
+            Relaunch::Hidden => open.arg("-g").arg(app_bundle).args(["--args", "--hidden"]),
+        };
+        let _ = open.spawn();
+        Ok(true)
     }
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = archive_path;
-        Err(UpdaterError::OperationFailed(
-            REDACTED_INSTALL_ERROR.to_owned(),
-        ))
+        let _ = (archive_path, relaunch, still_wanted);
+        Err(install_error())
     }
 }
 
@@ -2052,6 +2315,31 @@ mod tests {
     }
 
     #[test]
+    fn update_pages_open_over_http_only() {
+        let shell = ShellStore::new();
+        let store = UpdaterStore::new(
+            UpdaterConfig {
+                current_version: "0.1.0".to_owned(),
+                feed_url: String::new(),
+                public_key: None,
+                data_dir: std::env::temp_dir()
+                    .join(format!("sigo-updater-{}", uuid::Uuid::new_v4())),
+                disabled: true,
+                allow_loopback_http: false,
+            },
+            shell.clone(),
+        );
+        assert!(matches!(
+            store.open_url_internal("mailto:a@b.c"),
+            Err(UpdaterError::InvalidUrl)
+        ));
+        assert_eq!(
+            shell.with_hooks(|hooks| hooks.opened_urls.len()).unwrap(),
+            0
+        );
+    }
+
+    #[test]
     fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
         let rt = ShellRuntime::new().unwrap();
         let dir = temp_data_dir("min-version");
@@ -2313,6 +2601,189 @@ mod tests {
                 .contains("internal_secret_backend_failure")
         );
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn offline_config(dir: &Path) -> UpdaterConfig {
+        UpdaterConfig {
+            current_version: "0.2.0".to_owned(),
+            feed_url: "http://127.0.0.1:9/latest.json".to_owned(),
+            public_key: Some("unused".to_owned()),
+            data_dir: dir.to_owned(),
+            disabled: false,
+            allow_loopback_http: true,
+        }
+    }
+
+    /// A store whose verified update 0.3.0 waits for a restart.
+    fn ready_store(dir: &Path) -> UpdaterStore {
+        let store = UpdaterStore::new(offline_config(dir), ShellStore::new());
+        let archive = dir.join("Sigo-0.3.0.tar.gz");
+        fs::write(&archive, b"archive").unwrap();
+        store
+            .mutate(|inner| {
+                inner.candidate = Some(CandidateRelease {
+                    version: "0.3.0".to_owned(),
+                    release_notes_url: String::new(),
+                    download_url: String::new(),
+                    archive_url: None,
+                    archive_sha256: None,
+                    archive_size: None,
+                    staged_archive_path: Some(archive),
+                    install_failed: false,
+                });
+                inner.snapshot.state = "readyToRestart".to_owned();
+                inner.snapshot.available_version = "0.3.0".to_owned();
+            })
+            .unwrap();
+        store
+    }
+
+    fn attendance(windows: usize) -> Attendance {
+        Attendance {
+            open_windows: Box::new(move || windows),
+            idle: Box::new(|| Duration::ZERO),
+        }
+    }
+
+    #[test]
+    fn a_disabled_or_keyless_updater_has_no_background_work() {
+        let dir = temp_data_dir("background-off");
+        let has_task = |config| {
+            let power = crate::power::PowerEvents::new().subscribe();
+            UpdaterStore::new(config, ShellStore::new())
+                .background_task(power, attendance(1), Duration::ZERO)
+                .is_some()
+        };
+        assert!(has_task(offline_config(&dir)));
+        assert!(!has_task(UpdaterConfig {
+            disabled: true,
+            ..offline_config(&dir)
+        }));
+        assert!(!has_task(UpdaterConfig {
+            public_key: None,
+            ..offline_config(&dir)
+        }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_background_check_keeps_the_notice_of_a_completed_update() {
+        let rt = ShellRuntime::new().unwrap();
+        let dir = temp_data_dir("background-notice");
+        let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+        let receipt = UpdateHandoffReceipt {
+            target_version: "0.2.0".to_owned(),
+            release_notes_url: "https://github.com/sigoai/sigo/releases".to_owned(),
+            route: "/computers/local".to_owned(),
+            active_tab: String::new(),
+            window_bounds: None,
+            silent: true,
+        };
+        write_handoff_receipt(&dir, &receipt).unwrap();
+
+        // The feed offers the running version.
+        let manifest = NshManifest {
+            id: NSH_DESKTOP_APP_ID.to_owned(),
+            version: "0.2.0".to_owned(),
+            notes: None,
+            release_notes_url: None,
+            platforms: BTreeMap::new(),
+            package: None,
+        };
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let signature = sign_nsh_manifest(&bytes, &keypair);
+        let json = "application/json".to_owned();
+        let server = spawn_test_server(BTreeMap::from([
+            ("/latest.json".to_owned(), (200, json.clone(), bytes)),
+            (
+                "/latest.json.sig".to_owned(),
+                (200, json, signature.into_bytes()),
+            ),
+        ]));
+        let store = UpdaterStore::new(
+            UpdaterConfig {
+                feed_url: format!("{}/latest.json", server.origin),
+                public_key: Some(keypair.public_key_base64url()),
+                ..offline_config(&dir)
+            },
+            ShellStore::new(),
+        );
+        assert!(store.inner.read().unwrap().last_check.is_none());
+
+        let after = rt.handle().block_on(store.run_check(false));
+        assert_eq!(after.state, "updateComplete");
+        assert_eq!(after.release_notes_url, receipt.release_notes_url);
+        assert!(store.inner.read().unwrap().last_check.is_some());
+
+        let after = rt.handle().block_on(store.run_check(true));
+        assert_eq!(after.state, "upToDate");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_check_does_not_count_as_completed_and_keeps_an_available_update() {
+        let rt = ShellRuntime::new().unwrap();
+        let dir = temp_data_dir("background-offline");
+        let store = UpdaterStore::new(offline_config(&dir), ShellStore::new());
+        store
+            .mutate(|inner| inner.snapshot.state = "available".to_owned())
+            .unwrap();
+        let after = rt.handle().block_on(store.run_check(false));
+        assert_eq!(after.state, "available");
+        assert!(store.inner.read().unwrap().last_check.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_install_is_not_tried_again_unasked() {
+        let dir = temp_data_dir("install-failed");
+        let store = ready_store(&dir);
+        let candidate_archive = dir.join("Sigo-0.3.0.tar.gz");
+        fs::remove_file(candidate_archive).unwrap();
+        assert!(store.can_install_unasked());
+        assert!(store.install_and_restart(true).is_err());
+        assert!(!store.can_install_unasked());
+        let snapshot = store.snapshot().unwrap();
+        assert_eq!(snapshot.state, "readyToRestart");
+        assert!(!snapshot.restarting);
+        assert!(!handoff_path(&dir).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn quitting_applies_a_ready_update_once_without_starting_sigo_again() {
+        let rt = ShellRuntime::new().unwrap();
+        let dir = temp_data_dir("install-on-quit");
+        let store = ready_store(&dir);
+        rt.handle().block_on(async {
+            store.apply_on_quit().await;
+            store.apply_on_quit().await;
+        });
+        let log = fs::read_to_string(dir.join("test-installs.log")).unwrap();
+        assert_eq!(log, "Never\n");
+        let receipt = consume_matching_handoff(&dir, "0.3.0").unwrap();
+        assert!(receipt.silent);
+        assert!(!store.snapshot().unwrap().restarting);
+        assert!(!*store.shell_store.subscribe_quit().borrow());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn a_background_install_stops_when_the_user_comes_back() {
+        let dir = temp_data_dir("install-abandoned");
+        let store = ready_store(&dir);
+        let after = store
+            .install_locked(true, Relaunch::Behind, &|| false)
+            .unwrap();
+        assert_eq!(after.state, "readyToRestart");
+        assert_eq!(after.error_message, "");
+        assert!(!after.restarting);
+        assert!(!handoff_path(&dir).exists());
+        assert!(!dir.join("test-installs.log").exists());
+        assert!(store.can_install_unasked());
         let _ = fs::remove_dir_all(&dir);
     }
 }

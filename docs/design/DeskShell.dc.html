@@ -99,6 +99,10 @@ body{margin:0}
               <sc-if value="{{r.hasAdd}}" hint-placeholder-val="{{ false }}">
                 <button type="button" class="{{r.addClass}}" aria-label="{{r.addLabel}}" title="{{r.addLabel}}" aria-haspopup="{{r.addPopup}}" aria-expanded="{{r.addExpanded}}" onClick="{{r.addClick}}" style="position: absolute; top: 50%; margin-top: -12px; right: {{r.addRight}}; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.addIcon}}"></path></svg></button>
               </sc-if>
+              <sc-if value="{{r.retry}}" hint-placeholder-val="{{ false }}">
+                <!-- In the place of the +: a computer that needs an update cannot make a Space -->
+                <button type="button" class="tree-add" aria-label="{{r.retry}}" title="{{r.retry}}" style="position: absolute; top: 50%; margin-top: -12px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.retry}}"></path></svg></button>
+              </sc-if>
             </div>
           </sc-for>
         </section>
@@ -194,7 +198,7 @@ body{margin:0}
                         <sc-if value="{{c.icon}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{c.icon}}"></path></svg></sc-if>
                       </span>
                       <span style="flex: 1">{{c.label}}</span>
-                      <span style="color: var(--fg-subtle); font-size: 12px">{{c.note}}</span>
+                      <span style="color: {{c.noteColor}}; font-size: 12px">{{c.note}}</span>
                     </button>
                   </sc-if>
                 </sc-for>
@@ -212,7 +216,18 @@ body{margin:0}
     <div style="{{gridStyle}}">
       <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
         <div style="{{p.cell}}">
-          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" drag="{{p.drag}}" status="{{p.status}}" focused="{{p.focused}}" solo="{{p.solo}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" row-focus="{{p.rowFocus}}" menu="{{p.menu}}" terminal-id="{{p.terminalId}}" renaming="{{p.renaming}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" chat="{{p.chat}}" place="{{p.place}}" viewer="{{p.viewer}}" tucked="{{p.tucked}}" can-zoom="{{p.canZoom}}" files="{{p.files}}" lead="{{p.lead}}" tail="{{p.tail}}" siblings="{{p.siblings}}" branch="{{p.branch}}" hint-size="100%,100%"></dc-import>
+          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" drag="{{p.drag}}" status="{{p.status}}" focused="{{p.focused}}" solo="{{p.solo}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" row-focus="{{p.rowFocus}}" menu="{{p.menu}}" terminal-id="{{p.terminalId}}" renaming="{{p.renaming}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" chat="{{p.chat}}" place="{{p.place}}" viewer="{{p.viewer}}" tucked="{{p.tucked}}" can-zoom="{{p.canZoom}}" files="{{p.files}}" lead="{{p.lead}}" tail="{{p.tail}}" siblings="{{p.siblings}}" branch="{{p.branch}}" more="{{p.more}}" resize="{{p.resize}}" hint-size="100%,100%"></dc-import>
+        </div>
+      </sc-for>
+      <!-- Resize mode (decision 0183): each divider the arrow keys can move carries its two arrows and both shares; the one that moved last is in the accent -->
+      <sc-for list="{{dividers}}" as="dv" hint-placeholder-count="0">
+        <div role="separator" aria-orientation="{{dv.orientation}}" aria-valuenow="{{dv.a}}" aria-valuetext="{{dv.text}}" style="{{dv.style}}"><span style="{{dv.lineStyle}}"></span></div>
+        <div role="status" aria-label="{{dv.text}}" style="{{dv.capStyle}}">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{dv.prevStyle}}"><path d="{{dv.prev}}"></path></svg>
+          <span>{{dv.a}}%</span>
+          <span aria-hidden="true" style="width: 1px; height: 12px; background: var(--line-overlay-divider)"></span>
+          <span>{{dv.b}}%</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{dv.nextStyle}}"><path d="{{dv.next}}"></path></svg>
         </div>
       </sc-for>
     </div>
@@ -247,13 +262,14 @@ body{margin:0}
       </section>
     </sc-if>
     <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
-      <!-- One notice for the whole window: a sentence and at most one button (rule M8) -->
+      <!-- One notice for the whole window: a sentence, at most one button, and a text link when there are details to read (rule M8) -->
       <div role="status" aria-live="polite" style="{{notice.style}}">
         <sc-if value="{{notice.busy}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 5 8" width="6" height="9.6" aria-hidden="true" style="flex: none; display: block; fill: var(--fg-subtle)"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></sc-if>
         <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
           <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{notice.text}}</span>
           <sc-if value="{{notice.detail}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span></sc-if>
         </span>
+        <sc-if value="{{notice.link}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; white-space: nowrap">{{notice.link}}</button></sc-if>
         <sc-if value="{{notice.other}}" hint-placeholder-val="{{ false }}"><button type="button" style="flex: none; height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.other}}</button></sc-if>
         <sc-if value="{{notice.action}}" hint-placeholder-val="{{ false }}">
           <button type="button" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">{{notice.action}}<sc-if value="{{notice.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{notice.kbd}}</kbd></sc-if></button>
@@ -265,7 +281,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -283,6 +299,7 @@ class Component extends DCLogic {
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
       trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+      retry: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
       search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0', layers: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
       page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z',
@@ -415,7 +432,7 @@ class Component extends DCLogic {
       const own = (this.props.paneProps ?? {})[p.id] ?? {};
       return {
         status: 'idle', note: '', ptySize: '', notice: null, fitCols: 0, exit: '', offline: '', chatAvailable: false, span: false, diffStat: null,
-        changes: null, changesState: 'ready', menu: null, terminalId: 't7', renaming: null, drop: null, transfer: null, marks: null, interrupted: null, drag: 'none', chat: null,
+        changes: null, changesState: 'ready', menu: null, terminalId: 't7', renaming: null, drop: null, transfer: null, marks: null, interrupted: null, drag: 'none', chat: null, more: null, resize: 'none',
         ...p,
         // paneProps = { <pane id>: { …PaneCard slots } }: overlay state on the default panes instead of re-copying the whole pane set
         ...own,
@@ -459,15 +476,15 @@ class Component extends DCLogic {
         mark: o.mark ? spaceDots(o.mark[1], o.moving) : '', markFill: o.mark ? 'fill: ' + o.mark[0] + ';' : '',
         ...(o.tail?.tail ? o.tail : { tail: '' }), lead: o.lead ?? '',
         // On the fill of the selected row small text needs the stronger gray
-        extraStyle: 'font-size: 12px; color: ' + (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+        extraStyle: 'font-size: 12px; color: ' + (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';' + (o.machine && !o.off ? ' margin-right: 20px;' : ''),
         iconStyle: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle);' + (o.off && o.bot ? ' filter: saturate(0);' : ''),
         nameStyle: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + tone + ';' + (o.computer ? ' font-size: 11px;' : ''),
         rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
-        extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', chevron: !!o.computer && !o.off, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
+        extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', chevron: !!o.computer && !o.off && !o.machine, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
         state: o.waiting ? 'needs' : o.state ? { needs: 'needs', work: 'working', done: 'done', idle: 'idle' }[kind] ?? '' : '', isSnoozed: kind === 'snoozed',
         hasMenu: inbox.menu === name, menuAt: o.menuUp ? 'bottom: 26px' : 'top: 26px',
-        hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: o.computer ? 'tree-add tree-add-on' : 'tree-add', addRight: o.computer ? '24px' : '4px', addIcon: o.agent && !o.computer ? icons.trash : icons.plus, addPopup: null, addExpanded: null, addClick: null
+        retry: o.retry ?? '', hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: o.computer ? 'tree-add tree-add-on' : 'tree-add', addRight: o.computer && !o.machine ? '24px' : '4px', addIcon: o.agent && !o.computer ? icons.trash : icons.plus, addPopup: null, addExpanded: null, addClick: null
       };
     };
 
@@ -525,7 +542,7 @@ class Component extends DCLogic {
     if (hasTabs) panes.forEach((p) => { p.lead = 0; p.tail = 0; p.files = ''; p.siblings = []; });
 
     // The + menu, in the order of herdr-app: a terminal, the agents found on this computer, then the rest
-    const createItem = (label, icon, note, o) => ({ label, note: note ?? '', rule: false, head: '', img: '', fill: '', icon: icon ?? '', disabled: 'false', iconStyle: 'width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--fg-muted);', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg); font: inherit; text-align: left;', ...o });
+    const createItem = (label, icon, note, o) => ({ label, note: note ?? '', noteColor: 'var(--fg-subtle)', rule: false, head: '', img: '', fill: '', icon: icon ?? '', disabled: 'false', iconStyle: 'width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--fg-muted);', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg); font: inherit; text-align: left;', ...o });
     const createRule = { rule: true, head: '', label: '' };
     const createMenu = [
       createItem('Terminal', icons.shell, '⌘T'),
@@ -537,7 +554,7 @@ class Component extends DCLogic {
       createRule,
       createItem('New worktree…', 'M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8m0-4h6m5-5v10m-5-5h10'),
       createItem('Open worktree…', 'M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z')
-    ].map((c) => c.label === 'Claude Code' ? { ...c, style: c.style.replace('background: transparent', 'background: var(--fill-strong)') } : c.disabled === 'true' ? { ...c, style: c.style.replace('color: var(--fg);', 'color: var(--fg-disabled);'), iconStyle: c.iconStyle.replace('--fg-muted', '--fg-disabled') } : c);
+    ].map((c) => c.label === 'Claude Code' ? { ...c, noteColor: 'var(--fg-muted)', style: c.style.replace('background: transparent', 'background: var(--fill-strong)') } : c.disabled === 'true' ? { ...c, style: c.style.replace('color: var(--fg);', 'color: var(--fg-disabled);'), iconStyle: c.iconStyle.replace('--fg-muted', '--fg-disabled') } : c);
 
     // Places (herdr-app logic): every Space under its computer, a worktree under its checkout. A Space says its branch when that is not main, and never what its agents do: that is the list below.
     // The Space in front is selected together with its agent (decision 0010)
@@ -551,17 +568,25 @@ class Component extends DCLogic {
     const working = tasks.filter(([name, o]) => o.agent !== 'shell' && !snoozed.has(name));
     const inside = (space) => working.filter(([, o]) => o.at === space);
     const spaceColors = Object.fromEntries(computers.flatMap(([, , spaces]) => spaces).map((space, i) => [space, [['var(--label-blue)', 'var(--label-violet)', 'var(--label-teal)'][i % 3], i]]));
+    // A Remote machine of this computer: after the Spaces of the computer comes its own small row, with Reconnect and Remove in its menu (decision 0181), then its Spaces
+    const machines = this.props.machines ?? 'none', machine = 'gpu-box';
+    const machineRows = machines === 'none' || blank ? [] : [
+      row(machine, { computer: true, machine: true, icon: icons.server, shut: true, off: machines === 'offline', add: 'New Space on ' + machine, extra: { offline: 'Offline', empty: 'No Spaces' }[machines] ?? '', last: machines === 'empty' }),
+      ...(machines === 'empty' ? [] : [row('training', { level: 1, mark: ['var(--label-gray)', 3], off: machines === 'offline', add: machines === 'offline' ? '' : 'New in training', tip: 'training on ' + machine, last: true })])
+    ];
+    // vps-tokyo and this app cannot work together: computer = it is too old, app = this app is. The row says it and nothing covers the page, since the other computers still work
+    const update = { computer: ['Needs an update', 'Update Sigo on vps-tokyo'], app: ['Update Sigo', 'vps-tokyo has a newer Sigo. Update Sigo on this computer'] }[this.props.computerUpdate];
     const computerRows = computers.flatMap(([name, kind, spaces]) => {
-      const off = name === offlineMachine, shut = off || (name === here ? folded.has(name) : !unfolded.has(name));
+      const old = name === 'vps-tokyo' ? update : null, off = !!old || name === offlineMachine, shut = off || (name === here ? folded.has(name) : !unfolded.has(name));
       // The computer Sigo runs on is This computer: its host name is long and says nothing new
       const own = name === 'MacBook Pro' && !off && this.props.platform !== 'web', says = own ? 'This computer' : name;
-      return [row(says, { computer: true, icon: icons[kind], off, shut, add: 'New Space on ' + (own ? 'this computer' : name), tail: shut && !off ? tail(spaces.flatMap(inside)) : null, extra: off ? 'Offline' : '', tip: [says, off ? offlineFor : ''].filter(Boolean).join(', '), last: shut }),
+      return [row(says, { computer: true, icon: icons[kind], off, shut, add: 'New Space on ' + (own ? 'this computer' : name), tail: shut && !off ? tail(spaces.flatMap(inside)) : null, extra: old ? old[0] : off ? 'Offline' : '', extraMax: old ? '110px' : undefined, retry: old ? 'Try ' + name + ' again' : '', tip: old ? name + ', ' + old.join('\n') : [says, off ? offlineFor : ''].filter(Boolean).join(', '), last: shut }),
         ...(!shut && !spaces.length && blank && this.props.workEmpty.newSpace ? [row('New Space', { level: 1, icon: icons.plus, quiet: true, off: true })] : []),
         ...(shut ? [] : spaces.flatMap((space, i) => {
-          const trees = worktrees[space] ?? [], last = i === spaces.length - 1;
+          const trees = worktrees[space] ?? [], last = i === spaces.length - 1 && !(own && machineRows.length);
           return [row(space, { level: 1, mark: spaceColors[space], ...(hasTabs && space === tabSpace ? {} : { moving: inside(space).some(([, o]) => o.kind === 'work'), waiting: inside(space).some(([, o]) => o.kind === 'needs') }), add: 'New in ' + space, extra: (git[space] ?? []).filter(Boolean).join(' '), extraMax: '120px', selected: hasTabs && space === tabSpace, last: last && !trees.length }),
             ...trees.map((t, j) => row(t, { level: 2, icon: icons.branch, last: last && j === trees.length - 1 }))];
-        }))];
+        })), ...(shut || !own ? [] : machineRows)];
     });
 
     // Bots: one row each. What a Bot works on is an agent like any other, in the list below, so its row has no mark; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
@@ -575,7 +600,7 @@ class Component extends DCLogic {
 
     // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces or Explainers (inbox.waiting, inbox.waitingOn)
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
-    // Agents: Pinned, then by what needs you first (agentSort need) or by Space. A row reads as in herdr-app: the agent, its Space and title, how long it has been in this state, and the state. Every group folds; Idle starts folded. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0182). Plain terminals are not agents: they are panes and tabs
+    // Agents: Pinned, then by what needs you first (agentSort need) or by Space. A row reads as in herdr-app: the agent, its Space and title, how long it has been in this state, and the state. Every group folds; Idle starts folded. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
@@ -635,8 +660,8 @@ class Component extends DCLogic {
     const navStyle = 'flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; display: flex; flex-direction: column;' + (inbox.menu ? ' position: relative; z-index: 3;' : ' overflow: hidden;');
 
     // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field
-    const said = this.props.toast ?? (this.props.workNotice ? { text: this.props.workNotice.title, detail: this.props.workNotice.detail, action: this.props.workNotice.primary, busy: this.props.workNotice.neutral } : null);
-    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy,
+    const said = this.props.toast ?? (this.props.workNotice ? { text: this.props.workNotice.title, detail: this.props.workNotice.detail, action: this.props.workNotice.primary, link: this.props.workNotice.link, busy: this.props.workNotice.neutral } : null);
+    const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px ' + (said.action ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
       icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
@@ -644,6 +669,19 @@ class Component extends DCLogic {
       avatarStyle: hasAccount ? 'width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600;' : 'width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
       // Decision 0152: a degraded module of this computer puts the notice dot on the way to Settings
       computerNotice: this.props.computerNotice ?? false, accountDot: hasAccount && !!this.props.computerNotice,
+      // dividers = [{ axis: 'x' | 'y', style: box of the 8px gap, at: middle of the edge of the pane being resized, a, b, active, limit: '' | 'prev' | 'next' }]
+      dividers: (this.props.dividers ?? []).map((d) => {
+        // At the smallest size the arrow runs into a bar: same width, so the shares stay on the divider
+        const x = d.axis === 'x', stop = d.limit, side = (k) => 'flex: none; color: ' + (d.limit === k ? 'var(--fg-subtle)' : 'inherit') + ';';
+        return { a: d.a, b: d.b, orientation: x ? 'vertical' : 'horizontal',
+          text: (x ? 'Left ' : 'Top ') + d.a + '%, ' + (x ? 'right ' : 'bottom ') + d.b + '%' + (d.limit ? ', smallest size' : ''),
+          prev: stop === 'prev' ? (x ? 'M4 5v14M20 12H9M14 7l-5 5 5 5' : 'M5 4h14M12 20V9M7 14l5-5 5 5') : x ? 'M19 12H5M11 6l-6 6 6 6' : 'M12 19V5M6 11l6-6 6 6',
+          next: stop === 'next' ? (x ? 'M20 5v14M4 12h11M10 7l5 5-5 5' : 'M5 20h14M12 4v11M7 10l5 5 5-5') : x ? 'M5 12h14M13 6l6 6-6 6' : 'M12 5v14M6 13l6 6 6-6',
+          prevStyle: side('prev'), nextStyle: side('next'),
+          style: 'position: absolute; z-index: 5; display: grid; place-items: center; ' + d.style,
+          lineStyle: (x ? 'width: ' + (d.active ? 3 : 2) + 'px; height: calc(100% - 24px);' : 'height: ' + (d.active ? 3 : 2) + 'px; width: calc(100% - 24px);') + ' border-radius: var(--radius-capsule); background: ' + (d.active ? 'var(--accent)' : 'var(--line-control)') + ';',
+          capStyle: 'position: absolute; z-index: 6; ' + d.at + ' transform: translate(-50%, -50%); height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px ' + (d.active ? 'var(--accent)' : 'var(--line-overlay)') + '; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; ' + (d.active ? 'font-weight: 600; color: var(--fg-on-popover);' : 'font-weight: 400; color: var(--fg-muted);') };
+      }),
       mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + (collapsed ? 8 : 0) + 'px;',
       hasTabs, tabs, tabSpace, createOpen, createMenu, createAt: small || moreTabs.length ? 'right' : 'left', toggleCreate: () => this.setState({ tabCreateOpen: !createOpen }),
       moreTabs, hasMoreTabs: hasTabs && !bare && moreTabs.length > 0, moreTabsCount: String(moreTabs.length), moreTabsLabel: moreTabs.length + ' more tabs' + (moreNeed ? ', ' + moreNeed + (moreNeed === 1 ? ' needs you' : ' need you') : '') + (moreWork ? ', ' + moreWork + ' working' : ''),
@@ -653,7 +691,7 @@ class Component extends DCLogic {
       tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
       sheetStyle: 'flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;' + (blank ? ' border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : ''),
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
-      gridStyle: 'flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
+      gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
       // The ground of the first page runs on behind its words
       hasWorkEmpty: blank, emptyArtStyle: blank && this.props.workEmpty.shape === 'mark' ? 'flex: none; width: 320px; height: 320px; margin: -72px 0 -84px;' : 'flex: none; width: 112px; height: 112px; margin-bottom: 12px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
       workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!this.props.workEmpty.primary, hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },

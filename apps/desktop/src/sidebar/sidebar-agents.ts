@@ -1,16 +1,19 @@
 import type {
   InboxEntrySliceVm,
+  InboxTargetVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { waitingAgents } from "../inbox/needs-you.ts";
+import { isPending } from "../inbox/operation-approval.ts";
+import type { SpaceRef } from "../shell/space-ref.ts";
 import { agentMarkState } from "../ui/index.ts";
 import { isBotQuiet } from "./sidebar-bot-rows.ts";
 import {
-  BOT_CORE_PREFIX,
-  entryKey,
+  agentIdentity,
   type SidebarAgentTarget,
   type SidebarBotMark,
   type SidebarRowState,
@@ -27,8 +30,8 @@ import {
 export interface SidebarAgentPlace {
   readonly key: string;
   readonly name: string;
-  /** The Space or the worktree itself, or empty. */
-  readonly spaceId: string;
+  /** The Space or the worktree itself, or `null` outside of Spaces. */
+  readonly space: SpaceRef | null;
   readonly branch: string;
   readonly bot: SidebarBotMark | null;
 }
@@ -39,7 +42,7 @@ export interface SidebarAgent {
   readonly program: string;
   readonly place: SidebarAgentPlace;
   readonly state: SidebarRowState;
-  /** Its computer cannot be reached. */
+  /** Its computer or its Remote machine cannot be reached. */
   readonly off: boolean;
   readonly since: number;
   /** It runs in a terminal that no tab shows. */
@@ -55,39 +58,44 @@ export interface SidebarAgentSources {
   readonly closing?: ReadonlySet<string>;
 }
 
-/** How many agents wait for the person. Mute stops pushes only. */
-export function countNeedsYou(inbox: SidebarInboxSliceVm | undefined): number {
-  return waitingAgents(inbox).length;
-}
-
-function isOfBot([key]: readonly [string, unknown]): boolean {
-  return key.startsWith(BOT_CORE_PREFIX);
-}
-
 function placeOutsideSpaces(
   entry: InboxEntrySliceVm,
   bots: SidebarBotsSliceVm | undefined,
   computer: string,
-) {
-  const place = { spaceId: "", branch: "" };
-  if (!entry.coreId.startsWith(BOT_CORE_PREFIX)) {
+): { readonly place: SidebarAgentPlace; readonly resting: boolean } {
+  const { target } = entry;
+  const place = { space: null, branch: "" };
+  if (target.kind === "terminal") {
     // Its folder says more than the computer, which many of them share.
     const name = entry.spaceName || folderName(entry.cwd) || computer;
-    return { ...place, key: `place:${entry.environmentId}:${name}`, name, bot: null };
+    return {
+      place: { ...place, key: `place:${target.environmentId}:${name}`, name, bot: null },
+      resting: false,
+    };
   }
-  const id = entry.coreId.slice(BOT_CORE_PREFIX.length);
+  const { environmentId, botId } = target;
   const bot = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])].find(
-    (candidate) => candidate.botId === id,
+    (candidate) => candidate.botId === botId && candidate.environmentId === environmentId,
   );
+  const resting = !bot || isBotQuiet(bot);
+  const seed = bot?.avatarSeed ?? entry.botAvatar?.seed ?? 0;
   return {
-    ...place,
-    key: entry.coreId,
-    name: bot?.name ?? (entry.spaceName || "Bot"),
-    bot: {
-      seed: bot?.avatarSeed ?? 0,
-      tone: bot && !isBotQuiet(bot) ? bot.avatarTone : null,
+    place: {
+      ...place,
+      key: `bot:${environmentId}:${botId}`,
+      name: bot?.name ?? (entry.spaceName || "Bot"),
+      bot: { seed, tone: resting ? null : bot.avatarTone },
     },
+    resting,
   };
+}
+
+function ofEntry(entry: InboxEntrySliceVm): SidebarAgentTarget {
+  return { target: entry.target, entry, placed: false };
+}
+
+function idOf(target: InboxTargetVm): string {
+  return target.kind === "terminal" ? target.terminalId : target.taskId;
 }
 
 /**
@@ -96,17 +104,28 @@ function placeOutsideSpaces(
  */
 export function collectAgents(sources: SidebarAgentSources): readonly SidebarAgent[] {
   const { spaces, inbox, bots, closing } = sources;
-  const stays = ([key]: readonly [string, unknown]) => !closing?.has(key);
   const entries = new Map(
-    (inbox?.entries ?? []).map((entry) => [entryKey(entry), entry] as const).filter(stays),
+    (inbox?.entries ?? [])
+      .map((entry) => [inboxTargetKey(entry.target), entry] as const)
+      .filter(([key]) => !closing?.has(key)),
   );
-  const waiting = new Map(waitingAgents(inbox).map((agent) => [entryKey(agent), agent]));
+  const waiting = new Map(waitingAgents(inbox).map((agent) => [agent.key, agent]));
+  // Until the tabs of a core are listed, nothing says that one of its agents has none.
+  const listedCores = new Set(
+    spaces.computers
+      .flatMap((computer) => computer.spaces)
+      .flatMap(({ environmentId, terminals }) =>
+        terminals.map(({ coreId }) => `${environmentId}:${coreId}`),
+      ),
+  );
+  const hasNoTab = ({ target }: InboxEntrySliceVm, { space }: SidebarAgentPlace) =>
+    space === null &&
+    target.kind === "terminal" &&
+    listedCores.has(`${target.environmentId}:${target.coreId}`);
 
-  const nameOf = (one: { readonly environmentId: string; readonly computerName: string }) => {
-    const computer = spaces.computers.find(
-      ({ environmentId }) => environmentId === one.environmentId,
-    );
-    return computer ? computerName(computer) : one.computerName;
+  const nameOf = (id: string, reported: string) => {
+    const computer = spaces.computers.find(({ environmentId }) => environmentId === id);
+    return computer ? computerName(computer) : reported;
   };
 
   /** The agent a helper works for, or the entry itself. Only entries that are listed count. */
@@ -114,7 +133,11 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     let current = entry;
     for (let step = 0; step < 8; step += 1) {
       const { parentCoreId: coreId, parentTerminalId: terminalId } = current;
-      const parent = coreId && terminalId ? entries.get(entryKey({ coreId, terminalId })) : null;
+      if (!coreId || !terminalId) return current;
+      const { environmentId } = current.target;
+      const parent = entries.get(
+        inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId }),
+      );
       if (!parent) return current;
       current = parent;
     }
@@ -124,7 +147,8 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
   for (const entry of entries.values()) {
     const root = rootOf(entry);
     if (root === entry) continue;
-    helpersOf.set(entryKey(root), [...(helpersOf.get(entryKey(root)) ?? []), entry]);
+    const key = inboxTargetKey(root.target);
+    helpersOf.set(key, [...(helpersOf.get(key) ?? []), entry]);
   }
 
   const make = (
@@ -134,41 +158,46 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     offline: boolean,
   ): SidebarAgent => {
     const { entry } = target;
-    const waits = waiting.get(entryKey(target));
+    const key = agentIdentity(target);
+    const waits = waiting.get(key);
     const off = offline || Boolean(entry?.computerOffline);
-    const helpers = (helpersOf.get(entryKey(target)) ?? []).map((helper) =>
-      make({ ...helper, entry: helper, placed: false }, { title: "", program: "" }, place, offline),
+    const helpers = (helpersOf.get(key) ?? []).map((helper) =>
+      make(ofEntry(helper), { title: "", program: "" }, place, offline),
     );
     // A helper is out of sight until its agent is open, so its agent asks for it.
     const needs = waits !== undefined || helpers.some((helper) => helper.state === "needs");
     const calm = entry?.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
     return {
       target,
-      title: own.given || entry?.title || own.title || waits?.name || target.terminalId,
+      title: own.given || entry?.title || own.title || waits?.name || idOf(target.target),
       program: own.program || entry?.agent || "",
       place,
-      state: off ? "idle" : needs ? "needs" : calm,
+      // An operation that waits on a computer out of reach still counts, and is answered there.
+      state: needs ? "needs" : off ? "idle" : calm,
       off,
       since: waits?.since ?? entry?.since ?? 0,
-      withoutTab: entry !== null && place.spaceId === "" && place.bot === null,
+      withoutTab: entry !== null && hasNoTab(entry, place),
       helpers,
     };
   };
 
   const agents = new Map<string, SidebarAgent>();
   for (const computer of spaces.computers) {
-    const offline = resolveComputerStatusInfo(computer).offlineVisual;
+    const computerOff = resolveComputerStatusInfo(computer).offlineVisual;
     for (const { space, members } of groupSpaces(computer.spaces)) {
       for (const member of members) {
         const place = {
-          key: spaceKey(space.environmentId, space.spaceId),
+          key: spaceKey(space),
           name: space.displayName,
-          spaceId: member.spaceId,
+          space: member,
           branch: member.branch ?? "",
           bot: null,
         };
-        for (const terminal of member.terminals) {
-          const key = entryKey(terminal);
+        const offline = computerOff || !member.online;
+        for (const { coreId, terminalId, ...terminal } of member.terminals) {
+          const { environmentId } = member;
+          const target: InboxTargetVm = { kind: "terminal", environmentId, coreId, terminalId };
+          const key = inboxTargetKey(target);
           const entry = entries.get(key) ?? null;
           const listed = entry ? rootOf(entry) === entry : terminal.isAgent && !terminal.resting;
           if (!listed || agents.has(key) || closing?.has(key)) continue;
@@ -177,13 +206,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
             given: terminal.givenName ?? null,
             program: terminal.isAgent ? terminal.programKey : "",
           };
-          const target = {
-            ...terminal,
-            environmentId: member.environmentId,
-            entry,
-            placed: member.environmentId === spaces.activeEnvironmentId,
-          };
-          agents.set(key, make(target, own, place, offline));
+          agents.set(key, make({ target, entry, placed: !offline }, own, place, offline));
         }
       }
     }
@@ -191,35 +214,43 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
 
   const others = [...entries].filter(([key, entry]) => !agents.has(key) && rootOf(entry) === entry);
   for (const [key, entry] of [
-    ...others.filter((other) => !isOfBot(other)),
-    ...others.filter(isOfBot),
+    ...others.filter(([, entry]) => entry.target.kind === "terminal"),
+    ...others.filter(([, entry]) => entry.target.kind === "botTask"),
   ]) {
-    const place = placeOutsideSpaces(entry, bots, nameOf(entry));
-    const agent = make(
-      { ...entry, entry, placed: false },
-      { title: "", program: "" },
-      place,
-      false,
-    );
+    const computer = nameOf(entry.target.environmentId, entry.computerName);
+    const { place, resting } = placeOutsideSpaces(entry, bots, computer);
+    const agent = make(ofEntry(entry), { title: "", program: "" }, place, false);
     // A Bot that does not run has nothing to say, unless it still waits for an answer.
-    if (place.bot?.tone === null && agent.state !== "needs") continue;
+    if (resting && agent.state !== "needs") continue;
     agents.set(key, agent);
   }
 
   // An operation to approve whose agent is in none of the lists.
-  for (const approval of inbox?.approvals ?? []) {
-    const key = entryKey(approval);
-    if (approval.state !== "pending" || entries.has(key) || agents.has(key)) continue;
-    const { environmentId, computerOffline } = approval;
-    const name = nameOf(approval);
-    const place = { key: `place:${environmentId}:${name}`, name, spaceId: "", branch: "" };
+  for (const approval of (inbox?.approvals ?? []).filter(isPending)) {
+    const { environmentId, coreId, terminalId, computerOffline } = approval;
+    const target: InboxTargetVm = { kind: "terminal", environmentId, coreId, terminalId };
+    const key = approvalKey(approval);
+    if (entries.has(key) || agents.has(key)) continue;
+    const name = nameOf(environmentId, approval.computerName);
+    const place = {
+      key: `place:${environmentId}:${name}`,
+      name,
+      space: null,
+      branch: "",
+      bot: null,
+    };
     const own = { title: "", program: approval.agent };
     agents.set(
       key,
       make(
-        { ...approval, entry: null, placed: false },
+        {
+          target,
+          entry: null,
+          placed: false,
+          ...(terminalId === "" && { request: approval }),
+        },
         own,
-        { ...place, bot: null },
+        place,
         computerOffline,
       ),
     );

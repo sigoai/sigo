@@ -56,9 +56,12 @@ pub enum AccountError {
 }
 
 /// Errors decoding or dispatching a `sigo.desktop_bridge.v1` frame.
-#[derive(Debug, Error)]
+#[derive(Debug, PartialEq, Eq, Error)]
 pub enum BridgeDecodeError {
     /// Failed to decode incoming protobuf frame bytes.
     #[error("invalid desktop bridge protobuf frame: {0}")]
     InvalidFrame(String),
+    /// The frame carries a payload that native no longer accepts.
+    #[error("retired desktop bridge payload: {0}")]
+    Retired(&'static str),
 }

@@ -24,6 +24,7 @@ import {
   resolveStageDropZone,
 } from "../drag/index.ts";
 import { createOnePane } from "./one-pane.ts";
+import { PaneResizeOverlay } from "./PaneResizeOverlay.tsx";
 
 const StageMarker = nativeComponent<{
   readonly frame: { readonly revision: number; readonly visiblePaneIds: readonly string[] };
@@ -414,6 +415,7 @@ export function SplitTree(props: SplitTreeProps) {
           />
         )}
       </Each>
+      {() => (props.stageHidden?.() ? null : <PaneResizeOverlay layout={props.layout} />)}
       <PaneDragHighlightOverlay dropZone={activeStageDropZone} reducedMotion={reducedMotion} />
     </View>
   );

@@ -7,7 +7,7 @@ import type { PaneTransferNotice } from "./pane-chrome-model.ts";
  * What a pane has to say, always at its bottom and always the same: one sentence, what it means,
  * then the buttons (`PaneCard`, rule M7).
  */
-function PaneMessage(props: {
+export function PaneMessage(props: {
   readonly testID: string;
   readonly title: string;
   readonly meta?: string;

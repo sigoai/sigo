@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   closeWebTabPool,
   createInitialWebTabPool,
+  desktopBotRoute,
   MAX_MOUNTED_WEB_TABS,
   navigateWebTabPool,
   parseDesktopWebRoute,
@@ -101,6 +102,30 @@ describe("desktop-web-tab-pool-state", () => {
       requested: "exp-42",
       followUpId: "fu-1",
     });
+  });
+
+  test("parseDesktopWebRoute maps the Bot, New Bot, and Design routes native entries open", () => {
+    expect(parseDesktopWebRoute("/?bot=b&env=e")).toEqual({
+      kind: "bot",
+      botId: "b",
+      environmentId: "e",
+    });
+    expect(parseDesktopWebRoute("/?bot=new&env=e")).toEqual({
+      kind: "new-bot",
+      environmentId: "e",
+    });
+    expect(parseDesktopWebRoute("/?workspaces=w&design=d")).toMatchObject({
+      kind: "workspaces",
+      requested: "w",
+      resource: { kind: "design", id: "d" },
+    });
+    // `bots` is not a route: one spelling, no alias.
+    expect(parseDesktopWebRoute("/?bots=b")).toEqual({ kind: "home" });
+  });
+
+  test("desktopBotRoute builds the same route as the native sidebar row", () => {
+    expect(desktopBotRoute("bot-1", "env-local")).toBe("/?bot=bot-1&env=env-local");
+    expect(desktopBotRoute("a&b", "c d")).toBe("/?bot=a%26b&env=c+d");
   });
 
   test("never routes Settings pages to Web content under host: desktop", () => {

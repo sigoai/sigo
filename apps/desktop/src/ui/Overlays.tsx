@@ -2,6 +2,7 @@ import { computed, Overlay as NshOverlay, type JSX, Text, type ViewRef } from "n
 import {
   Command as NshCommand,
   Dialog as NshDialog,
+  HoverCard as NshHoverCard,
   Popover as NshPopover,
   Sheet as NshSheet,
   Tooltip as NshTooltip,
@@ -79,8 +80,8 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-/** `question` 400px, `form` 480px (rule D1). */
-export type DialogSize = "question" | "form" | "palette";
+/** `question` 400px, `form` 480px (rule D1). `reading` only shows something: it has a close button. */
+export type DialogSize = "question" | "form" | "reading" | "palette";
 
 export interface DialogProps {
   open?: boolean;
@@ -105,6 +106,7 @@ export interface DialogProps {
 const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   question: "w-[400px] p-6",
   form: "w-[480px] p-6",
+  reading: "w-[640px] p-6",
   palette: "w-[680px] overflow-hidden",
 };
 
@@ -245,6 +247,49 @@ export function Tooltip(props: TooltipProps) {
       {/* A string handed on as `children` draws nothing outside a `Text`: the bubble was an empty dot. */}
       <Text class="select-none">{props.children}</Text>
     </NshTooltip>
+  );
+}
+
+export interface HoverCardProps {
+  open?: boolean;
+  placement?: Placement;
+  align?: Align;
+  offset?: number;
+  openDelay?: number;
+  closeDelay?: number;
+  trigger?: JSX.Element;
+  children?: JSX.Element;
+  class?: string;
+  testID?: string;
+  onOpenChange?: (event: { open: boolean; reason: OpenChangeReason }) => void;
+}
+
+/**
+ * Card about its trigger wrapping `nsh/base` `HoverCard`. The pointer opens it; the keyboard does
+ * not, so a trigger that is a stop of the focus sets `open` itself.
+ */
+export function HoverCard(props: HoverCardProps) {
+  const popupClasses = () => {
+    const base =
+      "bg-surface-popover border border-line rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3";
+    return props.class ? `${base} ${props.class}` : base;
+  };
+
+  return (
+    <NshHoverCard
+      popupClass={popupClasses()}
+      {...(props.open !== undefined && { open: props.open })}
+      {...(props.placement !== undefined && { placement: props.placement })}
+      {...(props.align !== undefined && { align: props.align })}
+      {...(props.offset !== undefined && { offset: props.offset })}
+      {...(props.openDelay !== undefined && { openDelay: props.openDelay })}
+      {...(props.closeDelay !== undefined && { closeDelay: props.closeDelay })}
+      {...(props.trigger !== undefined && { trigger: props.trigger })}
+      {...(props.testID !== undefined && { testID: props.testID })}
+      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
+    >
+      {props.children}
+    </NshHoverCard>
   );
 }
 

@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:8059e8ea8bf61fa7`
+- Source hash: `sha256:cb47f360917b97a7`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 720 × 720
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error | "question" |
+| `state` | enum | question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed | "question" |
 | `textSize` | enum | 12 / 14 / 18 | "14" |
 | `requestMode` | data | — | — |
 | `plan` | data | — | — |
@@ -42,6 +42,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=longOptions / notSent / answeredElsewhere / queued / loadingLong | desktop | not-started | 0 |
 | state=result, textSize=12 / 18 | desktop | not-started | 0 |
 | state=result, textSize=12 / 14 / 18 | web | not-started | 0 |
+| state=stopFailed / sendFailed / answerFailed / settingFailed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
@@ -93,6 +94,14 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | state=result, textSize=12 | light | `ChatThread/state-result__textSize-12.light.png` |
 | state=result, textSize=18 | dark | `ChatThread/state-result__textSize-18.dark.png` |
 | state=result, textSize=18 | light | `ChatThread/state-result__textSize-18.light.png` |
+| state=stopFailed | dark | `ChatThread/state-stopFailed.dark.png` |
+| state=stopFailed | light | `ChatThread/state-stopFailed.light.png` |
+| state=sendFailed | dark | `ChatThread/state-sendFailed.dark.png` |
+| state=sendFailed | light | `ChatThread/state-sendFailed.light.png` |
+| state=answerFailed | dark | `ChatThread/state-answerFailed.dark.png` |
+| state=answerFailed | light | `ChatThread/state-answerFailed.light.png` |
+| state=settingFailed | dark | `ChatThread/state-settingFailed.dark.png` |
+| state=settingFailed | light | `ChatThread/state-settingFailed.light.png` |
 
 ## Shared components
 
@@ -183,7 +192,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{i.text}}”
         - “{{i.note}}”
 - if `{{problem}}`
-  - section role=“status”
+  - section role=“{{problem.role}}”
     - p “{{problem.title}}”
     - p “{{problem.body}}”
     - each `{{problem.buttons}}` as `b`
@@ -266,6 +275,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This conversation did not load”
 - “Claude Code goes on with its work. You can follow it in the terminal.”
 - “Try again”
+- “Stop did not take effect”
+- “The agent is still working.”
+- “Dismiss”
+- “Your message may not have arrived”
+- “Check the terminal before you send it again.”
+- “Your answer may not have arrived”
+- “Check the terminal before you answer again.”
+- “The agent did not take that setting”
+- “You can change it in the terminal.”
 - “Running the full check”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”

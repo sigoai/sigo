@@ -11,7 +11,7 @@ Says what was just closed or opened again, with the way back ([MainUndoClose.dc.
 ## Structure
 
 - One `Notice` of `src/ui` at the bottom center of the page: a sentence, sometimes a line under it, and `Undo` with `⇧⌘T`. It has no close button (rule M8).
-- What was closed ends when the notice goes (decision 0182). `sigo-native` does that, not this component.
+- What was closed ends when the notice goes (decision 0184). `sigo-native` does that, not this component.
 - The words come from `sigo-layout-machine`.
 
 ## Variants

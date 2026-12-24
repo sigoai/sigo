@@ -276,3 +276,10 @@ export function ToastViewport(props: ToastViewportProps) {
     </Overlay>
   );
 }
+
+/** Says that something did not work; for a `catch`. */
+export function toastFailure(title: string): () => void {
+  return () => {
+    toast({ title, tone: "danger" });
+  };
+}

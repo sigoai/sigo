@@ -264,6 +264,7 @@ async fn publish(
             let receipt = ExplainerPublication {
                 id,
                 version: response.version,
+                thumbnail: None,
                 warning: response
                     .phone_overflow
                     .then_some(ExplainerPublishWarning::PhoneHorizontalOverflow),

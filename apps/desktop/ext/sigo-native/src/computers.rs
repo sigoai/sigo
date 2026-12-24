@@ -39,7 +39,7 @@ use crate::account::AccountController;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
-use crate::workbench::WorkbenchManager;
+use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -72,7 +72,7 @@ pub struct ComputerInboxEntrySnapshot {
 }
 
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -82,7 +82,8 @@ pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
     pub is_self: bool,
-    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
+    /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
     pub status: String,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
@@ -107,6 +108,8 @@ pub struct ComputerEntrySnapshot {
 )]
 pub struct ComputersSnapshot {
     pub signed_in: bool,
+    /// `computers` is what the Account's Service answered, and not the state before its answer.
+    pub listed: bool,
     pub quota: u64,
     pub active_environment_id: String,
     pub active_space_id: String,
@@ -306,6 +309,47 @@ struct PendingRemoval {
     generation: String,
 }
 
+/// How this app and a Computer are connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ComputerStatus {
+    Online,
+    Offline,
+    Connecting,
+    PendingApproval,
+    Refused,
+    /// The Computer is too old for this app.
+    UpdateComputer,
+    /// This app is too old for the Computer.
+    UpdateApp,
+}
+
+impl ComputerStatus {
+    /// The name in view models.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Offline => "offline",
+            Self::Connecting => "connecting",
+            Self::PendingApproval => "pending_approval",
+            Self::Refused => "refused",
+            Self::UpdateComputer => "update_computer",
+            Self::UpdateApp => "update_app",
+        }
+    }
+
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Online => "Online",
+            Self::Offline => "Computer offline",
+            Self::Connecting => "Connecting...",
+            Self::PendingApproval => "Waiting for approval on this computer",
+            Self::Refused => "This computer refused access",
+            Self::UpdateComputer => "Needs an update",
+            Self::UpdateApp => "Update Sigo on this computer",
+        }
+    }
+}
+
 struct ComputerSessionEntry {
     environment_id: String,
     name: String,
@@ -314,10 +358,9 @@ struct ComputerSessionEntry {
     last_seen_at_ms: Option<i64>,
     latency_ms: Option<u64>,
     generation: String,
-    status: String,
+    status: ComputerStatus,
     verification_code: String,
     pending_expires_at_ms: i64,
-    status_message: String,
     client: Option<EnvironmentClient>,
     terminal_session: Option<TerminalSession>,
     catalog: Option<EnvironmentCatalog>,
@@ -327,11 +370,11 @@ struct ComputerSessionEntry {
 
 impl ComputerSessionEntry {
     fn can_create(&self) -> bool {
-        self.is_self || self.status == "online"
+        self.is_self || self.status == ComputerStatus::Online
     }
 
     fn can_remove(&self) -> bool {
-        !self.is_self && !self.service_online && self.status != "online"
+        !self.is_self && !self.service_online && self.status != ComputerStatus::Online
     }
 
     fn to_snapshot(&self) -> ComputerEntrySnapshot {
@@ -362,14 +405,14 @@ impl ComputerSessionEntry {
             environment_id: self.environment_id.clone(),
             name: self.name.clone(),
             is_self: self.is_self,
-            status: self.status.clone(),
+            status: self.status.label().to_owned(),
             service_online: self.service_online,
             last_seen_at_ms: self.last_seen_at_ms,
             latency_ms: self.latency_ms,
             generation: self.generation.clone(),
             verification_code: self.verification_code.clone(),
             pending_expires_at_ms: self.pending_expires_at_ms,
-            status_message: self.status_message.clone(),
+            status_message: self.status.message().to_owned(),
             can_create: self.can_create(),
             can_remove: self.can_remove(),
             spaces,
@@ -380,6 +423,8 @@ impl ComputerSessionEntry {
 
 struct ComputersState {
     signed_in: bool,
+    /// See [`ComputersSnapshot::listed`].
+    listed: bool,
     quota: u64,
     active_environment_id: String,
     active_space_id: String,
@@ -440,6 +485,7 @@ impl ComputersState {
 
         ComputersSnapshot {
             signed_in: self.signed_in,
+            listed: self.listed,
             quota: self.quota,
             active_environment_id: self.active_environment_id.clone(),
             active_space_id: self.active_space_id.clone(),
@@ -496,12 +542,62 @@ struct ComputersInner {
     watcher_shutdown: CancellationToken,
     window_pause: Mutex<CancellationToken>,
     window_suspended: AtomicBool,
+    /// Computers that a window beside the workbench uses, with how many use each.
+    held: Mutex<BTreeMap<String, usize>>,
 }
 
 /// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
 #[derive(Clone)]
 pub struct ComputersManager {
     inner: Arc<ComputersInner>,
+}
+
+/// See [`ComputersManager::hold_while_windowless`].
+pub(crate) struct ComputerHold {
+    computers: ComputersManager,
+    environment_id: String,
+}
+
+impl Drop for ComputerHold {
+    fn drop(&mut self) {
+        let inner = &self.computers.inner;
+        let mut held = inner.held();
+        if let Some(count) = held.get_mut(&self.environment_id) {
+            *count -= 1;
+            if *count > 0 {
+                return;
+            }
+        }
+        held.remove(&self.environment_id);
+        if !inner.window_suspended.load(Ordering::Acquire) {
+            return;
+        }
+        // The workbench window closed in the meantime, and this was the last use.
+        let client = inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .computers
+            .get_mut(&self.environment_id)
+            .filter(|entry| !entry.is_self)
+            .and_then(|entry| entry.client.take());
+        drop(held);
+        if let Some(client) = client {
+            drop(
+                inner
+                    .runtime_handle
+                    .spawn(async move { client.shutdown().await }),
+            );
+        }
+    }
+}
+
+impl ComputersInner {
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl ComputersManager {
@@ -518,6 +614,7 @@ impl ComputersManager {
 
         let initial_state = ComputersState {
             signed_in: initial_signed_in,
+            listed: false,
             quota: 0,
             active_environment_id: String::new(),
             active_space_id: String::new(),
@@ -546,6 +643,7 @@ impl ComputersManager {
                 watcher_shutdown: CancellationToken::new(),
                 window_pause: Mutex::new(CancellationToken::new()),
                 window_suspended: AtomicBool::new(false),
+                held: Mutex::default(),
             }),
         }
     }
@@ -567,6 +665,7 @@ impl ComputersManager {
         }
         self.replace_window_pause_token().cancel();
         let (sessions, clients) = {
+            let held = self.inner.held();
             let mut state = self
                 .inner
                 .state
@@ -579,7 +678,9 @@ impl ComputersManager {
                     if let Some(session) = entry.terminal_session.take() {
                         sessions.push(session);
                     }
-                    if let Some(client) = entry.client.take() {
+                    if !held.contains_key(&entry.environment_id)
+                        && let Some(client) = entry.client.take()
+                    {
                         clients.push(client);
                     }
                 }
@@ -604,8 +705,34 @@ impl ComputersManager {
             return;
         }
         let _ = self.replace_window_pause_token();
+        // The clients that were held lost their watchers with the window.
+        let kept: Vec<(String, EnvironmentClient)> = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let remote = state.computers.values().filter(|entry| !entry.is_self);
+            remote
+                .filter_map(|entry| Some((entry.environment_id.clone(), entry.client.clone()?)))
+                .collect()
+        };
+        for (environment_id, client) in kept {
+            self.spawn_remote_watcher(environment_id, client);
+        }
         if self.inner.account.snapshot().phase == "signedIn" {
             let _ = self.refresh_computers().await;
+        }
+    }
+
+    /// Keeps the connection to a Computer when the workbench window closes, until the hold is
+    /// dropped.
+    pub(crate) fn hold_while_windowless(&self, environment_id: &str) -> ComputerHold {
+        let mut held = self.inner.held();
+        *held.entry(environment_id.to_owned()).or_default() += 1;
+        ComputerHold {
+            computers: self.clone(),
+            environment_id: environment_id.to_owned(),
         }
     }
 
@@ -730,6 +857,7 @@ impl ComputersManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = false;
+            state.listed = false;
             state.quota = 0;
             state.remove_confirm = None;
             state.opening = false;
@@ -831,6 +959,7 @@ impl ComputersManager {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.signed_in = false;
+                state.listed = false;
                 if !local_env_id.is_empty() {
                     let local_name = local_catalog
                         .as_ref()
@@ -848,10 +977,9 @@ impl ComputersManager {
                             last_seen_at_ms: None,
                             latency_ms: None,
                             generation: String::new(),
-                            status: "online".to_owned(),
+                            status: ComputerStatus::Online,
                             verification_code: String::new(),
                             pending_expires_at_ms: 0,
-                            status_message: "Online".to_owned(),
                             client: local_env.clone(),
                             terminal_session: None,
                             catalog: None,
@@ -860,8 +988,7 @@ impl ComputersManager {
                         });
                     entry.is_self = true;
                     entry.name = local_name;
-                    "online".clone_into(&mut entry.status);
-                    "Online".clone_into(&mut entry.status_message);
+                    entry.status = ComputerStatus::Online;
                     entry.client = local_env;
                     if let Some(cat) = local_catalog {
                         entry.catalog = Some(cat);
@@ -912,6 +1039,7 @@ impl ComputersManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = true;
+            state.listed = true;
             state.quota = listed.quota;
 
             let listed_ids: Vec<String> =
@@ -946,10 +1074,9 @@ impl ComputersManager {
                         last_seen_at_ms: None,
                         latency_ms: None,
                         generation: String::new(),
-                        status: "online".to_owned(),
+                        status: ComputerStatus::Online,
                         verification_code: String::new(),
                         pending_expires_at_ms: 0,
-                        status_message: "Online".to_owned(),
                         client: local_env.clone(),
                         terminal_session: None,
                         catalog: None,
@@ -980,10 +1107,9 @@ impl ComputersManager {
                             ),
                             latency_ms: env_info.latency_ms,
                             generation: env_info.generation.clone().unwrap_or_default(),
-                            status: "online".to_owned(),
+                            status: ComputerStatus::Online,
                             verification_code: String::new(),
                             pending_expires_at_ms: 0,
-                            status_message: "Online".to_owned(),
                             client: local_env.clone(),
                             terminal_session: None,
                             catalog: None,
@@ -997,8 +1123,7 @@ impl ComputersManager {
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
                     entry.latency_ms = env_info.latency_ms;
                     entry.generation = env_info.generation.clone().unwrap_or_default();
-                    "online".clone_into(&mut entry.status);
-                    "Online".clone_into(&mut entry.status_message);
+                    entry.status = ComputerStatus::Online;
                     entry.client.clone_from(&local_env);
                     if let Some(ref cat) = local_catalog {
                         entry.catalog = Some(cat.clone());
@@ -1028,23 +1153,18 @@ impl ComputersManager {
                     } else if env_info.online {
                         let client = self.spawn_remote_client(env_info, &relay_origin);
                         entry.client = Some(client.clone());
-                        "connecting".clone_into(&mut entry.status);
+                        entry.status = ComputerStatus::Connecting;
                         new_watchers.push((env_info.id.clone(), client));
                     } else {
-                        "offline".clone_into(&mut entry.status);
-                        "Computer offline".clone_into(&mut entry.status_message);
+                        entry.status = ComputerStatus::Offline;
                     }
                 } else {
-                    let (client_opt, status, status_message) = if env_info.online {
+                    let (client_opt, status) = if env_info.online {
                         let client = self.spawn_remote_client(env_info, &relay_origin);
                         new_watchers.push((env_info.id.clone(), client.clone()));
-                        (
-                            Some(client),
-                            "connecting".to_owned(),
-                            "Connecting...".to_owned(),
-                        )
+                        (Some(client), ComputerStatus::Connecting)
                     } else {
-                        (None, "offline".to_owned(), "Computer offline".to_owned())
+                        (None, ComputerStatus::Offline)
                     };
                     state.computers.insert(
                         env_info.id.clone(),
@@ -1061,7 +1181,6 @@ impl ComputersManager {
                             status,
                             verification_code: String::new(),
                             pending_expires_at_ms: 0,
-                            status_message,
                             client: client_opt,
                             terminal_session: None,
                             catalog: None,
@@ -1137,7 +1256,7 @@ impl ComputersManager {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(entry) = state.computers.get_mut(&env_id) {
-                        let was_online = entry.status == "online";
+                        let was_online = entry.status == ComputerStatus::Online;
                         apply_connection_snapshot(entry, &snap);
                         !was_online && snap.connected
                     } else {
@@ -1174,8 +1293,7 @@ impl ComputersManager {
                 match catalog_res {
                     Ok(cat) => {
                         entry.catalog = Some(cat);
-                        "online".clone_into(&mut entry.status);
-                        "Online".clone_into(&mut entry.status_message);
+                        entry.status = ComputerStatus::Online;
                         entry.verification_code.clear();
                         entry.pending_expires_at_ms = 0;
                     }
@@ -1269,10 +1387,11 @@ impl ComputersManager {
             let entry = state.computers.get(&req.environment_id).ok_or_else(|| {
                 ShellError::Workbench(format!("computer not found: {}", req.environment_id))
             })?;
-            if !entry.is_self && entry.status != "online" {
+            if !entry.is_self && entry.status != ComputerStatus::Online {
                 return Err(ShellError::Workbench(format!(
                     "computer {} is not online ({})",
-                    entry.name, entry.status
+                    entry.name,
+                    entry.status.label()
                 )));
             }
             let client = entry.client.clone().ok_or_else(|| {
@@ -1938,6 +2057,67 @@ impl ComputersManager {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Another Computer that a layout can open now. The error tells the user why it cannot be
+    /// opened and what to do.
+    pub(crate) async fn reachable_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ReachableComputer, ShellError> {
+        let listed = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state
+                .computers
+                .get(environment_id)
+                .map(|entry| (entry.name.clone(), entry.status, entry.is_self))
+        };
+        let Some((name, status, own_computer)) = listed else {
+            return Err(ShellError::Notice(String::from(
+                "This computer is no longer available. Check My computers, then try again.",
+            )));
+        };
+        if !own_computer && status != ComputerStatus::Online {
+            return Err(ShellError::Notice(unreachable_computer(&name, status)));
+        }
+        let (env, own_computer) = self
+            .resolve_environment_client(environment_id)
+            .await
+            .map_err(|_| ShellError::Notice(computer_offline(&name)))?;
+        Ok(ReachableComputer {
+            env,
+            own_computer,
+            name,
+        })
+    }
+
+    /// The Computers of the account, by Environment.
+    pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<String> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.computers.keys().cloned().collect()
+    }
+
+    /// The clients of the other Computers while the window is open, by Environment.
+    pub(crate) fn remote_clients(&self) -> BTreeMap<String, EnvironmentClient> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .computers
+            .iter()
+            .filter(|(_, entry)| !entry.is_self)
+            .filter_map(|(id, entry)| Some((id.clone(), entry.client.clone()?)))
+            .collect()
+    }
+
     /// Resolves the active `EnvironmentClient` for `environment_id` (local or remote Relay).
     /// Returns `(client, is_local)` so callers can enforce local-only policies (`OwnerAccessService`).
     pub async fn resolve_environment_client(
@@ -1961,7 +2141,7 @@ impl ComputersManager {
                     entry.is_self,
                     entry.client.clone(),
                     entry.name.clone(),
-                    entry.status_message.clone(),
+                    entry.status.message(),
                 )
             })
         };
@@ -1991,6 +2171,70 @@ impl ComputersManager {
         Err(ShellError::Workbench(format!(
             "computer not found: {requested}"
         )))
+    }
+
+    pub(crate) fn is_this_computer(&self, environment_id: &str) -> bool {
+        let local = self.inner.workbench.local_environment();
+        local.is_some_and(|local| local.snapshot().environment_id == environment_id)
+    }
+
+    /// The name that people gave a Computer.
+    pub(crate) fn name(&self, environment_id: &str) -> Option<String> {
+        let snapshot = self.inner.snapshot_tx.borrow();
+        let mut computers = snapshot.computers.iter();
+        computers
+            .find(|computer| computer.environment_id == environment_id)
+            .map(|computer| computer.name.clone())
+    }
+
+    /// The live connection to exactly this Computer, for calls that no other Computer may receive.
+    /// Never connects, and never falls back to this computer.
+    pub fn connected_client(&self, environment_id: &str) -> Result<EnvironmentClient, ShellError> {
+        if environment_id.is_empty() {
+            return Err(ShellError::InvalidIntent(String::from(
+                "missing environment id",
+            )));
+        }
+        if let Some(local) = self.inner.workbench.local_environment() {
+            let snapshot = local.snapshot();
+            if snapshot.connected && snapshot.environment_id == environment_id {
+                return Ok(local);
+            }
+        }
+        self.require_writable_computer(environment_id)
+    }
+
+    /// Adds another Computer without a signed-in Account.
+    #[cfg(test)]
+    pub(crate) fn add_remote_for_test(
+        &self,
+        environment_id: &str,
+        status: ComputerStatus,
+        client: Option<EnvironmentClient>,
+    ) {
+        let entry = ComputerSessionEntry {
+            environment_id: environment_id.to_owned(),
+            name: environment_id.to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: String::new(),
+            status,
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            client,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .computers
+            .insert(environment_id.to_owned(), entry);
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
@@ -2042,7 +2286,8 @@ impl ComputersManager {
         if !entry.can_create() {
             return Err(ShellError::InvalidIntent(format!(
                 "computer {} is not ready ({})",
-                entry.name, entry.status_message
+                entry.name,
+                entry.status.message()
             )));
         }
         entry.client.clone().ok_or_else(|| {
@@ -2115,13 +2360,19 @@ fn apply_connection_snapshot(
     snap: &EnvironmentConnectionSnapshot,
 ) {
     if snap.connected {
-        "online".clone_into(&mut entry.status);
-        "Online".clone_into(&mut entry.status_message);
+        entry.status = ComputerStatus::Online;
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
+    } else if let Some(mismatch) = &snap.version_mismatch {
+        entry.status = if mismatch.update_desktop {
+            ComputerStatus::UpdateApp
+        } else {
+            ComputerStatus::UpdateComputer
+        };
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else if snap.relay_access == RelayAccessInfo::Revoked {
-        "refused".clone_into(&mut entry.status);
-        "This computer refused access".clone_into(&mut entry.status_message);
+        entry.status = ComputerStatus::Refused;
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else if let RelayAccessInfo::ApprovalPending {
@@ -2129,18 +2380,34 @@ fn apply_connection_snapshot(
         expires_at_ms,
     } = &snap.relay_access
     {
-        "pending_approval".clone_into(&mut entry.status);
-        "Waiting for approval on this computer".clone_into(&mut entry.status_message);
+        entry.status = ComputerStatus::PendingApproval;
         entry.verification_code.clone_from(verification_code);
         entry.pending_expires_at_ms = *expires_at_ms;
     } else if snap.relay_access == RelayAccessInfo::Offline || !entry.service_online {
-        "offline".clone_into(&mut entry.status);
-        "Computer offline".clone_into(&mut entry.status_message);
+        entry.status = ComputerStatus::Offline;
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else {
-        "connecting".clone_into(&mut entry.status);
-        "Connecting...".clone_into(&mut entry.status_message);
+        entry.status = ComputerStatus::Connecting;
+    }
+}
+
+fn unreachable_computer(name: &str, status: ComputerStatus) -> String {
+    match status {
+        ComputerStatus::PendingApproval => {
+            format!("{name} has not approved this computer. Approve it on {name}, then try again.")
+        }
+        ComputerStatus::Refused => {
+            format!("{name} refused access. Ask for access again in My computers, then try again.")
+        }
+        ComputerStatus::UpdateComputer => {
+            format!("{name} needs an update. Update Sigo on {name}, then try again.")
+        }
+        ComputerStatus::UpdateApp => {
+            format!("{name} has a newer Sigo. Update Sigo on this computer, then try again.")
+        }
+        ComputerStatus::Connecting => format!("{name} is still connecting. Try again in a moment."),
+        ComputerStatus::Online | ComputerStatus::Offline => computer_offline(name),
     }
 }
 
@@ -2194,7 +2461,47 @@ fn resolve_space_and_terminal(
 
 #[cfg(test)]
 mod tests {
+    use sigo_environment_client::VersionMismatchInfo;
+
     use super::*;
+    use crate::handoff::tests::fake_environment;
+    use crate::state::ShellStore;
+
+    #[test]
+    fn a_computer_in_use_beside_the_workbench_stays_connected_without_its_window() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.allow_local_connection(false);
+        let account =
+            AccountController::from_env_with_override(&runtime, store, None).expect("account");
+        let computers = ComputersManager::new(&runtime, account, workbench);
+        let connected = |id: &str| {
+            let state = computers.inner.state.lock().expect("state");
+            state.computers[id].client.is_some()
+        };
+        runtime.handle().block_on(async {
+            for id in ["used", "unused"] {
+                computers.add_remote_for_test(
+                    id,
+                    ComputerStatus::Online,
+                    Some(fake_environment().await),
+                );
+            }
+            let first = computers.hold_while_windowless("used");
+            let second = computers.hold_while_windowless("used");
+
+            computers.pause_window_work().await;
+            assert!(connected("used"));
+            assert!(!connected("unused"));
+
+            // The last use ends the connection, because the workbench is still closed.
+            drop(first);
+            assert!(connected("used"));
+            drop(second);
+            assert!(!connected("used"));
+        });
+    }
 
     #[test]
     fn offline_non_self_computer_is_removable_while_online_and_self_are_not() {
@@ -2206,10 +2513,9 @@ mod tests {
             last_seen_at_ms: None,
             latency_ms: None,
             generation: "g1".to_owned(),
-            status: "online".to_owned(),
+            status: ComputerStatus::Online,
             verification_code: String::new(),
             pending_expires_at_ms: 0,
-            status_message: "Online".to_owned(),
             client: None,
             terminal_session: None,
             catalog: None,
@@ -2227,10 +2533,9 @@ mod tests {
             last_seen_at_ms: None,
             latency_ms: None,
             generation: "g2".to_owned(),
-            status: "online".to_owned(),
+            status: ComputerStatus::Online,
             verification_code: String::new(),
             pending_expires_at_ms: 0,
-            status_message: "Online".to_owned(),
             client: None,
             terminal_session: None,
             catalog: None,
@@ -2248,10 +2553,9 @@ mod tests {
             last_seen_at_ms: None,
             latency_ms: None,
             generation: "g3".to_owned(),
-            status: "pending_approval".to_owned(),
+            status: ComputerStatus::PendingApproval,
             verification_code: "K7QM-2XFD".to_owned(),
             pending_expires_at_ms: 99_000,
-            status_message: "Waiting for approval on this computer".to_owned(),
             client: None,
             terminal_session: None,
             catalog: None,
@@ -2269,10 +2573,9 @@ mod tests {
             last_seen_at_ms: None,
             latency_ms: None,
             generation: "g4".to_owned(),
-            status: "offline".to_owned(),
+            status: ComputerStatus::Offline,
             verification_code: String::new(),
             pending_expires_at_ms: 0,
-            status_message: "Computer offline".to_owned(),
             client: None,
             terminal_session: None,
             catalog: None,
@@ -2281,5 +2584,46 @@ mod tests {
         };
         assert!(!offline_remote.can_create());
         assert!(offline_remote.can_remove());
+    }
+
+    #[test]
+    fn an_incompatible_computer_says_which_side_to_update_and_is_not_connecting() {
+        let mut entry = ComputerSessionEntry {
+            environment_id: "env-tokyo".to_owned(),
+            name: "vps-tokyo".to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: "g1".to_owned(),
+            status: ComputerStatus::Connecting,
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        let refused = |update_desktop| EnvironmentConnectionSnapshot {
+            state_label: "failed",
+            version_mismatch: Some(VersionMismatchInfo {
+                update_desktop,
+                daemon_version: None,
+            }),
+            ..Default::default()
+        };
+        apply_connection_snapshot(&mut entry, &refused(false));
+        assert_eq!(entry.status.label(), "update_computer");
+        assert_eq!(
+            unreachable_computer(&entry.name, entry.status),
+            "vps-tokyo needs an update. Update Sigo on vps-tokyo, then try again."
+        );
+        apply_connection_snapshot(&mut entry, &refused(true));
+        assert_eq!(entry.status.label(), "update_app");
+        assert!(!entry.can_create());
+        // Its update restarts it, and then it connects as before.
+        apply_connection_snapshot(&mut entry, &EnvironmentConnectionSnapshot::default());
+        assert_eq!(entry.status.label(), "connecting");
     }
 }

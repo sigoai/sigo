@@ -12,6 +12,7 @@ import {
   DensityPreference,
   encodeNativeToWeb,
   encodeWebToNative,
+  PaletteSearchItemKind,
   SensitiveActionErrorCode,
   ThemePreference,
   type NativeToWebInit,
@@ -232,20 +233,28 @@ const FIXTURES: VectorFixture = {
       },
     },
     {
-      name: "open_external_url_intent",
+      name: "open_live_preview_intent",
       init: {
         requestId: "",
         payload: {
-          case: "openExternalUrl",
+          case: "openLivePreview",
           value: {
-            url: "https://docs.sigo.sh/guide",
+            environmentId: "env-remote-1",
+            botId: "bot-7",
+            proofId: "proof-41",
+            title: "Safari pay click",
+            wake: true,
           },
         },
       },
       expected: {
         requestId: "",
-        payloadCase: "openExternalUrl",
-        url: "https://docs.sigo.sh/guide",
+        payloadCase: "openLivePreview",
+        environmentId: "env-remote-1",
+        botId: "bot-7",
+        proofId: "proof-41",
+        title: "Safari pay click",
+        wake: true,
       },
     },
     {
@@ -349,6 +358,37 @@ const FIXTURES: VectorFixture = {
         payloadCase: "webSurfaceReady",
         route: "/?workspaces=ws-1",
         mountedTabs: 2,
+      },
+    },
+    {
+      name: "palette_search_response_project",
+      init: {
+        requestId: "palette-search-1",
+        payload: {
+          case: "paletteSearchResponse",
+          value: {
+            query: "signal",
+            items: [
+              {
+                kind: PaletteSearchItemKind.PROJECT,
+                id: "project-1",
+                title: "Signal routing",
+                subtitle: "Payments",
+                route: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
+                workspaceId: "ws-1",
+                workspaceName: "Payments",
+              },
+            ],
+          },
+        },
+      },
+      expected: {
+        requestId: "palette-search-1",
+        payloadCase: "paletteSearchResponse",
+        query: "signal",
+        itemKind: "PALETTE_SEARCH_ITEM_KIND_PROJECT",
+        itemId: "project-1",
+        itemRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
       },
     },
     ...CARRIER_VECTOR_FIXTURES.webToNative,

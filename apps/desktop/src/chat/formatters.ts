@@ -1,13 +1,4 @@
-import type { OperationApprovalSliceVm } from "sigo-native";
-
-import type {
-  ChangedFileVm,
-  ChatRowVm,
-  ChatToolCallRowVm,
-  OperationApprovalState,
-  OperationApprovalVm,
-  SlashCommandVm,
-} from "./types.ts";
+import type { ChangedFileVm, ChatRowVm, ChatToolCallRowVm, SlashCommandVm } from "./types.ts";
 
 /**
  * Formats the display verb for a tool call matching `ChatToolRow.dc.html` (decision 0151):
@@ -291,26 +282,6 @@ export function applyCompletion(
   item: CompletionItem,
 ): string {
   return `${draft.slice(0, trigger.startIndex)}${item.insertText}`;
-}
-
-/** Maps a Rust `OperationApprovalSliceVm` into the Chat `RequestCard` approval view model. */
-export function mapOperationApprovalSlice(slice: OperationApprovalSliceVm): OperationApprovalVm {
-  const normalized = slice.state.toLowerCase();
-  let state: OperationApprovalState = "pending";
-  if (normalized === "approved") state = "approved";
-  else if (normalized === "declined") state = "declined";
-  else if (normalized === "expired") state = "expired";
-  else if (normalized === "unavailable") state = "unavailable";
-
-  return {
-    id: slice.id,
-    action: slice.action,
-    agent: slice.agent || "Claude Code",
-    fromComputer: slice.computerName || "This computer",
-    targetComputer: slice.target || slice.computerName || "This computer",
-    state,
-    decidedBy: slice.decidedBy ?? null,
-  };
 }
 
 /** Constructs a dimmed queued user message row (`ChatThread.dc.html`, decision 0117). */

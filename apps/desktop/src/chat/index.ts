@@ -1,5 +1,8 @@
+export { createChatInbox } from "./chat-inbox.ts";
 export { ChatComposer } from "./ChatComposer.tsx";
 export type { ChatComposerProps } from "./ChatComposer.tsx";
+export { ChatNotice } from "./ChatNotice.tsx";
+export type { ChatNoticeProps, ChatNoticeVm } from "./ChatNotice.tsx";
 export { ChatPane } from "./ChatPane.tsx";
 export type { ChatPaneProps } from "./ChatPane.tsx";
 export { ChatRequestCard } from "./ChatRequestCard.tsx";
@@ -29,7 +32,6 @@ export {
   filterCompletions,
   formatDurationMs,
   formatToolVerb,
-  mapOperationApprovalSlice,
   sliceDiffPreview,
   summarizeToolGroup,
 } from "./formatters.ts";
@@ -56,8 +58,6 @@ export type {
   ConversationStatsVm,
   LiveActivityCallVm,
   LiveActivityVm,
-  OperationApprovalState,
-  OperationApprovalVm,
   PaneViewMode,
   PermissionOptionVm,
   PermissionPromptVm,

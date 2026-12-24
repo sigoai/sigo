@@ -9,7 +9,7 @@ date: 2026-12-17
 
 > Wording changed by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): messages say `terminals` and `on its own` instead of `tab`. The keys and the undo rules stay.
 
-> Changed by [0182](./0182-closing-ends-and-agents-are-deleted.md) (2026-12-24, desktop): closing ends the programs when the notice goes, so a close can be undone for 5 seconds. Closed files and closes whose programs still run stay in the history.
+> Changed by [0184](./0184-closing-ends-and-agents-are-deleted.md) (2026-12-24, desktop): closing ends the programs when the notice goes, so a close can be undone for 5 seconds. Closed files and closes whose programs still run stay in the history.
 
 > 2026-12-17, notice timing revised 2026-12-22. Supersedes [0044](./0044-undo-close-pane.md). Web and Desktop; mobile is out of scope.
 

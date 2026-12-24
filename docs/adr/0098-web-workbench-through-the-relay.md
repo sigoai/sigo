@@ -1,0 +1,91 @@
+---
+status: accepted
+---
+
+# Restore the Web Workbench Through the Relay, Sharing the Rust Terminal Engine
+
+Date: 2026-12-23. The owner set the goal and delegated the remaining choices under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow best practice". Accepted by the owner on 2026-12-23. This replaces section 6 of [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) and its rejection of a wasm-backed Web workbench. The rest of ADR-0087 stands.
+
+ADR-0087 removed the browser workbench because a browser is slower than native and needs a second shell, input path, and test matrix. The owner now wants to sign in from any browser and work with agents on their own computers, as Mobile allows, and accepts those costs. We restore a **Web workbench** that connects only through the Relay, looks and behaves like the last Electron-era workbench, and shares the Rust terminal engine with Desktop.
+
+## Decision
+
+### Product
+
+- **Core parity (P1, P5).** Six capabilities must work on Web, Mobile, and Desktop: Inbox, viewing a terminal, taking control and typing, Chat, reviewing code changes, and recovering from a lost connection. A feature that changes one of them is done when all three clients have it. Other differences are allowed when registered in [client-capabilities.md](../client-capabilities.md).
+- **One browser shell (P2, P3).** The Electron-era layout returns: left sidebar, tabs, splits, and right rail. Its colors, type, and components come from the current design tokens and boards. The sidebar also carries the existing Workspaces, Bots, and Settings, and `BrowserShell` is deleted. Sign-in opens the last location, or Inbox and the computer list on first use.
+- **One launch (P1, P4).** Splits, Files, Scratch, and Peek ship with the first public version. Stages below are engineering order on an integration branch, not reduced releases.
+- **Narrow windows** show one pane at a time with viewing, replying, and typing, and no splits. The Mobile app remains the primary phone experience.
+- **Browsers.** Current Chrome and Edge are supported and tested, including Chinese input on Chrome. Safari is not supported (owner decision, 2026-12-23). Firefox is best effort. Rendering uses WebGPU and falls back to WebGL2.
+- **Shortcuts.** `@sigo/keymap` keeps owning the browser bindings and never claims a key the browser reserves. Closing the browser tab loses nothing: terminals live in the core, and reopening restores the location.
+- **Links.** CLI open commands use Desktop when it is installed and Web otherwise; `--web` forces Web. A terminal link opened in a browser stays there.
+
+### Connection and trust
+
+- **Relay only (P3).** The browser uses the account, Relay, and Secure channel even on the computer it runs on. The loopback workbench and Local owner cookie stay deleted.
+- **New-device approval defaults to on for every device (P4 over P1).** Today an Environment with no stored choice trusts any device that signs in to the account, so a stolen account would give a shell on the computer. A browser-only rule would not help, because the device kind is self-reported. An Environment that explicitly stored `trust` keeps it, and Trusted devices are unaffected. A waiting browser shows its Verification code and names where to approve it.
+- **Signing out ends device trust (P4).** Explicit sign-out revokes this browser on each reachable computer and deletes its device keys. For an unreachable computer, deleting the key makes the old trust unusable, and the stale row stays in the device list until removed. An expired account session keeps the key, so signing in again needs no new approval.
+- **Storage.** Web keeps the metadata-only rule of [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md). Terminal bytes and conversation content are never persisted.
+
+### Code ownership
+
+The rule: **pure computation that Desktop also needs is Rust; network, storage, and page work is TypeScript.** Where Rust would be awkward, TypeScript wins.
+
+| Part                                        | Implementation                      | Shared with |
+| ------------------------------------------- | ----------------------------------- | ----------- |
+| Terminal drawing                            | `sigo-terminal-renderer` as wasm    | Desktop     |
+| Control, input sequencing, attention        | `sigo-terminal-machine` as wasm     | Desktop     |
+| Tabs, splits, focus, undo close             | `sigo-layout-machine` as wasm       | Desktop     |
+| Terminal byte parsing                       | `libghostty-vt` as wasm             | Same engine |
+| Connection, encryption, reconnect, app data | TypeScript contexts, Secure channel | Mobile      |
+| Terminal resume cursor                      | TypeScript, next to channel client  | None        |
+| Interface                                   | React in `apps/web`                 | None        |
+
+- **One owner per state (P2).** `TerminalMachine` already assigns take IDs, epochs, and input sequence numbers, and so does the TypeScript `MountUplink`. Web uses only `TerminalMachine`; `MountUplink` becomes Mobile's. Image chunks share the input sequence space, so the machine must number them too. The TypeScript channel manager alone owns reconnect, so `sigo-environment-machine` is not used on Web.
+- **One binding crate (P3).** A thin crate holds all `wasm-bindgen` code. The machine and renderer crates gain no browser types.
+- **Terminal output does not cross between Rust and React.** Bytes go from the channel worker to the parser, and React receives only small state changes.
+- **Desktop is unaffected.** The workbench loads lazily. The Desktop Web surface cannot route to it, and the packaged Desktop app contains none of its chunks or wasm.
+
+## Stages and evidence
+
+1. **One terminal through the Relay.** From a browser on another network, sign in, get approved, take control, type Chinese, lose and regain the network, and keep control within the grace period. Verify PTY bytes and size with the probe. Separate local typing time from the Relay round trip. The provisional local budget is below; the formal measurement moves to stage 4 and does not block stage 2.
+2. **Shell.** Sidebar, tabs, splits, Inbox, and links; `BrowserShell` is deleted.
+3. **Work surfaces.** Chat, changes, Files, Scratch, Peek, search, and image paste.
+4. **Launch.** The core rows of the capability list pass on all three clients, the packaged Desktop app is re-verified, and stage 1 is repeated on staging. That run includes the formal measurement of first frame and key-to-pixel latency, on a real network and a real display, and confirms or replaces the provisional budget before launch.
+
+The approval default and sign-out revocation ship before stage 4 and apply to all clients.
+
+Guards change with the code. `post-cutover-guard` stops forbidding the Web workbench and keeps forbidding Electron and loopback paths. New checks fail when Desktop packages workbench code, or when a core capability lacks a test on any client.
+
+### Provisional typing latency (2026-12-23)
+
+**Local budget: p95 at most 16 ms**, about one frame at 60 Hz. Local time is key to send plus echo to the next frame, without the Relay round trip.
+
+The stage 1 prototype gave the numbers below. They are a reference, not a baseline: the machine was at load 22 to 28, while timing tests require 4 or less. Setup: Apple M2 Max, headless Chromium 159, WebGPU, a Relay on the same computer, 100 keys per run.
+
+| Milliseconds, p50 / p95           | Draw at the next frame | Draw on arrival |
+| --------------------------------- | ---------------------- | --------------- |
+| Local total                       | 22.3 / 30.1            | 5.0 / 11.9      |
+| Of which parse, build, and submit | 0.3 / 0.5              | 0.3 / 0.5       |
+| Relay round trip                  | 7.2 / 14.7             | 6.9 / 13.2      |
+
+Waiting for a frame dominates local time, so Web draws when output arrives. A local Relay does not show real network delay, and a headless browser does not show real display timing.
+
+## Considered Options
+
+- **Revert the deletion commits.** Rejected: it restores Electron and loopback paths and overwrites newer Workspaces and design work. `origin/feat/electron` is the source to port from.
+- **All TypeScript, as before.** Faster to port, but layout and control rules would exist twice and drift.
+- **All Rust, including the connection.** Rejected: Web would stop sharing the connection with Mobile, and `sigo-channel` and `sigo-protocol` do not compile for the browser today.
+- **A Mobile-style single-terminal Web app.** Much smaller, but it does not give the workbench the owner asked for.
+- **Predict typed characters locally to hide Relay delay.** Deferred: full-screen agent programs make wrong guesses visible. Revisit with stage 1 measurements.
+
+## Consequences
+
+- Two workbench interfaces are maintained indefinitely. Shared Rust changes must pass both Desktop and Web tests.
+- The first connection of any new device takes one extra step. Someone with no Trusted device at hand must approve on the computer itself or through its CLI.
+- Opening the first terminal downloads the wasm engine; Workspaces pages do not.
+- Documents that describe shipped behavior (`README.md`, `CONTRIBUTING.md`, `docs/cli.md`, `docs/agents/storage-dictionary.md`, and the design manifest) change together with the code that makes them true.
+
+## Out of scope
+
+Cloud computers are not planned in the near term. They have no local person to approve a first device, so first-device trust and recovery must be designed before they are offered with approval on by default.

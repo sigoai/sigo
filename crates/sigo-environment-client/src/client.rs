@@ -31,8 +31,7 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, HelloInfo, LayoutEditOutcome, LayoutSnapshot, LinkAccountResult,
-    LocalProtocolMismatchInfo, RelayAccessInfo, RelayTarget, TerminalStreamPriority,
-    TransportTarget,
+    RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 
 /// Ending a program waits until it is gone.
@@ -40,17 +39,20 @@ const END_TERMINAL_TIMEOUT: Duration = Duration::from_secs(15);
 /// The daemon lets a dial over SSH take half a minute.
 const RECONNECT_MACHINE_TIMEOUT: Duration = Duration::from_secs(40);
 
-/// Relay-side access state plus the last local Hello mismatch, kept between snapshots.
+/// Relay-side access state plus the last refused version, kept between snapshots.
 #[derive(Debug, Default, Clone)]
 struct RelayStateDetail {
     access: RelayAccessInfo,
-    local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
+    version_mismatch: Option<VersionMismatchInfo>,
 }
 
 #[derive(Debug)]
 struct AttemptState {
     epoch: u64,
     cancel: CancellationToken,
+    /// Lets go of the channel of a remote computer that refused this version. The next attempt
+    /// cancels it.
+    refused: CancellationToken,
 }
 
 impl Default for AttemptState {
@@ -58,6 +60,7 @@ impl Default for AttemptState {
         Self {
             epoch: 0,
             cancel: CancellationToken::new(),
+            refused: CancellationToken::new(),
         }
     }
 }
@@ -180,6 +183,7 @@ impl EnvironmentClient {
         let initial_result = client.attempt_connect_once().await;
         initial_result?;
         client.spawn_reconnect_supervisor();
+        client.spawn_core_health_timer();
         Ok(client)
     }
 
@@ -215,6 +219,7 @@ impl EnvironmentClient {
         });
         let client = Self { inner };
         client.spawn_reconnect_supervisor();
+        client.spawn_core_health_timer();
         client.inner.wakeup.notify_one();
         client
     }
@@ -746,7 +751,7 @@ impl EnvironmentClient {
             ) {
                 detail.access = RelayAccessInfo::Clear;
             }
-            detail.local_protocol_mismatch = None;
+            detail.version_mismatch = None;
         }
         let now = self.inner.clock.now();
         {
@@ -787,6 +792,36 @@ impl EnvironmentClient {
         }
         self.inner.tracker.close();
         self.inner.tracker.wait().await;
+    }
+
+    /// Advances `Grace -> Reconnecting -> Warning` on time. The Host daemon reports a lost core
+    /// once, so without this the core-lost card would never appear.
+    fn spawn_core_health_timer(&self) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        drop(self.inner.tracker.spawn(async move {
+            let mut health = client.subscribe_core_health().await;
+            loop {
+                let due = health.borrow_and_update().next_tick_at;
+                let tick = async {
+                    match due {
+                        Some(at) => {
+                            tokio::time::sleep(duration_until(at, client.inner.clock.now())).await;
+                        }
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = health.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
+                    () = tick => client.apply_core_health_event(CoreHealthEvent::Tick).await,
+                }
+            }
+        }));
     }
 
     fn spawn_reconnect_supervisor(&self) {
@@ -890,7 +925,7 @@ impl EnvironmentClient {
                 connected: true,
                 generation: *generation,
                 failure_reason: None,
-                local_protocol_mismatch: None,
+                version_mismatch: None,
                 daemon_pid: *daemon_pid,
                 environment_id: environment_id.clone(),
                 protocol_version: *protocol_version,
@@ -905,10 +940,10 @@ impl EnvironmentClient {
                     | ConnectionState::Failed { reason } => Some(*reason),
                     _ => None,
                 };
-                let local_protocol_mismatch = match other {
+                let version_mismatch = match other {
                     ConnectionState::Failed {
                         reason: DisconnectReason::ProtocolMismatch,
-                    } => detail.local_protocol_mismatch.clone(),
+                    } => detail.version_mismatch.clone(),
                     _ => None,
                 };
                 EnvironmentConnectionSnapshot {
@@ -916,7 +951,7 @@ impl EnvironmentClient {
                     connected: false,
                     generation: machine.generation(),
                     failure_reason,
-                    local_protocol_mismatch,
+                    version_mismatch,
                     daemon_pid: 0,
                     environment_id: match &self.inner.target {
                         TransportTarget::Relay(r) => r.environment_id.clone(),
@@ -941,9 +976,9 @@ fn snapshot_terminal_error(snap: &EnvironmentConnectionSnapshot) -> Option<Envir
     if snap.state_label != "failed" {
         return None;
     }
-    match (snap.failure_reason, &snap.local_protocol_mismatch) {
+    match (snap.failure_reason, &snap.version_mismatch) {
         (Some(DisconnectReason::ProtocolMismatch), Some(mismatch)) => {
-            Some(EnvironmentClientError::LocalProtocolMismatch {
+            Some(EnvironmentClientError::VersionMismatch {
                 update_desktop: mismatch.update_desktop,
                 daemon_version: mismatch.daemon_version.clone(),
             })
@@ -967,6 +1002,7 @@ fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64};
 
+    use sigo_environment_machine::{BackoffConfig, CoreDisconnectCause, CoreHealthConfig};
     use sigo_types::time::FakeClock;
 
     use super::*;
@@ -1191,11 +1227,13 @@ mod tests {
             self.channel.alive.store(false, Ordering::Release);
         }
 
-        fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        fn wait_closed(&self) -> BoxFuture<'_, Option<crate::transport::ChannelClose>> {
             let mut peer_closed = self.channel.peer_closed.subscribe();
             Box::pin(async move {
                 let _ = peer_closed.wait_for(|closed| *closed).await;
-                Some(String::from("daemon restarted"))
+                Some(crate::transport::ChannelClose::Lost(String::from(
+                    "daemon restarted",
+                )))
             })
         }
     }
@@ -1332,6 +1370,61 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_lost_core_reaches_the_warning_without_further_events() {
+        let connector = Arc::new(FakeConnector::new());
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo"),
+            },
+            connector,
+            Arc::new(SystemClock),
+            EnvironmentClientOptions {
+                core_health: CoreHealthConfig {
+                    grace_ms: 10,
+                    warning_ms: 60,
+                    backoff: BackoffConfig {
+                        initial_ms: 10,
+                        max_ms: 20,
+                        max_jitter_percent: 0,
+                    },
+                },
+                ..EnvironmentClientOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut health = client.subscribe_core_health().await;
+
+        // The Host daemon reports a lost core once and then stays silent while it reconnects.
+        client
+            .apply_core_health_event(CoreHealthEvent::CoreDisconnected {
+                cause: CoreDisconnectCause::CoreUnreachable,
+            })
+            .await;
+        assert_eq!(client.core_health_snapshot().await.phase.label(), "grace");
+
+        for phase in ["reconnecting", "warning"] {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                health.wait_for(|snap| snap.phase.label() == phase),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+
+        client
+            .apply_core_health_event(CoreHealthEvent::CoreReachable)
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            client.core_health_snapshot().await.phase.label(),
+            "connected"
+        );
+        client.shutdown().await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -147,7 +147,7 @@ test("the menu of an agent's tab has the rows of the agent, and closes it", asyn
   ).toBe(true);
   await app.rightClick("id:tab-tab-2");
   await app.press("id:pick-agent-pin");
-  expect(app.shows("pin terminal-2")).toBe(true);
+  expect(app.shows("pin local:core:terminal-2")).toBe(true);
 
   await app.rightClick("id:tab-tab-2");
   await app.press("id:pick-tab-close");

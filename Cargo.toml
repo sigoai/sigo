@@ -31,6 +31,7 @@ sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
 sigo-layout-client = { version = "0.1.0", path = "crates/sigo-layout-client" }
 sigo-layout-machine = { version = "0.1.0", path = "crates/sigo-layout-machine" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
+sigo-native = { path = "apps/desktop/ext/sigo-native" }
 sigo-notifications = { version = "0.1.0", path = "crates/sigo-notifications" }
 sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
@@ -67,6 +68,7 @@ futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 html5ever = "0.40"
 http = "1"
+imara-diff = { version = "0.2", default-features = false }
 libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }

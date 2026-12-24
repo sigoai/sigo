@@ -2,7 +2,10 @@ import { mount, setColorScheme, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot } from "sigo-native";
 
-import { makeFixtureLayoutSnapshot } from "../../shell/fixture-snapshots.ts";
+import {
+  makeFixtureLayoutSnapshot,
+  makeFixtureShellSnapshot,
+} from "../../shell/fixture-snapshots.ts";
 import { TerminalPeekOverlay } from "./TerminalPeekOverlay.tsx";
 
 export const FIXTURE_BOARD = "TerminalPeek";
@@ -37,7 +40,8 @@ async function readBoot(): Promise<{ theme: "dark" | "light"; peek: PeekMode }> 
 const boot = await readBoot();
 setColorScheme(boot.theme);
 
-const base = makeFixtureLayoutSnapshot(boot.theme, false, false, true);
+const base = makeFixtureLayoutSnapshot(boot.theme, false, true);
+const shell = makeFixtureShellSnapshot(true);
 const isNested = boot.peek === "nested";
 const isExited = boot.peek === "exited";
 const isControl = boot.peek === "control";
@@ -76,7 +80,11 @@ function FixtureApp() {
   return (
     <Window id="fixture" title="TerminalPeek Fixture" defaultSize={FIXTURE_SIZE}>
       <View class="relative flex-1 bg-surface-ground">
-        <TerminalPeekOverlay layout={layout} />
+        <TerminalPeekOverlay
+          layout={layout}
+          snapshot={() => shell}
+          sidebarCollapsed={() => false}
+        />
       </View>
     </Window>
   );

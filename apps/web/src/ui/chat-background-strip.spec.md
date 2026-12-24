@@ -23,7 +23,7 @@ None.
 
 ## States
 
-- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error
+- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed
 - `textSize`: 12 / 14 / 18
 
 Only `agents` draws the strip; the other states belong to [ChatThread](./chat-thread.spec.md). On the board it is one block with the steps of the turn. What follows describes today's code.

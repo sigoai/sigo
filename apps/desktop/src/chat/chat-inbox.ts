@@ -1,9 +1,9 @@
 import { type Accessor, computed, signal } from "nsh";
-import { type SidebarInboxSliceVm, SigoProjection } from "sigo-native";
+import { type SidebarInboxSliceVm, SigoProjection, type TerminalTargetVm } from "sigo-native";
 
-import { nextWaiting } from "../inbox/needs-you.ts";
-import { mapOperationApprovalSlice } from "./formatters.ts";
-import type { OperationApprovalVm } from "./types.ts";
+import { isPending, mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
+import { inFront, nextWaiting } from "../inbox/needs-you.ts";
+import { sameTerminal } from "../shell/terminal-ref.ts";
 
 export interface ChatInbox {
   /** The operation this agent asks approval for. */
@@ -14,7 +14,7 @@ export interface ChatInbox {
 
 /** What waits on every computer, as one Chat needs it. */
 export function createChatInbox(
-  terminalId: Accessor<string>,
+  terminal: Accessor<TerminalTargetVm>,
   fixture?: Accessor<SidebarInboxSliceVm | undefined>,
 ): ChatInbox {
   const live = signal<Accessor<SidebarInboxSliceVm> | undefined>(undefined);
@@ -29,12 +29,11 @@ export function createChatInbox(
 
   return {
     approval: computed(() => {
-      const id = terminalId();
-      const match = inbox()?.approvals.find(
-        (one) => one.terminalId === id || (id.length === 0 && one.state === "pending"),
-      );
+      const asked = inbox()?.approvals.filter((one) => sameTerminal(terminal(), one)) ?? [];
+      // An older decision of the same agent must not hide what it asks now.
+      const match = asked.find(isPending) ?? asked[0];
       return match ? mapOperationApprovalSlice(match) : null;
     }),
-    nextName: computed(() => nextWaiting(inbox(), terminalId())?.name ?? ""),
+    nextName: computed(() => nextWaiting(inbox(), inFront(terminal(), ""))?.name ?? ""),
   };
 }

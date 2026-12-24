@@ -22,7 +22,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","several","space","fallback","partial","failed","stuck"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Undo close (decisions 0153 and 0182): a close shows one notice for 5 seconds (results 8), paused while hovered; closes in a row update it. The programs end when it goes.
+    // Undo close (decisions 0153 and 0184): a close shows one notice for 5 seconds (results 8), paused while hovered; closes in a row update it. The programs end when it goes.
     // Undo reopens the latest close and can be pressed again; an exact restore shows no message.
     // offer: the zsh pane just closed; several: more closes in a row share the notice
     // space: a whole Space was closed

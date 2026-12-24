@@ -15,3 +15,4 @@ export { FilePeekOverlay } from "./FilePeekOverlay.tsx";
 export type { FilePeekOverlayProps } from "./FilePeekOverlay.tsx";
 export { FilesRail } from "./FilesRail.tsx";
 export type { FilesRailProps } from "./FilesRail.tsx";
+export { focusTerminal, insertTargetName } from "./terminal-actions.ts";

@@ -93,8 +93,9 @@ export function checkDanglingTokens(
 const COLOR_UTILITY = String.raw`text|bg|border(?:-[xytblrse])?|ring(?:-offset)?|outline|fill|stroke|divide|placeholder|decoration|caret|from|via|to|shadow`;
 
 // An arbitrary value (`border-t-[0.5px]`) is never a token reference, so a suffix followed by `[` is not a match.
+// Neither is an SVG attribute (`fill-opacity=".4"`), which `=` follows.
 const UTILITY_CLASS = new RegExp(
-  String.raw`(?<![\w$.\-/])(${COLOR_UTILITY})-([a-z0-9][a-z0-9-]*)(?![\w[-])(?!\s*[:(])`,
+  String.raw`(?<![\w$.\-/])(${COLOR_UTILITY})-([a-z0-9][a-z0-9-]*)(?![\w[-])(?!\s*[:(=])`,
   "g",
 );
 

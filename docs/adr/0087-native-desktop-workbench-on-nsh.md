@@ -1,5 +1,5 @@
 ---
-status: accepted (unsafe quarantine mechanism, thread rule, machine crate constraints, and `sigo-native` declaration revised by ADR-0097)
+status: accepted (unsafe quarantine mechanism, thread rule, machine crate constraints, and `sigo-native` declaration revised by ADR-0097; section 6 superseded by ADR-0098)
 ---
 
 # Native Desktop Workbench on NSH with Web Surfaces
@@ -132,7 +132,7 @@ Layer 4:
 - **Source:** the scheme handler serves the bundled `apps/web` build at `sigo-app://web/` as the top-level document, versioned with the app. Dev mode loads the Vite dev origin. There is no loopback asset server.
 - **Origin allowlists.** The Service's CORS, WebSocket Origin check, and auth trusted origins gain `sigo-app://web`; today they all reject it.
 - **Network policy.**
-  - The main frame can only be `sigo-app://web/`. Any other navigation is cancelled and, when it is `http` or `https`, opened in the system browser.
+  - The main frame can only be `sigo-app://web/`. Any other navigation is cancelled and, when it is `http` or `https`, opened in the system browser. A `mailto:` link the user clicked opens the mail app (below).
   - The scheme handler sends a Content Security Policy whose `connect-src` is the Service origin only and whose scripts come from the bundle only. A `WKContentRuleList` blocks other loads as a second layer.
   - Images from any `https` host stay allowed (account avatars, Markdown images). This is the documented exception.
   - The Relay origin is not reachable from a Web surface; Environment traffic goes through the carrier.
@@ -155,6 +155,8 @@ Layer 4:
   - Messages cover navigation (route, open terminal pane, open external), sync (theme, preferences, shortcuts), session (Account JWT, sign-out), sensitive account actions (below), Explainer entry summary pushes (Web -> native, for the conditional sidebar Explainers entry and unread dot), Command palette search requests and responses (native <-> Web, for Tasks, Documents, and Explainers when the SPA is ready), and the environment carrier.
   - Native accepts a message only from the main frame at the `sigo-app://web` origin. Explainer content runs in sandboxed frames and cannot reach the bridge.
   - Every intent is validated in Rust. "Open external" accepts `http` and `https` only.
+- **Links that leave the app (amended 2026-12-23, `SIGO-1211`).** `mailto:` is allowed only for a link the user clicked: `Cmd+click` in a terminal, or a link followed with the mouse or with Return in a Web surface. There, a WebKit navigation counts only when its type is `linkActivated` and its `buttonNumber` is not 0: a script that calls `link.click()` gets the same type, but no button (`SIGO-1192`). It opens the default mail app. A script that navigates to `mailto:` or clicks such a link, the "Open external" bridge intent, account sign-in, and the updater stay `http` and `https` only. `javascript:`, `file:`, `data:`, and every other scheme are refused everywhere.
+- **Camera and microphone.** Native denies every media capture request from any origin without a prompt.
 - **Environment carrier.** Web surfaces that need an Environment back `createDaemonRpcSession`'s injected opener with the carrier, multiplexed onto the Rust-held Secure channel. A Web surface never opens its own channel.
   - The local channel carries Local owner authority, and the RPC layer has no per-channel scope ([ADR-0081](./0081-rust-protobuf-rpc-and-declarative-auth.md)). So the carrier is a default-deny proxy: one table in `sigo-environment-client` classifies every RPC service as allowed, native-confirmed, or denied, and a test fails when a service in the protocol is unclassified.
   - Allowed: Bots, Bot snapshots, Live Preview, Routines, Connectors, Skills, Model access, Device access, Source comparison, and Explainer publication.
@@ -174,6 +176,8 @@ Layer 4:
 
 ### 6. Web retires the workbench
 
+> Superseded by [ADR-0098](./0098-web-workbench-through-the-relay.md): the Web workbench returns, connects only through the Relay, and is never hosted inside Desktop. The loopback workbench stays removed.
+
 The Web app no longer has a workbench: Spaces, terminals, the Chat view, Files, Scratch, the loopback Local workbench, and Inbox agent rows are removed. Browser Web keeps Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and keeps its Environment connection for the non-terminal features in section 5, so the TS Secure channel stays (Mobile needs it anyway). Under `host: "desktop"`, Web hides its own Settings routes and entries because Desktop Settings are fully native (section 5).
 
 Every CLI entry that opened a browser workbench launches the Desktop app instead: `sigo open`, `sigo space open` (its `--web` flag is removed), and the terminal and agent views.
@@ -183,7 +187,7 @@ This narrows the product promise. A browser no longer shows terminals, and a com
 ### 7. Packaging, updates, and tests
 
 - `nsh package --arch arm64` builds the signed app with Hardened Runtime.
-- **The Host daemon is bundled by Sigo's release pipeline, not by NSH.** NSH has no setting to bundle or sign a helper executable. The pipeline copies the daemon into the bundle after packaging, signs inside-out, notarizes with `notarytool`, staples, and only then builds and signs the update archive. It verifies the result with `codesign --verify --deep --strict` and `spctl`. The daemon keeps its own updater.
+- **The Host daemon is bundled by Sigo's release pipeline, not by NSH.** NSH has no setting to bundle or sign a helper executable. The pipeline copies the daemon into the bundle after packaging, signs inside-out, notarizes with `notarytool`, staples, and only then builds and signs the update archive. It verifies the result with `codesign --verify --deep --strict` and `spctl`. The daemon keeps its own updater. A signed release also verifies the bundled daemon before each start: Sigo's code identifier and a Developer ID signature from the team that signed the running app. The build decides this (`SIGO_DESKTOP_SIGNED`), so a re-signed app cannot turn it off; ad hoc, automation and development builds skip it. Release builds ignore `SIGO_HOST_DAEMON_BIN` and the runtime store (SIGO-1206).
 - `nsh/updater` with a signed `latest.json` on R2 replaces `electron-updater` and the [ADR-0051](./0051-desktop-auto-update.md) manifest plane. A release is paused by not advancing the feed. The minimum-version gate is a Sigo-owned signed file beside the feed, read by `sigo-native`; it is not an NSH feature request. No OTA `.nshpkg` updates: every shipped build is a complete, notarized app.
 - **The acceptance seam is Sigo-owned.** `nsh test --target macos` drives the development host with synthesized input, has no web view DOM step, and cannot use a real input method, so it cannot carry the parity checklist.
   - `sigo-native` has an automation endpoint, compiled only into test builds, that dispatches typed intents, returns view-model snapshots and a pane's grid text, and evaluates script in the Web surface.
@@ -332,7 +336,7 @@ No precondition depended on a third party.
 ## Considered Options
 
 - **Electron and NSH as long-term peers with a shared Rust core:** rejected; the UI and IME glue would be written twice forever.
-- **Keep a Web workbench on the shared Rust core compiled to wasm:** rejected. A browser keeps the compositor pipeline that causes the latency this ADR removes, and a second shell, IME path, and test matrix would be maintained for the slower surface.
+- **Keep a Web workbench on the shared Rust core compiled to wasm:** rejected (reversed in part by [ADR-0098](./0098-web-workbench-through-the-relay.md)). A browser keeps the compositor pipeline that causes the latency this ADR removes, and a second shell, IME path, and test matrix would be maintained for the slower surface.
 - **Run TS contexts in QuickJS for Mobile parity:** rejected (section 2). Parity comes from the daemon owning domain state, not from sharing client code.
 - **NSH's pure-Rust mode, with no QuickJS:** rejected. NSH's compatibility promise covers the TSX surface and excludes the Rust host API, so a Rust shell would widen exposure to the unstable half, and Commands and shortcuts would stop sharing a definition with Mobile. The rules of section 2 contain the collector instead.
 - **Native Metal canvas inside Electron:** rejected earlier by ADR-0019 and not revisited.

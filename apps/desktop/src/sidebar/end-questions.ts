@@ -33,7 +33,7 @@ export function deleteQuestion(
 
 const agentCount = (count: number) => `${count} ${count === 1 ? "agent" : "agents"}`;
 
-/** Asks before a close that would end an agent at work (decision 0182). */
+/** Asks before a close that would end an agent at work (decision 0184). */
 export function closeQuestion(
   { kind, name, working, waiting }: CloseQuestionVm,
   run: () => Promise<void>,

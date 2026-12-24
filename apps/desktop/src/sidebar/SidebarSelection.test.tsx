@@ -9,8 +9,8 @@ const openSidebar = async () => {
   await app.waitFor("id:sidebar-agents");
   return app;
 };
-const agent = (terminalId: string) => `id:sidebar-row-agent:core:${terminalId}`;
-const SPACE = "id:sidebar-row-space:local:space-1";
+const agent = (terminalId: string) => `id:sidebar-row-agent:terminal:local:core:${terminalId}`;
+const SPACE = "id:sidebar-row-space:local:core-fixture:space-1";
 const bar = "id:sidebar-selection";
 const cancel = async (app: App) => {
   await app.press("id:question-cancel");
@@ -24,17 +24,17 @@ const clickWith = async (app: App, key: string, target: string) => {
 
 test("sidebar selection: the time of an agent gives way to Delete under the pointer", async () => {
   const app = await openSidebar();
-  const trash = "id:sidebar-delete-agent:core:review";
+  const trash = "id:sidebar-delete-agent:terminal:local:core:review";
   await app.hover(agent("review"));
   await app.waitFor(trash);
-  expect(app.shows("id:sidebar-extra-agent:core:review")).toBe(false);
+  expect(app.shows("id:sidebar-extra-agent:terminal:local:core:review")).toBe(false);
   await app.press(trash);
   await app.waitFor("Delete Review MR 769?");
   const lost = "It is still working. What it shows is lost, and the files it changed stay.";
   expect(app.shows(lost)).toBe(true);
   await cancel(app);
   // What a Bot works on goes with its Bot.
-  const ofBot = "agent:bot:bot-iris:bot:bot-iris:1";
+  const ofBot = "agent:botTask:env-local:bot-iris:1";
   await app.hover(`id:sidebar-row-${ofBot}`);
   await app.waitUntil(() => !app.shows(trash));
   expect(app.shows(`id:sidebar-delete-${ofBot}`)).toBe(false);
@@ -43,11 +43,11 @@ test("sidebar selection: the time of an agent gives way to Delete under the poin
 test("sidebar selection: several agents are deleted after one question", async () => {
   const app = await openSidebar();
   await app.press(agent("t1"));
-  await app.waitFor("label:Last action: openAgent core t1");
+  await app.waitFor("label:Last action: openTarget local:core:t1");
   await clickWith(app, "shift", agent("audit"));
   // The one of a Bot between them stays out of it.
   await app.waitFor("3 selected");
-  expect(app.shows("label:Last action: openAgent core t1")).toBe(true);
+  expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
   // The Space in front still says where you are.
   expect(app.accessibility(SPACE)?.selected).toBe(true);
   await clickWith(app, "cmd", agent("slow"));
@@ -103,7 +103,7 @@ test("sidebar selection: another row lets go of it", async () => {
   await app.waitFor("1 selected");
   await app.press(agent("audit"));
   await app.waitUntil(() => !app.shows(bar));
-  expect(app.shows("label:Last action: openAgent core audit")).toBe(true);
+  expect(app.shows("label:Last action: openTarget local:core:audit")).toBe(true);
 });
 
 test("sidebar selection: agents without a tab are one folded row, not in the number", async () => {

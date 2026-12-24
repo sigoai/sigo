@@ -1,20 +1,27 @@
-import { Clipboard, openUrl } from "nsh";
+import { openUrl } from "nsh";
 import {
   SigoAccount,
   SigoComputers,
   SigoInbox,
   SigoLayout,
-  SigoProjection,
   SigoScratch,
-  SigoShell,
+  SigoSidebarChrome,
   SigoWebSurface,
-  type SidebarBotsSliceVm,
+  type InboxTargetVm,
+  type OperationApprovalSliceVm,
+  type TerminalTargetVm,
   type WorktreeStateVm,
 } from "sigo-native";
 
+import { openInFinder } from "../files/local-file-actions.ts";
+import { decideApproval, type OperationApprovalDecision } from "../inbox/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
-import { toast } from "../ui/index.ts";
-import { BOT_CORE_PREFIX } from "./sidebar-row.ts";
+import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
+import { copyText, toast, toastFailure } from "../ui/index.ts";
+import {
+  openWorktreePicker,
+  type WorktreePickerMode,
+} from "../workbench/worktree/open-worktree-picker.ts";
 
 export type InboxMark =
   | "read"
@@ -26,28 +33,30 @@ export type InboxMark =
   | "mute"
   | "unmute";
 
-export interface TerminalOfCore {
-  readonly coreId: string;
-  readonly terminalId: string;
-}
-
 export interface SidebarActions {
-  readonly openAgent: (coreId: string, terminalId: string) => void;
-  readonly markAgent: (coreId: string, terminalId: string, mark: InboxMark) => void;
+  /** Goes to what an Inbox item is about: a terminal, or the page of the Bot that asks. */
+  readonly openTarget: (target: InboxTargetVm) => void;
+  readonly markAgent: (target: TerminalTargetVm, mark: InboxMark) => void;
   /** Goes to a Space, then runs `next` there. */
-  readonly openSpace: (spaceId: string, next?: () => void) => void;
-  readonly renameSpace: (spaceId: string, name: string) => void;
+  readonly openSpace: (space: SpaceRef, next?: () => void) => void;
+  readonly renameSpace: (space: SpaceRef, name: string) => void;
   readonly createSpace: (environmentId: string, machineId?: string) => void;
-  readonly createTerminal: (spaceId: string) => void;
+  readonly createTerminal: (space: SpaceRef) => void;
   readonly toggleScratch: () => void;
-  readonly pickWorktree: (mode: "new" | "open") => void;
-  readonly renameAgent: (terminalId: string, name: string) => void;
+  /** Opens the worktree picker on a Space without going there. */
+  readonly pickWorktree: (mode: WorktreePickerMode, space: SpaceRef) => void;
+  readonly renameAgent: (target: TerminalTargetVm, name: string) => void;
   /** Rejects with what to do when some of them still run. */
-  readonly deleteAgents: (agents: readonly TerminalOfCore[]) => Promise<void>;
+  readonly deleteAgents: (agents: readonly TerminalTargetVm[]) => Promise<void>;
+  /** Answers an operation that has no terminal to answer it in. */
+  readonly decideApproval: (
+    request: OperationApprovalSliceVm,
+    decision: OperationApprovalDecision,
+  ) => void;
   /** Closes the Space with what runs in it. A notice offers the way back for a moment. */
-  readonly closeSpace: (spaceId: string) => void;
-  readonly worktreeState: (spaceId: string) => Promise<WorktreeStateVm>;
-  readonly removeWorktree: (spaceId: string, discardChanges: boolean) => Promise<void>;
+  readonly closeSpace: (space: SpaceRef) => void;
+  readonly worktreeState: (space: SpaceRef) => Promise<WorktreeStateVm>;
+  readonly removeWorktree: (space: SpaceRef, discardChanges: boolean) => Promise<void>;
   /** Resolves when it is over, also when the machine could not be reached. */
   readonly reconnectMachine: (
     environmentId: string,
@@ -59,139 +68,124 @@ export interface SidebarActions {
   readonly retryComputer: (environmentId: string) => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
   readonly selectPage: (tabId: string) => void;
+  /** Opens or folds a Computer, until the person changes it again. */
+  readonly setComputerOpen: (environmentId: string, open: boolean) => void;
   readonly hideBot: (botId: string) => void;
+  readonly showHiddenBots: () => void;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
   readonly signOut: () => void;
-  readonly revealInFinder: (path: string) => void;
+  readonly openInFinder: (path: string) => void;
   readonly copyPath: (path: string) => void;
   readonly openInBrowser: (url: string) => void;
 }
 
-function failed(title: string) {
-  return () => {
-    toast({ title, tone: "danger" });
+/** For actions on a target, whose error names the reason and the next step. */
+function refused(title: string) {
+  return (error: unknown) => {
+    toast({
+      title,
+      description: error instanceof Error ? error.message : "Check its Computer and try again.",
+      tone: "danger",
+    });
   };
 }
 
-const spaceFailed = failed("Could not open this Space. Check its Computer and try again.");
-const agentFailed = failed("Could not open the terminal. Check its Computer and try again.");
+const spaceFailed = refused("Could not open this Space");
+const targetFailed = {
+  terminal: refused("Could not open the terminal"),
+  botTask: refused("Could not open the Bot"),
+} as const satisfies Readonly<Record<InboxTargetVm["kind"], unknown>>;
 
 function layout(intent: Readonly<Record<string, unknown>>) {
   return SigoLayout.dispatch(JSON.stringify(intent));
 }
 
 /** Ends agents. One that is gone already counts as deleted. */
-async function deleteAgents(agents: readonly TerminalOfCore[]): Promise<void> {
-  const results = await Promise.allSettled(
-    agents.map(({ coreId, terminalId }) => SigoInbox.endEntry(coreId, terminalId)),
+async function deleteAgents(agents: readonly TerminalTargetVm[]): Promise<void> {
+  const results = await Promise.allSettled(agents.map((target) => SigoInbox.endTerminal(target)));
+  const left = results.filter((result) => result.status === "rejected");
+  const [first] = left;
+  if (!first) return;
+  // The reason names the computer and the next step.
+  const { reason }: { reason: unknown } = first;
+  const why = reason instanceof Error ? reason.message : "Check the computer and try again.";
+  throw new Error(
+    agents.length === 1 ? why : `${left.length} of ${agents.length} still run. ${why}`,
   );
-  const left = results.filter((result) => result.status === "rejected").length;
-  if (left === 0) return;
-  const what =
-    agents.length === 1 ? "Could not delete it" : `${left} of ${agents.length} still run`;
-  throw new Error(`${what}. Check the computer and try again.`);
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
-  openAgent: (coreId, terminalId) =>
-    void SigoInbox.openEntry(coreId, terminalId).catch(agentFailed),
-  markAgent: (coreId, terminalId, mark) =>
-    void SigoInbox.markEntry(coreId, terminalId, mark).catch(
-      failed("Could not save this. Check the Computer and try again."),
-    ),
-  openSpace: (spaceId, next) =>
-    void layout({ type: "selectSpace", spaceId }).then((snapshot) => {
-      if (snapshot.connected && snapshot.activeSpaceId === spaceId) next?.();
-      else spaceFailed();
+  openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
+  markAgent: (target, mark) =>
+    void SigoInbox.markTerminal(target, mark).catch(refused("Could not save this")),
+  decideApproval: (request, decision) => void decideApproval(request, decision),
+  openSpace: (space, next) =>
+    void layout({ type: "selectSpace", ...spaceIntent(space) }).then((snapshot) => {
+      if (isInFront(snapshot, space)) next?.();
+      else spaceFailed(null);
     }, spaceFailed),
-  renameSpace: (spaceId, name) =>
-    void layout({ type: "renameSpace", spaceId, name }).catch(
-      failed("Could not rename this Space. Try again."),
+  renameSpace: (space, name) =>
+    void layout({ type: "renameSpace", ...spaceIntent(space), name }).catch(
+      refused("Could not rename this Space"),
     ),
   createSpace: (environmentId, machineId) =>
     void layout({
       type: "createSpace",
       environmentId,
       ...(machineId !== undefined && { machineId }),
-    }).catch(failed("Could not create a Space. Check the Computer and try again.")),
-  createTerminal: (spaceId) =>
-    void layout({ type: "createTab", spaceId }).catch(
-      failed("Could not open a terminal. Check the Computer and try again."),
+    }).catch(refused("Could not create a Space")),
+  createTerminal: (space) =>
+    void layout({ type: "createTab", ...spaceIntent(space) }).catch(
+      refused("Could not open a terminal"),
     ),
   toggleScratch: () =>
-    void SigoScratch.toggle().catch(failed("Could not open Scratch. Try again.")),
-  pickWorktree: (mode) =>
-    void layout({ type: "openWorktreePicker", mode }).catch(
-      failed("Could not list worktrees. Try again."),
-    ),
-  renameAgent: (terminalId, name) =>
-    void layout({ type: "renameTerminal", terminalId, name }).catch(
-      failed("Could not rename this agent. Try again."),
-    ),
+    void SigoScratch.toggle().catch(toastFailure("Could not open Scratch. Try again.")),
+  pickWorktree: openWorktreePicker,
+  renameAgent: ({ environmentId, coreId, terminalId }, name) =>
+    void layout({
+      type: "renameTerminal",
+      target: { environmentId, coreId },
+      terminalId,
+      name,
+    }).catch(refused("Could not rename this agent")),
   deleteAgents,
-  closeSpace: (spaceId) =>
-    void layout({ type: "closeSpace", spaceId }).catch(
-      failed("Could not close this Space. Check the Computer and try again."),
+  closeSpace: (space) =>
+    void layout({ type: "closeSpace", ...spaceIntent(space) }).catch(
+      refused("Could not close this Space"),
     ),
-  worktreeState: (spaceId) => SigoLayout.worktreeState(spaceId),
-  removeWorktree: (spaceId, discardChanges) => SigoLayout.removeWorktree(spaceId, discardChanges),
+  worktreeState: ({ environmentId, coreId, spaceId }) =>
+    SigoLayout.worktreeState(environmentId, coreId, spaceId),
+  removeWorktree: ({ environmentId, coreId, spaceId }, discardChanges) =>
+    SigoLayout.removeWorktree(environmentId, coreId, spaceId, discardChanges),
   reconnectMachine: (environmentId, machineId, name) =>
-    SigoComputers.reconnectMachine(environmentId, machineId).catch((error: unknown) => {
-      toast({
-        tone: "danger",
-        title: `Could not reach ${name}`,
-        description: messageOf(error, "Check that it is on and in reach."),
-      });
-    }),
+    SigoComputers.reconnectMachine(environmentId, machineId).catch(
+      refused(`Could not reach ${name}`),
+    ),
   removeMachine: (environmentId, machineId) =>
     SigoComputers.removeMachine(environmentId, machineId),
   openMachine: (environmentId, machineId, name) =>
-    void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(() => {
-      toast({
-        tone: "danger",
-        title: `Could not open ${name}`,
-        description: "Check the remote machine connection, then select it again.",
-      });
-    }),
+    void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(
+      refused(`Could not open ${name}`),
+    ),
   retryComputer: (environmentId) =>
     void SigoComputers.retryComputer(environmentId).catch(() => {
       // The row keeps saying Offline, which is the answer.
     }),
   openPage: (tabId, route, title) =>
     void SigoWebSurface.openTab(tabId, route, title).catch(
-      failed(`Could not open ${title}. Try again.`),
+      toastFailure(`Could not open ${title}. Try again.`),
     ),
   selectPage: (tabId) =>
-    void SigoWebSurface.selectTab(tabId).catch(failed("Could not open this page. Try again.")),
-  hideBot: (botId) => SigoProjection.hideBotFromSidebar(botId),
-  openSettings,
-  signOut: () => void SigoAccount.signOut().catch(failed("Could not sign out. Try again.")),
-  revealInFinder: (path) =>
-    void SigoShell.dispatch(JSON.stringify({ type: "revealInFinder", path })).catch(
-      failed("Could not open this folder in Finder."),
+    void SigoWebSurface.selectTab(tabId).catch(
+      toastFailure("Could not open this page. Try again."),
     ),
-  copyPath: (path) => void Clipboard.writeText(path).then(() => toast({ title: "Path copied" })),
+  setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
+  hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
+  showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
+  openSettings,
+  signOut: () => void SigoAccount.signOut().catch(toastFailure("Could not sign out. Try again.")),
+  openInFinder,
+  copyPath: (path) => void copyText(path, "the path", "Path copied"),
   openInBrowser: (url) => void openUrl(url),
 };
-
-/** Goes to what an Inbox entry is about: its terminal, or the page of the Bot that asks. */
-export function openInboxEntry(
-  actions: Pick<SidebarActions, "openAgent" | "openPage">,
-  entry: { readonly coreId: string; readonly terminalId: string },
-  bots: SidebarBotsSliceVm | undefined,
-): void {
-  if (!entry.coreId.startsWith(BOT_CORE_PREFIX)) {
-    actions.openAgent(entry.coreId, entry.terminalId);
-    return;
-  }
-  const id = entry.coreId.slice(BOT_CORE_PREFIX.length);
-  const all = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])];
-  // A Bot hidden from the sidebar is not in the slice, but it can still ask.
-  const bot = all.find((candidate) => candidate.botId === id);
-  actions.openPage(entry.coreId, bot?.route ?? `/?bots=${id}`, bot?.name ?? "Bot");
-}

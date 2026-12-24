@@ -135,6 +135,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             { "path": "src/pay.tsx", "status": "modified", "add": 10, "del": 2, "diff": "@@ -1 +1 @@\n-a\n+b" },
             { "path": "assets/badge.png", "status": "binary", "add": 0, "del": 0, "binary": true }
         ],
+        "terminalRef": { "environmentId": "env-1", "coreId": "core-1", "address": "w1:p2" },
         "prLabel": "PR #10812"
     });
     let submitted = bots
@@ -273,6 +274,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         woken.target_url.as_deref(),
         Some("http://127.0.0.1:4123/pay")
     );
+    assert_eq!(woken.terminal_core_id.as_deref(), Some("core-1"));
+    assert_eq!(woken.terminal_address.as_deref(), Some("w1:p2"));
 
     // 6. Submitting a second Delivery Proof for the same task expires the first pending Delivery card
     //    and rejects SSRF targetUrl on PrepareLivePreview.

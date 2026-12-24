@@ -2,7 +2,7 @@ import { type Accessor, Text, View } from "nsh";
 
 import { CapsuleButton, IconButton } from "../ui/index.ts";
 
-/** What can be done with the selected agents, over the end of their list (decision 0182). */
+/** What can be done with the selected agents, over the end of their list (decision 0184). */
 export function SidebarSelectionBar(props: {
   readonly count: Accessor<number>;
   readonly onDelete: () => void;

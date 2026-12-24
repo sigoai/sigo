@@ -11,11 +11,11 @@ import {
   type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
+  type SidebarChromeSnapshot,
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoFiles,
-  SigoLayout,
   SigoShortcuts,
   type TabBarSliceVm,
   type UpdaterSnapshot,
@@ -31,12 +31,13 @@ import {
   resolveMainStageSlots,
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
-import { nextWaiting } from "./inbox/needs-you.ts";
+import { countNeedsYou, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import {
   CARD_GAP,
   SIDEBAR_OPEN_WIDTH,
   type CoreLostPhase,
+  DEFAULT_SIDEBAR_CHROME,
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
@@ -45,21 +46,27 @@ import {
   DeskSidebarToggle,
   type EmptyWorkKind,
   type MainStageMode,
+  nativeShellChromeActions,
   resolveLeadInset,
   resolveNarrowWindowLayout,
   resolveTabInset,
   resolveWorkArea,
+  type ShellChromeActions,
   TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
+import { spaceRefKey } from "./shell/space-ref.ts";
+import { terminalInFront } from "./shell/terminal-ref.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
-import { countNeedsYou, DeskSidebar } from "./sidebar/index.ts";
-import { nativeSidebarActions, openInboxEntry } from "./sidebar/sidebar-actions.ts";
+import { DeskSidebar } from "./sidebar/index.ts";
+import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly windowChrome?: Accessor<WindowChromeSliceVm>;
+  /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
@@ -80,6 +87,8 @@ export interface DesktopShellProps {
   readonly fullScreen?: Accessor<boolean>;
   /** Asks for the devices that wait for approval on this computer. */
   readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
+  /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
+  readonly chromeActions?: ShellChromeActions;
   readonly slots?: DeskShellSlots;
 }
 
@@ -92,14 +101,14 @@ export interface DesktopShellProps {
  * never unmounted, while the window is open.
  */
 export function DesktopShell(props: DesktopShellProps) {
-  const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
+  const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
+  const chromeActions = props.chromeActions ?? nativeShellChromeActions;
   const sidebarManualOverlayOpen = signal(false);
-  const rightRailOpen = signal(false);
   const newTerminalOpen = signal(false);
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
-  // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
+  // menu, Command palette `New terminal…`, and shortcut bindings for `new-terminal`).
   let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
   effect(() => {
     const snap = props.shortcuts?.();
@@ -107,15 +116,6 @@ export function DesktopShell(props: DesktopShellProps) {
     if (snap.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
     lastShortcutNewTerminalOpen = snap.newTerminalDialogOpen;
     newTerminalOpen.set(snap.newTerminalDialogOpen);
-  });
-
-  // Keep user-collapsed state synced with layout intents dispatched from Rust/shortcuts.
-  let lastLayoutCollapsed = Boolean(props.layout?.().sidebarCollapsed);
-  effect(() => {
-    const next = Boolean(props.layout?.().sidebarCollapsed);
-    if (next === lastLayoutCollapsed) return;
-    lastLayoutCollapsed = next;
-    sidebarUserCollapsed.set(next);
   });
 
   const windowWidth = computed(() => props.windowWidth?.() ?? 1280);
@@ -129,9 +129,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
       windowWidth: windowWidth(),
-      sidebarUserCollapsed: sidebarUserCollapsed(),
+      sidebarUserCollapsed: chrome().sidebarCollapsed,
       sidebarManualOverlayOpen: sidebarManualOverlayOpen(),
-      rightRailOpen: rightRailOpen(),
+      rightRailOpen: chrome().filesRailOpen,
     }),
   );
 
@@ -178,7 +178,15 @@ export function DesktopShell(props: DesktopShellProps) {
   const tabsShown = computed(
     () => paneArea() || (activeStageMode() === "emptyWork" && emptyWork() === "emptySpace"),
   );
-  const rightRailMode = computed(() => (paneArea() ? narrowLayout().rightRailMode : "closed"));
+  /** Beside the panes, and beside the empty page of a computer that is away, whose files are kept. */
+  const railArea = computed(
+    () =>
+      paneArea() ||
+      (activeStageMode() === "emptyWork" &&
+        emptyWork() === "loading" &&
+        Boolean(props.filesRail?.().offline)),
+  );
+  const rightRailMode = computed(() => (railArea() ? narrowLayout().rightRailMode : "closed"));
   const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
     const size = shellSize();
@@ -207,28 +215,22 @@ export function DesktopShell(props: DesktopShellProps) {
       sidebarManualOverlayOpen.set(!sidebarManualOverlayOpen());
       return;
     }
-    const next = !sidebarUserCollapsed();
-    sidebarUserCollapsed.set(next);
-    void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" })).catch(() => {
-      // Non-fatal when local core is not connected (e.g., standalone shell fixtures).
-    });
+    chromeActions.toggleSidebar();
   };
+  cleanup(
+    registerComponentCommand("toggle-sidebar", () => {
+      handleToggleSidebar();
+      return true;
+    }),
+  );
 
   const setRightRailOpenState = (next: boolean) => {
-    rightRailOpen.set(next);
-    if (props.filesRail) {
-      const envId = props.windowChrome?.().activeEnvironmentId || "local";
-      const spaceId = props.windowChrome?.().activeSpaceId || props.layout?.().activeSpaceId || "";
-      try {
-        SigoFiles.setRailOpen(next, envId, spaceId);
-      } catch {
-        // Non-fatal in standalone fixtures.
-      }
-    }
+    const spaceId = props.windowChrome?.().activeSpaceId || props.layout?.().activeSpaceId || "";
+    chromeActions.setFilesRailOpen(next, spaceId);
   };
 
   const handleToggleRightRail = () => {
-    if (paneArea()) setRightRailOpenState(!rightRailOpen());
+    if (railArea()) setRightRailOpenState(!chrome().filesRailOpen);
   };
 
   // Files is the only right rail surface, so both commands toggle it.
@@ -274,14 +276,10 @@ export function DesktopShell(props: DesktopShellProps) {
 
   cleanup(
     registerComponentCommand("next-attention", () => {
-      const layout = props.layout?.();
-      const here = layout?.peek.open
-        ? layout.peek.terminalId
-        : paneArea()
-          ? layout?.panes.find((pane) => pane.focused)?.terminalId
-          : "";
-      const next = nextWaiting(props.sidebarInbox?.(), here ?? "");
-      if (next) openInboxEntry(nativeSidebarActions, next, props.sidebarBots?.());
+      const here = terminalInFront(props.layout?.(), paneArea());
+      const page = webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "";
+      const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
+      if (next) nativeSidebarActions.openTarget(next.target);
       return true;
     }),
   );
@@ -296,7 +294,14 @@ export function DesktopShell(props: DesktopShellProps) {
     changes: () => {
       const rail = props.filesRail?.();
       if (!rail || rail.changesFileCount === 0) return null;
-      if (rail.spaceId !== props.sidebarSpaces?.().activeSpaceId) return null;
+      const spaces = props.sidebarSpaces?.();
+      if (!spaces) return null;
+      const inFrontKey = spaceRefKey({
+        environmentId: spaces.activeEnvironmentId,
+        coreId: spaces.activeCoreId,
+        spaceId: spaces.activeSpaceId,
+      });
+      if (spaceRefKey(rail) !== inFrontKey) return null;
       return { added: rail.changesAdded, removed: rail.changesRemoved };
     },
   };
@@ -330,10 +335,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
   });
 
-  const resolvedRightRailSlot = resolveRightRailSlot({
-    customSlot: props.slots?.rightRail,
-    filesRail: props.filesRail,
-  });
+  const resolvedRightRailSlot = resolveRightRailSlot(props);
 
   return (
     <View
@@ -356,9 +358,11 @@ export function DesktopShell(props: DesktopShellProps) {
               ) : props.sidebarSpaces ? (
                 <DeskSidebar
                   spaces={props.sidebarSpaces}
+                  computerFolds={() => chrome().computerFolds}
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
+                  onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceWaiting={deviceWaiting}
                   {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
@@ -377,7 +381,7 @@ export function DesktopShell(props: DesktopShellProps) {
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
             webPeekActive={webPeekActive}
-            hiddenWorkbenchRailWidth={() => (paneArea() ? 0 : narrowLayout().rightRailInlineWidth)}
+            hiddenWorkbenchRailWidth={() => (railArea() ? 0 : narrowLayout().rightRailInlineWidth)}
             leftInset={() => (sidebarMode() === "inline" ? 0 : CARD_GAP)}
             tabs={tabsShown}
             leadInset={leadInset}
@@ -429,6 +433,7 @@ export function DesktopShell(props: DesktopShellProps) {
           sidebarInbox={props.sidebarInbox}
           paletteIndex={props.paletteIndex}
           filePeek={props.filePeek}
+          filesRail={props.filesRail}
           shortcuts={props.shortcuts}
           account={props.account}
           computerSnapshot={props.computerSnapshot}

@@ -10,7 +10,7 @@ export interface UndoCloseToastProps {
   readonly onExpire?: (seq: number) => void;
 }
 
-/** While it shows, a close can be undone. Its programs end when it goes (decision 0182). */
+/** While it shows, a close can be undone. Its programs end when it goes (decision 0184). */
 const CLOSE_NOTICE_MS = 5_000;
 /** A restore result says what could not be put back, so it stays longer. */
 const RESULT_NOTICE_MS = 8_000;

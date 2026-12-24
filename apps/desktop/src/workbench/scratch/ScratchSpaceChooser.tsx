@@ -51,14 +51,20 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
   const cancelling = signal(false);
 
   const options = computed(() => {
-    const known = (props.sidebarSpaces?.().computers ?? []).flatMap((computer) =>
-      computer.spaces.map((space) => ({
-        spaceId: space.spaceId,
-        spaceName: space.displayName || "Space",
-        computerName: computerName(computer),
-        branch: space.branch ?? "",
-      })),
-    );
+    const spaces = props.sidebarSpaces?.();
+    // Scratch opens on the core in front only.
+    const known = (spaces?.computers ?? [])
+      .filter(({ environmentId }) => environmentId === spaces?.activeEnvironmentId)
+      .flatMap((computer) =>
+        computer.spaces
+          .filter(({ coreId }) => coreId === spaces?.activeCoreId)
+          .map((space) => ({
+            spaceId: space.spaceId,
+            spaceName: space.displayName || "Space",
+            computerName: computerName(computer),
+            branch: space.branch ?? "",
+          })),
+      );
     const all =
       known.length > 0
         ? known
