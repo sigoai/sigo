@@ -24,6 +24,7 @@ import {
   selectMobileComputer,
   syncMobilePrewarm,
 } from "./environment/relay.ts";
+import { useApprovedReads } from "./environment/use-approved-reads.ts";
 import { HomeOverlays } from "./home-tabs-overlays.tsx";
 import { HomeSpacesTab, HomeTabsShell } from "./home-tabs-shell.tsx";
 import {
@@ -156,6 +157,7 @@ export function HomeTabs({
   useEffect(() => {
     selectMobileComputer(service, foregroundComputer);
   }, [service, foregroundComputer]);
+  useApprovedReads(service, foregroundComputer);
   useEffect(() => {
     if (!active || !computers) return;
     const avoid = new Set(

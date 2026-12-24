@@ -544,6 +544,23 @@ test("a terminal stream reports a pending approval", async () => {
   fixture.enrollment?.reject(new Error("closed"));
 });
 
+test("reports the channel as live only once the computer approves this device", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  conn.enableEnrollment?.();
+  const live = vi.fn();
+  const stop = conn.observeLive(live);
+  await expect(listCatalog(conn, AbortSignal.timeout(1_000))).rejects.toBeInstanceOf(
+    ApprovalPending,
+  );
+  expect(live).not.toHaveBeenCalled();
+  fixture.enrollment?.resolve();
+  await vi.waitFor(() => expect(live).toHaveBeenCalledOnce());
+  await expect(listCatalog(conn, AbortSignal.timeout(1_000))).resolves.toMatchObject({
+    catalog: { name: "Fixture" },
+  });
+  stop();
+});
+
 test("a live topic reports a pending approval like a call does", async () => {
   const conn = relayConnectionFor(service, "env-1");
   conn.enableEnrollment?.();

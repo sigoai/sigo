@@ -189,6 +189,11 @@ export function makeTarget(
     async join(signal) {
       await run(signal, (active) => manager.ping(id, active));
     },
+    observeLive(listener) {
+      return manager.observe(id, ({ status }) => {
+        if (status === "live") listener();
+      });
+    },
     enableEnrollment() {
       if (!target.trusted && !speculative.has(id)) target.enroll = true;
     },
