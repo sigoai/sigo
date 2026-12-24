@@ -14,6 +14,7 @@ import {
   openChannelPortTransport,
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
+import { InputUplink } from "./input-uplink.ts";
 import { ScreenComposer } from "./screen-composer.ts";
 import type { TypedInput } from "./terminal-input.ts";
 import type {
@@ -84,11 +85,6 @@ export function actionRecord(
   }
 }
 
-/**
- * Input records sent before the computer has confirmed the first of them. The channel holds 128
- * messages, so a large paste goes out at the speed the program reads it.
- */
-const UNCONFIRMED_INPUTS = 16;
 const NO_BYTES = new Uint8Array(0);
 
 /**
@@ -109,13 +105,16 @@ export class TerminalFeed {
   #window: TerminalWindow | undefined;
   #changed = false;
   #drawing = false;
-  /** Actions behind an input that waits for confirmations. */
-  #waiting: RecordAction[] = [];
-  #unconfirmed = 0;
+  readonly #uplink: InputUplink;
 
   constructor(options: FeedOptions) {
     this.#options = options;
     this.#terminal = options.createTerminal(this.#grid.cols, this.#grid.rows);
+    this.#uplink = new InputUplink({
+      transmit: (action) => this.#send(action),
+      lost: (openPaste) => options.post({ kind: "input-lost", openPaste }),
+      programPastes: () => this.#terminal.inputModes().bracketedPaste,
+    });
   }
 
   handle(command: TerminalWorkerCommand, port?: MessagePort): void {
@@ -124,8 +123,7 @@ export class TerminalFeed {
         if (port) this.#open(port, command);
         return;
       case "send":
-        this.#waiting.push(...command.actions);
-        this.#sendWaiting();
+        this.#uplink.send(command.actions);
         return;
       case "type":
         this.#type(command.input);
@@ -153,8 +151,7 @@ export class TerminalFeed {
   #disconnect(): void {
     const transport = this.#transport;
     this.#transport = undefined;
-    this.#waiting = [];
-    this.#unconfirmed = 0;
+    this.#uplink.reset();
     transport?.close();
   }
 
@@ -182,6 +179,7 @@ export class TerminalFeed {
       close: (reason) => {
         if (this.#transport !== transport) return;
         this.#transport = undefined;
+        this.#uplink.reset();
         this.#options.post({ kind: "closed", reason });
       },
     });
@@ -191,20 +189,6 @@ export class TerminalFeed {
   #type(input: TypedInput): void {
     const key = input.kind === "key" ? this.#terminal.encodeKey(input.press) : NO_BYTES;
     this.#options.post({ kind: "typed", input, key, modes: this.#terminal.inputModes() });
-  }
-
-  #sendWaiting(): void {
-    let sent = 0;
-    for (const action of this.#waiting) {
-      if (action.kind === "mount") this.#unconfirmed = 0;
-      if (action.kind === "input") {
-        if (this.#unconfirmed >= UNCONFIRMED_INPUTS) break;
-        this.#unconfirmed += 1;
-      }
-      this.#send(action);
-      sent += 1;
-    }
-    this.#waiting.splice(0, sent);
   }
 
   #send(action: RecordAction): void {
@@ -231,8 +215,10 @@ export class TerminalFeed {
       case "mounted":
         return this.#options.post({ kind: "mounted" });
       case "unmounted":
+        this.#uplink.reset();
         return this.#options.post({ kind: "unmounted", reason: record.reason });
       case "control":
+        this.#uplink.control(record.owner === "self" ? record.epoch : undefined);
         return this.#options.post({ kind: "control", record });
       case "size":
         this.#grid = { cols: record.cols, rows: record.rows };
@@ -240,9 +226,10 @@ export class TerminalFeed {
         this.#changed = true;
         return this.#options.post({ kind: "size", ...this.#grid });
       case "input_receipt":
-        this.#unconfirmed = Math.max(0, this.#unconfirmed - 1);
-        this.#sendWaiting();
-        return;
+        return this.#uplink.receipt(
+          record.seq,
+          record.result === "accepted" || record.reason === "outcome_unknown",
+        );
       case "resume_started":
         this.#cursor = { id: record.id, offset: record.offset };
         if (record.snapshot && this.#hasOutput) this.#restart();
@@ -256,6 +243,7 @@ export class TerminalFeed {
 
   /** The computer no longer has the bytes after our cursor and sends the whole output again. */
   #restart(): void {
+    this.#uplink.outputReplayed();
     this.#terminal.free();
     this.#terminal = this.#options.createTerminal(this.#grid.cols, this.#grid.rows);
     this.#composer.reset();
@@ -264,6 +252,7 @@ export class TerminalFeed {
 
   #write(data: Uint8Array): void {
     this.#terminal.write(data);
+    this.#uplink.output(data);
     if (this.#cursor) this.#cursor.offset += data.byteLength;
     this.#hasOutput = true;
     this.#changed = true;

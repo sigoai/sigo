@@ -61,6 +61,11 @@ export type TerminalWorkerEvent =
       readonly key: Uint8Array<ArrayBuffer>;
       readonly modes: InputModes;
     }
+  /**
+   * Input did not reach the program, or nobody can tell. `openPaste`: the program got the start of a
+   * bracketed paste and not its end.
+   */
+  | { readonly kind: "input-lost"; readonly openPaste: boolean }
   | { readonly kind: "closed"; readonly reason: StreamCloseReason }
   | { readonly kind: "screen"; readonly screen: TerminalScreen }
   /** The parser did not load. */

@@ -17,6 +17,7 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import { END_OF_PASTE } from "./input-uplink.ts";
 import {
   TerminalInput,
   typedBytes,
@@ -56,8 +57,8 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly controlled: boolean;
   /** `holder` took over a moment ago. */
   readonly justTyped: boolean;
-  /** The last input was not sent: too much waited for control already. */
-  readonly inputRefused: boolean;
+  /** Input did not reach the program, or nobody can tell. The next typing clears it. */
+  readonly inputCutOff: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
 }
@@ -77,7 +78,7 @@ const INITIAL: TerminalSessionState = {
   holder: undefined,
   controlled: false,
   justTyped: false,
-  inputRefused: false,
+  inputCutOff: false,
   atLatest: true,
   atEarliest: false,
   trimmed: false,
@@ -85,8 +86,6 @@ const INITIAL: TerminalSessionState = {
 const RETRY_MS = { first: 100, longest: 1000 };
 /** How long the page says that another device just typed, as Mobile does. */
 const JUST_TYPED_MS = 10_000;
-/** How long the page says that input was not sent. */
-const INPUT_REFUSED_MS = 10_000;
 
 export function createTerminalSession(options: {
   client: Pick<EnvironmentClient, "channel">;
@@ -171,7 +170,10 @@ class TerminalConnection {
   /** The last control record of this mount. */
   #record: ControlRecord | undefined;
   #justTyped: ReturnType<typeof setTimeout> | undefined;
-  #inputRefused: ReturnType<typeof setTimeout> | undefined;
+  /** The program still waits for the end of a paste that was cut off. */
+  #openPaste = false;
+  /** The machine holds the end of that paste until this page has control. */
+  #closingPaste = false;
 
   constructor(options: {
     client: Pick<EnvironmentClient, "channel">;
@@ -193,7 +195,6 @@ class TerminalConnection {
     this.#abort.abort();
     clearTimeout(this.#retry);
     clearTimeout(this.#justTyped);
-    clearTimeout(this.#inputRefused);
     this.#input?.dispose();
     this.#input = undefined;
     // The Worker closes itself after it has told the channel, also when its parser did not load.
@@ -251,7 +252,9 @@ class TerminalConnection {
       },
       focused: (focused) => this.surface?.setFocused(focused),
       entered: () => {
-        if (this.#machine) this.#send(this.#machine.take());
+        if (!this.#machine) return;
+        this.#closePaste(this.#machine);
+        this.#send(this.#machine.take());
       },
     });
   }
@@ -291,7 +294,7 @@ class TerminalConnection {
 
   #send(actions: readonly TerminalAction[]): void {
     const records = actions.filter((action) => action.kind !== "inputRefused");
-    if (records.length < actions.length) this.#showInputRefused();
+    if (records.length < actions.length) this.#update({ inputCutOff: true });
     if (records.length > 0) this.#command({ kind: "send", actions: records });
   }
 
@@ -299,20 +302,13 @@ class TerminalConnection {
   #update(change: Partial<Omit<TerminalSessionState, "link">>): void {
     const state = this.#store.getState();
     const next = { ...state, ...change };
-    if (
-      next.holder !== state.holder ||
-      next.controlled !== state.controlled ||
-      next.justTyped !== state.justTyped ||
-      next.inputRefused !== state.inputRefused ||
-      next.trimmed !== state.trimmed ||
-      next.atLatest !== state.atLatest ||
-      next.atEarliest !== state.atEarliest
-    )
-      this.#store.setState(next);
+    const keys = Object.keys(change) as (keyof typeof change)[];
+    if (keys.some((key) => next[key] !== state[key])) this.#store.setState(next);
   }
 
   #link(kind: "connecting" | "live" | "paused"): void {
     if (kind !== "live") {
+      this.#closingPaste = false;
       // Who types while this page is away is unknown until the next mount says it.
       this.#record = undefined;
       this.#update({ controlled: false });
@@ -362,6 +358,9 @@ class TerminalConnection {
         return this.#send(machine.ptyResized(event.cols, event.rows));
       case "typed":
         return this.#typed(machine, event);
+      case "input-lost":
+        this.#openPaste = event.openPaste;
+        return this.#update({ inputCutOff: true });
       case "unmounted":
         return this.#unmounted(machine, event.reason);
       case "closed":
@@ -378,7 +377,20 @@ class TerminalConnection {
     const bytes = typedBytes(this.#bindings, event);
     if (bytes.byteLength === 0) return;
     this.surface?.scrollToLatest();
+    this.#update({ inputCutOff: false });
+    this.#closePaste(machine);
     this.#send(machine.input(bytes));
+  }
+
+  /**
+   * Ends a paste that was cut off, before anything else that the user types: until then the program
+   * takes every key as pasted text. The Worker leaves it out when the program ended the paste itself.
+   */
+  #closePaste(machine: TerminalMachine): void {
+    // The machine drops input while it has no mount.
+    if (!this.#openPaste || this.#closingPaste || machine.state.kind === "unmounted") return;
+    this.#closingPaste = true;
+    this.#send(machine.input(END_OF_PASTE));
   }
 
   #control(machine: TerminalMachine, record: ControlRecord): void {
@@ -399,7 +411,15 @@ class TerminalConnection {
         holder,
       ),
     );
-    const controlled = machine.state.kind === "controlled";
+    const { kind } = machine.state;
+    const controlled = kind === "controlled";
+    if (controlled) {
+      // Control that returned by itself, after a reconnect, brings no typing.
+      this.#closePaste(machine);
+      this.#openPaste = false;
+    }
+    // Without control the machine drops what it held.
+    if (kind !== "taking") this.#closingPaste = false;
     if (changedHands) this.#showJustTyped();
     else if (record.owner !== "other") this.#hideJustTyped();
     this.#update({ holder, controlled });
@@ -414,12 +434,6 @@ class TerminalConnection {
   #hideJustTyped(): void {
     clearTimeout(this.#justTyped);
     this.#update({ justTyped: false });
-  }
-
-  #showInputRefused(): void {
-    clearTimeout(this.#inputRefused);
-    this.#update({ inputRefused: true });
-    this.#inputRefused = setTimeout(() => this.#update({ inputRefused: false }), INPUT_REFUSED_MS);
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {

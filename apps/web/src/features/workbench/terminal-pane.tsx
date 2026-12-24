@@ -166,7 +166,7 @@ function TerminalView({
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
-  const inputRefused = useStore(session.store, (state) => state.inputRefused);
+  const cutOff = useStore(session.store, (state) => state.inputCutOff);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -186,13 +186,12 @@ function TerminalView({
             {status}
           </span>
         )}
-        {inputRefused && (
-          <span role="alert" className="min-w-0 truncate text-label text-danger">
-            Your last input was not sent. Too much was waiting for control of the terminal. Try
-            again.
+        {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
+        {cutOff && (
+          <span role="status" className="flex-none text-label text-fg-muted">
+            Your last input was cut off
           </span>
         )}
-        {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
         {actions && <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
