@@ -12,7 +12,7 @@ import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf } from "./web-shell-page.ts";
-import { screen } from "./web-terminal-page.ts";
+import { openTerminal, screen } from "./web-terminal-page.ts";
 
 // Links to a computer, a Space and a terminal (ADR-0098, SIGO-1283), as the CLI opens them and as a
 // person pastes them. The Service has its own origin, as a self-hosted one does, and the browser
@@ -217,9 +217,14 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
   await page.goBack();
   await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-left");
-  // The address of the terminal is not left behind as a step of its own.
+
+  // The address of the terminal is not left behind as a step of its own: back leads to the list.
+  await page.goto(place());
+  await openTerminal(page, right);
+  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-right");
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Terminals" })).toBeVisible();
 
   // A terminal that no Space shows has its own page.
   const alone = openedLink("terminal", "view", loose, "--web");
