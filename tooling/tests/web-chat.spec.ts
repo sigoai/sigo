@@ -143,6 +143,15 @@ test("Chat opens in a tab of a Space and keeps its text while another tab is in 
   await strip.getByRole("tab").nth(0).click();
   await expect(conversation(page).getByText("Answered.")).toBeVisible();
   await expect(field(page)).toHaveValue("half a message");
+
+  // The keys of the workbench also work from the message field.
+  await field(page).focus();
+  const tabKey = process.platform === "darwin" ? "Meta+Alt" : "Control+Shift";
+  await page.keyboard.press(`${tabKey}+Digit2`);
+  await expect(conversation(page)).toHaveCount(0);
+  await page.keyboard.press(`${tabKey}+Digit1`);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("half a message");
 });
 
 test.describe("across a lost connection", () => {

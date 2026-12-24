@@ -2396,6 +2396,36 @@
       "status": "partial"
     },
     {
+      "board": "DeskPalette",
+      "state": {
+        "view": "empty|results"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/browser-command-palette.tsx#BrowserCommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/web-shortcuts.spec.ts#the palette finds a terminal, runs a Command and gives the keyboard back",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "No Favorites, no action panel and no way inside a Space; the footer has no keys for them",
+          "reason": "Web finds and runs in this version; these views are a follow-up",
+          "ticket": "SIGO-1284"
+        },
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "Below Recent and Needs you the empty palette lists everything else that can be done now",
+          "reason": "A browser cannot offer a menu bar, so the palette is where its Commands and their keys are found",
+          "ticket": "SIGO-1284"
+        }
+      ]
+    },
+    {
       "board": "DeskWorktrees",
       "state": {
         "mode": "new|open"
