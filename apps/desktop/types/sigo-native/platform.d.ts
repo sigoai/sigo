@@ -241,6 +241,8 @@ export interface ComputerEntrySnapshot {
   readonly environmentId: string;
   readonly name: string;
   readonly isSelf: boolean;
+  /** A development instance, listed under `Development` in Settings > Devices. */
+  readonly development: boolean;
   readonly status: string;
   readonly serviceOnline: boolean;
   readonly lastSeenAtMs?: number | null;
@@ -271,6 +273,8 @@ export interface ComputersSnapshot {
   readonly removeConfirmEnvironmentId: string;
   readonly removeConfirmName: string;
   readonly computers: readonly ComputerEntrySnapshot[];
+  /** Development instances that a release build lists in Settings > Devices and nowhere else. */
+  readonly settingsOnly: readonly ComputerEntrySnapshot[];
   readonly inbox: readonly ComputerInboxEntrySnapshot[];
   readonly revision: number;
 }

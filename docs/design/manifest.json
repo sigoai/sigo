@@ -1989,7 +1989,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "devices|revoked|linkComputer"
+        "view": "devices|revoked|linkComputer|development"
       },
       "platform": "desktop",
       "target": {
@@ -2077,6 +2077,19 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
+        "view": "development"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/computers-settings.tsx#ComputersSettings"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
         "view": "menu|linkComputer|revoked"
       },
       "platform": "web",
@@ -2089,7 +2102,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "offline|linkTyped|linkWrong|development|updateBy|listedTwice|notInAccount"
+        "view": "offline|linkTyped|linkWrong|updateBy|listedTwice|notInAccount"
       },
       "platform": "desktop",
       "target": {},
@@ -2109,7 +2122,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
-        "view": "devices|offline|linkTyped|linkWrong|development|updateBy"
+        "view": "devices|offline|linkTyped|linkWrong|updateBy"
       },
       "platform": "web",
       "target": {},

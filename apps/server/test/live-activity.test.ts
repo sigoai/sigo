@@ -576,3 +576,41 @@ test("start 和 update 带 stale-date；登记安装的回应告诉 App 网关�
   await expect.poll(() => apns.calls.length).toBe(3);
   expect(await registered({})).toEqual({ registered: true, active: false });
 });
+
+test("the Live Activity of a release build leaves out development Environments", async () => {
+  const { service, account, laptop } = await fixture();
+  const worktree = {
+    ...createEnvironment(),
+    origin: {
+      kind: "development" as const,
+      hostKey: randomBytes(32).toString("base64url"),
+      label: "MacBook Pro (main)",
+    },
+  };
+  expect((await link(service, account, worktree, "worktree")).status).toBe(200);
+  const report = (environment: TestEnvironment, waiting: number) =>
+    signedRequest(service, environment, "PUT", pushGatewayPath(environment.id, "live-activity"), {
+      counts: { waiting, working: 0, doneToday: 0 },
+      front: null,
+    });
+  expect((await report(laptop, 1)).status).toBe(200);
+  expect((await report(worktree, 2)).status).toBe(200);
+
+  const release = randomUUID();
+  const development = randomUUID();
+  await putInstallation(service, account, release, { apnsEnvironment: "production" });
+  await putInstallation(service, account, development, {
+    apnsEnvironment: "sandbox",
+    development: true,
+  });
+  const d1 = await service.d1();
+  const { results } = await d1
+    .prepare("SELECT installation, waiting_seen FROM live_activity_installations")
+    .all<{ installation: string; waiting_seen: number }>();
+  expect(new Map(results.map((row) => [row.installation, row.waiting_seen]))).toEqual(
+    new Map([
+      [release, 1],
+      [development, 3],
+    ]),
+  );
+});

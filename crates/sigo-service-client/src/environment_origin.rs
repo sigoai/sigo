@@ -36,6 +36,14 @@ pub enum EnvironmentOrigin {
     Cloud,
 }
 
+impl EnvironmentOrigin {
+    /// A development instance: release apps list it only in Settings > Devices.
+    #[must_use]
+    pub const fn is_development(&self) -> bool {
+        matches!(self, Self::Development { .. })
+    }
+}
+
 /// Fingerprint of a computer and OS user that only matches within one Account of one Service.
 ///
 /// `platform_id` is the HMAC key, so the result does not reveal it. Every field is prefixed with

@@ -1,11 +1,16 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { afterEach, expect, test } from "vitest";
 
 import { DEV_USAGE, DevUsageError, parseDevArguments } from "./arguments.ts";
-import { hostDaemonChildEnvironment, readEnvLocal, withoutToken } from "./dev-environment.ts";
+import {
+  devComputerName,
+  hostDaemonChildEnvironment,
+  readEnvLocal,
+  withoutToken,
+} from "./dev-environment.ts";
 
 let root: string | undefined;
 afterEach(() => {
@@ -68,16 +73,28 @@ test("child process environments drop SIGO_TOKEN", () => {
   expect(withoutToken({ SIGO_TOKEN: "secret", PATH: "/bin" })).toEqual({ PATH: "/bin" });
 });
 
-test("the Host daemon child environment drops SIGO_TOKEN and names the computer only when asked", () => {
+test("the Host daemon child environment drops SIGO_TOKEN and always carries the dev name", () => {
   const env = { SIGO_TOKEN: "secret", PATH: "/bin", SIGO_COMPUTER_NAME: "inherited" };
   expect(hostDaemonChildEnvironment(env, "feat-x")).toEqual({
     PATH: "/bin",
     SIGO_COMPUTER_NAME: "feat-x",
   });
-  expect(hostDaemonChildEnvironment(env, undefined)).toEqual({
-    PATH: "/bin",
-    SIGO_COMPUTER_NAME: "inherited",
-  });
   // The parent's environment is never modified.
   expect(env.SIGO_TOKEN).toBe("secret");
+});
+
+test("a dev computer is named after this computer and its worktree, or main for the primary checkout", () => {
+  root = mkdtempSync(join(tmpdir(), "feat-sigo-"));
+  writeFileSync(join(root, ".git"), "gitdir: elsewhere");
+  expect(devComputerName(root, "MacBook Pro")).toBe(`MacBook Pro (${basename(root)})`);
+  rmSync(join(root, ".git"));
+  mkdirSync(join(root, ".git"));
+  expect(devComputerName(root, "MacBook Pro")).toBe("MacBook Pro (main)");
+});
+
+test("a long computer name is cut so that the worktree stays within 64 characters", () => {
+  root = mkdtempSync(join(tmpdir(), "feat-sigo-"));
+  const name = devComputerName(root, "电脑".repeat(40));
+  expect(Array.from(name)).toHaveLength(64);
+  expect(name.endsWith(` (${basename(root)})`)).toBe(true);
 });

@@ -18,6 +18,7 @@ import {
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { shownComputers } from "../computers/workbench-computers.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
@@ -123,7 +124,7 @@ export function BrowserShell({
     );
     const metaById = new Map<string, AccountBotEnvironmentInput>();
     for (const item of botEnvMeta ?? []) metaById.set(item.environmentId, item);
-    for (const item of environmentsQuery.data?.environments ?? []) {
+    for (const item of shownComputers(environmentsQuery.data?.environments ?? [])) {
       const cloud = cloudById.get(item.id);
       metaById.set(item.id, {
         environmentId: item.id,

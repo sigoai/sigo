@@ -147,8 +147,8 @@ export function SettingsSubpageItem({
           )}
           {onDeleteAccount && (
             <DeleteAccountGroup
+              service={service}
               name={account.name}
-              computers={computers?.length}
               onDelete={async () => {
                 await onDeleteAccount();
                 onDone();

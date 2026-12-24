@@ -6,6 +6,7 @@ import { DevicesSettingsPage } from "./DevicesSettingsPage.tsx";
 import {
   createDevicesFixture,
   type DevicesFixtureOptions,
+  makeDevelopmentComputersFixture,
   makeOtherComputersFixture,
 } from "./owner-devices-fixture-data.ts";
 import { readFixtureBoot, SettingsFixtureFrame } from "./settings-fixture-frame.tsx";
@@ -17,6 +18,7 @@ export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { platform: "desktop", view: "devices", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "devices", requireApproval: "true", removal: "none" },
+  { platform: "desktop", view: "development", requireApproval: "false", removal: "none" },
 ] as const;
 
 const REMOVALS = ["failed", "linkChanged", "pending", "removing"] as const;
@@ -27,6 +29,7 @@ const options: DevicesFixtureOptions = {
   approval: state["requireApproval"] === "true",
   unreachable: state["unreachable"] === "true",
   ...(removal !== undefined && { removal }),
+  ...(state["view"] === "development" && { computers: makeDevelopmentComputersFixture() }),
   ...(state["computers"] === "other" && { computers: makeOtherComputersFixture() }),
 };
 const devices = createDevicesFixture(options);

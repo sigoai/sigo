@@ -16,7 +16,7 @@ On Linux without Secret Service, Sigo reports when it saves a credential in a mo
 
 ## Computers and devices
 
-`sigo computer list` shows the account's linked Computers and their Relay online status. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
+`sigo computer list` shows the account's linked Computers and their Relay online status, and marks development instances (`pnpm dev`) with `Development`; `--json` has `development`. `sigo computer view [computer]` shows one link. Refer to a Computer by its name, ID, or a unique prefix. Without a reference, `view` and `unlink` select this Computer when linked. `sigo computer rename [computer] <name>` changes the display name in your account. `sigo computer unlink [computer]` removes the selected link from your account and disconnects it from the Relay. For local recovery without CLI sign-in, use the Device code flow at `sigo unlink`.
 
 Cross-Computer rename and all Computer unlink operations require the local Host daemon to authorize the change. The daemon can reach an offline Computer through its Account link. In daemonless Account mode, you can rename this Computer. Use the Device code flow at `sigo unlink` for local recovery.
 
