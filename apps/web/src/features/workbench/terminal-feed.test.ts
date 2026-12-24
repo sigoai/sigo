@@ -424,3 +424,28 @@ test("a screen has the channel's times of its first new output, and none without
     undefined,
   ]);
 });
+
+test("reporting the same window again composes no screen, so the next output is drawn at once", async () => {
+  const { feed, screens, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await stream.receive(
+    { kind: "mounted", mountId: 1 },
+    { kind: "size", mountId: 1, cols: 3, rows: 1 },
+    { kind: "output", mountId: 1, data: bytes("ab") },
+  );
+  feed.handle({ kind: "drawn" });
+  const before = screens().length;
+
+  // Every key scrolls to the latest line, which reports the window that is already shown.
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  expect(screens()).toHaveLength(before);
+
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("c") });
+  expect(screens()).toHaveLength(before + 1);
+  feed.handle({ kind: "drawn" });
+  feed.handle({ kind: "window", window: { top: "latest", rows: 2 } });
+  expect(screens()).toHaveLength(before + 2);
+});

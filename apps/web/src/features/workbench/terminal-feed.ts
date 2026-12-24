@@ -107,6 +107,9 @@ export function actionRecord(
 
 const NO_BYTES = new Uint8Array(0);
 
+const sameWindow = (one: TerminalWindow | undefined, other: TerminalWindow): boolean =>
+  one?.top === other.top && one.rows === other.rows;
+
 /**
  * One terminal inside its Worker: records in, packed screens out. It parses each message before it
  * asks the channel for the next one, and holds one screen until the page has drawn the last one.
@@ -176,6 +179,9 @@ export class TerminalFeed {
         this.#search(command);
         return;
       case "window":
+        // Every key reports the window again. A screen for it would use up the frame's one draw at
+        // once, and the echo would wait for the next frame.
+        if (sameWindow(this.#window, command.window)) return;
         this.#window = command.window;
         this.#changed = true;
         break;
