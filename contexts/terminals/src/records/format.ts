@@ -30,7 +30,7 @@ import type { TerminalReference } from "../reference.ts";
 //   0x0c traced input: same fields as 0x06, requests a timestamped receipt (revision 3, local Dev HUD).
 //   0x0e resume mount: same mount fields as 0x01, then cursor-present u8 and (if present) stream ID str16 and byte offset f64.
 //   0x10 initial grid mount: same mount fields as 0x01, then cols u16 and rows u16.
-//   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal.
+//   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal; cols x rows is this client's own grid.
 //   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
 //   0x11 colors      mountId u32, fg u32, bg u32, cursor u32 (0xRRGGBB each, 0..0xFFFFFF) -- revision 7: this pane's default colors;
 //                    Host daemon reports them to core as FACTS like `cell`, and core answers OSC 10/11/12 and CSI ? 996 n from them
@@ -66,7 +66,8 @@ import type { TerminalReference } from "../reference.ts";
  * - 6: initial grid on a fresh resumable mount.
  * - 7: upstream `colors` (0x11).
  * - 8: no new records; control survives a reconnect. The Host daemon keeps a holder's control through a Control grace
- *   and a guarded `take { resume: true }` reclaims it without resizing (ADR-0095).
+ *   and a guarded `take { resume: true }` reclaims it (ADR-0095).
+ *   `taken` means the PTY is at the take's cols x rows; a guarded take resizes only when it is not already there.
  */
 export const TERMINAL_RECORDS_VERSION = 8;
 /** First revision whose Host daemon keeps control through a Control grace (ADR-0095). */

@@ -12,7 +12,7 @@ use thiserror::Error;
 /// Current terminal record-set revision announced in downstream `hello`.
 pub const TERMINAL_RECORDS_VERSION: u16 = 8;
 /// First revision whose Host daemon keeps a holder's control through a Control grace and accepts
-/// its guarded `take { resume: true }` without resizing (ADR-0095).
+/// its guarded `take { resume: true }`. `Taken` means the PTY is at the take's grid (ADR-0095).
 pub const TERMINAL_RECORDS_CONTROL_GRACE_VERSION: u16 = 8;
 pub const TERMINAL_RECORDS_COLORS_VERSION: u16 = 7;
 pub const TERMINAL_RECORDS_INITIAL_GRID_VERSION: u16 = 6;
