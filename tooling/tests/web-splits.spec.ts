@@ -16,6 +16,7 @@ import {
   terminal,
 } from "./web-space-page.ts";
 import { space, splitSpace, storedSpaces, writeSpaces } from "./web-spaces.ts";
+import { screen } from "./web-terminal-page.ts";
 
 // The splits of a tab in the browser (ADR-0098, SIGO-1280), on a real isolated core behind the local
 // Relay. The rules for sizes are Desktop's and are tested in crates/sigo-layout-machine.
@@ -46,6 +47,26 @@ test.afterAll(async () => {
   );
   rmSync(root, { recursive: true, force: true });
 });
+
+/** Prints without a pause until it is stopped. */
+const FLOOD = `
+import os, time
+line = 0
+while True:
+    os.write(1, "".join(f"flood {line + n:08d} " + "x" * 60 + "\\r\\n" for n in range(200)).encode())
+    line += 200
+    time.sleep(0.01)
+`;
+/** Shows every byte that it reads. */
+const ECHO = `
+import os, tty
+tty.setraw(0)
+os.write(1, b"ECHO ")
+while True:
+    data = os.read(0, 65536)
+    if not data: break
+    os.write(1, data)
+`;
 
 const startProgram = () => startLoggedProgram(core, root);
 const pane = (page: Page, id: string) => page.locator(`[data-pane-id="${id}"]`);
@@ -224,4 +245,75 @@ test("two pages edit the same splits, and what they show stays valid", async ({ 
   ]);
   const [mine] = await drawn(one);
   expect(mine).toBeGreaterThan(90);
+});
+
+test("typing stays quick while every other pane prints", async ({ browser }) => {
+  if (!core.runChild) throw new Error("The real core starts terminals.");
+  const run = (name: string, code: string) => core.runChild!(null, name, ["python3", "-c", code]);
+  const echo = run("echo", ECHO);
+  const floods = ["flood-1", "flood-2", "flood-3"].map((name) => run(name, FLOOD));
+  await writeSpaces(core.socketPath, [splitSpace("work", echo, ...floods)]);
+  const page = await openSpace(browser);
+  const first = pane(page, "work-pane-0");
+  await expect(panes(page)).toHaveCount(4);
+  await takeControl(first);
+  const shown = (id: string) => screen(pane(page, id));
+  await expect.poll(() => shown("work-pane-0")).toContain("ECHO");
+  for (const id of ["work-pane-1", "work-pane-2", "work-pane-3"])
+    await expect.poll(() => shown(id)).toContain("flood");
+
+  const costs: number[] = [];
+  const before = await shown("work-pane-3");
+  for (let count = 1; count <= 40; count += 1) {
+    const typed = "abcdefghij"[count % 10]!;
+    costs.push(
+      await first.locator("canvas").evaluate(async (canvas, key) => {
+        const hook = Reflect.get(window, "sigoTerminalScreen") as {
+          screenText(canvas: Element): Promise<string | undefined>;
+        };
+        const length = async () => (await hook.screenText(canvas))?.replace(/\s/g, "").length ?? 0;
+        const from = await length();
+        const start = performance.now();
+        const init = { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true };
+        const field = document.activeElement as HTMLTextAreaElement;
+        field.dispatchEvent(new KeyboardEvent("keydown", init));
+        field.value = key;
+        field.dispatchEvent(
+          new InputEvent("input", { data: key, inputType: "insertText", bubbles: true }),
+        );
+        field.dispatchEvent(new KeyboardEvent("keyup", init));
+        while ((await length()) <= from && performance.now() - start < 5_000)
+          await new Promise(requestAnimationFrame);
+        return performance.now() - start;
+      }, typed),
+    );
+  }
+  expect(await shown("work-pane-3"), "the others went on").not.toBe(before);
+  costs.sort((a, b) => a - b);
+  const result = { median: costs[20], p95: costs[37], longest: costs.at(-1) };
+  test.info().annotations.push({ type: "typing", description: JSON.stringify(result) });
+  console.log("typing beside three floods", result);
+  // A guard against a hang on a shared machine. The numbers above are the measure.
+  expect(result.p95).toBeLessThan(500);
+});
+
+test("leaving a terminal with the keyboard says how to get back, three times", async ({
+  browser,
+}) => {
+  const program = startProgram();
+  await writeSpaces(core.socketPath, [space("work", program.address)]);
+  const page = await openSpace(browser);
+  const only = pane(page, "work-tab-pane");
+  await takeControl(only);
+  const said = page.getByText("You left the terminal. Press Return to type in it again.");
+  for (let time = 1; time <= 4; time += 1) {
+    await expect(said).toHaveCount(0);
+    await page.keyboard.press("Shift+Escape");
+    await expect(terminal(only)).toBeFocused();
+    await expect(said).toHaveCount(time <= 3 ? 1 : 0);
+    await page.keyboard.press("Enter");
+    await expect(input(only)).toBeFocused();
+  }
+  await page.keyboard.type("back");
+  await expect.poll(program.received).toBe("back");
 });

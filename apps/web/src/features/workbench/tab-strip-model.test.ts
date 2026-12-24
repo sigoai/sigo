@@ -32,6 +32,26 @@ test("a tab is named by its person, else by the agent in it, else by its program
   ]);
 });
 
+test("the most urgent agent marks its tab, and the one in front only while it works", () => {
+  const split = (id: string, ...terminals: string[]) => ({
+    id,
+    root: { id: `${id}-row`, type: "row", children: terminals.map(pane) },
+  });
+  const space = { id: "s", tabs: [split("a", "t1", "t2"), split("b", "t3"), split("c", "t4")] };
+  const agents = new Map([
+    ["t1", "active"],
+    ["t2", "attention"],
+    ["t3", "done"],
+    ["t4", "idle"],
+  ] as const);
+  const marks = (front: string) => tabItems(space, [], front, agents).map(({ mark }) => mark);
+  expect(marks("c")).toEqual(["attention", "done", undefined]);
+  expect(marks("a")).toEqual([undefined, "done", undefined]);
+  expect(marks("b")).toEqual(["attention", undefined, undefined]);
+  const working = tabItems(space, [], "a", new Map([["t1", "active"]]));
+  expect(working[0]?.mark).toBe("active");
+});
+
 test("the tab in front takes the last place when it would be out of view", () => {
   const tabs = Array.from({ length: 6 }, (_, index): TabItem => ({
     tabId: `t${index}`,
@@ -40,6 +60,7 @@ test("the tab in front takes the last place when it would be out of view", () =>
     agent: null,
     terminals: [],
     front: index === 4,
+    mark: undefined,
   }));
   const ids = (items: readonly TabItem[]) => items.map(({ tabId }) => tabId);
   const { shown, hidden } = splitTabs(tabs, 116 + 3 * 134);

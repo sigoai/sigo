@@ -18,6 +18,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  StatusDot,
+  statusLabel,
 } from "../../ui/index.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { AgentMenu } from "./agent-menu.tsx";
@@ -99,7 +101,7 @@ function StripTab({
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const { tabId, title, front } = tab;
+  const { tabId, title, front, mark } = tab;
   const move = (label: string, to: number) => (
     <ContextMenuItem disabled={to === index} onSelect={() => actions.move(tabId, to)}>
       {label}
@@ -150,6 +152,21 @@ function StripTab({
           >
             <AgentMark agent={tab.agent} fallback="shell" size="sm" />
             <span className={cn("min-w-0 truncate", renaming && "opacity-0")}>{title}</span>
+            {mark && !renaming && (
+              <>
+                <span className="sr-only">, {statusLabel(mark).toLowerCase()}</span>
+                {/* Behind, it has the place of the close button, so a tab is as wide as in front. */}
+                <StatusDot
+                  status={mark}
+                  spin
+                  className={cn(
+                    front
+                      ? "ms-auto"
+                      : "absolute top-1 right-1.25 group-focus-within:opacity-0 group-hover:opacity-0",
+                  )}
+                />
+              </>
+            )}
           </button>
           {!renaming && (
             <button
