@@ -70,6 +70,52 @@ export type ControlState =
 
 
 
+/** In CSS pixels from the corner of the space that the tab has. */
+export interface SplitRect {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+export interface SplitDivider {
+    readonly splitId: string;
+    /** Counts the dividers of its split. */
+    readonly dividerIndex: number;
+    /** `row` has its panes side by side, so its dividers stand upright. */
+    readonly axis: "row" | "column";
+    readonly rect: SplitRect;
+    /** The length that the children of its split share. */
+    readonly containerExtent: number;
+    /** The part of its two sides that is before it, from 0 to 1. */
+    readonly share: number;
+}
+
+export interface SplitGeometry {
+    readonly panes: readonly { readonly paneId: string; readonly rect: SplitRect }[];
+    readonly dividers: readonly SplitDivider[];
+}
+
+/** New sizes for the children of one split, as the `resize-split` layout intent has them. */
+export interface SplitSizes {
+    readonly splitId: string;
+    readonly sizes: { id: string; weight: number }[];
+}
+
+export type PaneDropZone = "left" | "right" | "top" | "bottom" | "center";
+
+/** Beside a pane or, with `center`, in its place; or along a whole edge of the tab. */
+export type PaneDropTarget =
+| { readonly kind: "outer"; readonly zone: PaneDropZone }
+| { readonly kind: "pane"; readonly paneId: string; readonly zone: PaneDropZone };
+
+export interface PaneDrop {
+    readonly target: PaneDropTarget;
+    readonly highlightRect: SplitRect;
+}
+
+
+
 /** What a wheel event does: scroll the history here, nothing, or tell the program. */
 export type WheelOutcome =
 | { readonly kind: "scroll" }
@@ -122,6 +168,31 @@ export class ClosedPlace {
      * Terminals that no pane shows any more once it is closed.
      */
     readonly terminals: string[];
+}
+
+/**
+ * One divider on its way, by the pointer or the arrow keys.
+ */
+export class DividerMove {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Moves it to `fraction` of the split's length away from where it started.
+     */
+    moveBy(fraction: number): void;
+    /**
+     * Undefined when another device removed the split.
+     */
+    static start(rootJson: string, splitId: string, dividerIndex: number): DividerMove | undefined;
+    /**
+     * Moves it one key press on, or back.
+     */
+    step(forward: boolean): void;
+    /**
+     * Undefined while it is where it started.
+     */
+    readonly sizes: SplitSizes | undefined;
 }
 
 /**
@@ -462,6 +533,12 @@ export function linkAt(col: number, cols: number, cells: Uint32Array, extras: Ui
 export function maxLoadedMatches(): number;
 
 /**
+ * Where the pane `source` lands when it is let go at `(x, y)`, if anywhere. `previousJson` is the
+ * target so far: near an edge it stays, so that the mark does not flicker.
+ */
+export function paneDrop(rootJson: string, width: number, height: number, source: string, x: number, y: number, previousJson?: string | null): PaneDrop | undefined;
+
+/**
  * The key of a `KeyboardEvent.code`.
  */
 export function physicalKey(code: string): PhysicalKey;
@@ -476,6 +553,11 @@ export function routeKey(mods: number, composing: boolean): KeyRoute;
  * handled produced it.
  */
 export function routeText(text: string, composed: boolean, fromKey: boolean): TextRoute;
+
+/**
+ * Where the panes and dividers of a tab are in `width` x `height`.
+ */
+export function solveSplits(rootJson: string, width: number, height: number): SplitGeometry;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 

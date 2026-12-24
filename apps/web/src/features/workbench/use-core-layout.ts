@@ -1,5 +1,5 @@
 import type { VersionedLayout } from "@sigo/layout/contract";
-import { loadBindings } from "@sigo/terminal-engine/bindings";
+import { loadBindings, type SplitRules } from "@sigo/terminal-engine/bindings";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -12,7 +12,12 @@ export function useCoreLayout(
   client: EnvironmentClient,
   coreId: string,
   watched: VersionedLayout,
-): { layout: CoreLayout | undefined; failed: boolean; retry: () => void } {
+): {
+  layout: CoreLayout | undefined;
+  rules: SplitRules | undefined;
+  failed: boolean;
+  retry: () => void;
+} {
   const engine = useQuery({
     queryKey: ["terminal-engine"],
     queryFn: loadBindings,
@@ -23,5 +28,5 @@ export function useCoreLayout(
   });
   const layout = engine.data && coreLayoutOf(client, coreId, engine.data, watched);
   useEffect(() => layout?.follow(watched), [layout, watched]);
-  return { layout, failed: engine.isError, retry: () => void engine.refetch() };
+  return { layout, rules: engine.data, failed: engine.isError, retry: () => void engine.refetch() };
 }

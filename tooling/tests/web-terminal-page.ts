@@ -1,20 +1,27 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 // The terminal page of the Web workbench, as the specs with a real core see it.
 
 /** Opens a terminal of the computer page that is shown, and waits for its live screen. */
 export async function openTerminal(page: Page, address = "t7") {
   await page.getByRole("list", { name: "Terminals" }).getByRole("link", { name: address }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
+  await expect(page.getByRole("status").filter({ hasText: "Observing" }).first()).toBeVisible({
     timeout: 20_000,
   });
 }
 
-export const viewport = (page: Page) => page.getByRole("region", { name: "Terminal screen" });
-export const canvas = (page: Page) => viewport(page).locator("canvas");
+/** The focused pane of the tab in front. */
+export const focusedPane = (page: Page) =>
+  page.locator("[data-slot=pane][data-focused=true]").filter({ visible: true });
 
-/** The text the renderer of the page's canvas has drawn, one string per row. */
-export async function rows(page: Page): Promise<string[]> {
+/** A page with one terminal, or one pane of a page with several. */
+type Place = Page | Locator;
+
+export const viewport = (page: Place) => page.getByRole("region", { name: "Terminal screen" });
+export const canvas = (page: Place) => viewport(page).locator("canvas");
+
+/** The text the renderer of its canvas has drawn, one string per row. */
+export async function rows(page: Place): Promise<string[]> {
   const text = await canvas(page)
     .evaluate(async (element) => {
       const host = Reflect.get(window, "sigoTerminalScreen") as
@@ -30,4 +37,4 @@ export async function rows(page: Page): Promise<string[]> {
   return text?.split("\n") ?? [];
 }
 
-export const screen = async (page: Page) => (await rows(page)).join("\n");
+export const screen = async (page: Place) => (await rows(page)).join("\n");

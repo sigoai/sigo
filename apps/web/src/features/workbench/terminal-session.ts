@@ -18,6 +18,7 @@ import {
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
 import { EarlyInput } from "./early-input.ts";
+import { GridHold } from "./grid-hold.ts";
 import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import { JustTyped } from "./just-typed.ts";
@@ -52,6 +53,8 @@ export interface TerminalSession {
    * takes it back when it is shown, and then this returns true.
    */
   readonly setShown: (shown: boolean) => boolean;
+  /** While held, a new size of the pane waits: the program gets only the last one. */
+  readonly setHeld: (held: boolean) => void;
   readonly scrollToLatest: () => void;
   /** Start again after a problem. */
   readonly retry: () => void;
@@ -100,6 +103,7 @@ export function createTerminalSession(options: {
       shown = next;
       return view?.setShown(next) ?? false;
     },
+    setHeld: (held) => view?.grid.hold(held),
     scrollToLatest: () => view?.surface?.scrollToLatest(),
     retry: start,
   };
@@ -108,6 +112,7 @@ export function createTerminalSession(options: {
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
 class TerminalConnection {
   surface: TerminalSurface | undefined;
+  readonly grid = new GridHold((grid) => this.#resized(grid));
   readonly #client: Pick<EnvironmentClient, "channel">;
   readonly #reference: TerminalReference;
   readonly #store: ManagedStore<TerminalSessionState>;
@@ -224,7 +229,7 @@ class TerminalConnection {
         drawn: () => this.#command({ kind: "drawn" }),
         redraw: () => this.#command({ kind: "redraw" }),
         moved: (position) => this.#update(position),
-        measured: (grid) => this.#measured(grid),
+        measured: (grid) => this.grid.measured(grid),
         caret: (rect) => this.#input?.placeCaret(rect),
         mark: (renderer, lines) => this.#interaction?.mark(renderer, lines),
         failed: () => this.#stop("engine"),
@@ -267,7 +272,7 @@ class TerminalConnection {
     });
   }
 
-  #measured({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
+  #resized({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
     if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
   }
 

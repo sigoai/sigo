@@ -6,12 +6,19 @@ export type {
   ClosedPlace,
   CloseNotice,
   ControlState,
+  DividerMove,
   LayoutScene,
   LeaseOwner,
+  PaneDrop,
+  PaneDropTarget,
   PhysicalKey,
   PointerRules,
   RendererBackend,
   SearchMatches,
+  SplitDivider,
+  SplitGeometry,
+  SplitRect,
+  SplitSizes,
   TakeOutcome,
   TerminalAction,
   TerminalLink,
@@ -27,7 +34,11 @@ export type InputRules = Pick<
   "encodeTextPaste" | "lineEditBytes" | "physicalKey" | "routeKey" | "routeText"
 >;
 
+/** Where the panes and dividers of a tab are, shared with Desktop. */
+export type SplitRules = Pick<Glue, "DividerMove" | "paneDrop" | "solveSplits">;
+
 export type Bindings = InputRules &
+  SplitRules &
   Pick<
     Glue,
     | "LayoutScene"

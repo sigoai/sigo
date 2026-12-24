@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -6,23 +6,23 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf } from "./web-shell-page.ts";
+import {
+  enterSpace,
+  front,
+  input,
+  notice,
+  observing,
+  openComputerPage,
+  running,
+  spaceRow,
+  startLoggedProgram,
+  tabs,
+  terminal,
+} from "./web-space-page.ts";
 import { space, storedSpaces, writeSpaces } from "./web-spaces.ts";
 
 // The tabs of a Space in the browser (ADR-0098, SIGO-1280), on a real isolated core behind the local
 // Relay. Splits have their own spec.
-
-/** Writes its process id to `argv[1].pid` and every byte it reads to `argv[1]`. */
-const PROGRAM = `
-import os, sys, tty
-log = sys.argv[1]
-tty.setraw(0)
-with open(log + ".pid", "w") as out: out.write(str(os.getpid()))
-os.write(1, b"READY " + os.path.basename(log).encode())
-while True:
-    data = os.read(0, 65536)
-    if not data: break
-    with open(log, "ab") as out: out.write(data)
-`;
 
 test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
 test.describe.configure({ mode: "default" });
@@ -32,7 +32,6 @@ let root: string;
 let core: Awaited<ReturnType<typeof startCore>>;
 let linked: LinkedEnvironment;
 let pages: Page[] = [];
-let programs = 0;
 
 test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-tabs-");
@@ -52,51 +51,17 @@ test.afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
-
-/** Whether the process whose id is in this file runs. */
-function running(pidFile: string): boolean {
-  const pid = Number(read(pidFile).trim() || Number.NaN);
-  if (!Number.isInteger(pid)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function startProgram() {
-  if (!core.runChild) throw new Error("The real core starts terminals.");
-  programs += 1;
-  const log = join(root, `program-${programs}`);
-  const address = core.runChild(null, `program-${programs}`, ["python3", "-c", PROGRAM, log]);
-  return { address, received: () => read(log), running: () => running(`${log}.pid`) };
-}
-
-async function openComputer(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+const startProgram = () => startLoggedProgram(core, root);
+const openComputer = async (browser: Browser) => {
+  const page = await openComputerPage(browser, linked);
   pages.push(page);
-  await linked.signIn(page);
-  await page.goto(linked.remoteHref);
   return page;
-}
-
-const spaceRow = (page: Page, name: string) =>
-  sidebarOf(page).locator(`[data-slot="space-row"][data-space-id="${name}"]`);
-const tabs = (page: Page) => page.getByRole("tab");
-const front = (page: Page) => page.getByRole("tab", { selected: true });
-const observing = (page: Page) => page.getByRole("status").filter({ hasText: "Observing" });
-const input = (page: Page) => page.getByRole("textbox", { name: "Terminal input" });
-const terminal = (page: Page) => page.getByRole("region", { name: "Terminal screen" });
-const notice = (page: Page) => page.locator('[data-slot="close-notice"]');
-
-async function openSpace(browser: Browser, name: string): Promise<Page> {
+};
+const openSpace = async (browser: Browser, name: string) => {
   const page = await openComputer(browser);
-  await spaceRow(page, name).click({ timeout: 20_000 });
-  await expect(tabs(page).first()).toBeVisible({ timeout: 20_000 });
+  await enterSpace(page, name);
   return page;
-}
+};
 
 test("a new tab takes the keyboard; closing it can be undone, and later ends its program", async ({
   browser,
