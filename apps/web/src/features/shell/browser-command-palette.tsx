@@ -28,8 +28,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  KeyboardReturn,
 } from "../../ui/index.ts";
+import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";

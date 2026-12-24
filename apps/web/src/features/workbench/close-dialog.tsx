@@ -8,8 +8,8 @@ import {
   AlertDialogTitle,
   Button,
   COMPACT_CONFIRM_CLASS,
-  KeyboardReturn,
 } from "../../ui/index.ts";
+import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 
 /** Asks once before a close that ends an agent at work (decision 0184). */
 export function CloseDialog({

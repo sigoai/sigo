@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test } from "vitest";
 
-import { AlertDialog, AlertDialogContent, AlertDialogTitle, KeyboardReturn } from "./index.ts";
+import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "./index.ts";
+import { KeyboardReturn } from "./keyboard-return.tsx";
 
 function Page({ to }: { to?: () => void }) {
   const [open, setOpen] = useState(false);
