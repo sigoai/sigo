@@ -1,4 +1,3 @@
-import type { TerminalAction } from "@sigo/terminal-engine/bindings";
 import type { VtTerminal } from "@sigo/terminal-engine/parser";
 import {
   decodeDownstreamRecord,
@@ -18,6 +17,7 @@ import {
 import { ScreenComposer } from "./screen-composer.ts";
 import type { TypedInput } from "./terminal-input.ts";
 import type {
+  RecordAction,
   TerminalWindow,
   TerminalWorkerCommand,
   TerminalWorkerEvent,
@@ -43,7 +43,7 @@ interface FeedOptions {
 
 /** The record for one action of the control machine. */
 export function actionRecord(
-  action: TerminalAction,
+  action: RecordAction,
   mount: {
     mountId: number;
     reference: TerminalReference;
@@ -110,7 +110,7 @@ export class TerminalFeed {
   #changed = false;
   #drawing = false;
   /** Actions behind an input that waits for confirmations. */
-  #waiting: TerminalAction[] = [];
+  #waiting: RecordAction[] = [];
   #unconfirmed = 0;
 
   constructor(options: FeedOptions) {
@@ -207,7 +207,7 @@ export class TerminalFeed {
     this.#waiting.splice(0, sent);
   }
 
-  #send(action: TerminalAction): void {
+  #send(action: RecordAction): void {
     if (!this.#reference) return;
     if (action.kind === "mount") this.#mountId += 1;
     const mount = {

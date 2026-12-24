@@ -25,6 +25,9 @@ export interface TerminalScreen {
   readonly trimmed: boolean;
 }
 
+/** The actions of the control machine that are records; a refusal is only shown by the page. */
+export type RecordAction = Exclude<TerminalAction, { kind: "inputRefused" }>;
+
 export type TerminalWorkerCommand =
   /** Read the records stream on the transferred port. */
   | {
@@ -33,7 +36,7 @@ export type TerminalWorkerCommand =
       /** This page. */
       readonly clientInstance: string;
     }
-  | { readonly kind: "send"; readonly actions: readonly TerminalAction[] }
+  | { readonly kind: "send"; readonly actions: readonly RecordAction[] }
   /** Resolve typed input against the program's modes; the answer is a `typed` event. */
   | { readonly kind: "type"; readonly input: TypedInput }
   | { readonly kind: "window"; readonly window: TerminalWindow }

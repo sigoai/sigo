@@ -153,6 +153,7 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
+  const inputRefused = useStore(session.store, (state) => state.inputRefused);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -170,6 +171,12 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
         {status && (
           <span role="status" className="flex-none text-label text-fg-muted">
             {status}
+          </span>
+        )}
+        {inputRefused && (
+          <span role="alert" className="min-w-0 truncate text-label text-danger">
+            Your last input was not sent. Too much was waiting for control of the terminal. Try
+            again.
           </span>
         )}
         {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}

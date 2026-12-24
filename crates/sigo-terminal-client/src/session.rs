@@ -1105,6 +1105,14 @@ mod tests {
         ));
 
         // Daemon grants Control epoch=5.
+        // A paste too large to wait for control is refused, and the pane reports that once.
+        pane.send_raw_bytes(&vec![
+            b'x';
+            sigo_terminal_machine::MAX_PENDING_INPUT_BYTES + 1
+        ]);
+        assert!(pane.take_input_refusal());
+        assert!(!pane.take_input_refusal());
+
         down_tx
             .send(
                 encode_downstream(&DownstreamRecord::Control {
@@ -1145,6 +1153,26 @@ mod tests {
                 UpstreamRecord::Input { mount_id: 1, epoch: 5, ref data, .. } if data == text.as_bytes()
             ));
         }
+
+        // Another viewer moved the PTY: buffered text puts it back first, like typed keys (ADR-0016).
+        pane.on_pty_resized(sigo_terminal_machine::GridSize::new(71, 21));
+        assert_eq!(
+            pane.submit_pending_text("back", false),
+            crate::PendingTextSubmission::Submitted,
+        );
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Resize {
+                epoch: 5,
+                cols: 90,
+                rows: 28,
+                ..
+            }
+        ));
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Input { ref data, .. } if data == b"back"
+        ));
 
         // Encode key 'a' via sigo-vt::KeyEncoder and verify UpstreamRecord::Input.
         let (key, unshifted) = keys::from_w3c_code("KeyA");

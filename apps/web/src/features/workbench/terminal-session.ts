@@ -56,6 +56,8 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly controlled: boolean;
   /** `holder` took over a moment ago. */
   readonly justTyped: boolean;
+  /** The last input was not sent: too much waited for control already. */
+  readonly inputRefused: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
 }
@@ -75,6 +77,7 @@ const INITIAL: TerminalSessionState = {
   holder: undefined,
   controlled: false,
   justTyped: false,
+  inputRefused: false,
   atLatest: true,
   atEarliest: false,
   trimmed: false,
@@ -82,6 +85,8 @@ const INITIAL: TerminalSessionState = {
 const RETRY_MS = { first: 100, longest: 1000 };
 /** How long the page says that another device just typed, as Mobile does. */
 const JUST_TYPED_MS = 10_000;
+/** How long the page says that input was not sent. */
+const INPUT_REFUSED_MS = 10_000;
 
 export function createTerminalSession(options: {
   client: Pick<EnvironmentClient, "channel">;
@@ -166,6 +171,7 @@ class TerminalConnection {
   /** The last control record of this mount. */
   #record: ControlRecord | undefined;
   #justTyped: ReturnType<typeof setTimeout> | undefined;
+  #inputRefused: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: {
     client: Pick<EnvironmentClient, "channel">;
@@ -187,6 +193,7 @@ class TerminalConnection {
     this.#abort.abort();
     clearTimeout(this.#retry);
     clearTimeout(this.#justTyped);
+    clearTimeout(this.#inputRefused);
     this.#input?.dispose();
     this.#input = undefined;
     // The Worker closes itself after it has told the channel, also when its parser did not load.
@@ -283,7 +290,9 @@ class TerminalConnection {
   }
 
   #send(actions: readonly TerminalAction[]): void {
-    if (actions.length > 0) this.#command({ kind: "send", actions });
+    const records = actions.filter((action) => action.kind !== "inputRefused");
+    if (records.length < actions.length) this.#showInputRefused();
+    if (records.length > 0) this.#command({ kind: "send", actions: records });
   }
 
   /** Publish only real changes: this runs for every drawn screen. */
@@ -294,6 +303,7 @@ class TerminalConnection {
       next.holder !== state.holder ||
       next.controlled !== state.controlled ||
       next.justTyped !== state.justTyped ||
+      next.inputRefused !== state.inputRefused ||
       next.trimmed !== state.trimmed ||
       next.atLatest !== state.atLatest ||
       next.atEarliest !== state.atEarliest
@@ -404,6 +414,12 @@ class TerminalConnection {
   #hideJustTyped(): void {
     clearTimeout(this.#justTyped);
     this.#update({ justTyped: false });
+  }
+
+  #showInputRefused(): void {
+    clearTimeout(this.#inputRefused);
+    this.#update({ inputRefused: true });
+    this.#inputRefused = setTimeout(() => this.#update({ inputRefused: false }), INPUT_REFUSED_MS);
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {

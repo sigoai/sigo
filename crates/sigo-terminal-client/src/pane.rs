@@ -123,6 +123,7 @@ pub struct TerminalPane {
     mount_id: u32,
     address: TerminalAddress,
     upstream_tx: Mutex<mpsc::UnboundedSender<UpstreamRecord>>,
+    input_refused: AtomicBool,
     tracker: TaskTracker,
     shutdown: CancellationToken,
     pending_redraw_token: Arc<AtomicU64>,
@@ -234,6 +235,7 @@ impl TerminalPane {
             mount_id,
             address: config.address.clone(),
             upstream_tx: Mutex::new(upstream_tx),
+            input_refused: AtomicBool::new(false),
             tracker,
             shutdown,
             pending_redraw_token: Arc::new(AtomicU64::new(0)),
@@ -704,21 +706,11 @@ impl TerminalPane {
         let actions = core.machine.transition(TerminalEvent::UserInput {
             data: text.as_bytes().to_vec(),
         });
-        // A controlled machine turns one input into exactly one record; anything else sent nothing.
-        let [TerminalAction::SendInput { epoch, seq, data }] = actions.as_slice() else {
-            return PendingTextSubmission::NotReady;
-        };
-        if tx
-            .send(UpstreamRecord::Input {
-                mount_id: self.mount_id,
-                epoch: *epoch,
-                seq: *seq,
-                data: data.clone(),
-                trace: false,
-            })
-            .is_err()
-        {
-            return PendingTextSubmission::Disconnected;
+        // A held pane sends the input at once, after its own size if another viewer moved the PTY.
+        for record in actions.into_iter().filter_map(|a| self.upstream_record(a)) {
+            if tx.send(record).is_err() {
+                return PendingTextSubmission::Disconnected;
+            }
         }
         let snapped = self.snap_to_bottom_locked(&mut core);
         self.input_bytes
@@ -841,6 +833,11 @@ impl TerminalPane {
             let _ = tx.send(rec);
         }
         Ok(paste_id)
+    }
+
+    /// Whether input was refused since the last call because too much waited for control.
+    pub fn take_input_refusal(&self) -> bool {
+        self.input_refused.swap(false, Ordering::AcqRel)
     }
 
     /// Drains recorded `DownstreamRecord::Paste` and `DownstreamRecord::FileUploaded` receipts.
@@ -2056,74 +2053,84 @@ impl TerminalPane {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for action in actions {
-            let record = match action {
-                TerminalAction::SendMount { visible } => {
-                    let mode = self
-                        .core
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .resume
-                        .mount_mode();
-                    UpstreamRecord::Mount {
-                        mount_id: self.mount_id,
-                        client: this_client(),
-                        visible,
-                        screen_only: false,
-                        reference: self.address.to_record_reference(),
-                        mode,
-                    }
-                }
-                TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
-                    mount_id: self.mount_id,
-                    visible,
-                },
-                TerminalAction::SendTake {
-                    take_id,
-                    grid,
-                    resume,
-                } => UpstreamRecord::Take {
-                    mount_id: self.mount_id,
-                    take_id,
-                    cols: grid.cols,
-                    rows: grid.rows,
-                    resume,
-                },
-                TerminalAction::SendResize { epoch, grid } => UpstreamRecord::Resize {
-                    mount_id: self.mount_id,
-                    epoch,
-                    cols: grid.cols,
-                    rows: grid.rows,
-                },
-                TerminalAction::SendCell { cell } => UpstreamRecord::Cell {
-                    mount_id: self.mount_id,
-                    width: cell.width,
-                    height: cell.height,
-                },
-                TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
-                    mount_id: self.mount_id,
-                    fg: colors.foreground,
-                    bg: colors.background,
-                    cursor: colors.cursor,
-                },
-                TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
-                    mount_id: self.mount_id,
-                    epoch,
-                    seq,
-                    data,
-                    trace: false,
-                },
-                TerminalAction::SendReply { epoch, seq, data } => UpstreamRecord::Reply {
-                    mount_id: self.mount_id,
-                    epoch,
-                    seq,
-                    data,
-                },
-                TerminalAction::SendUnmount => UpstreamRecord::Unmount {
-                    mount_id: self.mount_id,
-                },
-            };
-            let _ = tx.send(record);
+            if let Some(record) = self.upstream_record(action) {
+                let _ = tx.send(record);
+            }
         }
+    }
+
+    /// The record for one action, or `None` for an outcome that only this client shows.
+    fn upstream_record(&self, action: TerminalAction) -> Option<UpstreamRecord> {
+        Some(match action {
+            TerminalAction::SendMount { visible } => {
+                let mode = self
+                    .core
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .resume
+                    .mount_mode();
+                UpstreamRecord::Mount {
+                    mount_id: self.mount_id,
+                    client: this_client(),
+                    visible,
+                    screen_only: false,
+                    reference: self.address.to_record_reference(),
+                    mode,
+                }
+            }
+            TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
+                mount_id: self.mount_id,
+                visible,
+            },
+            TerminalAction::SendTake {
+                take_id,
+                grid,
+                resume,
+            } => UpstreamRecord::Take {
+                mount_id: self.mount_id,
+                take_id,
+                cols: grid.cols,
+                rows: grid.rows,
+                resume,
+            },
+            TerminalAction::SendResize { epoch, grid } => UpstreamRecord::Resize {
+                mount_id: self.mount_id,
+                epoch,
+                cols: grid.cols,
+                rows: grid.rows,
+            },
+            TerminalAction::SendCell { cell } => UpstreamRecord::Cell {
+                mount_id: self.mount_id,
+                width: cell.width,
+                height: cell.height,
+            },
+            TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
+                mount_id: self.mount_id,
+                fg: colors.foreground,
+                bg: colors.background,
+                cursor: colors.cursor,
+            },
+            TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
+                mount_id: self.mount_id,
+                epoch,
+                seq,
+                data,
+                trace: false,
+            },
+            TerminalAction::SendReply { epoch, seq, data } => UpstreamRecord::Reply {
+                mount_id: self.mount_id,
+                epoch,
+                seq,
+                data,
+            },
+            TerminalAction::InputRefused => {
+                self.input_refused.store(true, Ordering::Release);
+                return None;
+            }
+            TerminalAction::SendUnmount => UpstreamRecord::Unmount {
+                mount_id: self.mount_id,
+            },
+        })
     }
 
     fn publish_view_model_locked(&self, core: &PaneCore) {

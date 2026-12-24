@@ -49,8 +49,11 @@ pub struct ObservingBanner {
 /// Conservative max chunk size per `Input` / `Reply` record (wire limit is 64 KiB).
 pub const MAX_INPUT_CHUNK_BYTES: usize = 60 * 1024;
 
-/// Maximum queued input chunks while awaiting an initial `Take` grant.
-pub const MAX_PENDING_INPUT_CHUNKS: usize = 64;
+/// Input bytes kept until a take is granted. When they are full, the newest input is refused.
+pub const MAX_PENDING_INPUT_BYTES: usize = 1024 * 1024;
+
+/// Parser replies kept until a take is granted.
+const MAX_PENDING_REPLIES: usize = 64;
 
 /// Resizes remembered until the PTY reports them.
 const MAX_UNCONFIRMED_GRIDS: usize = 64;
@@ -272,21 +275,30 @@ pub enum TerminalAction {
     SendInput { epoch: u32, seq: u32, data: Vec<u8> },
     /// Send `UpstreamRecord::Reply` (always with non-zero `epoch` and `seq`).
     SendReply { epoch: u32, seq: u32, data: Vec<u8> },
+    /// Tell the user that the input just given was not sent: too much waits for control already.
+    /// Later input is refused too until the waiting input is sent or dropped, so that nothing
+    /// arrives with a gap before it.
+    InputRefused,
     /// Send `UpstreamRecord::Unmount`.
     SendUnmount,
 }
 
-/// What the pane does about control once mounted. Survives a replaced records stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TakeIntent {
-    /// Observe until the user gives the pane attention.
-    Observe,
-    /// User attention (opening the pane, typing, Take control) waits for the mount or a measured
-    /// grid.
-    Attention,
-    /// This pane held control when its records stream ended or it was hidden; the PTY had `cell`
-    /// metrics. Waits until the pane is visible, and ends once another viewer takes control.
-    Resume { cell: Option<CellSize> },
+/// Why a pane that is Observing takes control as soon as it can.
+#[derive(Debug, Clone, Copy, Default)]
+struct PendingTake {
+    /// User attention (opening the pane, typing, Take control) waits for this mount or for a
+    /// measured grid. It ends with the stream, like the input typed with it.
+    attention: bool,
+    /// Survives a replaced records stream.
+    resume: Option<ResumeClaim>,
+}
+
+/// This pane held control when its records stream ended or it was hidden. It resumes once it is
+/// visible, and gives the claim up once another viewer takes control.
+#[derive(Debug, Clone, Copy)]
+struct ResumeClaim {
+    /// The cell metrics the PTY had.
+    cell: Option<CellSize>,
 }
 
 /// What this mount knows about the PTY's size. Size records follow the terminal's output, so older
@@ -337,6 +349,27 @@ impl PtyGrid {
     }
 }
 
+/// Input that waits for a take, oldest first.
+#[derive(Debug, Clone, Default)]
+struct PendingInput {
+    chunks: Vec<Vec<u8>>,
+    bytes: usize,
+    /// Typed input did not fit, so nothing after it is accepted either.
+    refusing: bool,
+}
+
+impl PendingInput {
+    /// Whether `data` was kept. Input that waits is never dropped to make room.
+    fn push(&mut self, data: Vec<u8>) -> bool {
+        if self.refusing || self.bytes + data.len() > MAX_PENDING_INPUT_BYTES {
+            return false;
+        }
+        self.bytes += data.len();
+        self.chunks.push(data);
+        true
+    }
+}
+
 /// Pure sans-IO state machine for one mounted terminal pane.
 ///
 /// Owns the mount state that must survive a replaced records stream (protocol visibility, the
@@ -347,7 +380,7 @@ pub struct TerminalMachine {
     visible: bool,
     focused: bool,
     attention_active: bool,
-    intent: TakeIntent,
+    pending_take: PendingTake,
     grid: Option<GridSize>,
     cell: Option<CellSize>,
     default_colors: Option<DefaultColors>,
@@ -355,7 +388,7 @@ pub struct TerminalMachine {
     last_take_outcome: TakeOutcome,
     pty: PtyGrid,
     pending_cell: Option<CellSize>,
-    pending_inputs: VecDeque<Vec<u8>>,
+    pending_inputs: PendingInput,
     pending_replies: VecDeque<Vec<u8>>,
     next_take_id: u32,
     next_seq: u32,
@@ -376,7 +409,7 @@ impl TerminalMachine {
             visible: true,
             focused: false,
             attention_active: true,
-            intent: TakeIntent::Observe,
+            pending_take: PendingTake::default(),
             grid: None,
             cell: None,
             default_colors: None,
@@ -384,7 +417,7 @@ impl TerminalMachine {
             last_take_outcome: TakeOutcome::None,
             pty: PtyGrid::default(),
             pending_cell: None,
-            pending_inputs: VecDeque::new(),
+            pending_inputs: PendingInput::default(),
             pending_replies: VecDeque::new(),
             next_take_id: 1,
             next_seq: 1,
@@ -498,9 +531,9 @@ impl TerminalMachine {
                     self.cell = Some(cell);
                 }
                 self.visible = visible;
-                self.intent = match take {
-                    TakePolicy::Auto => TakeIntent::Attention,
-                    TakePolicy::Observe => TakeIntent::Observe,
+                self.pending_take = PendingTake {
+                    attention: take == TakePolicy::Auto,
+                    resume: None,
                 };
                 self.mount(&mut actions);
             }
@@ -535,12 +568,15 @@ impl TerminalMachine {
                 self.attention_active = active;
             }
             TerminalEvent::TakeRequested => match self.state {
-                ControlState::Observing { .. } => {
-                    self.intent = TakeIntent::Attention;
+                // Before the mount is confirmed, the request waits for it.
+                ControlState::Unmounted
+                | ControlState::Mounting
+                | ControlState::Observing { .. } => {
+                    self.pending_take.attention = true;
                     self.claim(&mut actions);
                 }
                 ControlState::Controlled { epoch } => self.reclaim_size(epoch, &mut actions),
-                ControlState::Unmounted | ControlState::Mounting | ControlState::Taking { .. } => {}
+                ControlState::Taking { .. } => {}
             },
             TerminalEvent::UserInput { data } => {
                 if data.is_empty() {
@@ -552,11 +588,11 @@ impl TerminalMachine {
                         self.push_input_chunks(epoch, &data, &mut actions);
                     }
                     ControlState::Mounting | ControlState::Observing { .. } => {
-                        self.enqueue_pending_input(data);
-                        self.intent = TakeIntent::Attention;
+                        self.enqueue_typed(data, &mut actions);
+                        self.pending_take.attention = true;
                         self.claim(&mut actions);
                     }
-                    ControlState::Taking { .. } => self.enqueue_pending_input(data),
+                    ControlState::Taking { .. } => self.enqueue_typed(data, &mut actions),
                     ControlState::Unmounted => {}
                 }
             }
@@ -568,7 +604,10 @@ impl TerminalMachine {
                     ControlState::Controlled { epoch } => {
                         self.push_input_chunks(epoch, &data, &mut actions);
                     }
-                    ControlState::Taking { .. } => self.enqueue_pending_input(data),
+                    // A pointer report that does not fit is not worth a message to the user.
+                    ControlState::Taking { .. } => {
+                        let _ = self.pending_inputs.push(data);
+                    }
                     ControlState::Mounting
                     | ControlState::Observing { .. }
                     | ControlState::Unmounted => {}
@@ -585,7 +624,7 @@ impl TerminalMachine {
                     ControlState::Mounting
                     | ControlState::Observing { .. }
                     | ControlState::Taking { .. } => {
-                        if self.pending_replies.len() < MAX_PENDING_INPUT_CHUNKS {
+                        if self.pending_replies.len() < MAX_PENDING_REPLIES {
                             self.pending_replies.push_back(data);
                         }
                     }
@@ -675,28 +714,26 @@ impl TerminalMachine {
                         while let Some(reply) = self.pending_replies.pop_front() {
                             self.push_reply_chunks(epoch, &reply, &mut actions);
                         }
-                        while let Some(input) = self.pending_inputs.pop_front() {
+                        for input in core::mem::take(&mut self.pending_inputs).chunks {
                             self.push_input_chunks(epoch, &input, &mut actions);
                         }
                     }
                     LeaseOwner::Other { holder } => {
                         // Control lost or conflict: drop unconfirmed queued input to avoid silent replay.
-                        self.pending_inputs.clear();
+                        self.pending_inputs = PendingInput::default();
                         self.pending_replies.clear();
                         // Another viewer's size stays, even after it leaves (ADR-0016).
-                        if matches!(self.intent, TakeIntent::Resume { .. }) {
-                            self.intent = TakeIntent::Observe;
-                        }
+                        self.pending_take.resume = None;
                         self.state = ControlState::Observing {
                             other_holder: holder,
                         };
                     }
                     LeaseOwner::None | LeaseOwner::SelfOwned => {
-                        self.pending_inputs.clear();
+                        self.pending_inputs = PendingInput::default();
                         self.pending_replies.clear();
                         // Nobody took over: the Host daemon suspended this hidden pane's lease.
                         if self.is_controlled() {
-                            self.intent = TakeIntent::Resume { cell: self.cell };
+                            self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
                         }
                         self.state = ControlState::Observing { other_holder: None };
                         self.claim(&mut actions);
@@ -719,14 +756,14 @@ impl TerminalMachine {
             TerminalEvent::Unmounted { cause } => match cause {
                 UnmountCause::ServiceLost => self.end_stream(),
                 UnmountCause::Ended => {
-                    self.intent = TakeIntent::Observe;
+                    self.pending_take = PendingTake::default();
                     self.clear_mount();
                 }
             },
             TerminalEvent::StreamReset => self.end_stream(),
             TerminalEvent::UnmountRequested | TerminalEvent::LeaveView => {
+                self.pending_take = PendingTake::default();
                 if !matches!(self.state, ControlState::Unmounted) {
-                    self.intent = TakeIntent::Observe;
                     self.clear_mount();
                     self.visible = false;
                     actions.push(TerminalAction::SendUnmount);
@@ -739,10 +776,10 @@ impl TerminalMachine {
     /// Sends `Mount` with this pane's own visibility; control waits for `MountedAck`.
     fn mount(&mut self, actions: &mut Vec<TerminalAction>) {
         self.clear_mount();
-        self.pending_cell = match self.intent {
+        self.pending_cell = match self.pending_take.resume {
             // The PTY kept the cell metrics it had; report only a change.
-            TakeIntent::Resume { cell } => self.cell.filter(|c| Some(*c) != cell),
-            TakeIntent::Observe | TakeIntent::Attention => self.cell,
+            Some(ResumeClaim { cell }) => self.cell.filter(|c| Some(*c) != cell),
+            None => self.cell,
         };
         self.state = ControlState::Mounting;
         actions.push(TerminalAction::SendMount {
@@ -751,19 +788,19 @@ impl TerminalMachine {
     }
 
     /// The records stream ended without an unmount: a holder's lease waits for it in the Host
-    /// daemon's Control grace, so remember to resume it.
+    /// daemon's Control grace, so remember to resume it. Attention ends with the input typed for
+    /// it; attention given while no stream is mounted waits for the next mount.
     fn end_stream(&mut self) {
+        if !matches!(self.state, ControlState::Unmounted) {
+            self.pending_take.attention = false;
+        }
         match self.state {
             ControlState::Controlled { .. } => {
-                self.intent = TakeIntent::Resume { cell: self.cell };
+                self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
             }
             ControlState::Taking { resume, .. } => {
-                self.intent = if resume {
-                    TakeIntent::Resume { cell: self.cell }
-                } else {
-                    // The attention take was never confirmed; its input is dropped below.
-                    TakeIntent::Observe
-                };
+                // An attention take was never confirmed; its input is dropped below.
+                self.pending_take.resume = resume.then_some(ResumeClaim { cell: self.cell });
             }
             ControlState::Unmounted | ControlState::Mounting | ControlState::Observing { .. } => {}
         }
@@ -786,36 +823,26 @@ impl TerminalMachine {
 
     fn clear_mount(&mut self) {
         self.pty = PtyGrid::default();
-        self.pending_inputs.clear();
+        self.pending_inputs = PendingInput::default();
         self.pending_replies.clear();
         self.pending_cell = None;
         self.viewers.clear();
         self.state = ControlState::Unmounted;
     }
 
-    /// Acts on the take intent while Observing. Attention needs a measured grid; a resume needs the
-    /// pane visible, because a hidden mount never takes control (ADR-0095).
+    /// Takes control while Observing. Attention needs a measured grid; a resume also needs the pane
+    /// visible, because a hidden mount never takes control (ADR-0095).
     fn claim(&mut self, actions: &mut Vec<TerminalAction>) {
         if !matches!(self.state, ControlState::Observing { .. }) {
             return;
         }
-        match self.intent {
-            TakeIntent::Observe => {}
-            TakeIntent::Resume { .. } => {
-                if let Some(grid) = self.grid
-                    && self.visible
-                {
-                    self.intent = TakeIntent::Observe;
-                    self.emit_take(grid, true, actions);
-                }
-            }
-            TakeIntent::Attention => {
-                if let Some(grid) = self.grid {
-                    self.intent = TakeIntent::Observe;
-                    self.emit_take(grid, false, actions);
-                }
-            }
+        let Some(grid) = self.grid else { return };
+        let resume = !self.pending_take.attention;
+        if resume && !(self.visible && self.pending_take.resume.is_some()) {
+            return;
         }
+        self.pending_take = PendingTake::default();
+        self.emit_take(grid, resume, actions);
     }
 
     fn emit_take(&mut self, grid: GridSize, resume: bool, actions: &mut Vec<TerminalAction>) {
@@ -846,11 +873,11 @@ impl TerminalMachine {
         seq
     }
 
-    fn enqueue_pending_input(&mut self, data: Vec<u8>) {
-        if self.pending_inputs.len() >= MAX_PENDING_INPUT_CHUNKS {
-            let _ = self.pending_inputs.pop_front();
+    fn enqueue_typed(&mut self, data: Vec<u8>, actions: &mut Vec<TerminalAction>) {
+        if !self.pending_inputs.push(data) {
+            self.pending_inputs.refusing = true;
+            actions.push(TerminalAction::InputRefused);
         }
-        self.pending_inputs.push_back(data);
     }
 
     fn push_input_chunks(&mut self, epoch: u32, data: &[u8], actions: &mut Vec<TerminalAction>) {
@@ -1716,6 +1743,126 @@ mod tests {
         );
     }
 
+    /// A visible pane that waits for the Host daemon to confirm its mount.
+    fn mounting_machine() -> TerminalMachine {
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::MountRequested {
+            grid: Some(GridSize::new(100, 30)),
+            cell: None,
+            visible: true,
+            take: TakePolicy::Observe,
+        });
+        machine
+    }
+
+    fn typed(data: &[u8]) -> TerminalEvent {
+        TerminalEvent::UserInput {
+            data: data.to_vec(),
+        }
+    }
+
+    fn taken(take_id: u32) -> TerminalEvent {
+        TerminalEvent::ControlUpdate {
+            epoch: 2,
+            take_id,
+            take: TakeOutcome::Taken,
+            grid: Some(GridSize::new(100, 30)),
+            owner: LeaseOwner::SelfOwned,
+        }
+    }
+
+    fn sent_input(actions: &[TerminalAction]) -> Vec<u8> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                TerminalAction::SendInput { data, .. } => Some(data.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn attention_ends_with_the_stream_that_dropped_its_input() {
+        for attention in [typed(b"x"), TerminalEvent::TakeRequested] {
+            let mut machine = mounting_machine();
+            let _ = machine.transition(attention.clone());
+            let _ = machine.transition(TerminalEvent::StreamReset);
+            let _ = machine.transition(TerminalEvent::Remount);
+            assert_eq!(
+                machine.transition(TerminalEvent::MountedAck),
+                Vec::<TerminalAction>::new(),
+                "{attention:?} must not take control for a later mount"
+            );
+        }
+    }
+
+    #[test]
+    fn a_holder_that_types_while_mounting_still_resumes_after_another_reset() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(typed(b"x"));
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: true, .. }]
+        ));
+    }
+
+    #[test]
+    fn take_control_while_connecting_waits_for_the_mount() {
+        let mut machine = mounting_machine();
+        let _ = machine.transition(TerminalEvent::TakeRequested);
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: false, .. }]
+        ));
+
+        let mut machine = mounting_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::TakeRequested);
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: false, .. }]
+        ));
+    }
+
+    #[test]
+    fn a_paste_and_many_keys_during_a_take_all_arrive() {
+        let mut machine = mounting_machine();
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let _ = machine.transition(typed(b"paste"));
+        for _ in 0..70 {
+            let _ = machine.transition(typed(b"k"));
+        }
+        let mut expected = b"paste".to_vec();
+        expected.extend([b'k'; 70]);
+        assert_eq!(sent_input(&machine.transition(taken(1))), expected);
+    }
+
+    #[test]
+    fn input_that_does_not_fit_is_refused_and_the_waiting_input_is_kept() {
+        let mut machine = mounting_machine();
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let first = vec![b'p'; MAX_PENDING_INPUT_BYTES - 1];
+        let _ = machine.transition(typed(&first));
+        assert_eq!(
+            machine.transition(typed(b"too much")),
+            [TerminalAction::InputRefused]
+        );
+        // One byte still fits, but it would arrive without what was typed before it.
+        assert_eq!(
+            machine.transition(typed(b"\r")),
+            [TerminalAction::InputRefused]
+        );
+        assert_eq!(sent_input(&machine.transition(taken(1))), first);
+        assert_eq!(sent_input(&machine.transition(typed(b"b"))), b"b");
+    }
+
     fn arb_terminal_event() -> impl Strategy<Value = TerminalEvent> {
         prop_oneof![
             (0_u16..300, 0_u16..100, any::<bool>(), any::<bool>()).prop_map(
@@ -1812,7 +1959,7 @@ mod tests {
                 let is_leave = matches!(event, TerminalEvent::LeaveView | TerminalEvent::UnmountRequested);
                 let is_pointer = matches!(event, TerminalEvent::PointerInput { .. });
                 let state_before = machine.state().clone();
-                let intent_before = machine.intent;
+                let pending_before = machine.pending_take;
                 let is_remount = matches!(event, TerminalEvent::Remount);
                 let is_mounted_ack = matches!(event, TerminalEvent::MountedAck);
                 let is_pty_size = matches!(event, TerminalEvent::PtyResized { .. });
@@ -1832,10 +1979,9 @@ mod tests {
                         if let TerminalAction::SendTake { resume, .. } = action {
                             // Mount takes only for pending attention, or resumes a holder.
                             if *resume {
-                                let resumed = matches!(intent_before, TakeIntent::Resume { .. });
-                                prop_assert!(resumed);
+                                prop_assert!(pending_before.resume.is_some());
                             } else {
-                                prop_assert_eq!(intent_before, TakeIntent::Attention);
+                                prop_assert!(pending_before.attention);
                             }
                         }
                     }
@@ -1869,7 +2015,7 @@ mod tests {
                     }
                     ControlState::Unmounted => {
                         prop_assert!(machine.viewers().is_empty());
-                        prop_assert!(machine.pending_inputs.is_empty());
+                        prop_assert!(machine.pending_inputs.chunks.is_empty());
                         prop_assert!(machine.pending_replies.is_empty());
                     }
                     ControlState::Mounting => {}
@@ -1884,6 +2030,7 @@ mod tests {
                 }
                 for action in actions {
                     match action {
+                        TerminalAction::InputRefused => {}
                         TerminalAction::SendTake { take_id, grid, .. } => {
                             prop_assert!(take_id >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
@@ -1991,7 +2138,7 @@ mod tests {
                                     holder: Some(String::from("iPhone")),
                                 },
                             });
-                            prop_assert!(client_a.pending_inputs.is_empty());
+                            prop_assert!(client_a.pending_inputs.chunks.is_empty());
                         }
                     }
                     3 => {
