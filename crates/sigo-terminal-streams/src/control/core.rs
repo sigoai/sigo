@@ -182,7 +182,8 @@ enum InPlace {
     Conflict,
     ReuseHidden,
     ReuseVisible,
-    ReclaimGraced,
+    /// Moves the writer of the same app instance's earlier connection to the requesting viewer.
+    ReclaimOwn,
 }
 
 /// Pure control state for one terminal.
@@ -681,7 +682,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 controller, pty, ..
             }) if controller == mine => {
                 if *pty == request.pty {
-                    Plan::InPlace(InPlace::ReclaimGraced)
+                    Plan::InPlace(InPlace::ReclaimOwn)
                 } else if resume {
                     Plan::InPlace(InPlace::Conflict)
                 } else {
@@ -696,6 +697,16 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 } else {
                     attach
                 }
+            }
+            // The device is back before the Host daemon noticed that its old channel closed, so the
+            // lease still names that connection. Nobody else took control.
+            Some(Lease::Held {
+                suspended: false,
+                controller,
+                pty,
+                ..
+            }) if resume && controller == mine && *pty == request.pty => {
+                Plan::InPlace(InPlace::ReclaimOwn)
             }
             Some(Lease::Held {
                 suspended: true, ..
@@ -743,7 +754,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 self.lease_display(&request.display);
                 TakeOutcome::quiet(TakeResult::Taken)
             }
-            InPlace::ReuseVisible | InPlace::ReclaimGraced => {
+            InPlace::ReuseVisible | InPlace::ReclaimOwn => {
                 // A resuming holder compares the confirmed grid with its own and resizes itself.
                 if !request.resume && !self.resize_lease(request.grid) {
                     self.fail_lease(true);
@@ -756,7 +767,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                         disturbed: false,
                     };
                 }
-                if matches!(plan, InPlace::ReclaimGraced) {
+                if matches!(plan, InPlace::ReclaimOwn) {
                     self.reclaim(request.viewer);
                 } else if let Some(Lease::Held {
                     suspended,
@@ -787,13 +798,22 @@ impl<Io: LeaseIo> ControlCore<Io> {
     }
 
     fn reclaim(&mut self, id: ViewerId) {
-        if let Some(Lease::Graced {
-            controller,
-            holder,
-            pty,
-            io,
-            ..
-        }) = self.lease.take()
+        if let Some(
+            Lease::Graced {
+                controller,
+                holder,
+                pty,
+                io,
+                ..
+            }
+            | Lease::Held {
+                controller,
+                holder,
+                pty,
+                io,
+                ..
+            },
+        ) = self.lease.take()
         {
             self.lease = Some(Lease::Held {
                 viewer: id,

@@ -393,6 +393,56 @@ fn a_viewer_leaving_during_its_attach_gets_no_lease() {
     assert!(ios.open_ids().is_empty());
 }
 
+/// A device can be back before the Host daemon notices that its old channel died.
+#[test]
+fn a_resume_replaces_the_same_devices_connection_that_did_not_close_yet() {
+    let ios = Ios::new();
+    let now = Instant::now();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, 2, true));
+    run_take(&mut core, &ios, take(1, false, Some(PTY)));
+
+    core.connect(viewer(2, 2, true));
+    assert_eq!(
+        run_take(&mut core, &ios, take(2, true, Some(OTHER_PROGRAM))),
+        TakeResult::Conflict
+    );
+    let step = core.begin_take(take(2, true, Some(PTY)));
+    assert!(
+        matches!(step, TakeStep::Done(outcome) if outcome.result == TakeResult::Taken),
+        "{step:?}"
+    );
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    assert_eq!(lease_viewer(&core), Some(ViewerId(2)));
+    assert_eq!(ios.resize_count(), 0, "a resume must not resize");
+    assert_eq!(ios.open_ids().len(), 1, "the writer is reused");
+}
+
+#[test]
+fn a_resume_wins_over_the_same_devices_earlier_resume_in_flight() {
+    let ios = Ios::new();
+    let now = Instant::now();
+    let mut core = phone_took_over(&ios, now);
+    run_take(&mut core, &ios, take(2, false, Some(PTY)));
+    core.leave(ViewerId(2), Departure::ChannelClosed, now);
+    core.tick(now + CONTROL_GRACE);
+
+    core.connect(viewer(3, 0, true));
+    core.connect(viewer(4, 0, true));
+    let [first, second] = [3, 4].map(|id| match core.begin_take(take(id, true, Some(PTY))) {
+        TakeStep::Attach { token, .. } => token,
+        TakeStep::Done(outcome) => panic!("a vacant resume attaches, got {outcome:?}"),
+    });
+    core.finish_take(first, Some(ios.open()));
+    assert_eq!(
+        core.finish_take(second, Some(ios.open())).result,
+        TakeResult::Taken
+    );
+    core.leave(ViewerId(3), Departure::ChannelClosed, now);
+    assert_eq!(lease_viewer(&core), Some(ViewerId(4)));
+    assert_eq!(ios.open_ids().len(), 1);
+}
+
 const OTHER_PROGRAM: PtyInstance = PtyInstance {
     pid: 8,
     created_ms: 80,
