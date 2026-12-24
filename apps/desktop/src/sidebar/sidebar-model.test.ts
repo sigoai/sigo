@@ -133,6 +133,7 @@ function places(
     reconnecting: new Set(),
     verificationCodes: new Map(),
     nowMs: 0,
+    noSpace: false,
     ...over,
   });
 }
@@ -350,17 +351,23 @@ test("sidebar agents: the same terminal ID on two computers is two rows, and one
   expect(new Set(rows.map((row) => row.key)).size).toBe(2);
 });
 
-test("sidebar places: a computer without a Space offers one", () => {
-  const slice = makeSpaces();
-  const spaces = {
-    ...slice,
-    computers: slice.computers.map((computer) => Object.assign(computer, { spaces: [] })),
-  };
-  expect(places(spaces, inboxOf([])).map((row) => row.target.kind)).toEqual([
-    "computer",
-    "newSpace",
-    "computer",
+test("sidebar places: the only computer has no row until it has a Space or something to say", () => {
+  const [self, tokyo] = makeSpaces().computers;
+  const [machine] = onMachine({ online: false, hasSpace: false }).computers;
+  if (!self || !tokyo || !machine) throw new Error("The fixture has two computers");
+  const drawn = (computers: ComputerGroupSliceVm[], noSpace = true) =>
+    places({ ...makeSpaces(), computers }, inboxOf([]), { noSpace }).map(says);
+  const bare = { ...self, spaces: [] };
+
+  expect(drawn([bare])).toEqual([]);
+  // While the app starts, its Spaces are only not there yet.
+  expect(drawn([bare], false)).toEqual(["This computer"]);
+  expect(drawn([{ ...bare, status: "connecting" }])).toEqual(["This computer [Syncing]"]);
+  expect(drawn([{ ...bare, status: "offline", online: false }])).toEqual([
+    "This computer [Offline]",
   ]);
+  expect(drawn([{ ...machine, spaces: [] }])).toEqual(["This computer", "  gpu-box [Offline]"]);
+  expect(drawn([bare, { ...tokyo, spaces: [] }])).toEqual(["This computer", "vps-tokyo"]);
 });
 
 test("sidebar agents: every agent once, by what needs you, without plain terminals", () => {

@@ -632,9 +632,9 @@ class Component extends DCLogic {
     const scroll = ' overflow: hidden;', fade = (h) => ' mask-image: linear-gradient(to bottom, var(--fg) calc(100% - ' + h + 'px), transparent);';
     const regions = [
       { style: 'flex: 0 1 auto; min-height: 0; max-height: 60%; padding-bottom: 12px; box-sizing: border-box;' + scroll + fade(12), groups: [
-        // Bots need an account: signed out they are not here, and Sign in at the bottom is the way to them (decision 0186)
-        ...(hasAccount ? [group('Bots', botRows, { says: botRows.length ? '' : 'They work while you are away.', addLabel: 'New Bot', addHref: 'DeskBotNew.dc.html', style: list.replace('12px', '0') })] : []),
-        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html', style: list.replace('12px', hasAccount ? '12px' : '0') })
+        // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
+        group('Bots', botRows, { says: botRows.length ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
+        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html' })
       ] },
       ...(listed.length ? [{ style: 'flex: 1 1 0; min-height: 40%;' + scroll + fade(24), groups: [
         group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Sorted by Space' : 'Sorted by what needs you', addIcon: icons.sort, style: list.replace('12px', '0') }),

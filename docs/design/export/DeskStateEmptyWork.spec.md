@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:f939d947afbdab54`
+- Source hash: `sha256:a319cb0f6f67c359`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | loading / loadingLong / noCore / noSpace / noSpaceSignedIn / emptySpace | "loading" |
+| `kind` | enum | loading / loadingLong / noCore / noSpace / emptySpace | "loading" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | kind=loading | desktop | partial | 0 |
 | kind=noCore | desktop | partial | 1 |
 | kind=loadingLong | desktop | partial | 0 |
-| kind=noSpace / noSpaceSignedIn / emptySpace | desktop | partial | 1 |
+| kind=noSpace / emptySpace | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 
@@ -39,8 +39,6 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 | kind=loadingLong | light | `DeskStateEmptyWork/kind-loadingLong.light.png` |
 | kind=noSpace | dark | `DeskStateEmptyWork/kind-noSpace.dark.png` |
 | kind=noSpace | light | `DeskStateEmptyWork/kind-noSpace.light.png` |
-| kind=noSpaceSignedIn | dark | `DeskStateEmptyWork/kind-noSpaceSignedIn.dark.png` |
-| kind=noSpaceSignedIn | light | `DeskStateEmptyWork/kind-noSpaceSignedIn.light.png` |
 | kind=emptySpace | dark | `DeskStateEmptyWork/kind-emptySpace.dark.png` |
 | kind=emptySpace | light | `DeskStateEmptyWork/kind-emptySpace.light.png` |
 

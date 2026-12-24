@@ -516,13 +516,6 @@
           "what": "An agent that is in no Space has its folder, or else its computer, in front of its title",
           "reason": "The board draws agents in a Space or of a Bot. Without a place nobody could tell where this one is.",
           "ticket": "SIGO-1136"
-        },
-        {
-          "state": {
-            "bots": "signedOut"
-          },
-          "what": "The Bots group is there, with a row Sign in to create Bots",
-          "reason": "Boards first: decision 0186 is not in code yet."
         }
       ],
       "legacyDeviations": [
@@ -676,16 +669,7 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "bots": "empty"
-          },
-          "what": "Without a Bot the group has a row New Bot in place of the line that says what it holds",
-          "reason": "Boards first: decision 0186 is not in code yet."
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -738,16 +722,7 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "bots": "signedOut"
-          },
-          "what": "The Bots group is there, with a row Sign in to create Bots",
-          "reason": "Boards first: decision 0186 is not in code yet."
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -8070,23 +8045,14 @@
     {
       "board": "DeskStateEmptyWork",
       "state": {
-        "kind": "noSpace|noSpaceSignedIn|emptySpace"
+        "kind": "noSpace|emptySpace"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
       "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
-      "exceptions": [
-        {
-          "state": {
-            "kind": "noSpace|noSpaceSignedIn"
-          },
-          "what": "The sidebar has the row of this computer, the row New Space, and a row for the first Bot or for signing in",
-          "reason": "Boards first: decision 0186 is not in code yet."
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
     },
     {
       "board": "DeskFiles",

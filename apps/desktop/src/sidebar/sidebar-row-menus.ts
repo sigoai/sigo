@@ -108,7 +108,7 @@ export function createRowMenus(options: RowMenusOptions) {
     );
   };
 
-  /** Menu of the Bots label and of `New Bot`, the only way back for hidden Bots. */
+  /** Menu of the Bots label, the only way back for hidden Bots. */
   const bots = (at: Point) => {
     const { signedIn, hidden } = options.bots();
     if (!signedIn) return;
@@ -141,9 +141,6 @@ export function createRowMenus(options: RowMenusOptions) {
         show("sidebar-agent", agentMenu(agent, actions, { onRename, onDelete }), at);
         return;
       }
-      case "newBot":
-        if (at) bots(at);
-        return;
       case "bot": {
         const { botId } = target.bot;
         show(

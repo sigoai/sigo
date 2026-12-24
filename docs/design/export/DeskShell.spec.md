@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:e2083587bbdeca33`
+- Source hash: `sha256:7b4b0e6254c10e2c`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -60,17 +60,17 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 4 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 3 |
 | platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | partial | 0 |
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | partial | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 1 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
 | machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
 | computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
-| bots=signedOut, platform=desktop | desktop | partial | 1 |
+| bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
 | platform=web | web | not-started | 1 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
@@ -547,6 +547,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Bots”
 - “They work while you are away.”
 - “New Bot”
+- “Sign in to create Bots”
 - “Spaces”
 - “The folders you work in.”
 - “New Space or computer”

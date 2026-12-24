@@ -27,18 +27,18 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","loadingLong","noCore","noSpace","noSpaceSignedIn","emptySpace"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","loadingLong","noCore","noSpace","emptySpace"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // The page while nothing is open; the sidebar and other computers work meanwhile.
     // loading = after 300ms; loadingLong = after 10 seconds; noCore = what runs terminals is missing or has never started here, and Sigo sets it up;
-    // noSpace = the very first launch, signed out: no Space on any computer; noSpaceSignedIn = the same with an account, no Bot yet; emptySpace = the last tab of a Space was closed, the Space stays and its + too
-    const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', first = kind === 'noSpace' || kind === 'noSpaceSignedIn', loading = kind === 'loading' || kind === 'loadingLong';
+    // noSpace = the very first launch, signed out: no Space on any computer; emptySpace = the last tab of a Space was closed, the Space stays and its + too
+    const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', loading = kind === 'loading' || kind === 'loadingLong';
     const bar = (w, first) => 'display: block; width: ' + w + '%; height: 10px; margin-bottom: ' + (first ? 28 : 9) + 'px; border-radius: var(--radius-capsule); background: var(' + (first ? '--fill-strong' : '--fill-regular') + ');';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: { noSpace: 'signedOut', noSpaceSignedIn: 'empty' }[kind] ?? 'populated', inbox: first ? { without: ['Mac mini', 'vps-tokyo'] } : {},
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: kind === 'noSpace' ? 'signedOut' : 'populated', inbox: kind === 'noSpace' ? { without: ['Mac mini', 'vps-tokyo'] } : {},
       workEmpty: loading ? { title: '', spaces: ['sigo', 'edgex-web', 'acme-app'] }
-        : first ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [] }
+        : kind === 'noSpace' ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [] }
         : kind === 'emptySpace' ? { shape: 'terminal', title: 'What’s next in sigo?', detail: 'Start an agent, or open a terminal.', space: 'sigo', spaces: ['sigo', 'edgex-web', 'acme-app'] }
         : { shape: 'computer', title: 'Get this computer ready for agents', detail: 'Your terminals will keep running when you close the window.', primary: 'Set up' },
       notice: kind === 'loadingLong' ? { title: 'Your terminals take longer than usual', detail: 'What is running is not affected.', primary: 'Try again' } : null,
