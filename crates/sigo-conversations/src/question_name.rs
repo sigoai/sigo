@@ -36,7 +36,7 @@ mod tests {
             .join("../../contexts/conversations/test/fixtures/question-names.json");
         let examples: Vec<serde_json::Value> =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        assert!(!examples.is_empty());
+        assert_eq!(examples.len(), 4);
         for example in examples {
             let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
             let asked = &example["permission"];
