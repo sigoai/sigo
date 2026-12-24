@@ -652,3 +652,20 @@ test("a mouse press takes control like typing, and other reports only follow it"
     ["pointerInput", Uint8Array.of(8)],
   ]);
 });
+
+test("inserted text goes in as one paste, after the keys before it", async () => {
+  const { session, live } = setup();
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  await live();
+  engine.told = [];
+  engine.input.typed({ kind: "text", text: "a" });
+  session.insert("src/a.ts");
+  engine.input.typed({ kind: "text", text: "b" });
+  await vi.waitFor(() => expect(engine.told).toHaveLength(3));
+  expect(engine.told.map(([, data]) => new TextDecoder().decode(data as Uint8Array))).toEqual([
+    "a",
+    "src/a.ts",
+    "b",
+  ]);
+});

@@ -294,6 +294,7 @@ export class TerminalFeed {
         return this.#options.post({ kind: "mounted" });
       case "unmounted":
         this.#uplink.reset();
+        this.#chunks.clear();
         return this.#options.post({ kind: "unmounted", reason: record.reason });
       case "control":
         this.#uplink.control(record.owner === "self" ? record.epoch : undefined);

@@ -28,10 +28,14 @@ test.setTimeout(120_000);
 const image = multiChunkPng();
 /** About 20 chunks, so it takes several round trips. */
 const large = multiChunkPng(160_000);
+/** About 3 MB: it takes several seconds where a round trip takes 0.3 s. */
+const huge = multiChunkPng(750_000);
 /** The core quotes the path for a shell. */
 const QUOTED = /'([^']+)'/u;
 
 const status = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
+const waiting = (page: Page) =>
+  page.getByRole("status").filter({ hasText: /Reconnecting|Computer offline/ });
 const uploading = (page: Page) => status(page, "Uploading image");
 const notice = (page: Page) =>
   viewport(page).locator("xpath=..").getByRole("alert").filter({ visible: true });
@@ -75,6 +79,7 @@ test("a pasted image takes control and reaches the program whole, and leaves not
 }) => {
   const { program, page } = await open(browser);
   await expect(observing(page)).toBeVisible();
+  await input(page).focus();
   await pasteImage(input(page), image);
   // The text next to the image on the clipboard is not pasted.
   const text = await program.nextMatching(String.raw`^\x1b\[200~'[^']+'\x1b\[201~$`);
@@ -121,7 +126,7 @@ test("dropped images arrive in order, and another file is refused and never open
 test("typing goes on while an image uploads, in order and without a gap", async ({ browser }) => {
   const { program, page } = await open(browser, 150);
   await takeControl(page);
-  await pasteImage(input(page), large);
+  await pasteImage(input(page), huge);
   await expect(uploading(page)).toBeVisible();
   let typed = "";
   for (const key of "the quick brown fox 0123456789") {
@@ -132,8 +137,9 @@ test("typing goes on while an image uploads, in order and without a gap", async 
   // Everything typed is there before the image is, so nothing waited for it.
   await program.expectNew(`${typed}\x1b[200~pasted text\x1b[201~`);
   await expect(uploading(page)).toBeVisible();
+  await expect(uploading(page)).toHaveCount(0, { timeout: 60_000 });
   const text = await program.nextMatching(String.raw`^\x1b\[200~'[^']+'\x1b\[201~$`);
-  expect(landed(text)).toEqual(large);
+  expect(landed(text)).toEqual(huge);
   await page.keyboard.type("z");
   await program.expectNew("z");
 });
@@ -141,7 +147,7 @@ test("typing goes on while an image uploads, in order and without a gap", async 
 test("Cancel ends an upload, and typing goes on", async ({ browser }) => {
   const { program, page } = await open(browser, 150);
   await takeControl(page);
-  await pasteImage(input(page), large);
+  await pasteImage(input(page), huge);
   await uploading(page).locator("xpath=..").getByRole("button", { name: "Cancel" }).click();
   await expect(uploading(page)).toHaveCount(0);
   await input(page).focus();
@@ -157,17 +163,15 @@ test("a lost connection ends the upload with the next step, and nothing is sent 
 }) => {
   const { program, page, relay } = await open(browser, 150);
   await takeControl(page);
-  await pasteImage(input(page), large);
+  await pasteImage(input(page), huge);
   await expect(uploading(page)).toBeVisible();
   await page.waitForTimeout(500);
   relay?.drop();
   await expect(notice(page)).toContainText("Paste the image again");
   await expect(uploading(page)).toHaveCount(0);
+  await expect(waiting(page)).toBeVisible();
   relay?.restore();
-  await expect(page.getByRole("status").filter({ hasText: /Reconnecting|Restoring/ })).toHaveCount(
-    0,
-    { timeout: 20_000 },
-  );
+  await expect(waiting(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(observing(page)).toHaveCount(0);
   await page.keyboard.type("k");
   await program.expectNew("k");
@@ -185,10 +189,10 @@ test("another device that takes control ends the upload with the next step", asy
 }) => {
   const { program, page } = await open(browser, 150);
   await takeControl(page);
-  await pasteImage(input(page), large);
+  await pasteImage(input(page), huge);
   await expect(uploading(page)).toBeVisible();
   const other = await page.context().newPage();
-  await other.goto(page.url());
+  await other.goto(page.url().replace(/\/terminals\/[^?]*/u, ""));
   await openTerminal(other, program.address);
   await takeControl(other);
   await expect(notice(page)).toContainText("Take control, then paste the image again");
@@ -209,7 +213,7 @@ test("an image reaches a program on a Remote machine", async ({ browser }) => {
       const page = await context.newPage();
       await linked.signIn(page);
       await page.goto(linked.remoteHref);
-      await openTerminal(page, "target/t7");
+      await openTerminal(page, "target · t7");
       await expect.poll(() => screen(page)).toMatch(/\S/);
       await takeControl(page);
       const before = await destination.probe();
