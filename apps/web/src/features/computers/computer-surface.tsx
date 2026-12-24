@@ -12,11 +12,12 @@ import { useEnvironment } from "../environment/use-environment.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
+import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
-function refusalCopy(reason: RemoteRefusal): {
+function refusalCopy(reason: Exclude<RemoteRefusal, "not_in_account">): {
   heading: string;
   detail: string;
-  canRetry: boolean;
 } {
   switch (reason) {
     case "device_revoked":
@@ -24,26 +25,17 @@ function refusalCopy(reason: RemoteRefusal): {
         heading: "Device access revoked",
         detail:
           "This browser was revoked on this computer. Restore it on the computer before reconnecting.",
-        canRetry: true,
       };
     case "approval_denied":
       return {
         heading: "Access request denied",
         detail:
           "If that was a mistake, restore this browser in a terminal on the computer: find it with “sigo device list”, then run “sigo device restore <device>”. After that, reconnect to ask again.",
-        canRetry: true,
-      };
-    case "not_in_account":
-      return {
-        heading: "Computer not available",
-        detail: "This computer is no longer linked to your account.",
-        canRetry: false,
       };
     case "grant_rejected":
       return {
         heading: "Could not authorize this browser",
         detail: "The computer rejected the sign-in grant. Try reconnecting.",
-        canRetry: true,
       };
   }
 }
@@ -55,7 +47,7 @@ function refusalCopy(reason: RemoteRefusal): {
  * The computer's own page, one terminal or one Bot opens in the child route.
  */
 export function ComputerRouteBody() {
-  const { client, environmentId } = useEnvironmentContext();
+  const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
   const covered = Boolean(search.explainers || search.workspaces);
   // Opening the computer is what may ask it for approval; a page over it does not (ADR-0098).
@@ -134,36 +126,21 @@ export function ComputerRouteBody() {
   }
 
   if (state?.kind === "refused") {
-    const copy = refusalCopy(state.reason);
+    if (state.reason === "not_in_account")
+      return service && <ComputerNotInAccount service={service} />;
+    const { heading, detail } = refusalCopy(state.reason);
     return (
-      <section
-        aria-label={copy.heading}
-        className="workbench-cover items-center justify-center p-8 text-center"
-      >
-        <div className="flex max-w-md flex-col items-center gap-4">
-          <h1 className="m-0 text-headline font-semibold text-fg">{copy.heading}</h1>
-          <p className="m-0 text-body text-fg-muted">{copy.detail}</p>
-          <div className="flex items-center gap-2">
-            {copy.canRetry && (
-              <Button
-                type="button"
-                variant="primary"
-                disabled={authorize.isPending}
-                onClick={() => authorize.mutate()}
-              >
-                Reconnect
-              </Button>
-            )}
-            <Link
-              to="/"
-              search={{}}
-              className="text-body text-fg-muted no-underline hover:underline"
-            >
-              Back to My computers
-            </Link>
-          </div>
-        </div>
-      </section>
+      <PlaceUnavailable heading={heading} detail={detail}>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={authorize.isPending}
+          onClick={() => authorize.mutate()}
+        >
+          Reconnect
+        </Button>
+        <HomeLink />
+      </PlaceUnavailable>
     );
   }
 

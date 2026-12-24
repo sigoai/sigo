@@ -107,7 +107,11 @@ function useRecordedLocation(
   const known =
     useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
   const location = lastLocationOf(environmentId ? params : {}, search);
-  const recorded = location && "environmentId" in location && !known ? "wait" : location;
+  const unknown =
+    location === undefined
+      ? params.environmentId !== undefined
+      : "environmentId" in location && !known;
+  const recorded = unknown ? "wait" : location;
   const record = useEffectEvent(() => {
     if (recorded !== "wait") recordLastLocation({ origin: service.origin, accountId }, recorded);
   });
