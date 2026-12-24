@@ -1,11 +1,15 @@
 //! Identity of the current user and machine.
 
 use std::ffi::{CStr, OsStr, OsString, c_char};
+#[cfg(target_os = "macos")]
+use std::fmt::Write as _;
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr;
+
+use sigo_types::secret::SecretString;
 
 const INITIAL_RECORD_BYTES: usize = 1024;
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
@@ -98,4 +102,48 @@ pub fn hostname() -> io::Result<String> {
     let name = buffer.split(|&byte| byte == 0).next().unwrap_or_default();
     String::from_utf8(name.to_vec())
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Identifier of this computer that survives a reinstall of Sigo: `IOPlatformUUID` on macOS and
+/// `/etc/machine-id` on Linux. `None` where it cannot be read, such as in a minimal container.
+///
+/// It identifies the hardware across accounts, so it must never leave the computer or reach a log.
+pub fn platform_id() -> Option<SecretString> {
+    read_platform_id().map(SecretString::new)
+}
+
+#[cfg(target_os = "macos")]
+fn read_platform_id() -> Option<String> {
+    let mut id = [0_u8; 16];
+    let timeout = libc::timespec {
+        tv_sec: 1,
+        tv_nsec: 0,
+    };
+    // SAFETY: `id` is writable for the 16 bytes of a `uuid_t`, and `timeout` outlives the call.
+    if unsafe { libc::gethostuuid(id.as_mut_ptr(), &raw const timeout) } != 0 || id == [0; 16] {
+        return None;
+    }
+    let mut text = String::with_capacity(36);
+    for (index, byte) in id.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            text.push('-');
+        }
+        // Writing to a `String` cannot fail.
+        let _ = write!(text, "{byte:02X}");
+    }
+    Some(text)
+}
+
+#[cfg(target_os = "linux")]
+fn read_platform_id() -> Option<String> {
+    let id = std::fs::read_to_string("/etc/machine-id").ok()?;
+    let id = id.trim();
+    // `uninitialized` and an empty file are documented states of a computer without an ID.
+    let valid = id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    valid.then(|| id.to_owned())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn read_platform_id() -> Option<String> {
+    None
 }

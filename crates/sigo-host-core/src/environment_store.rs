@@ -16,6 +16,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags, params};
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
+    random_token_b64u,
 };
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_store::{
@@ -23,7 +24,7 @@ use sigo_store::{
     rehearse_and_apply,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
-use sigo_types::secret::SecretBytes;
+use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use url::Url;
@@ -38,10 +39,11 @@ const COMPUTER_NAME_MAX_LEN: usize = 64;
 const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
 const P256_UNCOMPRESSED_POINT_SIZE: usize = 65;
 
-const ENVIRONMENT_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_environment_schema",
-    sql: "
+const ENVIRONMENT_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_environment_schema",
+        sql: "
 CREATE TABLE IF NOT EXISTS environment (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     id TEXT NOT NULL
@@ -72,7 +74,18 @@ CREATE TABLE IF NOT EXISTS core_selection (
     selected_at INTEGER NOT NULL
 );
 ",
-}];
+    },
+    Migration {
+        version: 2,
+        name: "host_key_fallback",
+        sql: "
+CREATE TABLE IF NOT EXISTS host_key_fallback (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    secret TEXT NOT NULL
+);
+",
+    },
+];
 
 /// Canonical `sigo-store` migration plan for `environment.sqlite` (ADR-0082).
 pub const ENVIRONMENT_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -742,6 +755,32 @@ impl EnvironmentStore {
         Ok(())
     }
 
+    /// Loads or creates the random secret that stands in for the platform ID on a computer without a
+    /// readable one (ADR-0100). It lives as long as this state directory.
+    pub(crate) fn load_or_create_host_key_fallback(
+        &self,
+    ) -> Result<SecretString, EnvironmentStoreError> {
+        let conn = self.open_rw()?;
+        let read = |conn: &Connection| {
+            conn.query_row(
+                "SELECT secret FROM host_key_fallback WHERE singleton = 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        };
+        let secret = match read(&conn) {
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                conn.execute(
+                    "INSERT OR IGNORE INTO host_key_fallback (singleton, secret) VALUES (1, ?1)",
+                    params![random_token_b64u()?],
+                )?;
+                read(&conn)?
+            }
+            other => other?,
+        };
+        Ok(SecretString::new(secret))
+    }
+
     /// Acquires the cross-process `account-link.lock` (`BEGIN IMMEDIATE`) waiting up to `timeout`.
     pub fn acquire_account_link_lock(
         &self,
@@ -770,13 +809,20 @@ impl EnvironmentStore {
     }
 }
 
+/// The valid `SIGO_COMPUTER_NAME` override, if there is one.
+pub(crate) fn computer_name_override() -> Option<String> {
+    let raw = std::env::var("SIGO_COMPUTER_NAME").ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
+        return None;
+    }
+    Some(trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect())
+}
+
 /// Resolves this Computer's display name: valid `SIGO_COMPUTER_NAME` override, else normalized hostname.
 pub fn resolve_environment_name() -> String {
-    if let Ok(raw) = std::env::var("SIGO_COMPUTER_NAME") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() && !trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
-            return trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect();
-        }
+    if let Some(name) = computer_name_override() {
+        return name;
     }
     let raw_host = read_hostname();
     normalize_environment_name(raw_host.trim())

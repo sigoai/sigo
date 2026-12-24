@@ -10,6 +10,7 @@ pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
 
 mod client;
 mod diff_support;
+mod environment_origin;
 mod environment_store;
 pub mod explainer_sources;
 mod files_root;
@@ -22,6 +23,7 @@ mod supervisor;
 mod updater;
 
 pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
+pub use environment_origin::resolve_environment_origin;
 pub use environment_store::{
     AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN,
     EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkedEnvironmentSigner,
@@ -47,7 +49,7 @@ pub use paths::{
     DAEMON_SOCKET_FILE, DEFAULT_STATE_DIR_NAME, ENV_HANDOFF_PATH, HANDOFF_STATE_FILE,
     MAX_DIRECT_SOCKET_PATH_BYTES, SocketEndpoint, SocketPermissionError, canonical_path,
     default_state_dir, ensure_private_socket_dir, fallback_socket_dir, inspect_native_socket,
-    now_ms_u64, resolve_socket_endpoint, runtime_store_dir, sha256_hex,
+    installed_state_dir, now_ms_u64, resolve_socket_endpoint, runtime_store_dir, sha256_hex,
 };
 pub use service::{
     ASSOCIATED_BUNDLE_ID, InstallServiceOutcome, LEGACY_TS_SERVICE_PREFIX, RUST_SERVICE_PREFIX,

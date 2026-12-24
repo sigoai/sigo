@@ -17,6 +17,7 @@ use sigo_account_client::{
 };
 use sigo_host_core::EnvironmentStore;
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
+use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -137,6 +138,9 @@ pub enum SensitiveActionRequest {
         public_key: Option<String>,
         #[serde(default)]
         proof: Option<String>,
+        /// Origin that `proof` signs (ADR-0100).
+        #[serde(default)]
+        origin: Option<ReportedEnvironmentOrigin>,
     },
     ApproveDeviceCode {
         user_code: String,
@@ -791,15 +795,17 @@ impl AccountController {
                 name,
                 public_key,
                 proof,
+                origin,
             } => {
-                let proof_request = match (public_key, proof) {
-                    (Some(pk), Some(pr)) => Some(EnvironmentLinkRequest {
+                let proof_request = match (public_key, proof, origin) {
+                    (Some(pk), Some(pr), Some(origin)) => Some(Box::new(EnvironmentLinkRequest {
                         environment_id: environment_id.clone(),
                         public_key: pk,
                         name: name.clone(),
                         proof: pr,
+                        origin,
                         channel_key_certificate: None,
-                    }),
+                    })),
                     _ => None,
                 };
                 SensitiveAction::LinkEnvironment {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import {
   signWithTestKey,
   type TestAccount,
 } from "./accounts.ts";
-import { link, readLinkTag } from "./environments.ts";
+import { createEnvironment, link, readLinkTag, type TestEnvironment } from "./environments.ts";
 import { startService, type TestService } from "./service.ts";
 
 // Seam 1: Host daemon connects to EnvironmentRelay by signing the Relay challenge with the environment private key; "My computers" shows online status, latency, and last seen from this.
@@ -24,23 +24,6 @@ import { startService, type TestService } from "./service.ts";
 
 const WEB = "https://web.test";
 const RELAY_PROTOCOL = "sigo-v2";
-
-interface TestEnvironment {
-  id: string;
-  publicKey: string;
-  signingKey: KeyObject;
-}
-
-function createEnvironment(): TestEnvironment {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = publicKey.export({ format: "jwk" });
-  const raw = Buffer.concat([
-    Buffer.from([4]),
-    Buffer.from(jwk.x ?? "", "base64url"),
-    Buffer.from(jwk.y ?? "", "base64url"),
-  ]);
-  return { id: randomUUID(), publicKey: raw.toString("base64url"), signingKey: privateKey };
-}
 
 /** Link to account: insert directly into environment_links, matching the post-`sigo login` state (linking flow is covered by SIGO-37 tests). */
 async function linkTo(service: TestService, account: TestAccount, environment: TestEnvironment) {

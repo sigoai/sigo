@@ -7,6 +7,7 @@ export {
   linkEnvironment,
   listAccountEnvironments,
   listEnvironmentLinks,
+  recordEnvironmentOrigin,
   renameEnvironment,
   rotateEnvironmentChannelKey,
   MAX_ENVIRONMENTS,

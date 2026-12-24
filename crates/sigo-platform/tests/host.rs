@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::thread;
 
-use sigo_platform::host::{current_user, effective_user_id, hostname, real_user_id};
+use sigo_platform::host::{current_user, effective_user_id, hostname, platform_id, real_user_id};
 
 /// Output of a system command, used as a source of truth independent of this crate.
 fn command_output(program: &str, args: &[&str]) -> String {
@@ -32,6 +32,33 @@ fn current_user_matches_the_account_database() {
     let home = command_output("sh", &["-c", "eval echo \"~$(id -run)\""]);
     assert_eq!(user.home_dir, Path::new(&home));
     assert!(user.shell.is_absolute());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn platform_id_is_the_hardware_uuid_and_is_redacted() {
+    let id = platform_id().expect("a Mac has a hardware UUID");
+    let registry = command_output("ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"]);
+    let expected = format!("\"IOPlatformUUID\" = \"{}\"", id.expose_secret());
+    // No values in the messages: the ID must not reach a test log either.
+    assert!(
+        registry.contains(&expected),
+        "differs from the I/O registry"
+    );
+    assert!(
+        !format!("{id:?} {id}").contains(id.expose_secret()),
+        "not redacted"
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn platform_id_is_the_machine_id_when_there_is_one() {
+    let file = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
+    match platform_id() {
+        Some(id) => assert!(id.expose_secret() == file.trim(), "differs from the file"),
+        None => assert_ne!(file.trim().len(), 32),
+    }
 }
 
 #[test]

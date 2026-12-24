@@ -10,16 +10,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub(crate) use sigo_host_core::resolve_environment_name;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, resolve_environment_origin};
 use sigo_protocol::environment::v1::{
     AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
     LinkAccountResponse, LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
+use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
-use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -400,7 +400,17 @@ impl AccountLinker {
         let Ok(identity) = store.load_or_create_relay_identity() else {
             return RegistrationResult::Failed;
         };
-        let proof_msg = environment_link_message(origin.as_str(), &account.id, &environment_id);
+        let Ok(environment_origin) =
+            resolve_environment_origin(&store, origin.as_str(), &account.id)
+        else {
+            return RegistrationResult::Failed;
+        };
+        let proof_msg = environment_link_message(
+            origin.as_str(),
+            &account.id,
+            &environment_id,
+            &environment_origin,
+        );
         let Ok(proof) = identity.sign_b64u(proof_msg.as_bytes()) else {
             return RegistrationResult::Failed;
         };
@@ -428,6 +438,7 @@ impl AccountLinker {
                     public_key: identity.public_key_b64u().to_owned(),
                     name: computer_name,
                     proof,
+                    origin: environment_origin,
                     channel_key_certificate: Some(cert),
                 },
             )
@@ -478,7 +489,7 @@ mod tests {
     use std::fs;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
     use sigo_host_core::ensure_private_socket_dir;
@@ -499,6 +510,17 @@ mod tests {
         link_status: &'static str,
         link_body: &'static str,
     ) -> (String, tokio::task::JoinHandle<()>) {
+        let (origin, _, handle) = spawn_recording_service(link_status, link_body).await;
+        (origin, handle)
+    }
+
+    /// Like [`spawn_mock_service`], and keeps the text of every request.
+    async fn spawn_recording_service(
+        link_status: &'static str,
+        link_body: &'static str,
+    ) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -506,9 +528,8 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept().await else {
                     break;
                 };
-                let mut buf = vec![0u8; 8192];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]);
+                let req = read_request(&mut stream).await;
+                recorded.lock_unpoisoned().push(req.clone());
                 let first = req.lines().next().unwrap_or("");
                 let (status, body) = if first.contains("/api/auth/get-session") {
                     (
@@ -537,7 +558,116 @@ mod tests {
                 let _ = stream.write_all(reply.as_bytes()).await;
             }
         });
-        (format!("http://127.0.0.1:{}", addr.port()), handle)
+        (
+            format!("http://127.0.0.1:{}", addr.port()),
+            requests,
+            handle,
+        )
+    }
+
+    /// Reads the headers and the whole `Content-Length` body, which may arrive in several parts.
+    async fn read_request(stream: &mut TcpStream) -> String {
+        let mut received = Vec::new();
+        let mut part = vec![0u8; 8192];
+        loop {
+            let n = stream.read(&mut part).await.unwrap_or(0);
+            received.extend_from_slice(&part[..n]);
+            let text = String::from_utf8_lossy(&received).into_owned();
+            let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                let length = head
+                    .lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, value)| value.trim().parse::<usize>().ok());
+                body.len() >= length.unwrap_or(0)
+            });
+            if n == 0 || complete {
+                return text;
+            }
+        }
+    }
+
+    /// Origin in the JSON body of a recorded request.
+    fn origin_in(request: &str) -> serde_json::Value {
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        serde_json::from_str::<serde_json::Value>(body).unwrap()["origin"].clone()
+    }
+
+    #[tokio::test]
+    async fn linking_and_reporting_send_the_same_origin_and_never_the_platform_id() {
+        let dir = temp_dir("sigo-acct-origin");
+        let (origin, requests, server) = spawn_recording_service("204 No Content", r"").await;
+        let service = ServiceOrigin::parse(&origin).unwrap();
+        let store = EnvironmentStore::new(&dir);
+        store.load_or_create_environment_id().unwrap();
+        let signer = store.load_or_create_relay_identity().unwrap();
+        store.save_account_link(&origin, "acct-1", None).unwrap();
+        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .unwrap()
+            .unwrap();
+        let id = snapshot.environment_id.clone();
+
+        // A computer that was linked before origins: it reports with its identity key alone.
+        crate::relay_link::report_origin(
+            dir.clone(),
+            service.clone(),
+            snapshot,
+            Arc::new(signer),
+            ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await;
+        server.abort();
+
+        let sent = requests.lock_unpoisoned().clone();
+        let [report] = sent.as_slice() else {
+            panic!("expected one report, got {}", sent.len());
+        };
+        assert!(report.starts_with(&format!("PUT /v1/account/environments/{id}/origin ")));
+        assert!(
+            report
+                .to_ascii_lowercase()
+                .contains("authorization: sigo-environment ")
+        );
+        assert!(!report.to_ascii_lowercase().contains("bearer"));
+        let reported = origin_in(report);
+        assert_eq!(reported["kind"], "development");
+        assert_eq!(
+            reported["label"],
+            dir.file_name().unwrap().to_str().unwrap()
+        );
+
+        // Linking again on the same Service address states the same origin.
+        let linked = resolve_environment_origin(&store, &origin, "acct-1").unwrap();
+        assert_eq!(serde_json::to_value(&linked).unwrap(), reported);
+
+        let (link_service, link_requests, server) =
+            spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
+        let (_tx, shutdown_rx) = watch::channel(false);
+        let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
+        let linked = linker.link(&link_service, Some("session")).await.unwrap();
+        assert!(linked.linked.is_some());
+        server.abort();
+        let link_requests = link_requests.lock_unpoisoned().clone();
+        let registration = link_requests
+            .iter()
+            .find(|request| request.starts_with("POST /v1/account/environments "))
+            .unwrap();
+        assert_eq!(origin_in(registration)["kind"], "development");
+
+        if let Some(platform_id) = sigo_platform::host::platform_id() {
+            let platform_id = platform_id.expose_secret().to_ascii_lowercase();
+            let compact = platform_id.replace('-', "");
+            for request in sent.iter().chain(&link_requests) {
+                let request = request.to_ascii_lowercase();
+                // No values in the message: the ID must not reach a test log either.
+                assert!(
+                    !request.contains(&platform_id) && !request.contains(&compact),
+                    "a request contains the platform ID"
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
