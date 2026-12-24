@@ -14,6 +14,8 @@
 //! - `solveSplits`, `DividerMove`, `paneDrop`: the panes and dividers of one tab, from its tree.
 //! - `routeKey`, `routeText`, `lineEditBytes`, `encodeTextPaste`, `physicalKey`: the rules of
 //!   `sigo-terminal-input`, which Desktop uses too.
+//! - `PointerRules`, `TerminalSelection`, `SearchMatches`, `linkAt`: its rules for the mouse and the
+//!   wheel, selected text, search and links. Rows cross as the parser packs them.
 //!
 //! The parser is not here: it is Ghostty's own wasm module and runs in a Worker. Load both through
 //! `@sigo/terminal-engine`, never by importing the generated glue. `pnpm build:wasm` builds both and
@@ -28,6 +30,8 @@ mod input;
 mod layout;
 #[cfg(target_arch = "wasm32")]
 mod machine;
+#[cfg(target_arch = "wasm32")]
+mod pointer;
 #[cfg(target_arch = "wasm32")]
 mod raster;
 #[cfg(target_arch = "wasm32")]

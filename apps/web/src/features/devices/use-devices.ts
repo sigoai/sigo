@@ -1,4 +1,4 @@
-import type { AccessPolicy } from "@sigo/access/contract";
+import type { AccessPolicy, PendingApproval } from "@sigo/access/contract";
 import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headless";
 import { isDaemonRpcError, StatusCode, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import {
@@ -15,6 +15,12 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
 const NOTICE_REFRESH_MS = 5_000;
+const MAX_NOTICE_REFRESH_MS = 30_000;
+
+/** The more computers are read at once, the less often each one is asked. */
+export function noticeRefreshMs(computers: number): number {
+  return Math.min(NOTICE_REFRESH_MS * Math.max(1, computers), MAX_NOTICE_REFRESH_MS);
+}
 
 async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
   const none = { devices: [], approvals: [] };
@@ -32,12 +38,17 @@ async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
 }
 
 /** One computer's new devices and pending approval requests, read through `rpc`. */
-export function newDevicesQuery(client: EnvironmentClient, rpc: DaemonRpcClient, enabled: boolean) {
+export function newDevicesQuery(
+  client: EnvironmentClient,
+  rpc: DaemonRpcClient,
+  enabled: boolean,
+  refreshMs: number = NOTICE_REFRESH_MS,
+) {
   return trustedAccessQueryOptions(
     { kind: "environment", key: environmentKey(client.target) },
     "notices",
     (signal) => readNewDevices(rpc, signal),
-    NOTICE_REFRESH_MS,
+    refreshMs,
     enabled,
   );
 }
@@ -57,10 +68,12 @@ export function useDeviceActions() {
   const scope = { kind: "environment", key: environmentKey(target) } as const;
   const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
   const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));
-  const approve = useAccessMutation(scope, (id: string) =>
-    decideDeviceApproval(rpc, id, "approve"),
+  const approve = useAccessMutation(scope, (asked: PendingApproval) =>
+    decideDeviceApproval(rpc, asked, "approve"),
   );
-  const deny = useAccessMutation(scope, (id: string) => decideDeviceApproval(rpc, id, "deny"));
+  const deny = useAccessMutation(scope, (asked: PendingApproval) =>
+    decideDeviceApproval(rpc, asked, "deny"),
+  );
   const policy = useAccessMutation(scope, (next: AccessPolicy) => setAccessPolicy(rpc, next));
   return { confirm, revoke, approve, deny, policy };
 }

@@ -252,7 +252,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       return connection;
     }
     if (!certificate || certificate.notAfter <= Date.now()) {
-      if (!enrollment.allowed()) throw new ChannelPendingTrust();
+      // An expired certificate says nothing about trust. The directory renews it, so this is tried again.
+      if (!enrollment.allowed())
+        throw new Error("The Environment channel certificate is not available yet.");
       // The Relay can identify an active legacy Host before Noise, independently of a missing directory certificate.
       const probe = carrier(signal);
       try {

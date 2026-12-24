@@ -12,15 +12,20 @@ export type {
   PaneDrop,
   PaneDropTarget,
   PhysicalKey,
+  PointerRules,
   RendererBackend,
+  SearchMatches,
   SplitDivider,
   SplitGeometry,
   SplitRect,
   SplitSizes,
   TakeOutcome,
   TerminalAction,
+  TerminalLink,
   TerminalMachine,
   TerminalRenderer,
+  TerminalSelection,
+  WheelOutcome,
 } from "../wasm/sigo_web_bindings.js";
 
 /** The input rules shared with Desktop. */
@@ -34,7 +39,17 @@ export type SplitRules = Pick<Glue, "DividerMove" | "paneDrop" | "solveSplits">;
 
 export type Bindings = InputRules &
   SplitRules &
-  Pick<Glue, "LayoutScene" | "TerminalMachine" | "TerminalRenderer">;
+  Pick<
+    Glue,
+    | "LayoutScene"
+    | "PointerRules"
+    | "SearchMatches"
+    | "TerminalMachine"
+    | "TerminalRenderer"
+    | "TerminalSelection"
+    | "linkAt"
+    | "maxLoadedMatches"
+  >;
 
 let loading: Promise<Bindings> | undefined;
 

@@ -5,14 +5,17 @@ import {
   ProtoInboxUnauthorizedError,
   replyProtoInbox,
 } from "@sigo/terminals/client";
-import type { InboxRequest, QuickReplyKey, StaleRequest } from "@sigo/terminals/contract";
+import type { InboxPreview, StaleRequest } from "@sigo/terminals/contract";
 
 import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
+import type { Answer } from "./held-answers.ts";
 
 /** Checking and sending are two round trips, and the computer waits for the agent to react. */
 const ANSWER_TIMEOUT_MS = 25_000;
 
 const UNREACHED = "Not sent. This computer could not be reached.";
+const CHANGED = "Not sent. The agent asks something else now. Read the question again.";
+const UNREADABLE = "Not sent. The question could not be read again. Check the terminal.";
 const NO_ACCESS = "Not sent. This computer no longer trusts this browser.";
 
 const STALE = {
@@ -26,14 +29,17 @@ function refused(error: unknown): boolean {
   return error instanceof ProtoInboxUnauthorizedError || error instanceof RemoteAccessRefused;
 }
 
+type CurrentPreview = Extract<InboxPreview, { status: "current" }>;
+
 /**
- * Checks that the agent still waits for this request, then sends the key. Returns what went wrong in
- * words, or nothing once it is sent. It never sends twice.
+ * Checks that the agent still asks exactly the question that was on screen, then sends the answer.
+ * Returns what went wrong in words, or nothing once it is sent. It never sends twice.
  */
 export async function sendAnswer(
   rpc: DaemonRpcClient,
-  request: InboxRequest,
-  key: QuickReplyKey,
+  { request, question, input }: Pick<Answer, "input" | "question" | "request">,
+  /** Names the question that the agent asks now; undefined when it cannot be read. */
+  askedNow: (preview: CurrentPreview) => Promise<string | undefined>,
   /** Names the live connection; it changes when the computer reconnects. */
   connection: () => symbol | undefined,
 ): Promise<string | undefined> {
@@ -43,12 +49,15 @@ export async function sendAnswer(
   try {
     const checked = await previewProtoInbox(rpc, request, signal);
     if (checked.status !== "current") return STALE[checked.status];
+    const now = await askedNow(checked);
+    if (now === undefined) return UNREADABLE;
+    if (now !== question) return CHANGED;
   } catch (error) {
     return refused(error) ? NO_ACCESS : UNREACHED;
   }
   if (signal.aborted || connection() !== token) return UNREACHED;
   try {
-    const result = await replyProtoInbox(rpc, request, { kind: "key", key }, signal);
+    const result = await replyProtoInbox(rpc, request, input, signal, question);
     return result.status === "sent" ? undefined : STALE[result.status];
   } catch (error) {
     if (error instanceof EnvironmentRequestUnsent) return UNREACHED;

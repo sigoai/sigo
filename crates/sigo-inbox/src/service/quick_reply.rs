@@ -26,7 +26,7 @@ use crate::projection::{
 };
 use crate::proto::{agent_summary_of, request_from_proto, resolution_to_stale_status};
 
-use super::InboxService;
+use super::{AnsweredRequest, InboxService};
 
 const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -369,6 +369,7 @@ impl InboxService {
                 request.reference.address.as_ref(),
                 request.turn,
                 request.blocked_at,
+                &req.question,
             )
         {
             return Ok(ReplyInboxResponse {
@@ -564,8 +565,11 @@ impl InboxService {
                 self.record_answered_request(
                     request.reference.core_id.as_ref(),
                     request.reference.address.as_ref(),
-                    request.turn,
-                    request.blocked_at,
+                    AnsweredRequest {
+                        turn: request.turn,
+                        blocked_at: request.blocked_at,
+                        question: req.question.clone(),
+                    },
                     holder,
                     recorded_input,
                 );

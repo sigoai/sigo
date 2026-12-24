@@ -13,11 +13,17 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import { isApple, isForwardedHostKey, terminalKeyPolicy } from "../keyboard/shortcuts.ts";
+import {
+  isApple,
+  isForwardedHostKey,
+  terminalKeyPolicy,
+  useShortcut,
+} from "../keyboard/shortcuts.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import type { KeyPolicy } from "./terminal-input.ts";
+import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
 import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import type { TerminalLook } from "./terminal-surface.ts";
@@ -176,6 +182,8 @@ function TerminalView({
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
   const cutOff = useStore(session.store, (state) => state.inputCutOff);
+  const search = useStore(session.store, (state) => state.search);
+  const section = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -189,8 +197,13 @@ function TerminalView({
     if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
   }, [setShown, shown, focused]);
   useEffect(() => setHeld(held), [setHeld, held]);
+  useShortcut("terminal-search", () => search?.open(), {
+    available: shown && search !== undefined,
+    viewport: section,
+  });
   return (
     <section
+      ref={section}
       aria-label={title}
       data-slot="terminal-page"
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
@@ -245,6 +258,12 @@ function TerminalView({
               className="pointer-events-none absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-nowrap text-transparent caret-transparent opacity-0 outline-none"
             />
             <ViewportCapsules session={session} />
+            {search && (
+              <TerminalSearchBar
+                search={search}
+                onClosed={() => input.current?.focus({ preventScroll: true })}
+              />
+            )}
           </div>
         </div>
         {overlay && <div className="absolute inset-0 flex flex-col bg-surface-card">{overlay}</div>}

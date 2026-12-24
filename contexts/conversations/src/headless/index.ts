@@ -93,6 +93,7 @@ export {
   chatPrompt,
   chatPromptKeys,
   permissionPromptCard,
+  promptIdentity,
   type ChatPermission,
   type ChatPrompt,
   type ChatPromptOption,

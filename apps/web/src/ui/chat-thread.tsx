@@ -21,7 +21,6 @@ import {
 import type { ChatActivity, ChatRequest, ChatThreadProps } from "./chat-thread-types.ts";
 import { ChatWorkingLine } from "./chat-working-line.tsx";
 import { cn } from "./lib/utils.ts";
-import { writingEvents } from "./lib/writing.ts";
 import { AnimatePresence, m, presence } from "./motion/index.ts";
 import { RequestCard } from "./request-card.tsx";
 
@@ -134,7 +133,6 @@ function ChatThread({
   return (
     <div
       data-slot="chat-thread"
-      {...writingEvents}
       // Ctrl+O switches Normal and Detailed while Chat has focus, as in the Claude app (decision 0150).
       onKeyDown={(event) => {
         if (!onView || !event.ctrlKey || event.metaKey || event.altKey || event.key !== "o") return;
@@ -193,7 +191,7 @@ function ChatThread({
           onTerminal={onTerminal}
         />
       )}
-      {/* A request does not always take the focus, so it is announced (decision 0186). */}
+      {/* A request takes no focus, so it is announced (decision 0186). */}
       <span aria-live="polite" className="sr-only">
         {request && !request.settled ? `Waiting for reply: ${request.question}` : ""}
       </span>

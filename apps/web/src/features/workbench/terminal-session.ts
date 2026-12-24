@@ -21,6 +21,7 @@ import { EarlyInput } from "./early-input.ts";
 import { GridHold } from "./grid-hold.ts";
 import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
+import { JustTyped } from "./just-typed.ts";
 import { runsTerminals } from "./runs-terminals.ts";
 import {
   TerminalInput,
@@ -28,6 +29,7 @@ import {
   type KeyPolicy,
   type TerminalElements,
 } from "./terminal-input.ts";
+import { TerminalInteraction } from "./terminal-interaction.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
 import {
   INITIAL,
@@ -36,6 +38,7 @@ import {
   type TerminalSessionState,
 } from "./terminal-session-state.ts";
 import { TerminalSurface, type TerminalGrid, type TerminalLook } from "./terminal-surface.ts";
+import { startTerminalWorker } from "./terminal-worker-client.ts";
 
 /** This page: it keeps two tabs of one browser apart when one returns to a terminal (ADR-0095). */
 const clientInstance = createClientInstanceId();
@@ -58,8 +61,6 @@ export interface TerminalSession {
 }
 
 const RETRY_MS = { first: 100, longest: 1000 };
-/** How long the page says that another device just typed, as Mobile does. */
-const JUST_TYPED_MS = 10_000;
 
 export function createTerminalSession(options: {
   client: Pick<EnvironmentClient, "channel">;
@@ -126,6 +127,7 @@ class TerminalConnection {
   #machine: TerminalMachine | undefined;
   #bindings: Bindings | undefined;
   #input: TerminalInput | undefined;
+  #interaction: TerminalInteraction | undefined;
   #opened = false;
   readonly #early = new EarlyInput();
   #retryMs = RETRY_MS.first;
@@ -134,7 +136,7 @@ class TerminalConnection {
   #waitingForPage = false;
   /** The last control record of this mount. */
   #record: ControlRecord | undefined;
-  #justTyped: ReturnType<typeof setTimeout> | undefined;
+  readonly #justTyped = new JustTyped((justTyped) => this.#update({ justTyped }));
   /** The program still waits for the end of a paste that was cut off. */
   #openPaste = false;
   /** The machine holds the end of that paste until this page has control. */
@@ -163,9 +165,11 @@ class TerminalConnection {
   dispose(): void {
     this.#abort.abort();
     clearTimeout(this.#retry);
-    clearTimeout(this.#justTyped);
+    this.#justTyped.dispose();
     this.#input?.dispose();
     this.#input = undefined;
+    this.#interaction?.dispose();
+    this.#interaction = undefined;
     // The Worker closes itself after it has told the channel, also when its parser did not load.
     this.#command({ kind: "close" });
     this.surface?.dispose();
@@ -190,7 +194,11 @@ class TerminalConnection {
   async #start(look: TerminalLook): Promise<void> {
     const { signal } = this.#abort;
     if (!runsTerminals()) return this.#stop("unsupported");
-    this.#startWorker();
+    this.#worker = startTerminalWorker({
+      signal,
+      received: (event) => this.#receive(event),
+      failed: () => this.#stop("engine"),
+    });
     document.addEventListener("visibilitychange", () => this.#visibilityChanged(), { signal });
     try {
       const bindings = await loadBindings();
@@ -210,7 +218,10 @@ class TerminalConnection {
   }
 
   #startSurface(backend: RendererBackend, look: TerminalLook): void {
-    this.surface = new TerminalSurface(this.#elements.host, {
+    const bindings = this.#bindings;
+    const machine = this.#machine;
+    if (!bindings || !machine) return;
+    const surface = new TerminalSurface(this.#elements.host, {
       backend,
       look,
       events: {
@@ -220,10 +231,24 @@ class TerminalConnection {
         moved: (position) => this.#update(position),
         measured: (grid) => this.grid.measured(grid),
         caret: (rect) => this.#input?.placeCaret(rect),
+        mark: (renderer, lines) => this.#interaction?.mark(renderer, lines),
         failed: () => this.#stop("engine"),
       },
     });
-    if (this.#input?.hasFocus()) this.surface.setFocused(true);
+    this.surface = surface;
+    if (this.#input?.hasFocus()) surface.setFocused(true);
+    this.#interaction = new TerminalInteraction({
+      host: this.#elements.host,
+      bindings,
+      mac: this.#keys.mac,
+      surface,
+      machine,
+      focused: () => this.#input?.hasFocus() ?? false,
+      command: (command) => this.#command(command),
+      type: (bytes) => this.#type(machine, bytes),
+      point: (bytes) => this.#send(machine.pointerInput(bytes)),
+    });
+    this.#update({ search: this.#interaction.search });
   }
 
   #startInput(rules: Bindings): void {
@@ -232,6 +257,7 @@ class TerminalConnection {
       rules,
       policy: this.#keys,
       typed: (typed) => this.#command({ kind: "type", input: typed }),
+      copy: () => this.#interaction?.copy(),
       composing: (preedit) => {
         // The cursor, where the composed text is drawn, may be out of view.
         if (preedit.text) this.surface?.scrollToLatest();
@@ -248,29 +274,6 @@ class TerminalConnection {
 
   #resized({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
     if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
-  }
-
-  #startWorker(): void {
-    const { signal } = this.#abort;
-    const worker = new Worker(new URL("./terminal.worker.ts", import.meta.url), {
-      type: "module",
-      name: "sigo-terminal",
-    });
-    worker.addEventListener(
-      "message",
-      ({ data }: MessageEvent<TerminalWorkerEvent>) => this.#receive(data),
-      { signal },
-    );
-    worker.addEventListener(
-      "error",
-      () => {
-        this.#stop("engine");
-        // Its script may never run, so it may never read the close command.
-        worker.terminate();
-      },
-      { signal },
-    );
-    this.#worker = worker;
   }
 
   #command(command: TerminalWorkerCommand, transfer: Transferable[] = []): void {
@@ -353,8 +356,12 @@ class TerminalConnection {
         this.#send(machine.streamReset());
         return this.#reconnect(event.reason);
       case "screen":
+        this.#interaction?.screen(event.screen);
         this.surface?.show(event.screen);
         this.#update({ trimmed: event.screen.trimmed });
+        return;
+      default:
+        this.#interaction?.receive(event);
     }
   }
 
@@ -363,6 +370,7 @@ class TerminalConnection {
     const bytes = typedBytes(this.#bindings, event);
     if (bytes.byteLength === 0) return;
     this.surface?.scrollToLatest();
+    this.#interaction?.typed();
     this.#update({ inputCutOff: false });
     if (this.#opened) this.#type(machine, bytes);
     else this.#early.add(bytes);
@@ -412,20 +420,9 @@ class TerminalConnection {
     }
     // Without control the machine drops what it held.
     if (kind !== "taking") this.#closingPaste = false;
-    if (changedHands) this.#showJustTyped();
-    else if (record.owner !== "other") this.#hideJustTyped();
+    if (changedHands) this.#justTyped.show();
+    else if (record.owner !== "other") this.#justTyped.hide();
     this.#update({ holder, controlled });
-  }
-
-  #showJustTyped(): void {
-    clearTimeout(this.#justTyped);
-    this.#update({ justTyped: true });
-    this.#justTyped = setTimeout(() => this.#hideJustTyped(), JUST_TYPED_MS);
-  }
-
-  #hideJustTyped(): void {
-    clearTimeout(this.#justTyped);
-    this.#update({ justTyped: false });
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {

@@ -103,7 +103,10 @@ function access(computer: LinkedEnvironment) {
   const listed = runSigoCapture(computer.env, ["device", "list", "--json"]);
   expect(listed.code, listed.output).toBe(0);
   return z
-    .object({ pending: z.array(z.object({ deviceId: z.string(), code: z.string() })) })
+    .object({
+      devices: z.array(z.object({ id: z.string() })),
+      pending: z.array(z.object({ deviceId: z.string(), code: z.string() })),
+    })
     .parse(JSON.parse(listed.stdout));
 }
 
@@ -261,8 +264,31 @@ test("a new browser is approved from the first page after comparing its code", a
   await expect(
     newcomer.locator('[data-slot="computer-surface"][data-connected="true"]'),
   ).toBeVisible({ timeout: 30_000 });
+  // What was decided keeps its place and says how it ended until the person leaves the page.
+  const decided = page.getByRole("listitem", { name: /^New device on / });
+  await expect(decided).toContainText("Approved");
   await expect(request).toHaveCount(0);
+  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
   await newcomer.context().close();
+  await page.context().close();
+});
+
+test("a browser with a key and a copy, but no trust any more, shows no agents and asks for nothing", async ({
+  browser,
+}) => {
+  const before = new Set(access(attic).devices.map(({ id }) => id));
+  const page = await openBrowser(browser);
+  const mine = access(attic).devices.find(({ id }) => !before.has(id));
+  await page.goto("about:blank");
+  expect((await runDevicesAsync(attic.env, "revoke", mine!.id.slice(0, 12))).code).toBe(0);
+
+  await page.goto(site.entry);
+  await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  await expect(inboxOf(page).getByText("It no longer trusts this browser")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(inboxOf(page).getByText("delta")).toHaveCount(0);
+  expect(access(attic).pending).toEqual([]);
   await page.context().close();
 });
 

@@ -888,6 +888,14 @@
           "state": {
             "platform": "web"
           },
+          "what": "Closing the page while an answer is held asks first and then does not send it (decision 0173 sends it)",
+          "reason": "A browser cannot promise that a request leaves while its page closes, and an answer that may have arrived is worse than one that did not. The card is still there when the page opens again.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
           "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
           "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
           "ticket": "SIGO-1281"
@@ -3542,6 +3550,30 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
+        "state": "matches|noMatch|caseSensitive"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-search.spec.ts#search finds old output, moves both ways, counts, and stays while output arrives",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
+        "state": "empty|loading|error|largeResults"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
     },
     {
       "board": "TerminalSearch",

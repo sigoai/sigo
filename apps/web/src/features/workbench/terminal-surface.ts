@@ -7,6 +7,7 @@ import { INFO } from "@sigo/terminal-vt/layout";
 
 import { recordDrawnRows } from "./screen-probe.ts";
 import type { CaretRect, Preedit } from "./terminal-input.ts";
+import type { CellSize, PointerPlace } from "./terminal-pointer.ts";
 import type { TerminalScreen, TerminalWindow } from "./terminal-port.ts";
 
 export interface TerminalLook {
@@ -32,6 +33,13 @@ export interface TerminalGrid {
   readonly cellHeight: number;
 }
 
+/** The lines on the canvas. */
+export interface VisibleLines {
+  readonly top: number;
+  readonly rows: number;
+  readonly cols: number;
+}
+
 interface SurfaceEvents {
   window(window: TerminalWindow): void;
   drawn(): void;
@@ -42,6 +50,8 @@ interface SurfaceEvents {
   measured(grid: TerminalGrid): void;
   /** Where the cursor's cell is, while the terminal has the keyboard. */
   caret(rect: CaretRect): void;
+  /** Set what is marked on these lines; they are drawn next. */
+  mark(renderer: TerminalRenderer, lines: VisibleLines): void;
   /** The GPU failed several times in a row. */
   failed(): void;
 }
@@ -69,6 +79,9 @@ export class TerminalSurface {
   #dpr = 1;
   #top = 0;
   #following = true;
+  /** Stay at the same lines, also at the end of the output. */
+  #held = false;
+  #shown: (VisibleLines & Pick<TerminalScreen, "first" | "numbering">) | undefined;
   #drewThisFrame = false;
   #waiting: TerminalScreen | undefined;
   /** The renderer holds rows that are not on the canvas yet. */
@@ -120,22 +133,68 @@ export class TerminalSurface {
     }
     if (!this.#renderer) return;
     this.#applyColors(this.#renderer);
-    this.#redraw();
+    this.redraw();
   }
 
   setFocused(focused: boolean): void {
     this.#focused = focused;
     this.#renderer?.setFocused(focused);
-    this.#redraw();
+    this.redraw();
   }
 
   setPreedit(preedit: Preedit): void {
     this.#preedit = preedit;
     this.#renderer?.setPreedit(preedit.text, preedit.start, preedit.length);
-    this.#redraw();
+    this.redraw();
   }
 
+  /** One cell in CSS pixels. */
+  readonly cellSize = (): CellSize => ({
+    cellWidth: (this.#renderer?.cellWidth ?? 0) / this.#dpr,
+    cellHeight: this.#lineHeight(),
+  });
+
+  /** One cell in device pixels, whole as in `measured`. */
+  deviceCell(): CellSize {
+    const { cellWidth = 0, cellHeight = 0 } = this.#renderer ?? {};
+    return { cellWidth: Math.round(cellWidth), cellHeight: Math.round(cellHeight) };
+  }
+
+  /** The cell at a point of the page, or the nearest one. */
+  readonly place = (clientX: number, clientY: number): PointerPlace | undefined => {
+    if (!this.#canvas || !this.#renderer || !this.#shown) return undefined;
+    const { cellWidth, cellHeight } = this.#renderer;
+    const { top, rows, cols } = this.#shown;
+    const box = this.#canvas.getBoundingClientRect();
+    const x = (clientX - box.left) * this.#dpr;
+    const y = (clientY - box.top) * this.#dpr;
+    const whole = this.deviceCell();
+    return {
+      x: (x / cellWidth) * whole.cellWidth,
+      y: (y / cellHeight) * whole.cellHeight,
+      line: top + nearestCell(y, cellHeight, rows),
+      col: nearestCell(x, cellWidth, cols),
+    };
+  };
+
+  /** Brings a line into view and stays there while output arrives. */
+  readonly showLine = (line: number): void => {
+    this.holdPosition(true);
+    if (!this.#shown) return;
+    const { top, rows, first } = this.#shown;
+    if (line < top || line >= top + rows)
+      this.#host.scrollTop = (line - first - Math.floor(rows / 2)) * this.#lineHeight();
+    this.#place();
+  };
+
+  readonly holdPosition = (held: boolean): void => {
+    if (this.#held === held) return;
+    this.#held = held;
+    this.#scrolled();
+  };
+
   scrollToLatest(): void {
+    this.#held = false;
     this.#following = true;
     this.#host.scrollTop = this.#host.scrollHeight;
     this.#place();
@@ -228,7 +287,7 @@ export class TerminalSurface {
 
   #scrolled(): void {
     const { scrollTop, scrollHeight, clientHeight } = this.#host;
-    this.#following = scrollTop >= scrollHeight - clientHeight - 1;
+    this.#following = !this.#held && scrollTop >= scrollHeight - clientHeight - 1;
     this.#place();
     this.#placeCaret();
   }
@@ -260,9 +319,10 @@ export class TerminalSurface {
     if (height === 0 || this.#host.clientHeight === 0) return;
     if (this.#following) this.#host.scrollTop = this.#host.scrollHeight;
     // Rounding up shows the last line whole at the bottom, and line 0 at the top.
-    this.#top = Math.ceil(this.#host.scrollTop / height);
+    // Browsers round the position to device pixels, which must not add a line.
+    this.#top = Math.ceil(this.#host.scrollTop / height - 0.05);
     this.#events.window({
-      top: this.#following ? "latest" : this.#top,
+      top: this.#following ? "latest" : this.#top + (this.#shown?.first ?? 0),
       rows: Math.max(1, Math.floor(this.#host.clientHeight / height)),
     });
     this.#events.moved({ atLatest: this.#following, atEarliest: this.#host.scrollTop <= 0 });
@@ -275,6 +335,7 @@ export class TerminalSurface {
     const screen = this.#waiting;
     this.#waiting = undefined;
     if (screen) this.#apply(renderer, canvas, screen);
+    if (this.#shown) this.#events.mark(renderer, this.#shown);
     try {
       this.#undrawn = !renderer.draw();
     } catch {
@@ -290,12 +351,12 @@ export class TerminalSurface {
   }
 
   /** Draw again without a new screen. */
-  #redraw(): void {
+  readonly redraw = (): void => {
     this.#undrawn = true;
     if (this.#drewThisFrame) return;
     this.#draw();
     this.#placeCaret();
-  }
+  };
 
   #nextFrame(): void {
     requestAnimationFrame(() => {
@@ -319,8 +380,18 @@ export class TerminalSurface {
     this.#spacer.style.width = `${width / this.#dpr}px`;
     this.#spacer.style.height = `${screen.total * this.#lineHeight()}px`;
     if (canvas.parentElement !== this.#spacer) this.#spacer.replaceChildren(canvas);
+    const { top, first, numbering } = screen;
+    const before = this.#shown;
+    this.#shown = { top, first, numbering, rows: info[INFO.rows] ?? 0, cols: info[INFO.cols] ?? 0 };
     // The spacer grew under the reader's position, or under the latest line while following.
     if (this.#following) this.#host.scrollTop = this.#host.scrollHeight;
-    this.#events.moved({ atLatest: this.#following, atEarliest: screen.top === 0 });
+    // It lost its oldest lines above the reader's position.
+    else if (before?.numbering === numbering && first > before.first)
+      this.#host.scrollTop -= (first - before.first) * this.#lineHeight();
+    this.#events.moved({ atLatest: this.#following, atEarliest: top === first });
   }
+}
+
+function nearestCell(at: number, size: number, count: number): number {
+  return Math.max(0, Math.min(Math.floor(at / size), count - 1));
 }

@@ -4,6 +4,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { webSnapshotEnvironments } from "../security/offline-snapshot-db.ts";
 import { deviceKeyEnvironments } from "./device-key.ts";
 
+const REFRESH_MS = 60_000;
+
 /**
  * Computers that answered this browser in the last seven days and did not revoke it since. A device
  * key alone is no proof: it is made before the computer is asked for approval.
@@ -27,6 +29,9 @@ export function useTrustedComputers(
       },
       placeholderData: keepPreviousData,
       staleTime: 0,
+      // Another tab may have been let in meanwhile.
+      refetchInterval: REFRESH_MS,
+      refetchOnWindowFocus: true,
       retry: false,
     }).data ?? []
   );
