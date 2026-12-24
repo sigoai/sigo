@@ -111,6 +111,19 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await expect.poll(() => gate!.connections(), { timeout: 20_000 }).toBeGreaterThan(0);
   }
 
+  /** Words at the end of a sidebar row; a row that says nothing there has no such view. */
+  const sidebarEndWords = async () => {
+    const [ids] = z.tuple([z.array(z.string())]).parse(
+      Object.values(
+        z
+          .object({})
+          .loose()
+          .parse(await app!.client.call("test.ui.visibleIds")),
+      ),
+    );
+    return ids.filter((id) => id.startsWith("sidebar-extra-"));
+  };
+
   async function openControllingPane() {
     await startGatedDesktop({
       PATH: process.env.PATH ?? "",
@@ -148,18 +161,19 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
 
   test("a reconnect past the grace takes control again and returns the PTY to the pane's size", async () => {
     const before = await openControllingPane();
-    await dropDesktopChannel(PAST_GRACE_MS);
+    const dropped = dropDesktopChannel(PAST_GRACE_MS);
+    // This computer says "Offline" while the channel is down, and stops saying it afterwards.
+    await expect.poll(sidebarEndWords, { timeout: PAST_GRACE_MS }).toHaveLength(1);
+    await dropped;
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
       .toBe("Controlled");
+    await expect.poll(sidebarEndWords, { timeout: 10_000 }).toEqual([]);
 
-    // Sizes only: after this drop through the gate the workbench stays blank, with or without the
-    // size fix. Its cause is not known yet. Require a rendered pane here once it is fixed.
-    const [after] = await waitForStablePaneGrids(
-      app!.client,
-      [{ paneId: PANE, probe: core!.probe }],
-      { rendered: false },
-    );
+    // Rendered too: the recovery page covered the pane while the channel was down.
+    const [after] = await waitForStablePaneGrids(app!.client, [
+      { paneId: PANE, probe: core!.probe },
+    ]);
     expect(after).toMatchObject({ pid: before.pid, grid: before.grid, keys: before.keys });
 
     await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "B" });

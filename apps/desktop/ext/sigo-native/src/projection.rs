@@ -15,7 +15,7 @@ use sigo_shell_client::{
 };
 
 use crate::account::AccountController;
-use crate::computer_watch::ComputerWatch;
+use crate::computer_watch::{ComputerWatch, connected};
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
@@ -1314,7 +1314,6 @@ impl ShellProjectionController {
                             PaneRuntimeInput {
                                 cols: pane.cols,
                                 rows: pane.rows,
-                                visible: pane.visible,
                                 control_state: pane.control_state,
                                 other_holder: pane.other_holder,
                                 viewers: pane.viewers,
@@ -1464,17 +1463,14 @@ impl ShellProjectionController {
                 }
                 let local = local_rx.borrow_and_update().clone();
                 if let Some(env) = local {
-                    let env_id = env.snapshot().environment_id;
                     let inbox_proj = projection.clone();
-                    let inbox_env_id = env_id.clone();
                     let inbox_env = env.clone();
                     let bots_proj = projection.clone();
-                    let bots_env_id = env_id;
-                    let bots_env = env;
+                    let bots_env = env.clone();
                     let stream_cancel = shutdown.child_token();
 
                     let inbox_cancel = stream_cancel.clone();
-                    let inbox_fut = async move {
+                    let inbox_fut = async move |inbox_env_id: String| {
                         if let Ok(port) = inbox_env.stream_inbox(None).await {
                             let mut adapter = InboxStreamAdapter(port);
                             let _ = inbox_proj
@@ -1484,7 +1480,7 @@ impl ShellProjectionController {
                     };
 
                     let bots_cancel = stream_cancel.clone();
-                    let bots_fut = async move {
+                    let bots_fut = async move |bots_env_id: String| {
                         // Initial read-only Bots & Bot Inbox fetch runs immediately on startup
                         // without depending on `sigo.webview`.
                         if let Ok(list) = bots_env.list_bots().await {
@@ -1540,7 +1536,10 @@ impl ShellProjectionController {
                             continue 'outer;
                         }
                         () = async {
-                            tokio::join!(inbox_fut, bots_fut);
+                            // Only a connected local client knows its Environment ID, so streams
+                            // that open again after a loss wait for it.
+                            let env_id = connected(&env).await;
+                            tokio::join!(inbox_fut(env_id.clone()), bots_fut(env_id));
                         } => {}
                     }
 
