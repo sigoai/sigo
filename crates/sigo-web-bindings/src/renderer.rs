@@ -10,6 +10,7 @@ use sigo_terminal_renderer::gpu::{GpuRenderer, GpuShared, request_device};
 use sigo_terminal_renderer::grid::Grid;
 use sigo_terminal_renderer::overlay::Overlay;
 use sigo_terminal_renderer::packed::{Screen, apply_packed_row, set_screen};
+use sigo_terminal_renderer::preedit::{PreeditComposition, apply_preedit};
 use sigo_terminal_renderer::scene::{CursorLook, Inputs, Metrics, Scene};
 use sigo_terminal_renderer::shared_atlas::measure_cell_metrics;
 use wasm_bindgen::prelude::*;
@@ -87,6 +88,8 @@ pub struct TerminalRenderer {
     grid: Grid,
     scene: Scene,
     overlay: Overlay,
+    preedit: Option<PreeditComposition>,
+    focused: bool,
     theme: Theme,
     metrics: Metrics,
 }
@@ -152,6 +155,8 @@ impl TerminalRenderer {
             grid: Grid::default(),
             scene: Scene::default(),
             overlay: Overlay::default(),
+            preedit: None,
+            focused: false,
             theme: Theme::default(),
             metrics,
             surface,
@@ -223,7 +228,25 @@ impl TerminalRenderer {
         for (&y, (cells, extras)) in rows.iter().zip(packed) {
             apply_packed_row(&mut self.grid, y, cells, extras).map_err(fail)?;
         }
+        if self.preedit.is_some() {
+            self.place_preedit();
+        }
         Ok(())
+    }
+
+    /// Shows the text an input method is composing at the cursor; empty text removes it. `start` and
+    /// `length` are its selected clause in UTF-16 units, or the caret when `length` is 0.
+    #[wasm_bindgen(js_name = setPreedit)]
+    pub fn set_preedit(&mut self, text: String, start: usize, length: usize) {
+        self.preedit =
+            (!text.is_empty()).then(|| PreeditComposition::new(text, Some((start, length))));
+        self.place_preedit();
+    }
+
+    /// Whether typing goes to this pane: the cursor is solid, and hollow otherwise.
+    #[wasm_bindgen(js_name = setFocused)]
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
     }
 
     /// Draws one frame now, without waiting for an animation frame. Returns `false` when the canvas
@@ -281,6 +304,16 @@ impl TerminalRenderer {
 }
 
 impl TerminalRenderer {
+    fn place_preedit(&mut self) {
+        let cursor = self.grid.cursor();
+        apply_preedit(
+            &mut self.overlay,
+            &mut self.grid,
+            self.preedit.as_ref(),
+            (cursor.x, cursor.y),
+        );
+    }
+
     /// Rebuilds the changed rows and uploads them. Returns whether there is anything to draw.
     fn upload(&mut self, clip: [u32; 4]) -> bool {
         let update = self.scene.update(
@@ -288,7 +321,10 @@ impl TerminalRenderer {
             &mut Inputs {
                 theme: &self.theme,
                 metrics: self.metrics,
-                cursor: CursorLook::default(),
+                cursor: CursorLook {
+                    focused: self.focused,
+                    ..CursorLook::default()
+                },
                 atlas: &mut self.atlas,
                 fonts: &mut self.fonts,
                 rasterizer: &mut self.rasterizer,

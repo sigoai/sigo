@@ -15,6 +15,7 @@ workspace = true
 # Everything is browser-only, so native builds of the workspace compile an empty library.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { workspace = true }
+sigo-terminal-input = { workspace = true }
 sigo-terminal-machine = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 wasm-bindgen = { workspace = true }

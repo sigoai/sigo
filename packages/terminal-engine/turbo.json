@@ -13,6 +13,7 @@
         "$TURBO_ROOT$/rust-toolchain.toml",
         "$TURBO_ROOT$/.cargo/**",
         "$TURBO_ROOT$/crates/sigo-web-bindings/**",
+        "$TURBO_ROOT$/crates/sigo-terminal-input/**",
         "$TURBO_ROOT$/crates/sigo-terminal-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-renderer/**",
         "$TURBO_ROOT$/tooling/ghostty/**"
@@ -32,7 +33,8 @@
       ]
     },
     "test": {
-      "dependsOn": ["^build", "build:wasm"]
+      "dependsOn": ["^build", "build:wasm"],
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/crates/sigo-vt/tests/fixtures/**"]
     }
   }
 }
