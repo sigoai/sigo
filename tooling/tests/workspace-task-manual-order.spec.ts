@@ -254,13 +254,19 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
         await page.clock.pauseAt(Date.now() + 1_000);
         // Not Input.synthesizeScrollGesture: on the Linux runner the page got no touchmove from it.
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
-        for (const x of [swipe.x - 50, swipe.x - 150])
-          await cdp.send("Input.dispatchTouchEvent", {
-            type: "touchMove",
-            touchPoints: [{ x, y: swipe.y }],
-          });
+        // The finger stays down until the board moves: a busy browser drops a swipe that ends at once.
+        let distance = 0;
+        await expect
+          .poll(async () => {
+            distance = Math.min(distance + 25, 150);
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: "touchMove",
+              touchPoints: [{ x: swipe.x - distance, y: swipe.y }],
+            });
+            return scroller.evaluate((node) => node.scrollLeft);
+          })
+          .toBeGreaterThan(0);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
         await page.clock.runFor(300);
         await page.clock.resume();
         await expect(page.locator("[data-dnd-overlay] article")).toHaveCount(0);
