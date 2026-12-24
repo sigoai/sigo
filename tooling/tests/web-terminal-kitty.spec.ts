@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { magentaArea } from "./kitty-fixture.ts";
-import { rows, takeControl, viewport } from "./web-terminal-page.ts";
+import { rows, skipWithoutWebGpu, takeControl, viewport } from "./web-terminal-page.ts";
 import { MAC_CHROME, useWebTerminals } from "./web-terminal-program.ts";
 
 // Images that a program shows with the Kitty graphics protocol (ADR-0028, SIGO-1279): a real isolated
@@ -44,7 +44,7 @@ for (const backend of ["webgpu", "webgl2"] as const)
       .evaluate((element) =>
         (element as HTMLCanvasElement).getContext("webgl2") ? "webgl2" : "webgpu",
       );
-    test.skip(drawnWith !== backend, "This browser has no WebGPU adapter.");
+    skipWithoutWebGpu(drawnWith !== backend);
 
     const first = await magentaArea(page);
     if (!first) throw new Error("The image is not drawn.");
