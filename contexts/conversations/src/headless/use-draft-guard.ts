@@ -44,8 +44,9 @@ function sendOutcomeReason(
  * Mobile (ADR-0086, SIGO-1037, revised decision 0119 §8).
  *
  * When sending returns `{ reason: "has_draft", draft }`, suspends the send promise until the user
- * chooses "Replace and send", "Open terminal", or cancels. Cleans up any pending promise and
- * deferred terminal-open timer on unmount.
+ * chooses "Replace and send", "Open terminal", or cancels. After an unmount nobody can choose: a
+ * waiting message settles as not sent, a conflict that arrives later is a failure like any other,
+ * and a replacement already on its way still settles with its own outcome.
  */
 export function useDraftGuard<Payload = undefined>({
   send,
@@ -60,17 +61,20 @@ export function useDraftGuard<Payload = undefined>({
   const replacingRef = useRef(false);
   const openTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(
-    () => () => {
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (openTimerRef.current !== undefined) {
         clearTimeout(openTimerRef.current);
         openTimerRef.current = undefined;
       }
+      if (replacingRef.current) return;
       conflictRef.current?.resolve(false);
       conflictRef.current = undefined;
-    },
-    [],
-  );
+    };
+  }, []);
 
   async function sendMessage(text: string, payload?: Payload): Promise<boolean> {
     const outcome = await send(text);
@@ -78,7 +82,7 @@ export function useDraftGuard<Payload = undefined>({
       onSent?.(payload);
       return true;
     }
-    if (typeof outcome !== "string") {
+    if (typeof outcome !== "string" && mountedRef.current) {
       return new Promise<boolean>((resolve) => {
         conflictRef.current?.resolve(false);
         const next: PendingDraftConflict<Payload> = {
@@ -91,7 +95,7 @@ export function useDraftGuard<Payload = undefined>({
         setConflict(next);
       });
     }
-    onFailure(outcome);
+    onFailure(sendOutcomeReason(outcome));
     return false;
   }
 

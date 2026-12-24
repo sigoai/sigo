@@ -1,6 +1,7 @@
 import type { UnmountReason } from "@sigo/terminals/contract";
 
 import type { WaitCause } from "./terminal-reconnect.ts";
+import type { TerminalSearch } from "./terminal-search.ts";
 import type { TerminalPosition } from "./terminal-surface.ts";
 
 /** Why the pane shows something else than a live screen. */
@@ -38,6 +39,8 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly notSent: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
+  /** Searches this terminal, once it can be drawn. */
+  readonly search: TerminalSearch | undefined;
 }
 
 export const INITIAL: TerminalSessionState = {
@@ -51,6 +54,7 @@ export const INITIAL: TerminalSessionState = {
   atLatest: true,
   atEarliest: false,
   trimmed: false,
+  search: undefined,
 };
 
 export function unmountProblem(reason: UnmountReason): TerminalProblem {

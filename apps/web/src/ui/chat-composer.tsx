@@ -14,7 +14,13 @@ import {
   ComposerSendButton,
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
-import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS } from "./chat-composer-constants.ts";
+import {
+  COMPOSER_CONTROLS,
+  LEFT_NOTICE,
+  MENTION,
+  SEARCH_DELAY_MS,
+  uploadStatus,
+} from "./chat-composer-constants.ts";
 import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
 import type {
   ChatComposerHandle,
@@ -95,7 +101,7 @@ function ChatComposer({
     draftSlot?.write({
       text: draft,
       pastes: new Map(pastes.current),
-      images: images.images.filter((image) => image.text !== undefined),
+      images: images.images,
     });
   }, [draftSlot, draft, images.images]);
   // A message can come back after its composer left the screen.
@@ -162,6 +168,14 @@ function ChatComposer({
     else setDraft((current) => withTextBack(current, text));
   }
 
+  /** The text is on its way: gone from the kept draft at once, since sending can close Chat before the next render. */
+  function clearDraft() {
+    pastes.current.clear();
+    draftSlot?.write({ text: "", pastes: new Map(), images: images.images });
+    setDraft("");
+    setCaret(0);
+  }
+
   function deliver(text: string) {
     if (!text) return;
     void onSend(text)?.then((sent) => {
@@ -176,16 +190,15 @@ function ChatComposer({
       .trim()
       .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
     if (!typed && images.images.length === 0) return;
-    pastes.current.clear();
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
     // Without one of its images the message would say something else, so it comes back.
     setWaiting(true);
     void images.settle().then((paths) => {
       setWaiting(false);
-      if (paths) deliver([...paths, typed].filter(Boolean).join(" "));
+      if (paths === "left") draftSlot?.notify(LEFT_NOTICE);
+      if (typeof paths !== "string") deliver([...paths, typed].filter(Boolean).join(" "));
       else if (typed) giveBack(typed);
     });
   }
@@ -203,8 +216,7 @@ function ChatComposer({
 
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
   function runCommand(name: string, terminal: boolean) {
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     deliver(`/${name}`);
     if (terminal) onTerminal?.();
   }
@@ -285,13 +297,7 @@ function ChatComposer({
   }
 
   const blank = !draft.trim() && images.images.length === 0;
-  const uploading = `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"}`;
-  const status =
-    images.uploading === 0
-      ? ""
-      : waiting
-        ? `${uploading}. It is sent when that is done.`
-        : uploading;
+  const status = uploadStatus(images.uploading, waiting);
   const focusDraft = (event: Event) => {
     event.preventDefault();
     input.current?.focus();

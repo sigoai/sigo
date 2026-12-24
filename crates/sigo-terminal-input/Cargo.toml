@@ -1,6 +1,6 @@
 [package]
 name = "sigo-terminal-input"
-description = "Sans-IO terminal input rules shared by Desktop and the Web workbench: typing, line editing, and paste (ADR-0098)."
+description = "Sans-IO terminal input rules shared by Desktop and the Web workbench: typing, line editing, paste, mouse, wheel, selection, links, and search (ADR-0098)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

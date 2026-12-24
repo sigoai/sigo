@@ -72,7 +72,13 @@ describe("useChatRequest", () => {
 
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(replyProtoInbox).toHaveBeenCalledOnce());
-    expect(replyProtoInbox).toHaveBeenCalledWith(client.rpc, request, { kind: "key", key: "esc" });
+    expect(replyProtoInbox).toHaveBeenCalledWith(
+      client.rpc,
+      request,
+      { kind: "key", key: "esc" },
+      undefined,
+      undefined,
+    );
 
     await act(async () => hook.rerender({ current: entry("in_progress") }));
     expect(hook.result.current.request).toBeUndefined();
@@ -217,6 +223,51 @@ describe("useChatRequest", () => {
       inTerminal: true,
     });
     expect(hook.result.current.request?.options).toBeUndefined();
+  });
+
+  test("several questions reach the terminal as one answer, once the last is picked (decision 0141)", async () => {
+    const options = [{ label: "One" }, { label: "Two" }];
+    const entries: ConversationEntry[] = [
+      {
+        id: "c1",
+        kind: "tool_call",
+        toolUseId: "q1",
+        tool: "other",
+        name: "AskUserQuestion",
+        text: "",
+        ask: {
+          question: "Which branch?",
+          options,
+          several: true,
+          questions: [
+            { question: "Which branch?", options },
+            { question: "Which parts?", options, multiple: true },
+          ],
+          next: ["enter"],
+          submit: ["enter"],
+        },
+      },
+    ];
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const hook = renderHook(() =>
+      useChatRequest(client, entry("needs_you"), attention, true, entries),
+    );
+    expect(hook.result.current.request?.questions).toMatchObject([
+      { question: "Which branch?" },
+      { question: "Which parts?", multiple: true },
+    ]);
+    expect(hook.result.current.request).not.toHaveProperty("submit");
+    act(() => hook.result.current.onAnswer([["2"], ["1", "2"]]));
+    act(() => hook.result.current.onAnswer([["2"], ["1", "2"]]));
+    expect(replyProtoInbox).toHaveBeenCalledExactlyOnceWith(
+      client.rpc,
+      request,
+      { kind: "keys", keys: ["2", "1", "2", "enter", "enter"] },
+      undefined,
+      // The answer names the whole question it is for.
+      expect.stringMatching(/Which branch\?.*Which parts\?/),
+    );
+    await waitFor(() => expect(hook.result.current.request).toBeDefined());
   });
 
   test("a request answered elsewhere stays settled for a moment, then leaves", async () => {
@@ -380,5 +431,25 @@ describe("useChatRequest", () => {
     await waitFor(() => expect(onOutcome).toHaveBeenCalledWith("unknown"));
     expect(replyProtoInbox).toHaveBeenCalledOnce();
     expect(hook.result.current.request).toBeDefined();
+  });
+
+  test("a second question of the same request is answered as its own, not as the first one", async () => {
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const options = [{ key: "1" as const, text: "Allow" }];
+    const first = permissionEntries(options);
+    const second = [...first, ...first.map((item) => ({ ...item, id: "p2" }))];
+    const hook = renderHook(
+      ({ asked }: { asked: ConversationEntry[] }) =>
+        useChatRequest(client, entry("needs_you"), attention, true, asked),
+      { initialProps: { asked: first } },
+    );
+    await act(async () => hook.result.current.onKey("1"));
+    hook.rerender({ asked: second });
+    expect(hook.result.current.request).toMatchObject({ options });
+    await act(async () => hook.result.current.onKey("1"));
+    const named = vi.mocked(replyProtoInbox).mock.calls.map((call) => call[4]);
+    expect(named).toHaveLength(2);
+    expect(named[0]).toContain("p1");
+    expect(named[1]).toContain("p2");
   });
 });

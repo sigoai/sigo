@@ -1,4 +1,9 @@
-import type { AccessPolicy, ApprovalStatus, TrustedDevices } from "@sigo/access/contract";
+import type {
+  AccessPolicy,
+  ApprovalStatus,
+  PendingApproval,
+  TrustedDevices,
+} from "@sigo/access/contract";
 import { DeviceAccessService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import { mapApprovalState, mapPendingApproval, mapTrustedDevice } from "./proto-access-mappers.ts";
@@ -27,15 +32,19 @@ export async function listTrustedDevices(
   };
 }
 
-/** Answer another device's approval request. The user must have matched its verification code. */
+/**
+ * Answer another device's approval request. An approval names the verification code that the user compared, so the
+ * computer refuses it when the device has asked again since.
+ */
 export async function decideDeviceApproval(
   rpc: DaemonRpcClient,
-  deviceId: string,
+  { deviceId, code, expiresAt }: Pick<PendingApproval, "code" | "deviceId" | "expiresAt">,
   decision: "approve" | "deny",
   signal?: AbortSignal,
 ): Promise<void> {
   const { approveDevice, denyDevice } = DeviceAccessService.method;
-  if (decision === "approve") await rpc.unary(approveDevice, { deviceId }, callOptions(signal));
+  if (decision === "approve")
+    await rpc.unary(approveDevice, { deviceId, code, expiresAtMs: expiresAt }, callOptions(signal));
   else await rpc.unary(denyDevice, { deviceId }, callOptions(signal));
 }
 

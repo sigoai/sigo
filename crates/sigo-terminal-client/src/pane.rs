@@ -12,14 +12,15 @@ use sigo_records::records::{
     PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
     TerminalResumeCursor, UnmountReason, UpstreamRecord,
 };
+use sigo_terminal_input::selection::{line_span, word_span};
 use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
     ViewerPresence,
 };
 use sigo_vt::{
-    KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState, ScrollbackConfig,
-    Terminal, TerminalEvent as VtEvent,
+    InputModes, KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState,
+    ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -42,19 +43,19 @@ use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
-use crate::selection::{
-    AbsCellPos, SelectionMode, SelectionState, extract_selection_text, word_bounds_in_row,
-};
+use crate::selection::{AbsCellPos, SelectionMode, SelectionState, VtRows, extract_selection_text};
 use crate::types::{
     AboveViewportRow, KeyboardAccessMode, KittyImageUpload, PaneAccessibilitySnapshot,
     PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
     TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
 };
-use crate::wheel::{InputModes, WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
+use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
+/// A search reads the whole history, so output refreshes it at most this often.
+const SEARCH_REFRESH_MS: u64 = 200;
 /// Local VT size until the layout measures the pane. Never sent to the Host daemon.
 const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
@@ -133,6 +134,7 @@ pub struct TerminalPane {
     focused: AtomicBool,
     input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
+    search_refresh_pending: AtomicBool,
     /// Main-thread wheel routing and accumulation. Never held together with a wait on `core`.
     wheel: Mutex<WheelState>,
     /// Local scrollback rows requested by the wheel, applied once per rendered frame.
@@ -274,6 +276,7 @@ impl TerminalPane {
             focused: AtomicBool::new(config.focused),
             input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
+            search_refresh_pending: AtomicBool::new(false),
             wheel: Mutex::new(wheel),
             pending_scroll: PendingScroll::default(),
             dirty_generation: AtomicU64::new(1),
@@ -991,39 +994,19 @@ impl TerminalPane {
             let mut core = self.lock_core();
             let sb = core.vt.scrollbar();
             let abs_row = sb.offset.saturating_add(u64::from(row));
+            let pos = AbsCellPos { abs_row, col };
             match mode {
                 SelectionMode::Word => {
-                    let bounds = core.vt.capture(false).ok().map(|state| {
-                        let cells = state.row_cells_decoded(row);
-                        word_bounds_in_row(&cells, col)
-                    });
-                    core.next_capture = CaptureScope::Full;
-                    let (start_col, end_col) = bounds.unwrap_or((col, col));
-                    core.selection.begin_span(
-                        AbsCellPos {
-                            abs_row,
-                            col: start_col,
-                        },
-                        AbsCellPos {
-                            abs_row,
-                            col: end_col,
-                        },
-                        SelectionMode::Word,
-                    );
+                    let (start, end) = word_span(&mut VtRows::new(&mut core.vt), pos);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Line => {
                     let last_col = core.vt_grid.cols.saturating_sub(1);
-                    core.selection.begin_span(
-                        AbsCellPos { abs_row, col: 0 },
-                        AbsCellPos {
-                            abs_row,
-                            col: last_col,
-                        },
-                        SelectionMode::Line,
-                    );
+                    let (start, end) = line_span(&mut VtRows::new(&mut core.vt), abs_row, last_col);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Char | SelectionMode::Rectangle => {
-                    core.selection.begin(AbsCellPos { abs_row, col }, mode);
+                    core.selection.begin(pos, mode);
                 }
             }
             core.next_capture = CaptureScope::Full;
@@ -1544,7 +1527,7 @@ impl TerminalPane {
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
-            let vt_modes = InputModes::from_state(&state);
+            let vt_modes = state.input_modes();
             let trimmed = state.scrollback_trimmed;
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
@@ -1732,7 +1715,7 @@ impl TerminalPane {
                 (
                     state.cursor.password_input,
                     state.placements.len(),
-                    InputModes::from_state(&state),
+                    state.input_modes(),
                     state.scrollback_trimmed,
                 )
             });
@@ -1764,6 +1747,41 @@ impl TerminalPane {
                 self.publish_view_model_locked(&core);
             }
             self.dispatch_locked(&core, actions);
+        }
+        self.mark_dirty_and_wake();
+    }
+
+    /// Brings the matches of an open search up to date with new output, without moving the viewport.
+    pub(crate) fn schedule_search_refresh(self: &Arc<Self>) {
+        if !self.lock_core().search.is_active()
+            || self.search_refresh_pending.swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        let pane = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
+        drop(self.tracker.spawn(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = tokio::time::sleep(Duration::from_millis(SEARCH_REFRESH_MS)) => {
+                    if let Some(pane) = pane.upgrade() {
+                        pane.refresh_search();
+                    }
+                }
+            }
+        }));
+    }
+
+    fn refresh_search(&self) {
+        self.search_refresh_pending.store(false, Ordering::Release);
+        {
+            let mut core = self.lock_core();
+            let PaneCore { vt, search, .. } = &mut *core;
+            if let Err(error) = search.refresh(vt) {
+                tracing::warn!(%error, "terminal search did not refresh");
+            }
+            core.next_capture = CaptureScope::Full;
+            self.publish_view_model_locked(&core);
         }
         self.mark_dirty_and_wake();
     }
@@ -2159,7 +2177,7 @@ impl TerminalPane {
 /// Reads modes from a terminal that has not been rendered yet (construction, fresh snapshot).
 fn read_input_modes(vt: &mut Terminal) -> InputModes {
     vt.capture(true)
-        .map(|state| InputModes::from_state(&state))
+        .map(|state| state.input_modes())
         .unwrap_or_default()
 }
 

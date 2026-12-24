@@ -1,48 +1,104 @@
-import { permissionPromptCard } from "@sigo/conversations/headless";
-import { QUICK_REPLY_KEYS, type InboxEntry, type QuickReplyKey } from "@sigo/terminals/contract";
+import { chatAnswerKeys, chatPromptKeys } from "@sigo/conversations/headless";
+import { previewProtoInbox } from "@sigo/terminals/client";
+import type { InboxEntry } from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { AgentMark, Button, RequestCard } from "../../ui/index.ts";
+import { AgentMark, Button, RequestCard, type RequestSettled } from "../../ui/index.ts";
+import { settledFrom } from "../conversations/chat-request.ts";
+import { SETTLED_MS } from "../conversations/use-chat-request.ts";
 import { useOpenTerminalPane } from "../environment/use-open-terminal-pane.ts";
 import { useAccountInbox } from "./account-inbox.ts";
-import { requestId } from "./held-answers.ts";
+import { replyInput, saidOf, type EntryQuestion } from "./entry-question.ts";
 import { entryFolder } from "./inbox-view.ts";
 
-function isReplyKey(key: string): key is QuickReplyKey {
-  return (QUICK_REPLY_KEYS as readonly string[]).includes(key);
-}
+const ASK_TIMEOUT_MS = 10_000;
 
-/** The options with their words, when the computer could read every one of them (rule A4). */
-function readOptions({ permission, request }: InboxEntry) {
-  if (!permission || !request || permission.options.length === 0) return undefined;
-  const card = permissionPromptCard(requestId(request), permission);
-  return card.options.every(({ key, text }) => isReplyKey(key) && text.trim() !== "")
-    ? card
-    : undefined;
+/** The request went away without this browser: says for a moment who answered it, then leaves (rule A13). */
+function useSettled(
+  { reference, request }: InboxEntry,
+  gone: boolean,
+  onLeft: () => void,
+): RequestSettled | undefined {
+  const { clientFor } = useAccountInbox();
+  const [settled, setSettled] = useState<RequestSettled>();
+  const ask = useEffectEvent((signal: AbortSignal) => {
+    if (!request) return Promise.resolve(undefined);
+    return previewProtoInbox(clientFor(reference.environmentId).connectedRpc, request, signal).then(
+      (preview) => (preview.status === "current" ? undefined : settledFrom(preview)),
+      () => undefined,
+    );
+  });
+  const leave = useEffectEvent(onLeft);
+  useEffect(() => {
+    if (!gone) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void ask(AbortSignal.any([controller.signal, AbortSignal.timeout(ASK_TIMEOUT_MS)])).then(
+      (answer) => {
+        if (controller.signal.aborted) return;
+        setSettled(answer);
+        timer = setTimeout(leave, answer ? SETTLED_MS : 0);
+      },
+    );
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      setSettled(undefined);
+    };
+  }, [gone]);
+  return settled;
 }
 
 /** An agent that needs you, on the first page: who asks, where, since when, and the options (A1). */
 export function WaitingCard({
   entry,
+  question: { prompt, identity },
+  reading,
   computer,
   problem,
+  gone,
+  onLeft,
 }: {
   entry: InboxEntry;
+  question: EntryQuestion;
+  /** The options may still arrive. */
+  reading: boolean;
   computer: string;
   /** Why the last answer did not get through. */
   problem: string | undefined;
+  /** It no longer waits, and this browser did not answer it. */
+  gone: boolean;
+  onLeft: () => void;
 }) {
   const { answers, mark, now } = useAccountInbox();
   const openTerminal = useOpenTerminalPane();
+  const settled = useSettled(entry, gone, onLeft);
   const { request } = entry;
-  const readable = readOptions(entry);
   function open() {
     openTerminal(entry.reference);
     if (!entry.mark.read) mark(entry, "read");
   }
+  function hold(keys: readonly string[], text: string) {
+    const input = replyInput(keys);
+    if (gone || !request || identity === undefined || !input) return;
+    answers.hold({
+      request,
+      question: identity,
+      said: saidOf(entry),
+      input,
+      text,
+      whose: `${entry.title} on ${computer}`,
+    });
+  }
   function answer(key: string) {
-    const option = readable?.options.find((item) => item.key === key);
-    if (!request || !option || !isReplyKey(key)) return;
-    answers.hold({ request, key, text: option.text, whose: `${entry.title} on ${computer}` });
+    const option = prompt.options?.find((item) => item.key === key);
+    if (option) hold(chatPromptKeys(prompt, key), option.text);
+  }
+  function answerAll(picks: readonly (readonly string[])[]) {
+    const words = prompt.questions?.flatMap(({ options }, index) =>
+      options.filter(({ key }) => picks[index]?.includes(key)).map(({ text }) => text),
+    );
+    hold(chatAnswerKeys(prompt, picks), words?.join(", ") ?? "");
   }
   return (
     <li
@@ -74,17 +130,28 @@ export function WaitingCard({
         </div>
       ) : (
         <>
-          <RequestCard
-            waitedSince={entry.since}
-            now={now}
-            question={readable?.question ?? entry.permission?.question ?? entry.message ?? ""}
-            {...(readable
-              ? { options: readable.options, tool: readable.tool }
-              : { inTerminal: true })}
-            onKey={answer}
-            onTerminal={open}
-          />
-          {readable && (
+          {reading ? (
+            <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg">
+              {prompt.question}
+            </p>
+          ) : (
+            <RequestCard
+              // Another question starts with nothing picked.
+              key={identity}
+              waitedSince={entry.since}
+              now={now}
+              question={prompt.question}
+              header={prompt.header}
+              {...(identity === undefined
+                ? { inTerminal: true }
+                : { options: prompt.options, questions: prompt.questions, tool: prompt.tool })}
+              settled={settled}
+              onKey={answer}
+              onAnswer={answerAll}
+              onTerminal={open}
+            />
+          )}
+          {(reading || identity !== undefined) && !settled && (
             <Button
               type="button"
               variant="ghost"

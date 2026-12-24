@@ -619,13 +619,15 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
     fn approve_device<'a>(
         &'a self,
         device_id: &'a str,
-        _expected_code: Option<&'a str>,
-        _expected_expires_at_ms: Option<i64>,
+        expected_code: Option<&'a str>,
+        expected_expires_at_ms: Option<i64>,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.rpc();
         let req = ApproveDeviceRequest {
             device_id: device_id.to_owned(),
+            code: expected_code.unwrap_or_default().to_owned(),
+            expires_at_ms: expected_expires_at_ms.unwrap_or_default(),
         };
         Box::pin(async move {
             let rpc = rpc?;

@@ -17,14 +17,11 @@ import {
   takeControl,
   viewport,
 } from "./web-terminal-page.ts";
-import { startProgram } from "./web-terminal-program.ts";
+import { MAC_CHROME, startProgram, WINDOWS_CHROME } from "./web-terminal-program.ts";
 
 // Typing in the Web workbench (ADR-0098): a real isolated core, the local Relay, the page from
 // `pnpm build:test`, and a program that logs every byte it reads. Chromium's own composition events
 // come through CDP; a real input method still needs a person.
-
-const MAC_CHROME =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
 
 test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
 test.describe.configure({ mode: "default" });
@@ -393,12 +390,7 @@ test("Option is Alt also on the keys that hold a dead key", async ({ browser }) 
 
 test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
   const program = startProgram(core, root);
-  const page = await openPage(
-    browser,
-    program.address,
-    undefined,
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
-  );
+  const page = await openPage(browser, program.address, undefined, WINDOWS_CHROME);
   await takeControl(page);
   await page.evaluate(() => {
     const state = { prevented: [] as boolean[] };
@@ -407,7 +399,8 @@ test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
       if (/^[cv]$/i.test(event.key)) state.prevented.push(event.defaultPrevented);
     });
   });
-  // The browser owns these keys and pastes; automation does not run its menu commands.
+  // The browser owns the paste keys; automation does not run its menu commands. Ctrl+Shift+C is ours:
+  // it copies, and must not open the developer tools.
   await page.keyboard.press("Control+v");
   await page.keyboard.press("Control+Shift+V");
   await page.keyboard.press("Control+Shift+C");
@@ -415,7 +408,7 @@ test("outside macOS Ctrl+V and Ctrl+Shift+V paste", async ({ browser }) => {
     await page.evaluate(
       () => (globalThis as unknown as { sigoKeys: { prevented: boolean[] } }).sigoKeys.prevented,
     ),
-  ).toEqual([false, false, false]);
+  ).toEqual([false, false, true]);
 });
 
 test("losing control in the middle of a paste ends it, and typing works again", async ({

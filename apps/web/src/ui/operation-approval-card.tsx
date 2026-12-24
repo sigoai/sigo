@@ -73,7 +73,7 @@ export function OperationApprovalCard({
           Ask the agent to submit another Request.
         </p>
       )}
-      {failed && state === "pending" && (
+      {failed && (state === "pending" || state === "expired" || state === "unavailable") && (
         <p role="alert" className="m-0 px-1 text-label text-fg-muted">
           Could not confirm the decision. Check the Request before trying again.
         </p>

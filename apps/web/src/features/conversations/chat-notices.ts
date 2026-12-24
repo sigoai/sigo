@@ -18,6 +18,12 @@ import type { ChatNotice } from "../../ui/index.ts";
 // What Chat says about an action that did not go through (ChatThread board: sendFailed, answerFailed, stopFailed,
 // settingFailed). "May not have arrived" is only for an outcome nobody knows; a refusal says so and gives its reason.
 
+/** The connection was lost before the answer; the next notice, or a message that went through, replaces it. */
+export const CHECKING_NOTICE: ChatNotice = {
+  title: "Checking that your message arrived",
+  detail: "The connection was lost while it was sent. It is not sent a second time.",
+};
+
 export function sendNotice(reason: ConversationSendFailure): ChatNotice {
   if (reason === "unknown")
     return {

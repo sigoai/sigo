@@ -13,6 +13,8 @@ import {
 } from "./access-scopes.ts";
 import { readWebSnapshot, writeWebSnapshot } from "./offline-snapshot-db.ts";
 
+const RENEW_MS = 12 * 60 * 60_000;
+
 export function webOfflineSnapshot(
   lease: WebAccessLease | undefined,
   topic: string,
@@ -44,7 +46,7 @@ export function webOfflineSnapshot(
       .catch(() => undefined);
   }
 
-  let latest: string | undefined;
+  let latest: { readonly fingerprint: string; readonly savedAt: number } | undefined;
   return {
     read: () =>
       run(async () => {
@@ -53,15 +55,17 @@ export function webOfflineSnapshot(
       }),
     save(value: unknown, cursor?: OfflineSnapshotCursor) {
       const fingerprint = JSON.stringify([cursor, value]);
-      if (fingerprint === latest) return;
+      // The same value is written again before its copy can expire.
+      if (latest?.fingerprint === fingerprint && Date.now() - latest.savedAt < RENEW_MS) return;
       const encoded = encodeOfflineSnapshot(value, maxBytes, cursor);
       if (encoded === undefined) return;
-      latest = fingerprint;
+      const saving = { fingerprint, savedAt: Date.now() };
+      latest = saving;
       void run(async () => {
         await writeWebSnapshot(scope, topic, encoded);
         return true;
       }).then((saved) => {
-        if (!saved && latest === fingerprint) latest = undefined;
+        if (!saved && latest === saving) latest = undefined;
       });
     },
   };

@@ -8,6 +8,7 @@ import {
   chatPrompt,
   chatPromptKeys,
   chatQuestion,
+  promptIdentity,
 } from "./chat-permission.ts";
 
 const entries: ConversationEntry[] = [
@@ -65,6 +66,7 @@ describe("chatPermission", () => {
           ],
         },
       },
+      source: "p1",
     });
   });
 
@@ -209,11 +211,13 @@ describe("chatPrompt", () => {
         { key: "1", text: "A" },
         { key: "2", text: "Other reply…", opensTerminal: true },
       ],
+      source: "c1",
     });
     expect(chatPrompt(call({ ...ask, several: true }), inbox)).toEqual({
       question: "Which?",
       header: "Scope",
       inTerminal: true,
+      source: "c1",
     });
   });
 
@@ -276,6 +280,7 @@ describe("chatPrompt", () => {
           lines: [{ parts: [{ text: "$ ", tone: "comment" }, { text: "touch probe.txt" }] }],
         },
       },
+      source: "agy-permission-1",
     });
     expect(chatPromptKeys(prompt, "4")).toEqual(["4"]);
     expect(chatPromptKeys(prompt, "esc")).toEqual(["esc"]);
@@ -329,6 +334,40 @@ describe("chatAsked", () => {
       inTerminal: true,
       asked: "call_q1",
     });
+  });
+});
+
+describe("promptIdentity", () => {
+  const permission = {
+    question: "Run this command?",
+    command: "rm -rf build",
+    options: [{ key: "1", text: "Yes" }],
+  };
+  const identity = (change: Partial<typeof permission>, blockedAt = 1) =>
+    promptIdentity(
+      chatPrompt(undefined, { title: "agy", blockedAt, permission: { ...permission, ...change } }),
+    );
+
+  test("the question, its command and its options tell one question from another", () => {
+    expect(identity({})).toBe(identity({}, 2));
+    const others = [
+      identity({ question: "Run it?" }),
+      identity({ command: "rm -rf /" }),
+      identity({ options: [{ key: "1", text: "Always" }] }),
+    ];
+    expect(new Set([identity({}), ...others]).size).toBe(4);
+  });
+
+  test("the same words asked again are another question", () => {
+    const again = entries.map((entry) => (entry.id === "p1" ? { ...entry, id: "p2" } : entry));
+    const inbox = { message: "Allow Write hello.txt?", title: "claude" };
+    expect(promptIdentity(chatPrompt(again, inbox))).not.toBe(
+      promptIdentity(chatPrompt(entries, inbox)),
+    );
+  });
+
+  test("Inbox's own words name no question", () => {
+    expect(promptIdentity(chatPrompt([], { message: "Push now?", title: "x" }))).toBeUndefined();
   });
 });
 

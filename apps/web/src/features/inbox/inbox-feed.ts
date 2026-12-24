@@ -12,6 +12,8 @@ import type { InboxRefusal } from "./inbox-view.ts";
 const SAVE_MS = 1_000;
 const RECONNECT_MS = 3_000;
 const MAX_RECONNECT_MS = 60_000;
+/** A refused computer may have been updated, or have approved this browser in another tab. */
+const REFUSED_RETRY_MS = 60_000;
 
 class ApprovalNeeded extends Error {}
 
@@ -138,5 +140,6 @@ export function createInboxFeed(service: URL): AccountInboxStore<TerminalInbox> 
         saving.delete(environmentId);
       },
     },
+    REFUSED_RETRY_MS,
   );
 }

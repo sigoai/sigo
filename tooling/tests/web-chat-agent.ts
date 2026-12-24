@@ -21,7 +21,7 @@ with open(root + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
 
 fd = sys.stdin.fileno()
 tty.setraw(fd)
-buf, blocked, seq, turn = '', False, 0, 0
+buf, blocked, seq, turn, busy = '', False, 0, 0, False
 
 def append(records):
     with open(transcript, 'a') as f:
@@ -32,8 +32,10 @@ def log(name, value):
         f.write(json.dumps(value) + '\n')
 
 def report(state):
-    global blocked, turn
+    global blocked, turn, busy
     turn += 1
+    busy = state.startswith('working:busy')
+    state = state.replace('working:busy', 'working')
     blocked = state.startswith('blocked')
     os.write(1, ('\x1b]7501;state=' + state + ':app=claude-code\x1b\\').encode())
 
@@ -75,8 +77,11 @@ while True:
             if text:
                 seq += 1
                 log('messages', text)
+                # In the middle of a turn it queues the message, and records it only when the test says so.
+                if busy: continue
+                command = '<command-name>' + text + '</command-name><command-args></command-args>'
                 append([{'type': 'user', 'uuid': 'typed-' + str(seq), 'isSidechain': False,
-                         'message': {'role': 'user', 'content': text}}])
+                         'message': {'role': 'user', 'content': command if text[0] == '/' else text}}])
                 # Core answers a send once the turn starts, and only after seconds when none does.
                 report('working')
                 threading.Timer(0.3, finish, [turn]).start()
@@ -88,12 +93,16 @@ type Json = Readonly<Record<string, unknown>>;
 
 export interface WebChatAgent {
   readonly address: string;
+  readonly session: string;
   /** Every message its input received, in order. */
   messages(): string[];
   /** Every key that answered a request. */
   answers(): string[];
   append(...records: Json[]): void;
-  /** An `OSC 7501` state, such as `working` or `blocked:kind=permission:msg=<base64>`. */
+  /**
+   * An `OSC 7501` state, such as `working` or `blocked:kind=permission:msg=<base64>`. In `working:busy` it queues
+   * messages without a record.
+   */
   report(state: string): void;
 }
 
@@ -103,6 +112,15 @@ export const userRecord = (uuid: string, content: string): Json => ({
   isSidechain: false,
   timestamp: new Date().toISOString(),
   message: { role: "user", content },
+});
+
+/** What Claude Code writes when a message that waited in its queue joins the turn. */
+export const queuedRecord = (uuid: string, prompt: string): Json => ({
+  type: "attachment",
+  uuid,
+  isSidechain: false,
+  timestamp: new Date().toISOString(),
+  attachment: { type: "queued_command", prompt, origin: { kind: "human" } },
 });
 
 export const agentRecord = (uuid: string, content: string | Json): Json => ({
@@ -148,8 +166,8 @@ export function startWebChatCore(root: string, hc: string) {
 
   return {
     socketPath: env.HC_SOCKET,
-    /** Starts an agent whose conversation begins with `history`. */
-    agent(history: readonly Json[]): WebChatAgent {
+    /** Starts an agent whose conversation begins with `history`, with these extra arguments for `hc run`. */
+    agent(history: readonly Json[], ...runArgs: string[]): WebChatAgent {
       started += 1;
       const session = `00000000-0000-4000-8000-${String(started).padStart(12, "0")}`;
       const base = join(root, "agents", session);
@@ -167,6 +185,7 @@ export function startWebChatCore(root: string, hc: string) {
           "--no-notify",
           "--name",
           `agent-${started}`,
+          ...runArgs,
           "python3",
           "-u",
           join(root, "agents", "agent.py"),
@@ -185,6 +204,7 @@ export function startWebChatCore(root: string, hc: string) {
         appendFileSync(`${base}.control`, `${JSON.stringify(value)}\n`);
       return {
         address,
+        session,
         messages: () => lines("messages"),
         answers: () => lines("answers"),
         append: (...records) => order({ append: records }),

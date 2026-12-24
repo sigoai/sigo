@@ -72,3 +72,44 @@ test("copies a code block's own text and says so", async () => {
   expect(writeText).toHaveBeenCalledWith("pnpm check\npnpm test");
   vi.unstubAllGlobals();
 });
+
+test.each([
+  ["[https://bank.example/login](https://evil.example/x)", "https://evil.example/x"],
+  ["[bank.example](https://evil.example/)", "https://evil.example/"],
+  ["[Sign in at **bank.example** now](https://evil.example/)", "https://evil.example/"],
+  ["[github.com/sigo/app](https://github.com/other/app)", "https://github.com/other/app"],
+  ["[help@bank.example](mailto:help@evil.example)", "mailto:help@evil.example"],
+  ["[Guide](https://bank.example@evil.example/)", "https://bank.example@evil.example/"],
+  ["[\u0430pple.example](https://\u0430pple.example/)", "https://xn--pple-43d.example/"],
+  // Zero-width and bidi characters do not hide an address.
+  ["[ba\u200bnk.exam\u2060ple](https://evil.example/)", "https://evil.example/"],
+])("a link that shows another address also shows where it goes: %s", (text, destination) => {
+  render(<ReplyMarkdown text={text} />);
+  expect(screen.getByRole("link")).toHaveTextContent(`(${destination})`);
+});
+
+test.each([
+  "[Guide](https://example.test/guide)",
+  "[example.test](https://www.example.test/guide)",
+  "[https://example.test/guide](https://example.test/guide/)",
+  "https://example.test/guide?q=1",
+  "[Team@example.test](mailto:team@example.test)",
+])("a link that says where it goes stays as written: %s", (text) => {
+  render(<ReplyMarkdown text={text} />);
+  expect(screen.getByRole("link").textContent).not.toContain("(");
+});
+
+test("a link's text cannot be reordered or carry invisible characters", () => {
+  render(
+    <ReplyMarkdown text={"\u202e[a\u202eb\u2066c\u200bd **e\u200ff**](https://example.test)"} />,
+  );
+  const link = screen.getByRole("link");
+  expect(link.textContent).toBe("abcd ef");
+  expect(link).toHaveClass("[unicode-bidi:isolate]");
+});
+
+test("joined emoji in a link stay whole", () => {
+  const family = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+  render(<ReplyMarkdown text={`[${family}](https://example.test)`} />);
+  expect(screen.getByRole("link").textContent).toBe(family);
+});
