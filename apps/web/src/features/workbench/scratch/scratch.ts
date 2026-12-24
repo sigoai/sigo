@@ -23,6 +23,8 @@ export interface ScratchState {
   /** Kept while hidden, so that it is there at once when it opens again. */
   readonly session: ScratchSummonReceipt | undefined;
   readonly phase: "ready" | "opening" | "failed";
+  /** The person opened it to type in it. One that only followed the focus leaves the keyboard alone. */
+  readonly takes: boolean;
 }
 
 export interface ScratchCalls {
@@ -34,7 +36,13 @@ export interface ScratchCalls {
   readonly remove: (reference: TerminalReference) => Promise<void>;
 }
 
-const CLOSED: ScratchState = { open: false, zoomed: false, session: undefined, phase: "ready" };
+const CLOSED: ScratchState = {
+  open: false,
+  zoomed: false,
+  session: undefined,
+  phase: "ready",
+  takes: false,
+};
 
 export class Scratch {
   readonly store: ManagedStore<ScratchState> = createStore<ScratchState>(() => CLOSED);
@@ -50,13 +58,22 @@ export class Scratch {
   readonly open = (root: ScratchRoot): void => {
     const { session } = this.store.getState();
     const kept = this.#root?.key === root.key ? session : undefined;
-    this.store.setState({ open: true, zoomed: false, session: kept, phase: "ready" });
+    this.store.setState({
+      open: true,
+      zoomed: false,
+      session: kept,
+      phase: "ready",
+      takes: true,
+    });
     if (!kept) this.#summon(root);
   };
 
   /** The focus went to another pane. An open sheet goes with it. */
   readonly follow = (root: ScratchRoot): void => {
-    if (this.store.getState().open && this.#root?.key !== root.key) this.#summon(root);
+    const { open, session } = this.store.getState();
+    if (!open || this.#root?.key === root.key) return;
+    if (session) this.store.setState({ takes: false });
+    this.#summon(root);
   };
 
   readonly hide = (): void => {
@@ -66,7 +83,7 @@ export class Scratch {
       this.#asking = undefined;
       this.#root = undefined;
     }
-    this.store.setState({ open: false, phase: "ready" });
+    this.store.setState({ open: false, phase: "ready", takes: false });
   };
 
   readonly toggleZoom = (): void => {

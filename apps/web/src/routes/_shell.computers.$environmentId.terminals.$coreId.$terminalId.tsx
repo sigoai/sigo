@@ -11,7 +11,7 @@ import {
 } from "../features/environment/environment-context.ts";
 import { readFollowedLayout } from "../features/environment/layout-watch.ts";
 import { enforceShell } from "../features/environment/shell-guard.ts";
-import { terminalPlace, terminalPlaceLink } from "../features/environment/terminal-place.ts";
+import { terminalPlaceLink } from "../features/environment/terminal-place.ts";
 import { useComputerPlaces } from "../features/environment/use-computer-places.ts";
 import { useEnvironment } from "../features/environment/use-environment.ts";
 import { useRestoredFallback } from "../features/shell/restore-location.ts";
@@ -23,7 +23,8 @@ const TerminalPage = lazy(() => import("../features/workbench/terminal-page.tsx"
 
 /**
  * The address of one terminal (`/computers/$environmentId/terminals/$coreId/$terminalId`), in a
- * browser only. It leads to the tab that shows the terminal; one that no Space shows has this page.
+ * browser only. It leads to the tab that shows the terminal, or to a peek over the last Space. Only a
+ * core without Spaces shows its terminals on this page.
  */
 function TerminalRoutePage() {
   const reference = Route.useParams();
@@ -50,7 +51,7 @@ function TerminalRoutePage() {
   const [shown, setShown] = useState<string>();
   const place =
     target === "there" && shown !== address
-      ? terminalPlace(layout, reference.terminalId)
+      ? terminalPlaceLink(reference, layout, restored)
       : undefined;
   if (target === "there" && layout !== undefined && !place && shown !== address) setShown(address);
   // The page of the Space completes the return to a last place.
@@ -58,7 +59,7 @@ function TerminalRoutePage() {
   // The layout shows approval, refusal and sign-out itself; the terminal waits for the directory.
   if (!directory) return null;
   if (target === "gone" && shown !== address) return <TerminalGone environmentId={environmentId} />;
-  if (place) return <Navigate {...terminalPlaceLink(reference, place, restored)} />;
+  if (place) return <Navigate {...place} />;
   // Its Space may still arrive, and moving a terminal that already shows would open it twice.
   if (target === "there" && !layouts) return null;
   return (
@@ -113,13 +114,13 @@ export const Route = createFileRoute(
   },
   beforeLoad: ({ context, params, search, location }) => {
     enforceShell(context);
-    // Where the page already knows the tab, the Space in front stays and keeps its connections.
+    // Where the page already knows the layout, the Space in front stays and keeps its connections.
     const service = selectedService(search);
     const session = environmentSessionForRoute(context, service, params.environmentId);
     const layout =
       session && readFollowedLayout(context.queryClient, session.client, params.coreId);
-    const place = terminalPlace(layout?.value, params.terminalId);
-    if (place) throw redirect(terminalPlaceLink(params, place, location.state.restored));
+    const place = terminalPlaceLink(params, layout?.value, location.state.restored);
+    if (place) throw redirect(place);
   },
   component: TerminalRoutePage,
   errorComponent: TerminalRouteError,

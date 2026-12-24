@@ -1,5 +1,4 @@
 import type { LayoutSnapshot, LayoutSpace, VersionedLayout } from "@sigo/layout/contract";
-import { nodeTerminals } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
 import type { SplitRules } from "@sigo/terminal-engine/bindings";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
@@ -16,22 +15,29 @@ import {
 } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { markSpaceShown } from "../environment/terminal-place.ts";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { PeekHost } from "../peek/peek-host.tsx";
+import { usePeek } from "../peek/peek-slot.tsx";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
 import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
 import { askBeforeClosing } from "./close-question.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
+import { focusFrontPane } from "./front-pane-focus.ts";
 import { layoutFailure } from "./layout-failure.ts";
-import { mountedTabs } from "./mounted-tabs.ts";
+import { tabsToMount } from "./mounted-tabs.ts";
 import { PaneDragGhost } from "./pane-drag-view.tsx";
 import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
-import { TabStage, type PaneActions } from "./tab-stage.tsx";
+import { PanesContext, type PanesInFront } from "./panes-context.ts";
+import { ScratchSheet } from "./scratch/scratch-sheet.tsx";
+import { useScratch } from "./scratch/use-scratch.ts";
+import { paneNodes, TabStage, type PaneActions } from "./tab-stage.tsx";
 import { agentGroups, tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
 import { useFocusedPane } from "./use-focused-pane.ts";
+import { usePeekedTerminal } from "./use-peeked-terminal.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -85,19 +91,6 @@ function useRecentTabs(front: string | undefined): readonly string[] {
 const spaceOf = (document: LayoutSnapshot, tabId: string): string =>
   document.spaces.find(({ tabs }) => tabs.some(({ id }) => id === tabId))?.id ?? "";
 
-/** The tabs to keep on the page, also of other Spaces of the core, in an order that never changes. */
-function tabsToMount(document: LayoutSnapshot, recent: readonly string[]) {
-  const tabs = new Map(document.spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, tab])));
-  const mounted = mountedTabs(
-    recent.flatMap((tabId) => {
-      const tab = tabs.get(tabId);
-      return tab ? [{ tabId, terminals: nodeTerminals(tab.root).length }] : [];
-    }),
-  );
-  // An element that moves in the page loses its scroll position.
-  return mounted.toSorted().flatMap((tabId) => tabs.get(tabId) ?? []);
-}
-
 function SpaceTabs({
   layout,
   rules,
@@ -118,12 +111,18 @@ function SpaceTabs({
   const { coreId } = core;
   const spaceId = space.id;
   const front = useFrontTab(layout, core, space);
-  useFocusedPane(
-    layout,
-    space.tabs.find(({ id }) => id === front),
-  );
+  const frontTab = space.tabs.find(({ id }) => id === front);
+  useFocusedPane(layout, frontTab);
+  useEffect(() => markSpaceShown(environmentId, coreId, spaceId), [environmentId, coreId, spaceId]);
   const recent = useRecentTabs(front);
   const focused = useStore(layout.store, (state) => state.focused);
+  const inFront = frontTab ? paneNodes(frontTab.root) : [];
+  const frontPane = inFront.find(({ id }) => id === focused[front ?? ""]) ?? inFront[0];
+  const place = JSON.stringify([environmentId, coreId, spaceId, front]);
+  const peek = usePeek();
+  const peeked = usePeekedTerminal(layout, { environmentId, coreId }, place);
+  const scratch = useScratch(client, core, spaceId, frontPane);
+  const scratchRoot = useStore(scratch.scratch.store, ({ session }) => session?.root);
   const tabGone = useLocation({ select: ({ state }) => state.tabGone === true });
   const onePane = useViewportWidth() < ONE_PANE_BELOW_PX;
   const [creating, setCreating] = useState(false);
@@ -131,6 +130,9 @@ function SpaceTabs({
   const [asked, setAsked] = useState<{ place: TabPlace | PanePlace; question: string }>();
   const { view } = useAccountInbox();
   const agents = agentGroups(view, environmentId, coreId);
+  const scratchBusy = core.terminals.some(
+    ({ scratch: kept }) => kept?.foregroundBusy && kept.root === scratchRoot,
+  );
   const tabs = tabItems(space, core.terminals, front, agents);
 
   async function run(edit: () => Promise<unknown>) {
@@ -197,8 +199,30 @@ function SpaceTabs({
   useEffect(() => dragging.configure(dragOptions));
   useEffect(() => () => dragging.stop(), [dragging]);
 
+  const panes: PanesInFront = {
+    core,
+    openAsPane: async (terminalId) => {
+      let placed = false;
+      await run(async () => {
+        if (front && frontPane)
+          placed = await layout.placeTerminal(
+            { spaceId, tabId: front, paneId: frontPane.id },
+            terminalId,
+          );
+        if (!placed) setFailure("The pane beside it is gone, so nothing moved. Try again.");
+      });
+      return placed;
+    },
+  };
+
   const actions: TabStripActions = {
-    select: (tabId) => void show(tabId),
+    select: (tabId) => {
+      if (tabId !== front) return void show(tabId);
+      if (!peek.target) return;
+      peek.close();
+      // The panes take the keyboard once the peek has left the page.
+      requestAnimationFrame(focusFrontPane);
+    },
     create: (what) => {
       const terminal = tabs.find((tab) => tab.front)?.terminals[0] ?? null;
       setCreating(true);
@@ -212,6 +236,7 @@ function SpaceTabs({
     move: (tabId, index) => void run(() => layout.moveTab({ spaceId, tabId }, index)),
   };
 
+  const over = Number(peeked !== undefined) + Number(scratchRoot !== undefined);
   return (
     <section
       aria-label={name}
@@ -225,6 +250,12 @@ function SpaceTabs({
         creating={creating}
         coreId={coreId}
         dragging={dragging}
+        scratch={{
+          open: scratch.open,
+          toggle: scratch.toggle,
+          unavailable: scratch.unavailable,
+          busy: scratchBusy,
+        }}
         actions={actions}
       />
       {tabGone && (
@@ -237,32 +268,37 @@ function SpaceTabs({
           {failure}
         </p>
       )}
-      <PeekHost place={JSON.stringify([environmentId, coreId, spaceId, front])}>
-        {tabsToMount(document, recent).map((tab) => (
-          <div
-            key={tab.id}
-            role="tabpanel"
-            id={tabPanelDomId(tab.id)}
-            aria-labelledby={tabDomId(tab.id)}
-            hidden={tab.id !== front}
-            className="flex min-h-0 flex-1 [&[hidden]]:hidden"
-          >
-            <TabStage
-              place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
-              root={tab.root}
-              core={core}
-              layout={layout}
-              rules={rules}
-              onePane={onePane}
-              creating={creating}
-              dragging={dragging}
-              actions={paneActions}
-              focused={focused[tab.id]}
-              shown={tab.id === front}
-            />
-          </div>
-        ))}
-      </PeekHost>
+      <PanesContext value={panes}>
+        <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+          <PeekHost place={place}>
+            {tabsToMount(document, recent, over).map((tab) => (
+              <div
+                key={tab.id}
+                role="tabpanel"
+                id={tabPanelDomId(tab.id)}
+                aria-labelledby={tabDomId(tab.id)}
+                hidden={tab.id !== front}
+                className="flex min-h-0 flex-1 [&[hidden]]:hidden"
+              >
+                <TabStage
+                  place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
+                  root={tab.root}
+                  core={core}
+                  layout={layout}
+                  rules={rules}
+                  onePane={onePane}
+                  creating={creating}
+                  dragging={dragging}
+                  actions={paneActions}
+                  focused={focused[tab.id]}
+                  shown={tab.id === front}
+                />
+              </div>
+            ))}
+          </PeekHost>
+          <ScratchSheet control={scratch} />
+        </div>
+      </PanesContext>
       <PaneDragGhost dragging={dragging} />
       {asked && (
         <CloseDialog

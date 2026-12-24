@@ -22,7 +22,7 @@ import {
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import { readFocusedPane } from "../environment/terminal-place.ts";
+import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { PeekProvider } from "../peek/peek-slot.tsx";
@@ -153,10 +153,10 @@ function ShellFrame({
 }) {
   const { params, search, environmentId } = useShellAddress();
   const href = useLocation({ select: (location) => location.href });
-  const focusedTerminal = useLocation({
-    select: ({ state }) => readFocusedPane(state)?.terminalId,
+  const terminalInFront = useLocation({
+    select: ({ state }) => readPeekedTerminal(state) ?? readFocusedPane(state)?.terminalId,
   });
-  const inFront = pageInFront(params, search, environmentId, focusedTerminal);
+  const inFront = pageInFront(params, search, environmentId, terminalInFront);
   const visited = useVisitedComputers(inFront);
   const opened = environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));

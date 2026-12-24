@@ -8874,6 +8874,61 @@
       "status": "not-started"
     },
     {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "observing|control|exited|loading|failed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-peek.spec.ts#a peek observes without a new size, and a key, a paste or a click takes control",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "observing"
+          },
+          "what": "No `Fit to window`: the peek shows the terminal at its actual size and scrolls",
+          "reason": "The renderer in the browser draws whole cells of the chosen font, as in an observed pane. A smaller scale is a follow-up.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "observing|control|exited|loading|failed"
+          },
+          "what": "It covers the panes, not the tabs above them",
+          "reason": "The row of tabs in the browser also holds the buttons of the shell, and a press on a tab is the way back to it.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "observing"
+          },
+          "what": "`Open as pane` shows no key",
+          "reason": "Cmd+Enter belongs to Scratch and to the program in the peek; browsers have no free key for it.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "peek": "loading|failed"
+          },
+          "what": "The words of a terminal pane in the browser (`Connecting…`, `Reconnecting…`, `Retry now`) instead of bars and `This terminal does not answer`",
+          "reason": "A lost connection is one state for every terminal of the page (TerminalKeyboardAccess).",
+          "ticket": "SIGO-1286"
+        }
+      ]
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "fitted"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskPlanUsage",
       "state": {
         "platform": "desktop",
@@ -9755,6 +9810,44 @@
           "what": "Create menu native surface and live DeskShell fixture data",
           "reason": "The board draws an inline Create menu with a colored status-active dot and static sidebar/inbox copy. The screenshot fixture shows the same model-driven menu rows over live DeskShell fixture slices, while the production app opens a native macOS NSMenu whose template icon (terminal-active) carries a monochrome foreground-process dot because template menu icons cannot preserve status-active color; the native View menu item uses the same terminal-active template icon for hidden foreground activity and state-dependent title/enabled for open and disabled states.",
           "ticket": "SIGO-1190"
+        }
+      ]
+    },
+    {
+      "board": "ScratchTerminal",
+      "state": {
+        "scratch": "open|running-dot|zoomed|with-peek|core-lost"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/scratch/scratch-sheet.tsx#ScratchSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-scratch.spec.ts#Scratch opens over the panes, runs on while hidden, and gives the keyboard back",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "scratch": "zoomed"
+          },
+          "what": "It covers the panes, not the tabs above them",
+          "reason": "The row of tabs in the browser also holds the buttons of the shell.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "scratch": "running-dot"
+          },
+          "what": "The entry is `Scratch terminal` in the menu beside the new tab button",
+          "reason": "The browser has no menu for a new tab; that menu starts agents.",
+          "ticket": "SIGO-1286"
+        },
+        {
+          "state": {
+            "scratch": "core-lost"
+          },
+          "what": "The words of a terminal pane in the browser in the header, and no dimmed screen",
+          "reason": "A lost connection is one state for every terminal of the page.",
+          "ticket": "SIGO-1286"
         }
       ]
     },

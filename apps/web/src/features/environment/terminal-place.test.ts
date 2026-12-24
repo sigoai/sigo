@@ -1,7 +1,13 @@
 import type { LayoutNode, LayoutSnapshot } from "@sigo/layout/contract";
 import { expect, test } from "vitest";
 
-import { readFocusedPane, terminalPlace } from "./terminal-place.ts";
+import {
+  markSpaceShown,
+  readFocusedPane,
+  readPeekedTerminal,
+  terminalPlace,
+  terminalPlaceLink,
+} from "./terminal-place.ts";
 
 const pane = (id: string, terminal: string): LayoutNode => ({
   id,
@@ -42,4 +48,29 @@ test("history state of another shape has no focused pane", () => {
   expect(readFocusedPane({ focusedPane: { id: "file" } })).toEqual({ id: "file" });
   for (const state of [undefined, {}, { focusedPane: "p4" }, { focusedPane: { id: 4 } }])
     expect(readFocusedPane(state)).toBeUndefined();
+});
+
+test("a terminal without a pane peeks over the last Space of its core", () => {
+  const reference = { environmentId: "e", coreId: "c", terminalId: "t9" };
+  const link = () => terminalPlaceLink(reference, document, undefined);
+  expect(link()).toMatchObject({
+    search: { core: "c", space: "alpha" },
+    state: { peekedTerminal: "t9" },
+  });
+  markSpaceShown("e", "other", "alpha");
+  markSpaceShown("e", "c", "beta");
+  expect(link()).toMatchObject({ search: { core: "c", space: "beta" } });
+  markSpaceShown("e", "c", "closed since");
+  expect(link()).toMatchObject({ search: { core: "c", space: "alpha" } });
+  expect(terminalPlaceLink({ ...reference, terminalId: "t3" }, document, undefined)).toMatchObject({
+    search: { core: "c", space: "beta", layoutTab: "split" },
+    state: { focusedPane: { id: "p3", terminalId: "t3" } },
+  });
+  expect(terminalPlaceLink(reference, { spaces: [] }, undefined)).toBeUndefined();
+});
+
+test("history state of another shape has no peek", () => {
+  expect(readPeekedTerminal({ peekedTerminal: "t9" })).toBe("t9");
+  for (const state of [undefined, {}, { peekedTerminal: "" }, { peekedTerminal: 9 }])
+    expect(readPeekedTerminal(state)).toBeUndefined();
 });

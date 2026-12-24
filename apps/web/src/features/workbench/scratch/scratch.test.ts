@@ -102,6 +102,23 @@ test("an open one follows the focus to another root, and only the last answer co
   expect(shown()).toEqual({ open: true, terminal: "s3", phase: "ready" });
 });
 
+test("only one that the person opened takes the keyboard", async () => {
+  const { asked, scratch } = computer();
+  const takes = () => scratch.store.getState().takes;
+  scratch.open(root("a"));
+  // Its folder became known before the shell did.
+  scratch.follow(root("a2"));
+  expect(takes()).toBe(true);
+  await asked[1]?.answer(receipt("s1"));
+  expect(takes()).toBe(true);
+  scratch.follow(root("b"));
+  await asked[2]?.answer(receipt("s2"));
+  expect(takes()).toBe(false);
+  scratch.hide();
+  scratch.open(root("b"));
+  expect(takes()).toBe(true);
+});
+
 test("a pane in the same repository keeps the session as it is", async () => {
   const { asked, scratch } = computer();
   scratch.open(root("a"));
