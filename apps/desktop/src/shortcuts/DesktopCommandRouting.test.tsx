@@ -6,6 +6,7 @@ import { buildRustCommandInputs } from "../palette/palette-model.ts";
 import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
+  DESKTOP_SHORTCUT_IDS,
   desktopCommandTitle,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
@@ -174,6 +175,26 @@ test("every Command has a menu item and a palette row", () => {
   expect(menu).toEqual([...DESKTOP_COMMAND_IDS]);
   for (const id of ["rename-tab", "next-tab", "resize-split", "open-ready-explainer"]) {
     expect(palette).toContain(id);
+  }
+});
+
+test("Commands that only the Web runs have no menu item, palette row or key setting", () => {
+  const webOnly = new Set(["show-changes", "open-scratch-as-pane"]);
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const menu = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  }).map(({ id }) => id);
+  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+    ({ targetId }) => targetId,
+  );
+  const settings: readonly string[] = DESKTOP_SHORTCUT_IDS;
+  for (const offered of [menu, palette, settings]) {
+    expect(offered).toContain("toggle-scratch");
+    expect(offered.filter((id) => webOnly.has(id))).toEqual([]);
   }
 });
 
