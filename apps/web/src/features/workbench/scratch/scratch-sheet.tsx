@@ -1,9 +1,10 @@
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { ChevronsDown, ChevronsUp, SquareTerminal, X } from "lucide-react";
+import { ChevronsDown, ChevronsUp, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import {
+  AgentMark,
   Button,
   Empty,
   EmptyContent,
@@ -125,14 +126,14 @@ export function ScratchSheet({ control }: { control: ScratchControl }) {
   const SizeIcon = zoomed ? ChevronsDown : ChevronsUp;
   const header = (status?: ReactNode) => (
     <header className="flex h-11 flex-none items-center gap-2 pr-2 pl-3.5">
-      <SquareTerminal aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
+      <AgentMark agent={null} fallback="shell" />
       <h2 className="m-0 flex-none text-body font-semibold">Scratch terminal</h2>
       <span className="min-w-0 truncate text-body text-fg-subtle" title={session?.root}>
         {session?.name}
       </span>
       {status}
       <div className="ms-auto flex flex-none items-center gap-1">
-        <Button type="button" variant="ghost" size="small" disabled={!ready} onClick={place}>
+        <Button type="button" size="small" disabled={!ready} onClick={place}>
           Open as pane
           {paneKey && (
             <Kbd variant="plain" aria-hidden="true">

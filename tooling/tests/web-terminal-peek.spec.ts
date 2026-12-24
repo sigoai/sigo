@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { axeViolations } from "./axe-check.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -70,7 +71,8 @@ async function openWork(browser: Browser): Promise<Page> {
 /** Goes to the address of a terminal inside the page, as a row of the Inbox does. */
 async function open(page: Page, address: string) {
   const { pathname, searchParams } = new URL(page.url());
-  const path = `${pathname}/terminals/${searchParams.get("core")}/${address}`;
+  const service = new URLSearchParams({ service: searchParams.get("service") ?? "" });
+  const path = `${pathname}/terminals/${searchParams.get("core")}/${address}?${service}`;
   await page.evaluate((to) => {
     window.history.pushState({}, "", to);
     window.dispatchEvent(new PopStateEvent("popstate"));
@@ -104,6 +106,7 @@ test("a peek observes without a new size, and a key, a paste or a click takes co
     if (index === 0) {
       expect(before).toEqual(started);
       await recordDesignShot(page, { board: "TerminalPeek", state: { peek: "observing" } });
+      expect(await axeViolations(page, '[data-slot="terminal-peek"]')).toEqual([]);
     }
     await take();
     await expect(peek(page).getByText("Observing. Type to take over.")).toHaveCount(0);

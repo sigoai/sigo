@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { axeViolations } from "./axe-check.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -106,6 +107,7 @@ test("Scratch opens over the panes, runs on while hidden, and gives the keyboard
   await openScratch(page);
   const shell = await shellOf(page);
   await recordDesignShot(page, { board: "ScratchTerminal", state: { scratch: "open" } });
+  expect(await axeViolations(page, '[data-slot="scratch-sheet"]')).toEqual([]);
   await page.keyboard.press(TOGGLE_SCRATCH_KEY);
   await expect(sheet(page)).toBeHidden();
   await expect(input(panes(page).first())).toBeFocused();
@@ -188,8 +190,8 @@ test("Scratch is in no list until it opens as a pane", async ({ browser }) => {
   const placed = page.locator('[data-slot="pane"][data-focused="true"]');
   await expect(input(placed)).toBeFocused();
   expect(read(await shellOf(page))).toBe(read(shell));
+  await expect.poll(scratches).toEqual([]);
   await expect(listed).toHaveCount(count + 1);
-  expect(await scratches()).toEqual([]);
   const [stored] = await storedSpaces(core.socketPath);
   expect(JSON.stringify(stored)).toContain('"type":"row"');
 

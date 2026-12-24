@@ -138,13 +138,7 @@ function PeekedTerminal({ reference, close }: { reference: TerminalReference; cl
             ) : (
               <TerminalStatus session={session} observing="Observing. Type to take over." />
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="small"
-              disabled={placing || finished}
-              onClick={place}
-            >
+            <Button type="button" size="small" disabled={placing || finished} onClick={place}>
               Open as pane
             </Button>
             <button

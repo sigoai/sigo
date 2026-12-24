@@ -65,10 +65,12 @@ export function useScratch(
   const open = useStore(scratch.store, (state) => state.open);
   useEffect(() => {
     if (!open) return;
-    // After the sheet is out of the page. The person may have put the keyboard elsewhere before.
+    // The person may have put the keyboard elsewhere before. In a sheet that was just hidden the
+    // browser still names the element that had it.
     return () => {
       const { activeElement } = document;
-      if (activeElement && activeElement !== document.body) return;
+      const inSheet = activeElement?.closest('[data-slot="scratch-sheet"]');
+      if (activeElement && activeElement !== document.body && !inSheet) return;
       const back = opener.current;
       opener.current = null;
       const usable = back?.isConnected && !back.closest("[hidden], [inert]");
