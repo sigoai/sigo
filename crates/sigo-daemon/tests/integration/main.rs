@@ -3,6 +3,7 @@
 mod explainer_sources;
 mod inbox_early_and_marks;
 mod inbox_golden_vectors;
+mod inbox_question_on_screen;
 mod layout_service;
 mod terminal_data_plane;
 mod terminal_directory_service;

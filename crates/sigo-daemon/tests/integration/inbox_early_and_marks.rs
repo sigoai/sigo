@@ -22,7 +22,7 @@ use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
-fn resolve_hc() -> Option<String> {
+pub(crate) fn resolve_hc() -> Option<String> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")
         && !explicit.is_empty()
     {
@@ -36,7 +36,7 @@ fn resolve_hc() -> Option<String> {
         .map(|_| "hc".to_owned())
 }
 
-fn run_hc(hc: &str, root: &Path, socket: &Path, args: &[&str]) -> String {
+pub(crate) fn run_hc(hc: &str, root: &Path, socket: &Path, args: &[&str]) -> String {
     let output = Command::new(hc)
         .args(args)
         .current_dir(root)
@@ -59,7 +59,7 @@ fn run_hc(hc: &str, root: &Path, socket: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-async fn connect_local_unix_mux(socket_path: &Path) -> MuxSession {
+pub(crate) async fn connect_local_unix_mux(socket_path: &Path) -> MuxSession {
     let stream = UnixStream::connect(socket_path)
         .await
         .expect("connect daemon unix socket");
