@@ -26,6 +26,9 @@ export const SETTLED_MS = 2_500;
 /** How often a card with bare keys reads the terminal's last lines again, so they show the prompt as it is now. */
 export const TAIL_REFRESH_MS = 1_000;
 
+/** A read that takes longer counts as failed: its card would show lines nobody checked for that long. */
+const TAIL_DEADLINE_MS = 5_000;
+
 interface Card {
   readonly key: string;
   /** The Inbox request it answers; absent for a question the agent did not stop for (`prompt.asked`). */
@@ -184,7 +187,12 @@ export function useChatRequest(
   // Without options the card offers bare keys; the terminal's last lines (as Quick reply shows them) say what they
   // answer. They are read again while the card shows: an agent can redraw or ask its next prompt (Codex asks once per
   // tool call) without core seeing it stop waiting, and an answered prompt must not stay on the card.
-  const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
+  // `lines` is absent while the last read failed: the agent may be asking something else by then, and such a card
+  // names no question to the computer, so it offers no key until the lines are back.
+  const [tail, setTail] = useState<{
+    readonly key: string;
+    readonly lines?: readonly string[] | undefined;
+  }>();
   const bare = (card: Card) =>
     !card.prompt.options && !card.prompt.inTerminal && !card.prompt.questions;
   const peek = shown?.phase === "live" && bare(shown.card) ? shown.card : undefined;
@@ -193,19 +201,29 @@ export function useChatRequest(
     if (!peek || !request) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () =>
-      previewProtoInbox(client.rpc, request, controller.signal).then(
+    const read = () => {
+      const deadline = AbortSignal.timeout(TAIL_DEADLINE_MS);
+      return previewProtoInbox(
+        client.rpc,
+        request,
+        AbortSignal.any([controller.signal, deadline]),
+      ).then(
         (preview) => {
           if (controller.signal.aborted || preview.status !== "current") return;
           setTail((current) =>
-            current?.key === peek.key && current.lines.join("\n") === preview.tail.join("\n")
+            current?.key === peek.key && current.lines?.join("\n") === preview.tail.join("\n")
               ? current
               : { key: peek.key, lines: preview.tail },
           );
           timer = setTimeout(read, TAIL_REFRESH_MS);
         },
-        () => undefined,
+        () => {
+          if (controller.signal.aborted) return;
+          setTail({ key: peek.key });
+          timer = setTimeout(read, TAIL_REFRESH_MS);
+        },
       );
+    };
     void read();
     return () => {
       controller.abort();
@@ -226,6 +244,7 @@ export function useChatRequest(
   function send(card: Card, keys: readonly string[]) {
     if (sending) return;
     const { request } = card;
+    if (request && bare(card) && !(tail?.key === card.key && tail.lines)) return;
     if (!request) {
       const asked = card.prompt.asked;
       if (asked === undefined || !answer) return;
@@ -270,14 +289,15 @@ export function useChatRequest(
     source: _source,
     ...content
   } = shown?.card.prompt ?? { question: "" };
-  const shownTail =
-    shown && bare(shown.card) && tail?.key === shown.card.key ? tail.lines : undefined;
+  const read = shown && bare(shown.card) && tail?.key === shown.card.key ? tail : undefined;
+  const shownTail = read?.lines;
   return {
     request: shown && {
       ...content,
       // A title says which session waits, not what it asks; the terminal's lines say that.
       ...(shownTail && shown.card.titled && { question: "" }),
       ...(shownTail && { tail: shownTail }),
+      ...(read && !shownTail && { inTerminal: true }),
       waitedSince: attention?.since ?? null,
       now,
       ...(shown.phase === "settled" && { settled: shown.settled }),

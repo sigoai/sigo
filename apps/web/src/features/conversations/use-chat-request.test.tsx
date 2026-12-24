@@ -55,6 +55,9 @@ function mount(initial: InboxEntry) {
   );
 }
 
+/** Lets the card's first read of the terminal's last lines arrive; until then it takes no key. */
+const linesRead = () => act(async () => undefined);
+
 beforeEach(() => {
   vi.mocked(previewProtoInbox).mockResolvedValue({ status: "current", tail: [], agent: null });
 });
@@ -69,6 +72,7 @@ describe("useChatRequest", () => {
     vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
     const hook = mount(entry("needs_you"));
     expect(hook.result.current.request).toMatchObject({ question: "Push now?", waitedSince: 5 });
+    await linesRead();
 
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(replyProtoInbox).toHaveBeenCalledOnce());
@@ -131,6 +135,36 @@ describe("useChatRequest", () => {
     const reads = vi.mocked(previewProtoInbox).mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS * 3));
     expect(previewProtoInbox).toHaveBeenCalledTimes(reads);
+  });
+
+  test("a card whose lines cannot be read takes no answer until they are read again", async () => {
+    vi.useFakeTimers();
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const first = ["Run ls?", "› 1. Yes"];
+    const next = ["Run rm -rf build?", "› 1. Yes"];
+    const reads = vi.mocked(previewProtoInbox);
+    reads.mockResolvedValue({ status: "current", tail: first, agent: null });
+    const hook = mount(entry("needs_you"));
+    // Before the first lines nobody can see what a key would answer.
+    act(() => hook.result.current.onKey("1"));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(hook.result.current.request?.tail).toEqual(first);
+
+    // The agent moves on to its next approval while the computer cannot be asked.
+    reads.mockRejectedValue(new Error("The link dropped."));
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request).toMatchObject({ inTerminal: true });
+    expect(hook.result.current.request?.tail).toBeUndefined();
+    act(() => hook.result.current.onKey("1"));
+    expect(replyProtoInbox).not.toHaveBeenCalled();
+
+    reads.mockResolvedValue({ status: "current", tail: next, agent: null });
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request?.tail).toEqual(next);
+    expect(hook.result.current.request?.inTerminal).toBeUndefined();
+    act(() => hook.result.current.onKey("1"));
+    expect(replyProtoInbox).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(0));
   });
 
   test("a prompt text from the agent stays as the question beside the terminal's lines", async () => {
@@ -303,6 +337,7 @@ describe("useChatRequest", () => {
       handler: null,
     });
     const hook = mount(entry("needs_you"));
+    await linesRead();
     act(() => hook.result.current.onKey("1"));
     await waitFor(() => expect(hook.result.current.request?.settled).toEqual({ device: null }));
     act(() => hook.result.current.onKey("2"));
@@ -313,6 +348,7 @@ describe("useChatRequest", () => {
     let finish: (value: { status: "sent"; agent: null }) => void = () => undefined;
     vi.mocked(replyProtoInbox).mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const hook = mount(entry("needs_you"));
+    await linesRead();
     act(() => hook.result.current.onKey("tab"));
     act(() => hook.result.current.onKey("1"));
     act(() => hook.result.current.onKey("1"));
@@ -427,6 +463,7 @@ describe("useChatRequest", () => {
     const hook = renderHook(() =>
       useChatRequest(client, entry("needs_you"), attention, true, undefined, undefined, onOutcome),
     );
+    await linesRead();
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(onOutcome).toHaveBeenCalledWith("unknown"));
     expect(replyProtoInbox).toHaveBeenCalledOnce();
