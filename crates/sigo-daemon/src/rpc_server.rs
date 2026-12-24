@@ -224,10 +224,22 @@ pub(crate) fn start_local_rpc_listener_with_token(
                     let Ok((stream, _)) = accepted else {
                         break;
                     };
+                    // Here and not in the task: sessions are numbered as they open, and terminal
+                    // control tells a client's later connection by its higher number.
+                    let Some((session, peer)) = open_unix_session(stream) else {
+                        continue;
+                    };
                     let router = Arc::clone(&router);
                     let session_token = loop_clients_token.child_token();
                     loop_tracker.spawn(loop_parent.track_future(async move {
-                        handle_unix_connection(stream, router, session_token).await;
+                        serve_authenticated_mux_session_with_token(
+                            session,
+                            router,
+                            peer,
+                            session_token,
+                            false,
+                        )
+                        .await;
                     }));
                 }
             }
@@ -245,21 +257,12 @@ pub(crate) fn start_local_rpc_listener_with_token(
     })
 }
 
-async fn handle_unix_connection(
-    stream: tokio::net::UnixStream,
-    router: Arc<DaemonRouter>,
-    session_token: CancellationToken,
-) {
-    let Ok(peer) = identify_unix_peer(&stream) else {
-        return;
-    };
-
-    let Ok(session) =
+fn open_unix_session(stream: tokio::net::UnixStream) -> Option<(MuxSession, PeerCredentials)> {
+    let peer = identify_unix_peer(&stream).ok()?;
+    let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())
-    else {
-        return;
-    };
-    serve_authenticated_mux_session_with_token(session, router, peer, session_token, false).await;
+            .ok()?;
+    Some((session, peer))
 }
 
 /// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
