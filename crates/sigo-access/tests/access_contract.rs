@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_access::{
-    AccessEvent, AccessManager, AccessPolicy, ApprovalDeferred, ApprovalFacts, ApprovalFuture,
-    ApprovalGatePort, ChannelGrantRedemption, ChannelGrantResult, Config, DaemonAuthorizer,
-    DeviceAccess, DeviceId, DeviceTrust, EnvironmentLink, EnvironmentPort, OfflineAccess,
-    OwnerAccess, PeerCredentials, RelayDeviceContext, SessionCaller, TicketRedemptionOutcome,
-    UnixMs, ValidatedDeviceLabel, validate_device_label, verification_code,
+    AccessEvent, AccessManager, AccessPolicy, ApprovalDecision, ApprovalDecisionResult,
+    ApprovalDeferred, ApprovalFacts, ApprovalFuture, ApprovalGatePort, ChannelGrantRedemption,
+    ChannelGrantResult, Config, DaemonAuthorizer, DeviceAccess, DeviceId, DeviceTrust,
+    EnvironmentLink, EnvironmentPort, OfflineAccess, OwnerAccess, PeerCredentials,
+    RelayDeviceContext, SessionCaller, TicketRedemptionOutcome, UnixMs, ValidatedDeviceLabel,
+    validate_device_label, verification_code,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -342,6 +343,56 @@ async fn add_device_code_expiry_cancel_and_offline_mutations() {
     assert_eq!(offline.check_device_trust(&dev), DeviceTrust::Untrusted);
     assert!(!offline.deny_device(&dev).unwrap());
     assert!(!offline.approve_device(&dev, None).unwrap());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_approval_names_the_request_whose_code_was_compared() {
+    let dir = temp_state_dir("sigo-access-compared");
+    trust_new_devices(&dir);
+    let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
+    // Nothing listens there: a request that matches gets as far as asking the account service.
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "http://127.0.0.1:9",
+        "owner",
+    ));
+    let access = manager(&dir, Arc::clone(&clock), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
+    let acting = device_id('a');
+    let issued = access.issue_add_device_code().unwrap();
+    access.redeem_channel_ticket(&acting, &issued.code, None);
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    let waiting = device_id('b');
+    let issued = access.issue_add_device_code().unwrap();
+    let label = validate_device_label("Phone", "phone");
+    access.redeem_channel_ticket(&waiting, &issued.code, label.as_ref());
+    let shown = offline.pending_approvals().remove(0);
+
+    for (code, expires_at) in [
+        ("0000-0000", shown.expires_at),
+        ("", UnixMs(0)),
+        (shown.code.as_str(), UnixMs(shown.expires_at.0 + 1)),
+    ] {
+        let decision = ApprovalDecision::Approve { code, expires_at };
+        assert_eq!(
+            access
+                .decide_channel_approval(&acting, &waiting, decision)
+                .await,
+            ApprovalDecisionResult::UnknownRequest
+        );
+    }
+    let compared = ApprovalDecision::Approve {
+        code: &shown.code,
+        expires_at: shown.expires_at,
+    };
+    assert_ne!(
+        access
+            .decide_channel_approval(&acting, &waiting, compared)
+            .await,
+        ApprovalDecisionResult::UnknownRequest
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

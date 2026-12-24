@@ -11,6 +11,7 @@ use sigo_protocol::access::v1::{
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
+use sigo_types::time::UnixMs;
 
 use super::{
     device_revoked, internal, internal_for_untrusted, invalid_request, invalid_ticket, map_pending,
@@ -20,7 +21,8 @@ use super::{
 use crate::auth::{DaemonAuthorizer, RelayDeviceCtx, TrustedRelayCtx};
 use crate::grant::{MAX_GRANT_LEN, is_valid_token};
 use crate::manager::{
-    AccessManager, ApprovalDecisionResult, ChannelGrantRedemption, ChannelGrantResult,
+    AccessManager, ApprovalDecision, ApprovalDecisionResult, ChannelGrantRedemption,
+    ChannelGrantResult,
 };
 use crate::model::{ApprovalPollStatus, TicketRedemptionOutcome};
 
@@ -38,13 +40,13 @@ impl DeviceAccess {
         &self,
         caller: &TrustedRelayCtx,
         device_id: &str,
-        approve: bool,
+        decision: ApprovalDecision<'_>,
     ) -> Result<(), Trailer> {
         let target_device_id = require_device_id(device_id)?;
         let acting = caller.device();
         match self
             .access
-            .decide_channel_approval(&acting.device_id, &target_device_id, approve)
+            .decide_channel_approval(&acting.device_id, &target_device_id, decision)
             .await
         {
             ApprovalDecisionResult::Decided => Ok(()),
@@ -202,7 +204,11 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         request: ApproveDeviceRequest,
     ) -> Result<ApproveDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, true).await?;
+        let decision = ApprovalDecision::Approve {
+            code: &request.code,
+            expires_at: UnixMs(request.expires_at_ms),
+        };
+        self.decide(&caller, &request.device_id, decision).await?;
         Ok(ApproveDeviceResponse { approved: true })
     }
 
@@ -211,7 +217,8 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         request: DenyDeviceRequest,
     ) -> Result<DenyDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, false).await?;
+        self.decide(&caller, &request.device_id, ApprovalDecision::Deny)
+            .await?;
         Ok(DenyDeviceResponse { denied: true })
     }
 

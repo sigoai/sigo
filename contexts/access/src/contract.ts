@@ -179,7 +179,13 @@ export type OwnerDevices = z.infer<typeof ownerDevicesSchema>;
 export type OwnerDeviceAction = "approve" | "confirm" | "deny" | "restore" | "revoke";
 /** What the Local owner may do to a device, an approval request, or the AccessPolicy. */
 export type OwnerAccessAction =
-  | { readonly action: OwnerDeviceAction; readonly deviceId: string }
+  | {
+      readonly action: "approve";
+      readonly deviceId: string;
+      /** The request whose code the user compared; the computer refuses to approve any other. */
+      readonly approval?: Pick<PendingApproval, "code" | "expiresAt">;
+    }
+  | { readonly action: Exclude<OwnerDeviceAction, "approve">; readonly deviceId: string }
   | { readonly action: "policy"; readonly policy: AccessPolicy };
 export type OwnerDeviceCommand =
   | { action: "list" }
