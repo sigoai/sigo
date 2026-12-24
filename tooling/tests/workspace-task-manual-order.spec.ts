@@ -254,11 +254,14 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
         const recording = await recordSwipe(page, scroller);
         await page.clock.install();
         await page.clock.pauseAt(Date.now() + 1_000);
-        await cdp.send("Input.synthesizeScrollGesture", {
-          ...swipe,
-          xDistance: -150,
-          gestureSourceType: "touch",
-        });
+        // Not Input.synthesizeScrollGesture: on the Linux runner the page got no touchmove from it.
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
+        for (const x of [swipe.x - 50, swipe.x - 150])
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x, y: swipe.y }],
+          });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         try {
           await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
         } catch (error) {
