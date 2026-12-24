@@ -212,6 +212,14 @@ _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted
 A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A choice made in the **Chat view** sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
+**Agent skill**:
+A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0187](./docs/design/decisions/0187-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
+_Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
+
+**Agent command**:
+A slash command of a coding agent, built in or written by the user, that the agent lists next to its **Agent skills** and runs when it is sent as a message. Distinct from a **Command**, which is Sigo's own. UI copy says `Command`.
+_Avoid_: Command (in code and docs, where Sigo's own **Command** could be meant), slash command (in UI copy)
+
 ### Files
 
 **Files root**:
@@ -286,7 +294,7 @@ _Avoid_: Continue watching
 ### Commands & navigation
 
 **Command**:
-A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)).
+A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)). Distinct from an **Agent command**, which a coding agent owns.
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Command palette**:
@@ -614,7 +622,7 @@ An answer a bot provides on the user's behalf when a run blocks on a question wi
 _Avoid_: Proxy answer
 
 **Skill**:
-A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own.
+A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
 _Avoid_: Plugin, playbook, recipe, prompt template
 
 **Official skill**:

@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:d6020277c4eda7e1`
+- Source hash: `sha256:61b6b46aef42a46a`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `agent` | enum | claude / codex | "claude" |
-| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / usage | "idle" |
+| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote / skill / skillFilter / model / effort / permissions / usage | "idle" |
 | `bare` | data | — | — |
 | `who` | data | — | — |
 | `placeholder` | data | — | — |
@@ -39,7 +39,9 @@ Manifest records (`docs/design/manifest.json`):
 | agent=codex, state=command / skill | desktop | partial | 0 |
 | agent=claude, state=working / model / effort | desktop | partial | 0 |
 | agent=codex, state=idle / model / effort / permissions | desktop | partial | 0 |
-| agent=claude, state=queue / notSent / command / skill | desktop | not-started | 0 |
+| agent=claude, state=queue / notSent | desktop | not-started | 0 |
+| agent=claude, state=command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / commandRemote | desktop | not-started | 0 |
+| agent=codex, state=commandMore / commandFilter / skillFilter | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -83,8 +85,24 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=claude, state=notSent | light | `ChatComposer/agent-claude__state-notSent.light.png` |
 | agent=claude, state=command | dark | `ChatComposer/agent-claude__state-command.dark.png` |
 | agent=claude, state=command | light | `ChatComposer/agent-claude__state-command.light.png` |
-| agent=claude, state=skill | dark | `ChatComposer/agent-claude__state-skill.dark.png` |
-| agent=claude, state=skill | light | `ChatComposer/agent-claude__state-skill.light.png` |
+| agent=claude, state=commandMore | dark | `ChatComposer/agent-claude__state-commandMore.dark.png` |
+| agent=claude, state=commandMore | light | `ChatComposer/agent-claude__state-commandMore.light.png` |
+| agent=claude, state=commandFilter | dark | `ChatComposer/agent-claude__state-commandFilter.dark.png` |
+| agent=claude, state=commandFilter | light | `ChatComposer/agent-claude__state-commandFilter.light.png` |
+| agent=claude, state=commandLoading | dark | `ChatComposer/agent-claude__state-commandLoading.dark.png` |
+| agent=claude, state=commandLoading | light | `ChatComposer/agent-claude__state-commandLoading.light.png` |
+| agent=claude, state=commandNone | dark | `ChatComposer/agent-claude__state-commandNone.dark.png` |
+| agent=claude, state=commandNone | light | `ChatComposer/agent-claude__state-commandNone.light.png` |
+| agent=claude, state=commandFailed | dark | `ChatComposer/agent-claude__state-commandFailed.dark.png` |
+| agent=claude, state=commandFailed | light | `ChatComposer/agent-claude__state-commandFailed.light.png` |
+| agent=claude, state=commandRemote | dark | `ChatComposer/agent-claude__state-commandRemote.dark.png` |
+| agent=claude, state=commandRemote | light | `ChatComposer/agent-claude__state-commandRemote.light.png` |
+| agent=codex, state=commandMore | dark | `ChatComposer/agent-codex__state-commandMore.dark.png` |
+| agent=codex, state=commandMore | light | `ChatComposer/agent-codex__state-commandMore.light.png` |
+| agent=codex, state=commandFilter | dark | `ChatComposer/agent-codex__state-commandFilter.dark.png` |
+| agent=codex, state=commandFilter | light | `ChatComposer/agent-codex__state-commandFilter.light.png` |
+| agent=codex, state=skillFilter | dark | `ChatComposer/agent-codex__state-skillFilter.dark.png` |
+| agent=codex, state=skillFilter | light | `ChatComposer/agent-codex__state-skillFilter.light.png` |
 
 ## Shared components
 
@@ -110,6 +128,25 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{m.check}}`
           - svg
     - if `{{menu.foot}}` “{{menu.foot}}”
+- if `{{picker}}`
+  - div role=“listbox” aria-label=“{{picker.label}}”
+    - if `{{picker.status}}`
+      - if `{{picker.busy}}` “⠹”
+      - span role=“status” “{{picker.status}}”
+      - if `{{picker.retry}}`
+        - button type=“button” “Try again”
+    - each `{{picker.groups}}` as `g`
+      - div role=“group” aria-label=“{{g.label}}”
+        - if `{{g.name}}` “{{g.name}}”
+        - each `{{g.items}}` as `m`
+          - div role=“option” aria-label=“{{m.label}}” aria-selected=“{{m.on}}” title=“{{m.note}}”
+            - “{{m.name}}”
+            - if `{{m.hint}}` “{{m.hint}}”
+            - “{{m.note}}”
+            - “{{m.source}}”
+            - if `{{m.terminal}}`
+              - svg role=“img” aria-label=“Opens in Terminal”
+    - if `{{picker.thumb}}`
 - if `{{usage}}`
   - div role=“dialog” aria-label=“Usage”
     - each `{{usage}}` as `w`
@@ -151,9 +188,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “⠹”
+- “Try again”
+- “Opens in Terminal”
 - “Usage”
 - “2 images”
-- “⠹”
 - “Remove {{i.label}}”
 - “Add image or file”
 - “Message {{agentName}}”
@@ -173,22 +212,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5”
 - “Add file”
 - “Files matching keymap”
-- “Commands”
-- “choose what model and reasoning effort to use”
-- “choose what Codex is allowed to do”
-- “review my current changes and find issues”
-- “start a new chat during a conversation”
-- “summarize conversation to prevent hitting the context limit”
-- “show git diff (including untracked files)”
-- “Set the AI model for Claude Code”
-- “Review a pull request”
-- “Start a new conversation”
-- “Clear the history but keep a summary”
-- “Show the cost and time of this session”
-- “Skills matching pl”
-- “Drive a real browser to test and screenshot web pages”
-- “Check a plan against the code before work starts”
-- “Ship the current branch through staging to production”
 - “Model”
 - “GPT-6.1 Terra”
 - “GPT-6.2-Sol”
@@ -233,11 +256,59 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reads and changes files in this folder and runs commands. Asks before it uses the internet or changes other files.”
 - “Full Access”
 - “Changes files anywhere and uses the internet without asking.”
+- “Ship the current branch to staging, then to production”
+- “Create or edit a design board”
+- “[board]”
+- “Compare the built screen with its board”
+- “Check a change on a phone”
+- “[device]”
+- “Research a question across many sources”
+- “[question]”
+- “Create or update a skill”
+- “Explain it in plain words”
+- “[topic]”
+- “caveman:caveman”
+- “Answer in fewer words, in caveman mode”
+- “[level]”
+- “caveman:caveman-review”
+- “Review a change in one line per finding”
+- “summarize conversation to prevent hitting the context limit”
+- “show git diff (including untracked files)”
+- “choose what model and reasoning effort to use”
+- “start a new chat during a conversation”
+- “choose what Codex is allowed to do”
+- “review my current changes and find issues”
+- “Start a new conversation”
+- “Clear the history but keep a summary”
+- “[instructions]”
+- “Show the cost and time of this session”
+- “Set the AI model for Claude Code”
+- “Go back to an earlier conversation”
+- “Review a pull request”
+- “[pull request]”
+- “Project”
+- “Built-in”
+- “Personal”
+- “System”
+- “Plugin”
+- “Commands”
+- “Plugins”
+- “, opens in Terminal”
+- “Matches”
+- “Commands and skills”
+- “Loading commands and skills”
+- “No command or skill matches /dpl.”
+- “Commands and skills did not load.”
+- “did not answer in time.”
+- “Commands and skills are not listed on a remote machine yet. You can still type one.”
+- “Skills”
+- “$caveman:caveman”
 - “Keep the app as it is and change the keymap. Then run check again, and tell me which shortcuts people have to learn anew, so I can write it in the release notes.”
 - “Also add it to the changelog when you are done.”
 - “The hint is cut off in”
 - “, see the pictures”
 - “Compare the menu with @keymap”
+- “Compare it with the board, use $de”
 - “Default permissions”
 - “Opus 5.5”
 - “Uploading 1 image”
