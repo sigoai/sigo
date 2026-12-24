@@ -346,7 +346,12 @@ pub(crate) async fn prepare_peer(
             ..Default::default()
         };
         match PeerEnvironmentTargetServiceClient::new(peer.rpc.clone())
-            .get_remote_status(&GetRemoteStatusRequest {}, opts)
+            .get_remote_status(
+                &GetRemoteStatusRequest {
+                    protocol_version: newest_protocol(),
+                },
+                opts,
+            )
             .await
         {
             Ok(status) => {
@@ -359,24 +364,11 @@ pub(crate) async fn prepare_peer(
                     target_generation: target.generation.clone(),
                 }));
             }
-            Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32 => {
+            Err(err) => {
                 cache_evict(tx, &scope, &peer).await;
-                return PrepareOutcome::Error("update_daemon");
-            }
-            Err(RpcError::Status {
-                status,
-                domain_code,
-                ..
-            }) if status == StatusCode::Unauthenticated as i32
-                || status == StatusCode::PermissionDenied as i32
-                || domain_code == codes::SESSION_REQUIRED
-                || domain_code == codes::DEVICE_REVOKED =>
-            {
-                cache_evict(tx, &scope, &peer).await;
-                return PrepareOutcome::Error("device_revoked");
-            }
-            Err(_) => {
-                cache_evict(tx, &scope, &peer).await;
+                if let Some(code) = status_refusal(&err) {
+                    return PrepareOutcome::Error(code);
+                }
                 if was_cached && attempt == 0 {
                     continue;
                 }
@@ -473,6 +465,40 @@ pub(crate) async fn check_remote_computer_link(
     }
 }
 
+/// Why the other Computer refused `GetRemoteStatus`, or `None` when it could not be reached.
+fn status_refusal(err: &RpcError) -> Option<&'static str> {
+    let RpcError::Status {
+        status,
+        domain_code,
+        ..
+    } = err
+    else {
+        return None;
+    };
+    if domain_code == codes::UPDATE_CLIENT {
+        Some(codes::UPDATE_CLIENT)
+    } else if *status == StatusCode::Unimplemented as i32 {
+        Some(codes::UPDATE_DAEMON)
+    } else if *status == StatusCode::Unauthenticated as i32
+        || *status == StatusCode::PermissionDenied as i32
+        || domain_code == codes::SESSION_REQUIRED
+        || domain_code == codes::DEVICE_REVOKED
+    {
+        Some(codes::DEVICE_REVOKED)
+    } else {
+        None
+    }
+}
+
+/// The newest Environment protocol version this build speaks.
+pub(crate) fn newest_protocol() -> u32 {
+    SUPPORTED_PROTOCOL_VERSIONS
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+}
+
 /// Whether a Computer that answers at `protocol_version` can work with this one: `update_client`
 /// when this computer is the older one, `update_daemon` when the other is.
 pub(crate) fn check_protocol(protocol_version: u32) -> Result<(), &'static str> {
@@ -483,7 +509,34 @@ pub(crate) fn check_protocol(protocol_version: u32) -> Result<(), &'static str> 
 mod tests {
     use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 
-    use super::check_protocol;
+    use sigo_rpc::{RpcError, StatusCode};
+
+    use super::{check_protocol, status_refusal};
+
+    #[test]
+    fn a_refused_status_says_which_side_needs_what() {
+        let refused = |status: StatusCode, code: &str| {
+            status_refusal(&RpcError::Status {
+                status: status as i32,
+                domain_code: code.to_owned(),
+                message: String::new(),
+                details: std::collections::HashMap::new(),
+            })
+        };
+        assert_eq!(
+            refused(StatusCode::FailedPrecondition, "update_client"),
+            Some("update_client")
+        );
+        assert_eq!(
+            refused(StatusCode::Unimplemented, ""),
+            Some("update_daemon")
+        );
+        assert_eq!(
+            refused(StatusCode::Unauthenticated, "session_required"),
+            Some("device_revoked")
+        );
+        assert_eq!(refused(StatusCode::Unavailable, ""), None);
+    }
 
     #[test]
     fn a_computer_on_another_protocol_needs_an_update_on_the_older_side() {
