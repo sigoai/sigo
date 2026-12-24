@@ -32,7 +32,6 @@
 
 .file-peek-line-num {
   flex: none;
-  box-sizing: border-box;
   width: 52px;
   padding-right: 10px;
   text-align: right;
