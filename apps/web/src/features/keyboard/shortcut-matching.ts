@@ -86,6 +86,29 @@ function runsOn(surface: Surface, id: ShortcutId): boolean {
   return surface === "workbench" || !isTabOrPaneCommand(id);
 }
 
+/** Whether Commands on tabs and panes may run while the focus is here, and not in something over them. */
+export function reachesPanes(focus: Element | null): boolean {
+  return surfaceOf(focus) === "workbench";
+}
+
+/** A key of the tabs or panes, in a terminal that lies over them. It runs nothing, and no program gets it. */
+export function isBlockedPaneKey(
+  event: KeyboardEvent,
+  configuration: ShortcutConfiguration,
+): boolean {
+  const surface = surfaceOf(event.target);
+  if (surface !== "scratch" && surface !== "peek") return false;
+  return (
+    matchEffectiveShortcut(
+      configuration.effective,
+      configuration.environment,
+      "terminal",
+      shortcutPress(event),
+      isTabOrPaneCommand,
+    ) !== undefined
+  );
+}
+
 export function matchWebAction(
   event: KeyboardEvent,
   configuration: ShortcutConfiguration,
