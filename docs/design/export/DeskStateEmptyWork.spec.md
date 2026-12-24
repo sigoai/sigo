@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:bad2c8bcfa7c1858`
+- Source hash: `sha256:f939d947afbdab54`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | loading / loadingLong / noCore / noSpace / emptySpace | "loading" |
+| `kind` | enum | loading / loadingLong / noCore / noSpace / noSpaceSignedIn / emptySpace | "loading" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | kind=loading | desktop | partial | 0 |
 | kind=noCore | desktop | partial | 1 |
 | kind=loadingLong | desktop | partial | 0 |
-| kind=noSpace / emptySpace | desktop | partial | 0 |
+| kind=noSpace / noSpaceSignedIn / emptySpace | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 
@@ -39,12 +39,14 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 | kind=loadingLong | light | `DeskStateEmptyWork/kind-loadingLong.light.png` |
 | kind=noSpace | dark | `DeskStateEmptyWork/kind-noSpace.dark.png` |
 | kind=noSpace | light | `DeskStateEmptyWork/kind-noSpace.light.png` |
+| kind=noSpaceSignedIn | dark | `DeskStateEmptyWork/kind-noSpaceSignedIn.dark.png` |
+| kind=noSpaceSignedIn | light | `DeskStateEmptyWork/kind-noSpaceSignedIn.light.png` |
 | kind=emptySpace | dark | `DeskStateEmptyWork/kind-emptySpace.dark.png` |
 | kind=emptySpace | light | `DeskStateEmptyWork/kind-emptySpace.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, bots={{bots}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
+- **DeskShell** (theme={{theme}}, bots={{bots}}, inbox={{inbox}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
 
 ## Token
 
@@ -67,6 +69,7 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
+- “Mac mini”
 - “Put your agents to work”
 - “A Space is a folder where they keep working after you close Sigo.”
 - “New Space”

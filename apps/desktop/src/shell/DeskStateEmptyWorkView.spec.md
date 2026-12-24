@@ -12,7 +12,7 @@ What the page shows while there is nothing to show ([DeskStateEmptyWork.dc.html]
 - `loading`: the shape of two panes, each with a title and lines of text. One pane in a narrow window.
 - The other kinds are one card with a picture (`EmptyArt`), a sentence, one line and what fills the page (rule M9, sizes in decision 0185):
   - `noCore`: nothing on this computer runs terminals. `Look again` and `Open Settings`.
-  - `noSpace`: there is no Space, as on the very first launch. `New Space`.
+  - `noSpace`: there is no Space, as on the very first launch. `New Space`. The board has `noSpaceSignedIn` too: the page is the same, only the sidebar beside it differs (decision 0186).
   - `emptySpace`: the last tab of the Space in front was closed. The agents of the `+` menu and `Terminal`, all equal (decision 0174). The tab strip stays above it with its `+`.
 - The sidebar stays mounted and usable.
 
@@ -22,7 +22,7 @@ What the page shows while there is nothing to show ([DeskStateEmptyWork.dc.html]
 
 ## States
 
-- `kind`: loading / loadingLong / noCore / noSpace / emptySpace
+- `kind`: loading / loadingLong / noCore / noSpace / noSpaceSignedIn / emptySpace
 
 `loading` shows nothing for the first 300ms. After 10 seconds it becomes `loadingLong`: the same shape with a notice and `Try again`, which starts the wait again. Time counts only while the page is in front (`active`).
 

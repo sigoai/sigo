@@ -23,7 +23,7 @@ date: 2026-12-23
 - **A tab strip above the cards**, level with the window controls, always there while a Space is open. A tab is one page of panes: the agent's icon, its name, its state. It is 26px high with 12px text, one step below the 13px title of the card, and as wide behind as in front (the owner saw 30px in the real window and asked for less, 2026-12-23). Tabs shrink to 132px, then the ones out of view are behind a number. `+` lists a terminal, the agents found on that computer with a number each, then the rest.
 - **The front tab lights the dots around it**: the halftone of the mark, still, following the rounded edge, never under a name, an icon or a state. The light moves to another tab in 240ms, at once with reduced motion.
 - **The sidebar follows herdr-app: places above, agents below.** Places are `Bots`, then `Spaces` by computer. `Agents` lists every agent once, as Space and title, how long it has been so, and its state; sorted by what needs you, or by Space. No line between the two; each scrolls by itself.
-- **A computer and a Space are told apart by color and mark, not by indent.** A computer is small gray text with a thin icon and always has its `+`. A Space has a mark in its own color. Only a worktree is indented, under its Space.
+- **A computer and a Space are told apart by color and mark, not by indent.** A computer is small gray text with a thin icon and always has its `+`; the only one has no row while it is empty ([0186](./0186-an-empty-sidebar-has-one-way-on.md)). A Space has a mark in its own color. Only a worktree is indented, under its Space.
 
 ### No Home
 

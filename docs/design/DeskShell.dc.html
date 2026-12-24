@@ -62,6 +62,8 @@ body{margin:0}
               </sc-if>
             </div>
           </sc-if>
+          <!-- An empty group says what it holds; its + fills it, so no row repeats that (decision 0186) -->
+          <sc-if value="{{g.says}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 2px 9px 4px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); text-wrap: pretty">{{g.says}}</p></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
             <div style="{{r.wrapStyle}}">
               <a href="{{r.href}}" class="tree-row" title="{{r.tip}}" aria-label="{{r.name}}" aria-current="{{r.current}}" aria-expanded="{{r.expanded}}" aria-description="{{r.ask}}" style="{{r.rowStyle}}">
@@ -576,12 +578,13 @@ class Component extends DCLogic {
     ];
     // vps-tokyo and this app cannot work together: computer = it is too old, app = this app is. The row says it and nothing covers the page, since the other computers still work
     const update = { computer: ['Needs an update', 'Update Sigo on vps-tokyo'], app: ['Update Sigo', 'vps-tokyo has a newer Sigo. Update Sigo on this computer'] }[this.props.computerUpdate];
-    const computerRows = computers.flatMap(([name, kind, spaces]) => {
+    // One computer without a Space has no row while all is well with it: the row would say nothing, and its + is the + of Spaces (decision 0186)
+    const lone = computers.length === 1 && !computers[0][2].length && computers[0][0] !== offlineMachine && machines === 'none';
+    const computerRows = lone ? [] : computers.flatMap(([name, kind, spaces]) => {
       const old = name === 'vps-tokyo' ? update : null, off = !!old || name === offlineMachine, shut = off || (name === here ? folded.has(name) : !unfolded.has(name));
       // The computer Sigo runs on is This computer: its host name is long and says nothing new
       const own = name === 'MacBook Pro' && !off && this.props.platform !== 'web', says = own ? 'This computer' : name;
       return [row(says, { computer: true, icon: icons[kind], off, shut, add: 'New Space on ' + (own ? 'this computer' : name), tail: shut && !off ? tail(spaces.flatMap(inside)) : null, extra: old ? old[0] : off ? 'Offline' : '', extraMax: old ? '110px' : undefined, retry: old ? 'Try ' + name + ' again' : '', tip: old ? name + ', ' + old.join('\n') : [says, off ? offlineFor : ''].filter(Boolean).join(', '), last: shut }),
-        ...(!shut && !spaces.length && blank && this.props.workEmpty.newSpace ? [row('New Space', { level: 1, icon: icons.plus, quiet: true, off: true })] : []),
         ...(shut ? [] : spaces.flatMap((space, i) => {
           const trees = worktrees[space] ?? [], last = i === spaces.length - 1 && !(own && machineRows.length);
           return [row(space, { level: 1, mark: spaceColors[space], ...(hasTabs && space === tabSpace ? {} : { moving: inside(space).some(([, o]) => o.kind === 'work'), waiting: inside(space).some(([, o]) => o.kind === 'needs') }), add: 'New in ' + space, extra: (git[space] ?? []).filter(Boolean).join(' '), extraMax: '120px', selected: hasTabs && space === tabSpace, last: last && !trees.length }),
@@ -596,7 +599,6 @@ class Component extends DCLogic {
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
     const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
-    const newBot = row(hasAccount ? 'New Bot' : 'Sign in to create Bots', { icon: icons.plus, quiet: true, off: true, href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskDevices.dc.html' });
 
     // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces or Explainers (inbox.waiting, inbox.waitingOn)
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
@@ -620,7 +622,7 @@ class Component extends DCLogic {
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     // A state in words: a little of the text color makes small letters readable on the light ground (4.5:1)
     const word = (color) => 'font-weight: 500; color: color-mix(in oklch, var(' + color + ') 88%, var(--fg));';
-    const group = (title, rows, o) => ({ title, rows, hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', noteStyle: word('--status-attention'), tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
+    const group = (title, rows, o) => ({ title, rows, says: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', noteStyle: word('--status-attention'), tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
       const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) && !members.some(([name]) => name === current) : folded.has(label);
       return group('', shut ? [] : members.flatMap(agentRow), { folds: true, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
@@ -630,8 +632,9 @@ class Component extends DCLogic {
     const scroll = ' overflow: hidden;', fade = (h) => ' mask-image: linear-gradient(to bottom, var(--fg) calc(100% - ' + h + 'px), transparent);';
     const regions = [
       { style: 'flex: 0 1 auto; min-height: 0; max-height: 60%; padding-bottom: 12px; box-sizing: border-box;' + scroll + fade(12), groups: [
-        group('Bots', botRows.length ? botRows : [newBot], { addLabel: hasAccount ? 'New Bot' : '', addHref: 'DeskBotNew.dc.html', style: list.replace('12px', '0') }),
-        group('Spaces', computerRows, { addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html' })
+        // Bots need an account: signed out they are not here, and Sign in at the bottom is the way to them (decision 0186)
+        ...(hasAccount ? [group('Bots', botRows, { says: botRows.length ? '' : 'They work while you are away.', addLabel: 'New Bot', addHref: 'DeskBotNew.dc.html', style: list.replace('12px', '0') })] : []),
+        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html', style: list.replace('12px', hasAccount ? '12px' : '0') })
       ] },
       ...(listed.length ? [{ style: 'flex: 1 1 0; min-height: 40%;' + scroll + fade(24), groups: [
         group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Sorted by Space' : 'Sorted by what needs you', addIcon: icons.sort, style: list.replace('12px', '0') }),
