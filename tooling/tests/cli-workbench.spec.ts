@@ -173,16 +173,8 @@ test("compiled Local owner commands work without an Account and route a real Rem
         .result,
     ).text;
     if (process.platform === "darwin") {
-      const opener = join(root, "open");
-      const launch = join(root, "desktop-url");
-      writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_DESKTOP_URL"\n', {
-        mode: 0o700,
-      });
-      const desktopEnv = {
-        ...env,
-        PATH: root + ":" + env.PATH,
-        SIGO_TEST_DESKTOP_URL: launch,
-      };
+      const launches = join(root, "opened");
+      const desktopEnv = { ...env, SIGO_TEST_OPENED: launches };
       const target = rows.find(({ title }) => title === "ABCD");
       const opened = runSigoCapture(desktopEnv, [
         "terminal",
@@ -198,7 +190,8 @@ test("compiled Local owner commands work without an Account and route a real Rem
       expect(link.url).toMatch(
         new RegExp(`^sigo://workbench/computers/[^/]+/terminals/[^/]+/${localAddress}$`),
       );
-      expect(readFileSync(launch, "utf8")).toBe(link.url);
+      expect(readFileSync(launches, "utf8")).toBe(`${link.url}\n`);
+      rmSync(launches);
 
       const sigoOpen = runSigoCapture(desktopEnv, ["open", "--json"]);
       expect(sigoOpen.code, sigoOpen.output).toBe(0);
@@ -206,7 +199,7 @@ test("compiled Local owner commands work without an Account and route a real Rem
         .object({ type: z.literal("open"), url: z.string() })
         .parse(JSON.parse(sigoOpen.stdout));
       expect(openRecord.url).toMatch(/^sigo:\/\/(open|workbench\/computers\/[^/]+)$/);
-      expect(readFileSync(launch, "utf8")).toBe(openRecord.url);
+      expect(readFileSync(launches, "utf8")).toBe(`${openRecord.url}\n`);
     }
     const inherited = {
       ...env,
@@ -217,20 +210,23 @@ test("compiled Local owner commands work without an Account and route a real Rem
     expect(inferred.code, inferred.output).toBe(0);
     expect(inferred.stdout).toBe(localScreen);
 
-    const selected = execFileSync(compiledSigo(), ["space", "open", "--print", "--json"], {
-      env,
-      cwd: nested,
-      encoding: "utf8",
-      timeout: 15_000,
-    });
-    const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(selected)).url);
-    expect(url.protocol).toBe("sigo:");
-    expect(url.hostname).toBe("workbench");
-    expect(url.searchParams.get("space")).toBe("chosen");
+    if (process.platform === "darwin") {
+      const selected = execFileSync(compiledSigo(), ["space", "open", "--print", "--json"], {
+        env,
+        cwd: nested,
+        encoding: "utf8",
+        timeout: 15_000,
+      });
+      const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(selected)).url);
+      expect(url.protocol).toBe("sigo:");
+      expect(url.hostname).toBe("workbench");
+      expect(url.searchParams.get("space")).toBe("chosen");
+    }
 
-    // `--web` is retired on `sigo space open` (ADR-0087 §6).
-    const retired = runSigoCapture(env, ["space", "open", "--web", "--json"]);
-    expect(retired.code).toBe(2);
+    // The browser reaches a Computer through an account, and this one has none.
+    const unlinked = runSigoCapture(env, ["open", "--web", "--json"]);
+    expect(unlinked.code, unlinked.output).toBe(3);
+    expect(JSON.parse(unlinked.stdout)).toMatchObject({ error: { next: "sigo login" } });
   } finally {
     await cleanUp(
       () => daemon?.stop(),

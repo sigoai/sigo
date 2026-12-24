@@ -153,11 +153,13 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
       queued: false,
       task: { statusId: "status_accepted" },
     });
-    // ADR-0087 §6: `sigo open` emits a Desktop deep link without requiring a local daemon,
+    // `sigo open` prints its link without requiring a local daemon (Desktop on macOS, Web elsewhere),
     // while daemon-backed commands (such as `sigo inbox`) still report offline exit code 5.
     const opened = runSigoCapture(env, ["open", "--print", "--json"]);
     expect(opened.code, opened.output).toBe(0);
-    expect(JSON.parse(opened.stdout)).toMatchObject({ type: "open", url: "sigo://open" });
+    expect(JSON.parse(opened.stdout)).toMatchObject(
+      process.platform === "darwin" ? { type: "open", url: "sigo://open" } : { type: "web_open" },
+    );
     const offline = runSigoCapture(env, ["inbox", "--json"]);
     expect(offline.code, offline.output).toBe(5);
     expect(JSON.parse(offline.stdout)).toMatchObject({ error: { next: "sigo daemon run" } });

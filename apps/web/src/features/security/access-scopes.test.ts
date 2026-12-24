@@ -10,6 +10,7 @@ import { workspaceSyncDbName } from "@sigo/workspaces/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { readPaletteMemory, recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
 import {
   authorizeWebEnvironment,
@@ -24,6 +25,7 @@ import {
   saveSnapshotKey,
   subscribeWebAccessChanges,
   eraseWorkspaceTaskStorage,
+  reopenComputersOfOtherAccounts,
   webAccess,
 } from "./access-scopes.ts";
 
@@ -329,5 +331,35 @@ test("sign-out erases Workspace and Account replicas and preserves a different S
     expect(await replicaNames()).toEqual([syncDbName(otherService)]);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+test("a new sign-in may ask again for a computer that the last account did not have", async () => {
+  const origin = "https://switch.example";
+  const foreign = { origin, environmentId: "foreign" };
+  const revoked = { origin, environmentId: "revoked" };
+  const elsewhere = { origin: "https://switch.example:8443", environmentId: "foreign" };
+  const stop = restoreWebAccessFences();
+  try {
+    await clearWebEnvironment(
+      getWebAccessLease(foreign),
+      new RemoteAccessRefused("not_in_account"),
+    );
+    await clearWebEnvironment(
+      getWebAccessLease(elsewhere),
+      new RemoteAccessRefused("not_in_account"),
+    );
+    await clearWebEnvironment(
+      getWebAccessLease(revoked),
+      new RemoteAccessRefused("device_revoked"),
+    );
+
+    await reopenComputersOfOtherAccounts(origin);
+
+    expect(canUseWebLease(getWebAccessLease(foreign))).toBe(true);
+    expect(canUseWebLease(getWebAccessLease(revoked))).toBe(false);
+    expect(canUseWebLease(getWebAccessLease(elsewhere))).toBe(false);
+  } finally {
+    stop();
   }
 });

@@ -132,33 +132,49 @@ pub fn launch_editor_with_command(markdown: &str, editor: &str) -> Result<String
     String::from_utf8(contents).map_err(|_| EditorError::InvalidUtf8)
 }
 
-/// Launches the system browser (`open` on macOS, `xdg-open` on Linux) with `SIGO_TOKEN` stripped.
-pub async fn launch_browser(url: &str) -> bool {
+/// What the system launcher did with a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    Opened,
+    /// Nothing on this computer opens the link, or the launcher is missing.
+    Refused,
+    TimedOut,
+}
+
+/// Runs the system launcher (`open` on macOS, `xdg-open` on Linux) with `SIGO_TOKEN` stripped.
+pub async fn launch_url(args: &[&str]) -> Launch {
     let command = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(target_os = "linux") {
         "xdg-open"
     } else {
-        return false;
+        return Launch::Refused;
     };
 
     let mut cmd = tokio::process::Command::new(command);
     sanitize_tokio_command(&mut cmd);
-    cmd.arg(url)
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
     let Ok(mut child) = cmd.spawn() else {
-        return false;
+        return Launch::Refused;
     };
 
-    if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
-        status.success()
-    } else {
-        let _ = child.kill().await;
-        false
+    match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+        Ok(Ok(status)) if status.success() => Launch::Opened,
+        Ok(_) => Launch::Refused,
+        Err(_) => {
+            let _ = child.kill().await;
+            Launch::TimedOut
+        }
     }
+}
+
+/// Opens an address in the default browser.
+pub async fn launch_browser(url: &str) -> bool {
+    launch_url(&[url]).await == Launch::Opened
 }
 
 #[cfg(test)]

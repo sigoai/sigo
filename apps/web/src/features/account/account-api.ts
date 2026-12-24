@@ -18,7 +18,11 @@ import {
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
 import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
-import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
+import {
+  authorizeWebService,
+  clearWebService,
+  reopenComputersOfOtherAccounts,
+} from "../security/access-scopes.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { pageOrigin } from "./page-location.ts";
@@ -143,6 +147,7 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
         if (loadToken(service)) await clearWebService(service.origin);
         else await eraseLegacyWorkspaceReplicas(service.origin);
         await authorizeWebService(service.origin);
+        await reopenComputersOfOtherAccounts(service.origin);
         saveToken(service, token);
       }
       return !token;

@@ -24,9 +24,9 @@ use sigo_records::reference::{
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedRemoteAgent, save_remote_agent_names};
-use crate::desktop_launch::{DesktopOpenRecord, desktop_terminal_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, local_client_failure, reported_failure};
 use crate::local_state::cli_state_dir;
+use crate::open_place::{OpenFlags, Opened, Place, open_place};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
     list_remote_agents, open_remote_agent_wait, pending_remote_approval_error, reply_remote_agent,
@@ -588,15 +588,15 @@ pub fn run_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCo
     run_agent_list_impl(computer, false, output)
 }
 
-/// Runs `sigo agent view [agent] [--computer <c>] [--open]`.
+/// Runs `sigo agent view [agent] [--computer <c>] [--open] [--web]`.
 pub fn run_view(
     agent: Option<&str>,
     computer: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     enum ViewOutcome {
-        Desktop { url: String },
+        Opened(Opened),
         Agent(Box<AgentRow>),
     }
 
@@ -609,29 +609,24 @@ pub fn run_view(
     let res = rt.block_on(async {
         let loaded = load_agents(&state_dir, computer, agent, "sigo agent view").await?;
         let (selected, _) = choose_agent(&loaded, agent, "sigo agent view")?;
-        if open_desktop {
-            let url = desktop_terminal_uri(
-                selected.entry.reference.environment_id.as_str(),
-                selected.entry.reference.core_id.as_str(),
-                selected.entry.reference.address.as_str(),
-            );
-            return Ok::<_, CliError>(ViewOutcome::Desktop { url });
+        if let Some(flags) = open {
+            let reference = &selected.entry.reference;
+            let place = Place::Terminal {
+                environment_id: reference.environment_id.as_str().to_owned(),
+                core_id: reference.core_id.as_str().to_owned(),
+                terminal_id: reference.address.as_str().to_owned(),
+            };
+            let account = loaded.workbench.account.as_ref();
+            return open_place(&place, &state_dir, account.map(|a| &a.service), flags)
+                .await
+                .map(ViewOutcome::Opened);
         }
         Ok(ViewOutcome::Agent(Box::new(selected.row.clone())))
     });
 
     match res {
-        Ok(ViewOutcome::Desktop { url }) => {
-            if let Err(err) = launch_desktop_uri(&url) {
-                return output.failure(&err);
-            }
-            output.result(
-                &DesktopOpenRecord {
-                    record_type: "open",
-                    url: &url,
-                },
-                &url,
-            );
+        Ok(ViewOutcome::Opened(opened)) => {
+            opened.report(output);
             ExitCode::Success
         }
         Ok(ViewOutcome::Agent(row)) => {

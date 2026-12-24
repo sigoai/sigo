@@ -187,7 +187,7 @@ fn run_sigo(
     let mut cmd = Command::new(sigo_bin());
     cmd.args(args)
         .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("PATH", crate::path_with_fake_opener())
         .stdin(if stdin_body.is_some() {
             Stdio::piped()
         } else {
@@ -498,68 +498,41 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     assert_eq!(code, 0, "{inferred_out}{stderr}");
     assert_eq!(inferred_out, expected_local);
 
-    // 5. `sigo terminal view <local> --open --json` launches Sigo Desktop with a sigo:// URI on macOS
-    //    (and exits non-zero with a clear retirement message on Linux).
+    // 5. `--open` uses Desktop on macOS. Where Desktop is missing the browser is next, and this
+    //    computer has no account, so the CLI says what to do and opens nothing.
+    let opened = root.join("opened");
+    let mut open_env = env.clone();
+    open_env.push(("SIGO_TEST_OPENED", opened.to_string_lossy().into_owned()));
+    let selector = local_row["selector"].as_str().unwrap();
+    let view = ["terminal", "view", selector, "--open", "--json"];
     if cfg!(target_os = "macos") {
-        let opener = root.join("open");
-        let desktop_out = root.join("desktop-url");
-        fs::write(
-            &opener,
-            "#!/bin/sh\nprintf \"%s\" \"$1\" > \"$SIGO_TEST_DESKTOP_URL\"\n",
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&opener, fs::Permissions::from_mode(0o700)).unwrap();
+        for args in [&view[..], &["open", "--json"]] {
+            let (code, out, stderr) = run_sigo(&open_env, args, None, None);
+            assert_eq!(code, 0, "{out}{stderr}");
+            let link: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(link["type"], json!("open"));
+            let url = link["url"].as_str().unwrap();
+            assert!(url.starts_with("sigo://workbench/computers/"), "{url}");
+            assert_eq!(args.len() == view.len(), url.contains("/terminals/"));
+            assert_eq!(fs::read_to_string(&opened).unwrap(), format!("{url}\n"));
+            fs::remove_file(&opened).unwrap();
         }
-        let mut desktop_env = env.clone();
-        desktop_env.push((
-            "PATH",
-            format!(
-                "{}:{}",
-                root.display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
-        ));
-        desktop_env.push((
-            "SIGO_TEST_DESKTOP_URL",
-            desktop_out.to_string_lossy().into_owned(),
-        ));
-        let (code, open_out, stderr) = run_sigo(
-            &desktop_env,
-            &[
-                "terminal",
-                "view",
-                local_row["selector"].as_str().unwrap(),
-                "--open",
-                "--json",
-            ],
-            None,
-            None,
-        );
-        assert_eq!(code, 0, "{open_out}{stderr}");
-        let open_json: Value = serde_json::from_str(&open_out).unwrap();
-        assert_eq!(open_json["type"], json!("open"));
-        let printed_url = open_json["url"].as_str().unwrap();
-        assert!(printed_url.starts_with("sigo://workbench/computers/"));
-        assert!(printed_url.contains("/terminals/"));
-        assert!(!printed_url.contains("token="));
-        let launched_url = fs::read_to_string(&desktop_out).unwrap();
-        assert_eq!(launched_url, printed_url);
-
-        let (open_code, sigo_open_out, open_stderr) =
-            run_sigo(&desktop_env, &["open", "--json"], None, None);
-        assert_eq!(open_code, 0, "{sigo_open_out}{open_stderr}");
-        let sigo_open_json: Value = serde_json::from_str(&sigo_open_out).unwrap();
-        assert_eq!(sigo_open_json["type"], json!("open"));
-        assert!(
-            sigo_open_json["url"]
-                .as_str()
-                .unwrap()
-                .starts_with("sigo://")
-        );
     }
+    open_env.push(("SIGO_TEST_DESKTOP", "missing".to_owned()));
+    for args in [
+        &view[..],
+        &["terminal", "view", selector, "--web", "--json"],
+        &["open", "--web", "--json"],
+        &["space", "open", "chosen", "--web", "--json"],
+    ] {
+        let (code, out, _) = run_sigo(&open_env, args, None, Some(&nested));
+        assert_eq!(code, 3, "{args:?}: {out}");
+        let failed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(failed["error"]["code"], json!("sign_in_required"));
+        assert_eq!(failed["error"]["next"], json!("sigo login"));
+    }
+    let launches = fs::read_to_string(&opened).unwrap_or_default();
+    assert!(!launches.contains("http"), "{launches}");
 
     // 6. `sigo space list --json` & `sigo space open --print --json` inferred from linked worktree.
     let (code, space_list_out, stderr) = run_sigo(&env, &["space", "list", "--json"], None, None);
@@ -575,22 +548,20 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     assert!(space_ids.contains(&"chosen"));
     assert!(space_ids.contains(&"remote-space"));
 
-    let (code, space_open_out, stderr) = run_sigo(
-        &env,
-        &["space", "open", "--print", "--json"],
-        None,
-        Some(&nested),
-    );
-    assert_eq!(code, 0, "{space_open_out}{stderr}");
-    let space_open_json: Value = serde_json::from_str(&space_open_out).unwrap();
-    assert_eq!(space_open_json["type"], json!("space_open"));
-    let space_url = space_open_json["url"].as_str().unwrap();
-    assert!(space_url.starts_with("sigo://workbench/computers/"));
-    assert!(space_url.contains("space=chosen"));
-
-    // `--web` is retired on `sigo space open` (ADR-0087 §6) and rejected with exit code 2.
-    let (code, retired_out, _) = run_sigo(&env, &["space", "open", "--web", "--json"], None, None);
-    assert_eq!(code, 2, "{retired_out}");
+    if cfg!(target_os = "macos") {
+        let (code, space_open_out, stderr) = run_sigo(
+            &env,
+            &["space", "open", "--print", "--json"],
+            None,
+            Some(&nested),
+        );
+        assert_eq!(code, 0, "{space_open_out}{stderr}");
+        let space_open_json: Value = serde_json::from_str(&space_open_out).unwrap();
+        assert_eq!(space_open_json["type"], json!("space_open"));
+        let space_url = space_open_json["url"].as_str().unwrap();
+        assert!(space_url.starts_with("sigo://workbench/computers/"));
+        assert!(space_url.contains("space=chosen"));
+    }
 
     // 7. Descriptor-driven `sigo api` calls (unary, streaming, mutating --yes, structured trailer errors).
     let (code, api_status, stderr) = run_sigo(
