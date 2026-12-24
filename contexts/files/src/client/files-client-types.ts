@@ -105,7 +105,10 @@ export interface FilesSearchReply {
 
 export interface FilesWatchOptions {
   readonly signal?: AbortSignal | undefined;
+  /** The watch started again after a lost connection. What changed meanwhile sent no event. */
   readonly onReconnect?: (() => void) | undefined;
+  /** The computer ended the watch for good, for example because it restarted and forgot the root. */
+  readonly onEnd?: ((error: FilesClientError) => void) | undefined;
 }
 
 export interface FilesOpenFileRootTarget {

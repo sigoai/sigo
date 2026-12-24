@@ -43,6 +43,15 @@ function Opener() {
       <button type="button" onClick={peek.close}>
         Close
       </button>
+      <button
+        type="button"
+        onClick={() => peek.closeThen(() => document.querySelector<HTMLElement>("#under")?.focus())}
+      >
+        Go on under it
+      </button>
+      <div inert={peek.target !== undefined}>
+        <input id="under" aria-label="Under the peek" />
+      </div>
     </>
   );
 }
@@ -94,7 +103,10 @@ test("Escape stays with content that asks for it", () => {
 test("Escape that ends a composition does not close the peek", () => {
   show();
   openWith("Open file");
-  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape", isComposing: true });
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Body" }), {
+    key: "Escape",
+    isComposing: true,
+  });
   expect(screen.getByRole("dialog")).toBeVisible();
 });
 
@@ -114,4 +126,12 @@ test("the keyboard stays where the person put it while the peek was open", () =>
   close.focus();
   fireEvent.click(close);
   expect(close).toHaveFocus();
+});
+
+test("what goes on under the peek runs when the panes take the keyboard again", () => {
+  show();
+  openWith("Open file");
+  fireEvent.click(screen.getByRole("button", { name: "Go on under it" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Under the peek" })).toHaveFocus();
 });

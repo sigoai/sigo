@@ -70,7 +70,12 @@ export function PeekSheet({
             : "ring-hairline inset-0 rounded-card bg-surface-card ring-line",
         )}
       >
-        <header className="flex h-11 flex-none items-center gap-2 pr-2 pl-3.5">{header}</header>
+        <header
+          data-slot="peek-header"
+          className="flex h-11 flex-none items-center gap-2 pr-2 pl-3.5"
+        >
+          {header}
+        </header>
         <div className="relative flex min-h-0 flex-1 flex-col">{children}</div>
       </section>
     </>

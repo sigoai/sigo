@@ -25,13 +25,22 @@ export interface TerminalPeekTarget {
   readonly reference: TerminalReference;
 }
 
-export type PeekTarget = FilePeekTarget | TerminalPeekTarget;
+/** All changes in the folder that Files shows, one file under the other. */
+export interface ChangesTarget {
+  readonly kind: "changes";
+  /** The changed file to start at, by its path in the folder. */
+  readonly path?: string | undefined;
+}
+
+export type PeekTarget = FilePeekTarget | TerminalPeekTarget | ChangesTarget;
 
 export interface PeekSlot {
   readonly target: PeekTarget | undefined;
   readonly open: (target: PeekTarget) => void;
   /** Gives the keyboard back to where it was before the peek, unless the person moved it. */
   readonly close: () => void;
+  /** Closes, then runs what goes on under the peek, once the panes there take the keyboard again. */
+  readonly closeThen: (run: () => void) => void;
 }
 
 const PeekContext = createContext<PeekSlot | undefined>(undefined);
@@ -51,11 +60,15 @@ const focusedPane = () =>
 export function PeekProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<PeekTarget>();
   const opener = useRef<Element | null>(null);
+  const afterClose = useRef<() => void>(undefined);
   const isOpen = target !== undefined;
   useEffect(() => {
     if (!isOpen) return;
     // After the sheet has left the page, and the panes under it take the keyboard again.
     return () => {
+      const run = afterClose.current;
+      afterClose.current = undefined;
+      run?.();
       const { activeElement } = document;
       if (activeElement && activeElement !== document.body) return;
       const back = opener.current;
@@ -73,6 +86,10 @@ export function PeekProvider({ children }: { children: ReactNode }) {
         setTarget(next);
       },
       close: () => setTarget(undefined),
+      closeThen(run) {
+        afterClose.current = run;
+        setTarget(undefined);
+      },
     }),
     [target],
   );

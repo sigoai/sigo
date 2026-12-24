@@ -16,6 +16,7 @@ import {
 } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { SpaceFilesHost } from "../files/space-files-host.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { PeekHost } from "../peek/peek-host.tsx";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
@@ -23,13 +24,14 @@ import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
 import { askBeforeClosing } from "./close-question.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
+import { focusedRoot } from "./focused-root.ts";
 import { layoutFailure } from "./layout-failure.ts";
 import { mountedTabs } from "./mounted-tabs.ts";
 import { PaneDragGhost } from "./pane-drag-view.tsx";
 import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
 import { typeWhenIdle } from "./pane-keyboard.ts";
 import { SpaceShortcuts } from "./space-shortcuts.tsx";
-import { TabStage, type PaneActions } from "./tab-stage.tsx";
+import { paneNodes, TabStage, type PaneActions } from "./tab-stage.tsx";
 import { agentGroups, tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
@@ -134,6 +136,17 @@ function SpaceTabs({
   const { view } = useAccountInbox();
   const agents = agentGroups(view, environmentId, coreId);
   const tabs = tabItems(space, core.terminals, front, agents);
+
+  const frontTab = space.tabs.find(({ id }) => id === front);
+  const panes = frontTab ? paneNodes(frontTab.root) : [];
+  const pane = panes.find(({ id }) => front && id === focused[front]) ?? panes[0];
+  const root = focusedRoot({ environmentId, coreId, spaceId }, pane);
+  const { cwd } =
+    core.terminals.find(({ terminalId }) => terminalId === pane?.content?.terminal) ?? {};
+  const openFile = (path: string): Promise<boolean> =>
+    front && pane
+      ? layout.openFile({ spaceId, tabId: front, paneId: pane.id }, path)
+      : Promise.resolve(false);
 
   async function run(edit: () => Promise<unknown>) {
     setFailure(undefined);
@@ -256,32 +269,34 @@ function SpaceTabs({
           {failure}
         </p>
       )}
-      <PeekHost place={JSON.stringify([environmentId, coreId, spaceId, front])}>
-        {tabsToMount(document, recent).map((tab) => (
-          <div
-            key={tab.id}
-            role="tabpanel"
-            id={tabPanelDomId(tab.id)}
-            aria-labelledby={tabDomId(tab.id)}
-            hidden={tab.id !== front}
-            className="flex min-h-0 flex-1 [&[hidden]]:hidden"
-          >
-            <TabStage
-              place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
-              root={tab.root}
-              core={core}
-              layout={layout}
-              rules={rules}
-              onePane={onePane}
-              creating={creating}
-              dragging={dragging}
-              actions={paneActions}
-              focused={focused[tab.id]}
-              shown={tab.id === front}
-            />
-          </div>
-        ))}
-      </PeekHost>
+      <SpaceFilesHost coreId={coreId} focusedRoot={root} cwd={cwd} openFile={openFile}>
+        <PeekHost place={JSON.stringify([environmentId, coreId, spaceId, front])}>
+          {tabsToMount(document, recent).map((tab) => (
+            <div
+              key={tab.id}
+              role="tabpanel"
+              id={tabPanelDomId(tab.id)}
+              aria-labelledby={tabDomId(tab.id)}
+              hidden={tab.id !== front}
+              className="flex min-h-0 flex-1 [&[hidden]]:hidden"
+            >
+              <TabStage
+                place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
+                root={tab.root}
+                core={core}
+                layout={layout}
+                rules={rules}
+                onePane={onePane}
+                creating={creating}
+                dragging={dragging}
+                actions={paneActions}
+                focused={focused[tab.id]}
+                shown={tab.id === front}
+              />
+            </div>
+          ))}
+        </PeekHost>
+      </SpaceFilesHost>
       <PaneDragGhost dragging={dragging} />
       {asked && (
         <CloseDialog

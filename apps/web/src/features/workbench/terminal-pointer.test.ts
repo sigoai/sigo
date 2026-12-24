@@ -40,8 +40,7 @@ beforeEach(() => {
       release: () => log.push("release"),
     },
     link,
-    hovered: (found) => log.push(`hover ${found ? `${found.line} ${found.url}` : "nothing"}`),
-    open: (url) => log.push(`open ${url}`),
+    hovered: (found) => log.push(`hover ${found ? `${found.line} ${found.startCol}` : "nothing"}`),
     report: ({ action, button, x, y }, press) =>
       log.push(`report ${action} ${button} ${x},${y}${press ? " press" : ""}`),
     send: (bytes) => log.push(`send ${bytes.length}`),
@@ -120,26 +119,26 @@ test("a program that tracks the mouse gets the events, and Shift keeps them here
 });
 
 test("Command-click opens a link and does not take control", async () => {
-  link.mockResolvedValue({ url: "https://sigo.dev/", startCol: 0, endCol: 9 });
+  link.mockResolvedValue({ startCol: 0, endCol: 9, open: () => log.push("open") });
   send("mousedown", at(15, 25, { detail: 1, metaKey: true }));
   send("mouseup", at(15, 25, { metaKey: true }));
   send("click", at(15, 25, { metaKey: true }));
   await settle();
-  expect(log).toEqual(["open https://sigo.dev/"]);
+  expect(log).toEqual(["open"]);
   send("click", at(15, 25));
-  expect(log).toEqual(["open https://sigo.dev/", "take control"]);
+  expect(log).toEqual(["open", "take control"]);
 });
 
 test("the pointer shows the link it is on, and only the last one it reached", async () => {
   link.mockImplementation(({ col }) =>
-    Promise.resolve({ url: `https://${col}`, startCol: col, endCol: col }),
+    Promise.resolve({ startCol: col, endCol: col, open: () => undefined }),
   );
   send("mousemove", at(15, 25));
   send("mousemove", at(25, 25));
   await settle();
   send("mousemove", at(26, 26));
   send("mouseleave", at(900, 25));
-  expect(log).toEqual(["hover 101 https://2", "hover nothing"]);
+  expect(log).toEqual(["hover 101 2", "hover nothing"]);
   expect(link).toHaveBeenCalledTimes(2);
 });
 

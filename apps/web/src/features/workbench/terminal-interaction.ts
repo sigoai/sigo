@@ -1,13 +1,14 @@
 import type {
   Bindings,
-  TerminalLink,
+  TerminalFile,
   TerminalMachine,
   TerminalRenderer,
 } from "@sigo/terminal-engine/bindings";
 import { INFO } from "@sigo/terminal-vt/layout";
 
+import type { TerminalFiles } from "../files/terminal-files.ts";
 import { copyText, writeProgramCopy } from "./terminal-copy.ts";
-import { TerminalPointer } from "./terminal-pointer.ts";
+import { TerminalPointer, type OpenableLink } from "./terminal-pointer.ts";
 import type {
   TerminalScreen,
   TerminalWorkerCommand,
@@ -34,13 +35,15 @@ interface InteractionOptions {
   readonly type: (bytes: Uint8Array) => void;
   /** Bytes that only follow the control this page has. */
   readonly point: (bytes: Uint8Array) => void;
+  /** Undefined where nothing can show a file. */
+  readonly files: () => TerminalFiles | undefined;
 }
 
 type InteractionEvent = Extract<
   TerminalWorkerEvent,
   { kind: "mouse" | "lines" | "matches" | "copied" }
 >;
-type HoveredLink = TerminalLink & { readonly line: number };
+type HoveredLink = OpenableLink & { readonly line: number };
 
 /** The mouse, the selection, links and search of one terminal, and what they draw on its screen. */
 export class TerminalInteraction {
@@ -54,6 +57,9 @@ export class TerminalInteraction {
   #link: HoveredLink | undefined;
   /** The line under the pointer. Every cell of it asks for its link. */
   #line: { readonly at: number; readonly lines: Promise<PackedLines> } | undefined;
+  /** What the computer said about the files named on that line. */
+  readonly #known = new Map<string, Promise<boolean>>();
+  readonly #abort = new AbortController();
   #screen: Pick<TerminalScreen, "numbering" | "output"> | undefined;
 
   constructor(options: InteractionOptions) {
@@ -96,13 +102,13 @@ export class TerminalInteraction {
       selection: this.#selection,
       link: this.#linkAt,
       hovered: (link) => this.#hovered(link),
-      open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
       report: (report, press) => command({ kind: "mouse", report, press, ...surface.deviceCell() }),
       send: point,
     });
   }
 
   dispose(): void {
+    this.#abort.abort();
     this.#pointer.dispose();
     this.search.dispose();
     this.#selection.dispose();
@@ -160,11 +166,36 @@ export class TerminalInteraction {
     if (text) copyText(text);
   }
 
-  readonly #linkAt = async ({ line, col }: TerminalCell): Promise<TerminalLink | undefined> => {
-    if (this.#line?.at !== line) this.#line = { at: line, lines: this.#reads.lines(line, line) };
+  readonly #linkAt = async ({ line, col }: TerminalCell): Promise<OpenableLink | undefined> => {
+    if (this.#line?.at !== line) {
+      this.#line = { at: line, lines: this.#reads.lines(line, line) };
+      this.#known.clear();
+    }
     const { cols, cells, extras } = await this.#line.lines;
-    return this.#options.bindings.linkAt(col, cols, cells, extras);
+    const link = this.#options.bindings.linkAt(col, cols, cells, extras);
+    if (!link) return undefined;
+    const { target, startCol, endCol } = link;
+    if (target.kind === "url") {
+      const open = () => void window.open(target.url, "_blank", "noopener,noreferrer");
+      return { startCol, endCol, open };
+    }
+    const files = this.#options.files();
+    if (!files || !(await this.#exists(files, target))) return undefined;
+    // A connection that ends meanwhile says so in the pane.
+    const open = () => void files.open(target).catch(() => undefined);
+    return { startCol, endCol, open };
   };
+
+  /** Every word with a dot or a slash looks like a file, so only what the computer has is a link. */
+  #exists(files: TerminalFiles, file: TerminalFile): Promise<boolean> {
+    const key = JSON.stringify(file);
+    const known = this.#known.get(key);
+    if (known) return known;
+    const asked = files.exists(file, this.#abort.signal);
+    this.#known.set(key, asked);
+    asked.catch(() => this.#known.delete(key));
+    return asked;
+  }
 
   #hovered(link: HoveredLink | undefined): void {
     this.#link = link;

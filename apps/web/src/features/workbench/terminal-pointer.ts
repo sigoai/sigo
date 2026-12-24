@@ -1,4 +1,4 @@
-import type { PointerRules, TerminalLink } from "@sigo/terminal-engine/bindings";
+import type { PointerRules } from "@sigo/terminal-engine/bindings";
 import { MOUSE_ACTION, type MouseAction, type MouseReport } from "@sigo/terminal-engine/parser";
 
 import type { SelectionUnit, TerminalCell } from "./terminal-selection.ts";
@@ -15,6 +15,13 @@ export interface CellSize {
   readonly cellHeight: number;
 }
 
+/** What Command or Control with a click opens; both columns belong to it. */
+export interface OpenableLink {
+  readonly startCol: number;
+  readonly endCol: number;
+  readonly open: () => void;
+}
+
 export interface TerminalPointerOptions {
   /** The scroll container of the terminal. */
   readonly host: HTMLElement;
@@ -29,10 +36,9 @@ export interface TerminalPointerOptions {
     extend(cell: TerminalCell): void;
     release(): void;
   };
-  readonly link: (cell: TerminalCell) => Promise<TerminalLink | undefined>;
+  readonly link: (cell: TerminalCell) => Promise<OpenableLink | undefined>;
   /** The link under the pointer changed. */
-  readonly hovered: (link: (TerminalLink & { readonly line: number }) | undefined) => void;
-  readonly open: (url: string) => void;
+  readonly hovered: (link: (OpenableLink & { readonly line: number }) | undefined) => void;
   /** A mouse event for the program. A press is typing: it takes control. */
   readonly report: (report: MouseReport, press: boolean) => void;
   /** Cursor keys that the wheel stands for. */
@@ -161,7 +167,7 @@ export class TerminalPointer {
     event.stopPropagation();
     void this.#options
       .link(place)
-      .then((link) => link && this.#options.open(link.url))
+      .then((link) => link?.open())
       .catch(() => undefined);
   }
 

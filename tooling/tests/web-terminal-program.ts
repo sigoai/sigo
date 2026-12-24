@@ -47,11 +47,15 @@ export const WINDOWS_CHROME =
 let programs = 0;
 
 /** Starts the logging program in its own terminal. Its files are in `root`. */
-export function startProgram(core: Awaited<ReturnType<typeof startCore>>, root: string) {
+export function startProgram(
+  core: Awaited<ReturnType<typeof startCore>>,
+  root: string,
+  cwd?: string,
+) {
   if (!core.runChild) throw new Error("The real core starts terminals.");
   programs += 1;
   const log = join(root, `input-${programs}`);
-  const address = core.runChild(null, `input-${programs}`, ["python3", "-c", PROGRAM, log]);
+  const address = core.runChild(null, `input-${programs}`, ["python3", "-c", PROGRAM, log], cwd);
   const read = (path: string) => (existsSync(path) ? readFileSync(path) : Buffer.alloc(0));
   let seen = 0;
   return {

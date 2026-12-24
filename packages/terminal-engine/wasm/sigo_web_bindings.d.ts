@@ -129,10 +129,23 @@ export type WheelOutcome =
 
 /** A link on one row; both columns belong to it. */
 export interface TerminalLink {
-    readonly url: string;
+    readonly target: { readonly kind: "url"; readonly url: string } | TerminalFile;
     readonly startCol: number;
     readonly endCol: number;
 }
+
+/** A file that a program named. Only its computer knows whether it exists. */
+export type TerminalFile = {
+    /** Without the line that follows it. */
+    readonly value: string;
+    /** As the terminal shows it: a file may really be named `a:12`. */
+    readonly rawValue: string;
+    readonly line?: number;
+} & (
+| { readonly kind: "path" | "file-uri" }
+/** From the folder that the shell reported when it printed the row. */
+| { readonly kind: "relative"; readonly directoryUri: string }
+);
 
 
 
@@ -556,7 +569,7 @@ export function encodeTextPaste(text: string, bracketed: boolean): Uint8Array;
 export function lineEditBytes(action: string, kittyFlags: number): Uint8Array | undefined;
 
 /**
- * The link at column `col` of one packed row, when a browser may open it.
+ * The web page or the file that is named at column `col` of one packed row.
  */
 export function linkAt(col: number, cols: number, cells: Uint32Array, extras: Uint32Array): TerminalLink | undefined;
 

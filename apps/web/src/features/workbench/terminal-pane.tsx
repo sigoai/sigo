@@ -1,7 +1,7 @@
 import { DESKTOP_TERMINAL_EXIT, matchesTerminalExit } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useNamedFiles } from "../files/terminal-files.ts";
 import {
   isApple,
   isForwardedHostKey,
@@ -24,6 +25,7 @@ import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import { TerminalImageStatus } from "./terminal-image-status.tsx";
 import type { KeyPolicy } from "./terminal-input.ts";
+import { acceptInserts } from "./terminal-inserts.ts";
 import type { WaitCause } from "./terminal-reconnect.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
@@ -191,8 +193,22 @@ export interface TerminalPaneSlots {
   readonly overlay?: ReactNode;
 }
 
+/** While Chat covers the terminal, a path goes into its message, where the cursor is. */
+function insertInMessage(pane: HTMLElement | null, text: string): boolean {
+  const field = pane?.querySelector<HTMLTextAreaElement>('[data-slot="terminal-overlay"] textarea');
+  if (!field || field.disabled) return false;
+  const { selectionStart, selectionEnd, value } = field;
+  const joined = selectionStart > 0 && !/\s/.test(value.charAt(selectionStart - 1));
+  field.focus({ preventScroll: true });
+  field.setRangeText(joined ? ` ${text}` : text, selectionStart, selectionEnd, "end");
+  // The field belongs to React, which hears of a change only by its event.
+  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  return true;
+}
+
 function TerminalView({
   session,
+  reference,
   title,
   actions,
   overlay,
@@ -200,7 +216,7 @@ function TerminalView({
   focused = true,
   held = false,
   fresh = false,
-}: { session: TerminalSession; title: string } & TerminalPaneSlots) {
+}: { session: TerminalSession; reference: TerminalReference; title: string } & TerminalPaneSlots) {
   const { attach, setShown, setHeld } = session;
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
@@ -222,6 +238,18 @@ function TerminalView({
     if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
   }, [setShown, shown, focused]);
   useEffect(() => setHeld(held), [setHeld, held]);
+  const insert = useEffectEvent((text: string) => {
+    if (overlay) return insertInMessage(section.current, text);
+    if (link.kind !== "live") return false;
+    session.insert(text);
+    input.current?.focus({ preventScroll: true });
+    return true;
+  });
+  const { environmentId, coreId, terminalId } = reference;
+  useEffect(
+    () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
+    [environmentId, coreId, terminalId],
+  );
   const retryNow = () => {
     session.retry();
     // The button goes away; the keys belong to the terminal.
@@ -316,7 +344,14 @@ function TerminalView({
             )}
           </div>
         </div>
-        {overlay && <div className="absolute inset-0 flex flex-col bg-surface-card">{overlay}</div>}
+        {overlay && (
+          <div
+            data-slot="terminal-overlay"
+            className="absolute inset-0 flex flex-col bg-surface-card"
+          >
+            {overlay}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -343,5 +378,9 @@ export function TerminalPane({
   if (current.client !== client) setCurrent(create());
   const { session } = current;
   useEffect(() => session.setLook(look), [session, look]);
-  return <TerminalView session={session} title={title} fresh={fresh} {...slots} />;
+  const files = useNamedFiles(reference)?.terminal;
+  useEffect(() => session.setFiles(files), [session, files]);
+  return (
+    <TerminalView session={session} reference={reference} title={title} fresh={fresh} {...slots} />
+  );
 }
