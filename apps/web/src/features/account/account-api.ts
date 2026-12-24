@@ -21,7 +21,7 @@ import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/deskt
 import {
   authorizeWebService,
   clearWebService,
-  reopenComputersOfOtherAccounts,
+  reopenListedComputers,
 } from "../security/access-scopes.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
@@ -147,7 +147,6 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
         if (loadToken(service)) await clearWebService(service.origin);
         else await eraseLegacyWorkspaceReplicas(service.origin);
         await authorizeWebService(service.origin);
-        await reopenComputersOfOtherAccounts(service.origin);
         saveToken(service, token);
       }
       return !token;
@@ -216,12 +215,22 @@ export async function endAccountSession(service: URL, desktopHost?: DesktopHost)
 }
 
 /** Account computer quota and linked environments ("My computers"). */
-export function readAccountEnvironments(
+export async function readAccountEnvironments(
   service: URL,
   signal?: AbortSignal,
   desktopHost?: DesktopHost,
 ): Promise<AccountEnvironments> {
-  return withSession(service, (account) => account.readEnvironments(signal), desktopHost);
+  const listed = await withSession(
+    service,
+    (account) => account.readEnvironments(signal),
+    desktopHost,
+  );
+  // The list does not wait for the erasure of local data.
+  void reopenListedComputers(
+    service.origin,
+    listed.environments.map(({ id }) => id),
+  );
+  return listed;
 }
 
 /** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */

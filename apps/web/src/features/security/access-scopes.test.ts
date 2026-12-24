@@ -25,7 +25,7 @@ import {
   saveSnapshotKey,
   subscribeWebAccessChanges,
   eraseWorkspaceTaskStorage,
-  reopenComputersOfOtherAccounts,
+  reopenListedComputers,
   webAccess,
 } from "./access-scopes.ts";
 
@@ -334,32 +334,40 @@ test("sign-out erases Workspace and Account replicas and preserves a different S
   }
 });
 
-test("a new sign-in may ask again for a computer that the last account did not have", async () => {
-  const origin = "https://switch.example";
-  const foreign = { origin, environmentId: "foreign" };
-  const revoked = { origin, environmentId: "revoked" };
-  const elsewhere = { origin: "https://switch.example:8443", environmentId: "foreign" };
+test("a computer that the account lists again is asked again, unless its device was refused", async () => {
+  const origin = "https://relinked.example";
+  const scope = (environmentId: string, at = origin) => ({ origin: at, environmentId });
+  const elsewhere = scope("back", "https://relinked.example:8443");
+  const refusals = [
+    [scope("broken"), "not_in_account"],
+    [scope("back"), "not_in_account"],
+    [scope("away"), "not_in_account"],
+    [elsewhere, "not_in_account"],
+    [scope("revoked"), "device_revoked"],
+    [scope("denied"), "approval_denied"],
+  ] as const;
+  const usable = () =>
+    refusals.filter(([at]) => canUseWebLease(getWebAccessLease(at))).map(([at]) => at);
+  // One computer whose local data cannot be erased does not hold up the others.
+  const broken = "sigo:snapshot-key-v2:" + remoteAccessStorageKey(scope("broken"));
+  localStorage.setItem(broken, "A".repeat(43));
+  const remove = localStorage.removeItem.bind(localStorage);
+  const failing = vi.spyOn(localStorage, "removeItem").mockImplementation((key) => {
+    if (key === broken) throw new Error("Storage failed.");
+    remove(key);
+  });
   const stop = restoreWebAccessFences();
+  for (const [at, reason] of refusals)
+    await clearWebEnvironment(getWebAccessLease(at), new RemoteAccessRefused(reason));
+  await clearWebEnvironment(getWebAccessLease(scope("closed")));
   try {
-    await clearWebEnvironment(
-      getWebAccessLease(foreign),
-      new RemoteAccessRefused("not_in_account"),
-    );
-    await clearWebEnvironment(
-      getWebAccessLease(elsewhere),
-      new RemoteAccessRefused("not_in_account"),
-    );
-    await clearWebEnvironment(
-      getWebAccessLease(revoked),
-      new RemoteAccessRefused("device_revoked"),
-    );
-
-    await reopenComputersOfOtherAccounts(origin);
-
-    expect(canUseWebLease(getWebAccessLease(foreign))).toBe(true);
-    expect(canUseWebLease(getWebAccessLease(revoked))).toBe(false);
-    expect(canUseWebLease(getWebAccessLease(elsewhere))).toBe(false);
+    expect(usable()).toEqual([]);
+    await reopenListedComputers(origin, ["broken", "back", "revoked", "denied", "closed"]);
+    expect(usable()).toEqual([scope("back")]);
+    expect(canUseWebLease(getWebAccessLease(scope("closed")))).toBe(false);
   } finally {
+    failing.mockRestore();
+    localStorage.removeItem(broken);
     stop();
   }
 });

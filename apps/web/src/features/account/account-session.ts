@@ -8,7 +8,7 @@ import {
 } from "@sigo/accounts/headless";
 import { clearSessionInviteLinkSecrets } from "@sigo/workspaces/headless";
 import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
-import { redirect, type ParsedLocation } from "@tanstack/react-router";
+import { defaultParseSearch, redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
@@ -100,6 +100,8 @@ export const returnPathSchema = z
   .regex(/^\/(?![/\\])[^\s\\]*$/)
   .refine((path) => !/^\/login(?:[/?#]|$)/.test(path));
 
+const serviceSearchSchema = z.object({ service: z.string().optional().catch(undefined) });
+
 const RETURN_KEY = "sigo-sign-in-return:";
 
 /** Record the post-sign-in return path when clicking a sign-in button; falls back to "My computers" if storage is unavailable. */
@@ -119,8 +121,9 @@ export function saveReturnPath(service: URL, path: string | undefined) {
 export function returnPathFor(service: URL, path: unknown): string | undefined {
   const parsed = returnPathSchema.safeParse(path);
   if (!parsed.success) return undefined;
-  const target = new URL(parsed.data, "http://app.invalid").searchParams.get("service");
-  const targetService = selectedService(target === null ? {} : { service: target });
+  // The router reads search values as JSON where it can, so an address in quotes is a Service too.
+  const search = defaultParseSearch(new URL(parsed.data, "http://app.invalid").search);
+  const targetService = selectedService({ service: serviceSearchSchema.parse(search).service });
   return targetService?.origin === service.origin ? parsed.data : undefined;
 }
 

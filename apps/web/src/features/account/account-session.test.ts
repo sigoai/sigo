@@ -2,7 +2,7 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import type { ParsedLocation } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { accountSessionQuery, requireAccount } from "./account-session.ts";
+import { accountSessionQuery, requireAccount, returnPathFor } from "./account-session.ts";
 
 // Account session cache (SIGO-118 A1): the workbench has no active session subscriber, so the cache must not be garbage-collected while idle;
 // otherwise every navigation after a few minutes idle would block on re-fetching the session, and a single fetch failure would replace the whole page with a route error state, unmounting the sidebar and terminal streams.
@@ -22,6 +22,15 @@ vi.mock("./account-api.ts", async (importOriginal) => ({
 }));
 
 const SERVICE = new URL("https://relay.example.com");
+vi.mock("./service-choice.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./service-choice.ts")>();
+  const official = new URL("https://relay.example.com");
+  return {
+    ...original,
+    selectedService: (search: { service?: string | undefined }) =>
+      original.selectedService(search) ?? official,
+  };
+});
 
 /** The guard only reads pathname, search, and hash; other fields are irrelevant to this case. */
 function locationAt(pathname: string): ParsedLocation {
@@ -71,4 +80,14 @@ test("退出后缓存置空，守卫去登录页且带上原地址", async () =>
     options: { to: "/login", search: { redirect: "/computers/env" } },
   });
   expect(sessionReads.count).toBe(1);
+});
+
+test("a return path names its Service as the router will read it", () => {
+  const path = (service: string) => `/computers/x?service=${encodeURIComponent(service)}`;
+  const own = SERVICE.origin;
+  for (const allowed of ["/computers/x", path(own), path(JSON.stringify(own))])
+    expect(returnPathFor(SERVICE, allowed)).toBe(allowed);
+  const other = "https://evil.example";
+  for (const refused of [path(other), path(JSON.stringify(other))])
+    expect(returnPathFor(SERVICE, refused)).toBeUndefined();
 });
