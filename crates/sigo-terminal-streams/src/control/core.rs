@@ -13,7 +13,7 @@ use sigo_records::records::{
     TerminalGrid,
 };
 
-use super::{CONTROL_GRACE, ControllerId, Departure, HandedOverControl, PtyInstance};
+use super::{CONTROL_GRACE, ControllerId, Departure, HandedOverControl, LastControl, PtyInstance};
 use crate::util::has_display;
 
 /// The live input path behind a control lease: a core control channel's writer.
@@ -51,7 +51,8 @@ pub(crate) struct TakeRequest {
     pub(crate) viewer: ViewerId,
     /// The viewer's measured grid.
     pub(crate) grid: TerminalGrid,
-    /// A reconnect take: never preempts, and never resizes a PTY its lease still holds.
+    /// A returning holder's take: granted only while nobody else took control since it held the
+    /// same program, and never resizes a PTY its lease still holds.
     pub(crate) resume: bool,
     /// The program currently running in the terminal.
     pub(crate) pty: Option<PtyInstance>,
@@ -188,16 +189,19 @@ enum InPlace {
 pub(crate) struct ControlCore<Io> {
     epoch: u32,
     lease: Option<Lease<Io>>,
+    last_control: Option<LastControl>,
     viewers: Vec<Viewer>,
     pending: HashMap<TakeToken, TakeRequest>,
     next_token: u64,
 }
 
 impl<Io: LeaseIo> ControlCore<Io> {
-    pub(crate) fn new() -> Self {
+    /// `last_control` is who controlled the terminal before this group started, when known.
+    pub(crate) fn new(last_control: Option<LastControl>) -> Self {
         Self {
             epoch: 1,
             lease: None,
+            last_control,
             viewers: Vec::new(),
             pending: HashMap::new(),
             next_token: 1,
@@ -210,7 +214,10 @@ impl<Io: LeaseIo> ControlCore<Io> {
         pty: Option<PtyInstance>,
         now: Instant,
     ) -> Self {
-        let mut core = Self::new();
+        let mut core = Self::new(Some(LastControl {
+            controller: handed.controller.clone(),
+            pty,
+        }));
         core.lease = Some(Lease::Reclaimable {
             controller: handed.controller,
             holder: handed.holder,
@@ -218,6 +225,10 @@ impl<Io: LeaseIo> ControlCore<Io> {
             deadline: now + CONTROL_GRACE,
         });
         core
+    }
+
+    pub(crate) fn last_control(&self) -> Option<&LastControl> {
+        self.last_control.as_ref()
     }
 
     #[cfg(test)]
@@ -386,6 +397,12 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 }
                 if has_display(&request.display) {
                     io.apply_display(&request.display);
+                }
+                if visible {
+                    self.last_control = Some(LastControl {
+                        controller: viewer.controller.clone(),
+                        pty: request.pty,
+                    });
                 }
                 self.lease = Some(Lease::Held {
                     viewer: viewer.id,
@@ -640,6 +657,22 @@ impl<Io: LeaseIo> ControlCore<Io> {
             visible: true,
             grid: request.grid,
         };
+        // Nobody holds active control, so only the record of the last holder tells a returning
+        // holder from a device that another one displaced (ADR-0095).
+        let vacant = matches!(
+            &self.lease,
+            None | Some(Lease::Held {
+                suspended: true,
+                ..
+            })
+        );
+        let controlled_last = self
+            .last_control
+            .as_ref()
+            .is_some_and(|last| last.controller == *mine && last.pty == request.pty);
+        if resume && vacant && !controlled_last {
+            return Some(Plan::InPlace(InPlace::Conflict));
+        }
         Some(match &self.lease {
             Some(Lease::Held { viewer, .. }) if *viewer == request.viewer => {
                 Plan::InPlace(InPlace::ReuseVisible)
@@ -725,8 +758,19 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 }
                 if matches!(plan, InPlace::ReclaimGraced) {
                     self.reclaim(request.viewer);
-                } else if let Some(Lease::Held { suspended, .. }) = self.lease.as_mut() {
+                } else if let Some(Lease::Held {
+                    suspended,
+                    controller,
+                    pty,
+                    ..
+                }) = self.lease.as_mut()
+                {
                     *suspended = false;
+                    *pty = request.pty;
+                    self.last_control = Some(LastControl {
+                        controller: controller.clone(),
+                        pty: request.pty,
+                    });
                 }
                 self.lease_display(&request.display);
                 self.epoch = self.epoch.saturating_add(1);

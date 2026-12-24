@@ -9,6 +9,7 @@ use sigo_channel::limits::POINT_SIZE;
 use sigo_protocol::environment::v1::{
     GetRemoteStatusRequest, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
 };
+use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use sigo_relay_initiator::{
     ApprovalPollOutcome, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome, InitiatorTarget,
     ServiceBootstrapGrantProvider, WebsocketRelayCarrierOpener, connect_and_enroll,
@@ -469,5 +470,26 @@ pub(crate) async fn check_remote_computer_link(
         Ok(link)
     } else {
         Err(link_changed_err())
+    }
+}
+
+/// Whether a Computer that answers at `protocol_version` can work with this one: `update_client`
+/// when this computer is the older one, `update_daemon` when the other is.
+pub(crate) fn check_protocol(protocol_version: u32) -> Result<(), &'static str> {
+    negotiate_hello(SUPPORTED_PROTOCOL_VERSIONS, &[], &[protocol_version], &[]).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
+
+    use super::check_protocol;
+
+    #[test]
+    fn a_computer_on_another_protocol_needs_an_update_on_the_older_side() {
+        let ours = SUPPORTED_PROTOCOL_VERSIONS[0];
+        assert_eq!(check_protocol(ours), Ok(()));
+        assert_eq!(check_protocol(ours - 1), Err("update_daemon"));
+        assert_eq!(check_protocol(ours + 1), Err("update_client"));
     }
 }

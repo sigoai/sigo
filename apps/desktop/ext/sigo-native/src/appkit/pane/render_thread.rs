@@ -780,6 +780,9 @@ fn render_loop(
             if target != last_grid_measured {
                 pane.measure_viewport(target_cols, target_rows, cell_w_px, cell_h_px);
                 last_grid_measured = target;
+                // The take this presizes moves the PTY, so a viewport that then returns to the grid
+                // sent before (the Observing bar is gone) must be sent again.
+                last_grid_sent = (0, 0, 0, 0);
             }
         } else if target != last_grid_sent {
             pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);

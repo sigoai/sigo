@@ -10,6 +10,7 @@ use crate::actor::{Actor, PoolCommand};
 use crate::config::Config;
 use crate::peer::{CachedRemotePeer, PeerScopeKey, PrepareOutcome};
 use crate::ports::PeerIdentityPort;
+use crate::prepare::check_protocol;
 
 /// Cloneable handle to the daemon-owned `PeerEnvironmentPool` actor.
 ///
@@ -30,7 +31,24 @@ impl PeerEnvironmentPool {
         Self { tx }
     }
 
+    /// Connects to `target` for use. A Computer on another Environment protocol is refused with
+    /// `update_client` or `update_daemon`, whichever side is older.
     pub(crate) async fn prepare(
+        &self,
+        target: PeerEnvironmentTarget,
+        timeout: Duration,
+    ) -> PrepareOutcome {
+        match self.prepare_any_protocol(target, timeout).await {
+            PrepareOutcome::Ready(ready) => match check_protocol(ready.status.protocol_version) {
+                Ok(()) => PrepareOutcome::Ready(ready),
+                Err(code) => PrepareOutcome::Error(code),
+            },
+            other => other,
+        }
+    }
+
+    /// Connects to `target` even when its protocol differs, so it can still be told to update.
+    pub(crate) async fn prepare_any_protocol(
         &self,
         target: PeerEnvironmentTarget,
         timeout: Duration,

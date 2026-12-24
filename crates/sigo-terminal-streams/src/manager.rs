@@ -63,7 +63,7 @@ impl TerminalStreams {
         let (events, _) = broadcast::channel(128);
         let tasks = TaskTracker::new();
         let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
-        let controls = ControlRegistry::new(tasks.clone());
+        let controls = ControlRegistry::new(tasks.clone(), config.state_dir.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: config.state_dir,
@@ -89,7 +89,7 @@ impl TerminalStreams {
         let tasks = TaskTracker::new();
         let cores =
             CoreConnectionPool::spawn(Arc::clone(&self.inner.host), tasks.clone(), events.clone());
-        let controls = ControlRegistry::new(tasks.clone());
+        let controls = ControlRegistry::new(tasks.clone(), self.inner.state_dir.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: self.inner.state_dir.clone(),

@@ -138,6 +138,8 @@ pub struct HandoffControl {
     pub holder_is_device: bool,
 }
 
+/// An app instance that can hold control. Also stored in `terminal-control.pb`, so a change here
+/// needs a version bump of both files.
 #[derive(Clone, PartialEq, Eq, prost::Oneof)]
 pub enum HandoffController {
     #[prost(message, tag = "1")]
@@ -162,22 +164,42 @@ pub struct HandoffLocal {
     pub start_time_us: u64,
 }
 
-impl HandoffControl {
-    pub(crate) fn from_handed(handed: &HandedOverControl) -> Option<Self> {
-        let controller = match &handed.controller {
+impl HandoffController {
+    /// `None` for a caller without an identity to recognize later.
+    pub(crate) fn from_id(id: &ControllerId) -> Option<Self> {
+        match id {
             ControllerId::Device {
                 device_id,
                 enrollment,
-            } => HandoffController::Device(HandoffDevice {
+            } => Some(Self::Device(HandoffDevice {
                 device_id: device_id.clone(),
                 enrollment: *enrollment,
-            }),
-            ControllerId::Local { pid, start_time_us } => HandoffController::Local(HandoffLocal {
+            })),
+            ControllerId::Local { pid, start_time_us } => Some(Self::Local(HandoffLocal {
                 pid: *pid,
                 start_time_us: *start_time_us,
-            }),
-            ControllerId::Anonymous { .. } => return None,
-        };
+            })),
+            ControllerId::Anonymous { .. } => None,
+        }
+    }
+
+    pub(crate) fn to_id(&self) -> ControllerId {
+        match self {
+            Self::Device(device) => ControllerId::Device {
+                device_id: device.device_id.clone(),
+                enrollment: device.enrollment,
+            },
+            Self::Local(local) => ControllerId::Local {
+                pid: local.pid,
+                start_time_us: local.start_time_us,
+            },
+        }
+    }
+}
+
+impl HandoffControl {
+    pub(crate) fn from_handed(handed: &HandedOverControl) -> Option<Self> {
+        let controller = HandoffController::from_id(&handed.controller)?;
         let (holder_is_device, device_name) = match &handed.holder {
             ControlHolder::Computer => (false, None),
             ControlHolder::Device { name } => (true, name.clone()),
@@ -190,16 +212,7 @@ impl HandoffControl {
     }
 
     pub(crate) fn to_handed(&self) -> Option<HandedOverControl> {
-        let controller = match self.controller.as_ref()? {
-            HandoffController::Device(device) => ControllerId::Device {
-                device_id: device.device_id.clone(),
-                enrollment: device.enrollment,
-            },
-            HandoffController::Local(local) => ControllerId::Local {
-                pid: local.pid,
-                start_time_us: local.start_time_us,
-            },
-        };
+        let controller = self.controller.as_ref()?.to_id();
         let holder = if self.holder_is_device {
             ControlHolder::Device {
                 name: self.device_name.clone(),

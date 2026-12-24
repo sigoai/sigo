@@ -647,7 +647,6 @@ pub async fn start_daemon_speaking(
         "runtime-ondemand".to_owned(),
         "status".to_owned(),
         "terminal-directory".to_owned(),
-        "terminal-records-v7".to_owned(),
         "workspace-replica".to_owned(),
         "worktree".to_owned(),
     ];

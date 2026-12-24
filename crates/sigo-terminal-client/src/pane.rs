@@ -316,7 +316,7 @@ impl TerminalPane {
         self.pending_key_echo.load(Ordering::Acquire)
     }
 
-    /// Returns the active rev-7 resume cursor for this pane, if one has been negotiated.
+    /// Returns the active resume cursor for this pane, if one has been negotiated.
     #[must_use]
     pub fn resume_cursor(&self) -> Option<TerminalResumeCursor> {
         self.lock_core().resume.cursor()
@@ -1821,6 +1821,15 @@ impl TerminalPane {
             self.publish_view_model_locked(&core);
             actions
         };
+        self.dispatch_actions(actions);
+    }
+
+    /// The PTY changed size. Never resizes it back: that waits for the user (ADR-0016).
+    pub(crate) fn on_pty_resized(&self, grid: GridSize) {
+        let actions = self
+            .lock_core()
+            .machine
+            .transition(TerminalEvent::PtyResized { grid });
         self.dispatch_actions(actions);
     }
 
