@@ -3,12 +3,14 @@ import { tabPanelDomId } from "./tab-strip.tsx";
 // Where typing goes after a key changed the tab or the pane. Without this the keyboard would stay in
 // a terminal that is not the focused one, or nowhere.
 
-/** The Chat composer or the terminal of a pane; what lies under Chat is inert. */
-function typingTarget(pane: Element): HTMLElement | undefined {
-  const fields = [
-    ...pane.querySelectorAll<HTMLElement>("textarea"),
-    ...pane.querySelectorAll<HTMLElement>("[tabindex='0'], button"),
-  ];
+/**
+ * The Chat composer or the terminal of a pane; what lies under Chat is inert. A pane that takes no
+ * text, such as a file, has the keyboard itself, so that Return and Space press none of its buttons.
+ */
+function typingTarget(pane: HTMLElement): HTMLElement | undefined {
+  const texts = [...pane.querySelectorAll<HTMLElement>("textarea")];
+  if (texts.length === 0) return pane;
+  const fields = [...texts, ...pane.querySelectorAll<HTMLElement>("[tabindex='0'], button")];
   return fields.find((field) => !field.closest("[inert], [hidden]") && !field.matches(":disabled"));
 }
 
@@ -16,7 +18,7 @@ function typingTarget(pane: Element): HTMLElement | undefined {
 export function typeInTab(tabId: string): void {
   const pane = document
     .getElementById(tabPanelDomId(tabId))
-    ?.querySelector('[data-slot="pane"][data-focused="true"]');
+    ?.querySelector<HTMLElement>('[data-slot="pane"][data-focused="true"]');
   if (pane && !pane.contains(document.activeElement))
     typingTarget(pane)?.focus({ preventScroll: true });
 }

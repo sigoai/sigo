@@ -303,6 +303,8 @@ export function TabStage({
                 data-slot="pane"
                 data-pane-id={pane.id}
                 data-focused={isFront}
+                // One without a terminal has nothing else to type in (`typeInTab`).
+                tabIndex={pane.content?.terminal ? undefined : -1}
                 hidden={!inView}
                 onPointerDownCapture={(event) => {
                   if (alone || !onTitle(event.target)) focus();
@@ -314,7 +316,7 @@ export function TabStage({
                 }}
                 onFocusCapture={focus}
                 className={cn(
-                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none [&[hidden]]:hidden",
+                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none outline-none [&[hidden]]:hidden",
                   !alone &&
                     "[&_[data-slot=pane-title]]:cursor-grab [&_[data-slot=pane-title]]:touch-none",
                 )}

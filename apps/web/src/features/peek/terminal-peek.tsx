@@ -11,16 +11,18 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
 import { isComposingKey } from "../keyboard/shortcuts.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
+import { focusFrontPane } from "../workbench/front-pane-focus.ts";
 import { usePanesInFront } from "../workbench/panes-context.ts";
 import { TerminalScreen, useTerminalSession } from "../workbench/terminal-screen.tsx";
 import { TerminalStatus } from "../workbench/terminal-status.tsx";
 import { FinishedScreen } from "./finished-screen.tsx";
 import { PeekSheet } from "./peek-sheet.tsx";
-import type { TerminalPeekTarget } from "./peek-slot.tsx";
+import { usePeek, type TerminalPeekTarget } from "./peek-slot.tsx";
 
 function PeekedTerminal({ reference, close }: { reference: TerminalReference; close: () => void }) {
   const { client } = useEnvironmentContext();
   const { core, openAsPane } = usePanesInFront();
+  const { closeThen } = usePeek();
   const { terminalId } = reference;
   const session = useTerminalSession(reference, false);
   const controlled = useStore(session.store, (state) => state.controlled);
@@ -44,7 +46,7 @@ function PeekedTerminal({ reference, close }: { reference: TerminalReference; cl
   function place() {
     setPlacing(true);
     void openAsPane(terminalId)
-      .then((placed) => placed && close())
+      .then((placed) => placed && closeThen(focusFrontPane))
       .finally(() => setPlacing(false));
   }
   /** Escape leaves a terminal that this page only observes, instead of taking control of it. */

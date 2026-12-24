@@ -1,6 +1,6 @@
 import type { FilesFocusedRootTarget } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { lazy, Suspense, use, type ReactNode } from "react";
+import { lazy, Suspense, use, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { toast } from "../../ui/index.ts";
@@ -42,6 +42,7 @@ export function SpaceFilesHost({
   focusedRoot,
   cwd,
   openFile,
+  typeInFront,
   children,
 }: {
   readonly coreId: string;
@@ -50,6 +51,8 @@ export function SpaceFilesHost({
   readonly cwd: string | undefined;
   /** Opens a file beside the focused pane. False when there is no such pane any more. */
   readonly openFile: (path: string) => Promise<boolean>;
+  /** Gives the keyboard to the focused pane. */
+  readonly typeInFront: () => void;
   readonly children: ReactNode;
 }) {
   const { client, environmentId } = useEnvironmentContext();
@@ -57,8 +60,10 @@ export function SpaceFilesHost({
   const tree = files.treeOf(coreId);
   const rail = use(FilesRailContext);
   const host = useRightRailHost();
-  const { target } = usePeek();
+  const { target, closeThen } = usePeek();
   const open = rail?.open ?? false;
+  /** Files on their way to a pane: pressing again must not open a second one. */
+  const pinning = useRef(new Set<string>());
   const retry = useFilesTree(files, tree, {
     enabled: open || target?.kind === "changes",
     focusedRoot,
@@ -71,11 +76,16 @@ export function SpaceFilesHost({
     environmentId,
     coreId,
     openAsPane(path) {
+      if (pinning.current.has(path)) return;
+      pinning.current.add(path);
       const failed = () =>
         toast.error(`Couldn't open ${splitPath(path).name} as a pane`, {
           description: "Select an open pane on the computer that has the file, then try again.",
         });
-      openFile(path).then((opened) => !opened && failed(), failed);
+      // A peek of the file stays until the pane is there, which then has the keyboard.
+      openFile(path)
+        .then((opened) => (opened ? closeThen(typeInFront) : failed()), failed)
+        .finally(() => pinning.current.delete(path));
     },
     insertPath: (path) => insertPath(terminal, path),
   };

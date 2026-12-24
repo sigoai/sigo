@@ -10,7 +10,7 @@ export interface SpaceFiles {
   readonly tree: FilesTreeModel;
   readonly environmentId: string;
   readonly coreId: string;
-  /** Pins a file beside the focused pane; it says itself when that fails. */
+  /** Pins a file beside the focused pane and closes its peek; it says itself when that fails. */
   readonly openAsPane: (path: string) => void;
   /** Types a path into the focused terminal, and never sends it. */
   readonly insertPath: (path: string) => void;
