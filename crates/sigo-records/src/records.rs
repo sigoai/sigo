@@ -1588,7 +1588,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
     let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
     };
-    if !(0x41..=0x4c).contains(&code) {
+    if !(0x41..=0x4d).contains(&code) {
         return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(fields);
