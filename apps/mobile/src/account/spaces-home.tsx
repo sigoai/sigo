@@ -24,6 +24,7 @@ import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
+import { useComputerRemoval, type ComputerRemoval } from "./use-computer-removal.ts";
 import {
   useApprovalRequests,
   useComputerAccess,
@@ -160,9 +161,11 @@ export function SpacesHome({
 
 function OfflineComputerSection({
   computer,
+  removal,
   now,
 }: {
   readonly computer: Computer;
+  readonly removal: ComputerRemoval;
   readonly now: number;
 }) {
   return (
@@ -171,6 +174,7 @@ function OfflineComputerSection({
         name={computer.name}
         via={computerStatus(computer, now)}
         tone="offline"
+        removal={removal}
         testID={`spaces-computer-header-${computer.id}`}
       />
     </View>
@@ -209,6 +213,7 @@ function OnlineComputerSection({
     | undefined;
 }) {
   const connection = relayConnectionFor(service, computer.id);
+  const removal = useComputerRemoval(service, computer);
   const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch, !computer.online);
   const approval = useApprovalCancel(
@@ -262,7 +267,7 @@ function OnlineComputerSection({
   }, [computer.id, computer.name, reconnecting, spacesSignature]);
 
   if (!computer.online && !directory)
-    return <OfflineComputerSection computer={computer} now={now} />;
+    return <OfflineComputerSection computer={computer} removal={removal} now={now} />;
 
   const headerTone: "online" | "attention" | "offline" =
     state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
@@ -290,6 +295,7 @@ function OnlineComputerSection({
         name={computer.name}
         via={headerVia}
         tone={headerTone}
+        removal={removal}
         testID={`spaces-computer-header-${computer.id}`}
       />
       {offlineSnapshotAt !== undefined && (
