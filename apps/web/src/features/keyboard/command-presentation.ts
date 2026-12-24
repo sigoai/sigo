@@ -28,6 +28,7 @@ import {
   type TaskParentCommandId,
 } from "../tasks/task-move-commands.ts";
 import {
+  isWebWorkbenchCommand,
   SHORTCUT_COMMAND_LIST,
   shortcutCommandTitle,
   type ShortcutCommandContext,
@@ -144,11 +145,13 @@ function shortcutBindings(
           : "Character"
     : undefined;
   const scope =
-    override?.scope === "terminal" || (!host && bindings.length > 0 && !local)
-      ? "Terminal input"
-      : override?.scope === "workbench"
-        ? "Workbench"
-        : bindingScopeLabel(id);
+    !host && isWebWorkbenchCommand(id)
+      ? "Workbench"
+      : override?.scope === "terminal" || (!host && bindings.length > 0 && !local)
+        ? "Terminal input"
+        : override?.scope === "workbench"
+          ? "Workbench"
+          : bindingScopeLabel(id);
   return {
     bindings,
     bindingStatus,

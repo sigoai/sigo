@@ -90,7 +90,8 @@ export function triggerFromDefault(chord: string): ShortcutTrigger | undefined {
     parts.includes(key === "Control" ? "Ctrl" : key),
   );
   const key = symbols[name] ?? shortcutCharacter(name);
-  if (/^(?:Key[A-Z]|Numpad\w+)$/.test(name)) return { kind: "physical", code: name, modifiers };
+  if (/^(?:Key[A-Z]|Digit[0-9]|Numpad\w+)$/.test(name))
+    return { kind: "physical", code: name, modifiers };
   return /^\P{C}$/u.test(key)
     ? { kind: "character", key, modifiers }
     : { kind: "named", key, modifiers };
@@ -117,6 +118,18 @@ const APPLE_KEY_LABELS: Readonly<Record<string, string>> = {
   Escape: "Esc",
 };
 
+const PC_KEY_LABELS: Readonly<Record<string, string>> = {
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+};
+
+/** The name of a key on Windows and Linux. */
+export function pcKeyLabel(name: string): string {
+  return PC_KEY_LABELS[name] ?? name;
+}
+
 /** The name of a key as a Mac keyboard prints it. */
 export function appleKeyLabel(name: string): string {
   return APPLE_KEY_LABELS[name] ?? name;
@@ -133,7 +146,9 @@ export function shortcutTriggerLabel(trigger: ShortcutTrigger, apple: boolean): 
           : trigger.key;
   const modifiers = MODIFIERS.map(([key]) => key).filter((key) => trigger.modifiers.includes(key));
   if (!apple)
-    return [...modifiers.map((key) => (key === "Control" ? "Ctrl" : key)), label].join("+");
+    return [...modifiers.map((key) => (key === "Control" ? "Ctrl" : key)), pcKeyLabel(label)].join(
+      "+",
+    );
   const appleModifiers = { Control: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" };
   return [...modifiers.map((key) => appleModifiers[key]), appleKeyLabel(label)].join("");
 }
@@ -201,6 +216,8 @@ export function shortcutTriggersOverlap(
     )
   )
     return false;
+  // No Latin layout has a letter on the digit row.
+  if (/^Digit\d$/.test(physical.code) && /^[a-z]$/i.test(semantic.key)) return false;
   // getLayoutMap only returns unshifted base glyphs, so it cannot rule out characters produced with Option.
   if (physical.modifiers.includes("Alt")) return true;
   const observed = layout?.get(physical.code);
