@@ -23,6 +23,7 @@ import { authorizeWebService, clearWebService } from "../security/access-scopes.
 import { reopenListedComputers } from "../security/reopen-listed-computers.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
+import { forgetDeviceKeys } from "./forget-device-keys.ts";
 import { pageOrigin } from "./page-location.ts";
 
 export {
@@ -282,7 +283,7 @@ export function decideDevice(
 }
 
 /**
- * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token.
+ * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token and device keys.
  * Do not auto-retry when the outcome is unknown; let the user act again on the page.
  */
 export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Promise<void> {
@@ -296,6 +297,9 @@ export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Pr
   clearLastLocation(service.origin);
   clearChatViews(service.origin);
   await clearWebService(service.origin);
+  await forgetDeviceKeys(service.origin).catch(() => {
+    // The account is gone already; a key left behind opens nothing without one.
+  });
 }
 
 /** "Add phone": issue a one-time sign-in handoff credential (5 min) using this page's account session for the QR code. */

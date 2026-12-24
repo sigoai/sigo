@@ -4,11 +4,11 @@ import { endTrustOnComputers } from "@sigo/environment/client";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { deleteDeviceKeys, deviceKeyEnvironments } from "../environment/device-key.ts";
+import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { endRemoteDeviceTrust } from "../environment/environment-api.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
-import { authorizeWebEnvironment } from "../security/access-scopes.ts";
 import { endAccountSession, readAccountEnvironments } from "./account-api.ts";
+import { forgetDeviceKeys } from "./forget-device-keys.ts";
 
 // Every sign-out button on Web ends here (ADR-0098): end this browser's trust on each computer it
 // can reach, end the account session, then delete the device keys. An expired session never comes
@@ -46,22 +46,8 @@ export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<
   const environmentIds = await deviceKeyEnvironments(origin);
   const unreached = await endBrowserTrust(service, environmentIds);
   await endAccountSession(service);
-  // Keys go last: while the Service scope is open, a tab that reconnects without a key would
-  // create one and enroll this browser again. A revoked key is only refused.
-  const added = await deviceKeyEnvironments(origin).catch(() => {
-    // The keys known from the start still go.
-    return [];
-  });
-  const held = [...new Set([...environmentIds, ...added])];
-  await deleteDeviceKeys(origin, held);
-  // The next key is a new device: a refusal recorded for the old one does not apply to it.
-  await Promise.all(
-    held.map((environmentId) =>
-      authorizeWebEnvironment({ origin, environmentId }).catch(() => {
-        // The computer stays closed here; Reconnect on its page opens it.
-      }),
-    ),
-  );
+  // Keys go last, once the scope is closed. A revoked key is only refused.
+  await forgetDeviceKeys(origin, environmentIds);
   return unreached;
 }
 
