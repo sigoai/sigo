@@ -439,6 +439,10 @@ const fn development_build() -> bool {
     agent_mode_allowed()
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts: build kind, sign-in, listing, and an opening terminal"
+)]
 struct ComputersState {
     /// See [`development_build`].
     shows_development: bool,
