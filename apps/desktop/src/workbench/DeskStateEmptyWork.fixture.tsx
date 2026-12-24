@@ -10,8 +10,13 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { DeskStateEmptyWorkView, type EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
-import { makeFixtureLayoutSnapshot, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import {
+  makeFixtureLayoutSnapshot,
+  makeFixtureSidebarChrome,
+  makeFixtureSidebarSpaces,
+} from "../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../shell/fixture-tabs.ts";
 
 /**
@@ -181,6 +186,9 @@ const layout = signal({
   stagePanes: [],
 });
 
+/** The Files card was open when Sigo closed, and its computer is away now. */
+const keptFiles = (await Storage.getItem("sigo_fixture_kept_files")) !== null;
+
 mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
@@ -195,6 +203,10 @@ mount(() => (
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
+        {...(keptFiles && {
+          ...makeFixtureSidebarChrome({ filesRailOpen: true }),
+          filesRail: () => makeFixtureFilesRailSlice("offline"),
+        })}
         {...(isReady && { layout, tabBar: () => makeFixtureTabBar(0) })}
         {...(initialKind === "loadingLong" && {
           // Ten seconds are too long for a picture.

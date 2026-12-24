@@ -178,7 +178,15 @@ export function DesktopShell(props: DesktopShellProps) {
   const tabsShown = computed(
     () => paneArea() || (activeStageMode() === "emptyWork" && emptyWork() === "emptySpace"),
   );
-  const rightRailMode = computed(() => (paneArea() ? narrowLayout().rightRailMode : "closed"));
+  /** Beside the panes, and beside the empty page of a computer that is away, whose files are kept. */
+  const railArea = computed(
+    () =>
+      paneArea() ||
+      (activeStageMode() === "emptyWork" &&
+        emptyWork() === "loading" &&
+        Boolean(props.filesRail?.().offline)),
+  );
+  const rightRailMode = computed(() => (railArea() ? narrowLayout().rightRailMode : "closed"));
   const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
     const size = shellSize();
@@ -222,7 +230,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleToggleRightRail = () => {
-    if (paneArea()) setRightRailOpenState(!chrome().filesRailOpen);
+    if (railArea()) setRightRailOpenState(!chrome().filesRailOpen);
   };
 
   // Files is the only right rail surface, so both commands toggle it.
@@ -373,7 +381,7 @@ export function DesktopShell(props: DesktopShellProps) {
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
             webPeekActive={webPeekActive}
-            hiddenWorkbenchRailWidth={() => (paneArea() ? 0 : narrowLayout().rightRailInlineWidth)}
+            hiddenWorkbenchRailWidth={() => (railArea() ? 0 : narrowLayout().rightRailInlineWidth)}
             leftInset={() => (sidebarMode() === "inline" ? 0 : CARD_GAP)}
             tabs={tabsShown}
             leadInset={leadInset}
