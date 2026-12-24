@@ -724,13 +724,21 @@
   top: 8px;
   left: 8px;
 }
-/* Row above the page while the sidebar is not beside it. The tabs of a Space take the rest of it with SIGO-1280. */
+/* Row above the page while the sidebar is not beside it. */
 .workbench-strip {
   grid-area: strip;
   display: flex;
   height: 44px;
   align-items: center;
   padding-inline-start: 38px;
+}
+/* The tabs of a Space are that row themselves, with room at both ends. */
+.workbench-shell:has([data-slot="tab-strip"]) > .workbench-strip {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 8px;
+  padding: 0;
 }
 /* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
 .workbench-anchor {

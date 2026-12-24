@@ -1,0 +1,322 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
+import { TerminalDirectoryService } from "@sigo/daemon-protocol";
+import { applyLayoutEdit, type LayoutReceipt } from "@sigo/layout/client";
+import {
+  closedSpaceSchema,
+  layoutIds,
+  type AgentPreset,
+  type LayoutIntent,
+  type VersionedLayout,
+} from "@sigo/layout/contract";
+import { createStore, type ManagedStore } from "@sigo/state";
+import type { ClosedPlace, CloseNotice, LayoutScene } from "@sigo/terminal-engine/bindings";
+
+// The Spaces of one core as this page edits them. The core owns the layout: every edit is one intent
+// that the computer applies, and what comes back is what is shown. The scene (Rust, shared with
+// Desktop) holds what belongs to this page only: selection, focus and what can be undone.
+
+/** While it shows, a close can be undone. Its programs end when it goes (decision 0184). */
+const CLOSE_NOTICE_MS = 5_000;
+/** The result of an undo says what could not be put back, so it stays longer. */
+const RESULT_NOTICE_MS = 8_000;
+const END_DEADLINE_MS = 10_000;
+
+const closeVariants: ReadonlySet<CloseNotice["variant"]> = new Set(["offer", "several", "space"]);
+
+export interface TabPlace {
+  readonly spaceId: string;
+  readonly tabId: string;
+}
+
+export interface CoreLayoutState {
+  /** The newest layout, from the computer's stream or from the answer to an edit. */
+  readonly layout: VersionedLayout;
+  /** The tab in front of each Space that was shown here, by Space id. */
+  readonly fronts: Readonly<Record<string, string>>;
+  /** The focused pane by tab id. */
+  readonly focused: Readonly<Record<string, string>>;
+  readonly notice: CloseNotice | undefined;
+}
+
+export interface CoreLayoutOptions {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly rpc: DaemonRpcClient;
+  readonly scene: LayoutScene;
+  /** The page lost its access to the computer: nothing is ended or shown any more. */
+  readonly signal?: AbortSignal | undefined;
+}
+
+export class CoreLayout {
+  readonly store: ManagedStore<CoreLayoutState>;
+  readonly #options: CoreLayoutOptions;
+  readonly #scene: LayoutScene;
+  /** Tabs that this page has known, so a link to one it never saw can say so. */
+  readonly #known = new Set<string>();
+  /** Panes of terminals that the person just created here; each takes the keyboard once. */
+  readonly #fresh = new Set<string>();
+  /** Edits run one after the other, each on the answer of the one before. */
+  #edits: Promise<unknown> = Promise.resolve();
+  #layout: VersionedLayout = { version: 0, value: null };
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #timed: number | undefined;
+  #held = false;
+  #undoing = 0;
+
+  constructor(options: CoreLayoutOptions) {
+    this.#options = options;
+    this.#scene = options.scene;
+    this.store = createStore<CoreLayoutState>(() => ({
+      layout: this.#layout,
+      fronts: {},
+      focused: {},
+      notice: undefined,
+    }));
+    options.signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(this.#timer);
+        this.store.setState({ notice: undefined });
+      },
+      { once: true },
+    );
+  }
+
+  /** The computer published a layout. An older one than an edit already brought changes nothing. */
+  readonly follow = (layout: VersionedLayout): void => {
+    if (this.#apply(layout)) this.#publish();
+  };
+
+  /** Whether this page ever saw the tab. */
+  readonly knew = (tabId: string): boolean => this.#known.has(tabId);
+
+  readonly showTab = ({ spaceId, tabId }: TabPlace): void => {
+    if (this.#scene.selectTab(spaceId, tabId)) this.#publish();
+  };
+
+  readonly focusPane = (paneId: string): void => {
+    if (this.#scene.focusPane(paneId)) this.#publish();
+  };
+
+  /** True once for the pane of a terminal that the person created on this page. */
+  readonly takeFresh = (paneId: string): boolean => this.#fresh.delete(paneId);
+
+  /** Opens a tab in the directory of `terminal`, or a new Space without a `spaceId`. */
+  readonly createTab = (
+    run: "shell" | AgentPreset,
+    at?: { readonly spaceId: string; readonly terminal: string | null },
+  ): Promise<TabPlace> =>
+    this.#serial(async () => {
+      const id = crypto.randomUUID();
+      const receipt = await this.#edit({
+        kind: "create-terminal",
+        id,
+        placement: at ? { kind: "tab-current-directory", ...at } : { kind: "space" },
+        run: run === "shell" ? { kind: "shell" } : { kind: "agent-preset", preset: run },
+        worktree: null,
+      });
+      const ids = layoutIds({ id });
+      const place = {
+        spaceId: at?.spaceId ?? ids.spaceId,
+        tabId: receipt.createdTabId ?? ids.tabId,
+      };
+      this.#fresh.add(receipt.createdPaneId ?? ids.paneId);
+      this.#scene.selectTab(place.spaceId, place.tabId);
+      this.#publish();
+      return place;
+    });
+
+  readonly renameTab = ({ spaceId, tabId }: TabPlace, name: string): Promise<void> =>
+    this.#change({ kind: "rename", spaceId, tabId, name });
+
+  readonly moveTab = ({ spaceId, tabId }: TabPlace, index: number): Promise<void> =>
+    this.#change({ kind: "move-tab", spaceId, tabId, index });
+
+  /** The terminals that no pane would show any more, so their programs would end. */
+  readonly endedByClosing = ({ spaceId, tabId }: TabPlace): readonly string[] =>
+    this.#capture({ spaceId, tabId }, {})?.terminals ?? [];
+
+  /** Closes a tab. Its programs run on until the notice goes. */
+  readonly closeTab = (
+    { spaceId, tabId }: TabPlace,
+    names: { readonly space: string; readonly terminals: Readonly<Record<string, string>> },
+  ): Promise<void> =>
+    this.#serial(async () => {
+      const closed = this.#capture({ spaceId, tabId }, names.terminals);
+      const receipt = await this.#edit({ kind: "close-tab", spaceId, tabId, disposition: "keep" });
+      if (closed && !receipt.obsolete) this.#scene.recordClosed(closed, spaceId, names.space);
+      this.#publish();
+    });
+
+  /** Opens again what closed last: a tab, a pane, or a whole Space. Resolves with where it is. */
+  readonly undo = (): Promise<TabPlace | undefined> => {
+    // The programs must not end while their tab is on the way back.
+    this.#undoing += 1;
+    clearTimeout(this.#timer);
+    return this.#serial(async () => {
+      try {
+        const tabs = this.#scene.closedSpaceLength();
+        return await (tabs === undefined ? this.#undoOne() : this.#undoSpace(tabs));
+      } finally {
+        this.#undoing -= 1;
+        this.#publish();
+        this.#startTimer(this.store.getState().notice);
+      }
+    });
+  };
+
+  /** Keeps the notice while the pointer or the keyboard is on it. */
+  readonly holdNotice = (held: boolean): void => {
+    this.#held = held;
+    this.#startTimer(this.store.getState().notice);
+  };
+
+  #capture(
+    { spaceId, tabId }: TabPlace,
+    titles: Readonly<Record<string, string>>,
+  ): ClosedPlace | undefined {
+    const id = crypto.randomUUID();
+    return this.#scene.captureClose(id, spaceId, tabId, undefined, JSON.stringify(titles));
+  }
+
+  #serial<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.#edits.then(run);
+    this.#edits = result.catch(() => undefined);
+    return result;
+  }
+
+  #change(intent: LayoutIntent): Promise<void> {
+    return this.#serial(async () => {
+      await this.#edit(intent);
+      this.#publish();
+    });
+  }
+
+  /** Sends one intent, again on each newer version while other clients change the layout. */
+  async #edit(intent: LayoutIntent): Promise<LayoutReceipt> {
+    const { rpc, coreId } = this.#options;
+    const { version } = this.#layout;
+    const receipt = await applyLayoutEdit(rpc, { coreId, version, intent }, this.follow);
+    this.#apply(receipt.snapshot);
+    return receipt;
+  }
+
+  async #restoreLast(): Promise<{ closed: ClosedPlace; receipt: LayoutReceipt } | undefined> {
+    const closed = this.#scene.lastClosed();
+    if (!closed) return undefined;
+    const { closedSpace, ...intent } = closed.restore();
+    const receipt = await this.#edit({
+      kind: "restore-closed",
+      ...intent,
+      closedSpace: closedSpaceSchema.parse(closedSpace),
+    });
+    this.#scene.popClosed();
+    return { closed, receipt };
+  }
+
+  #showRestored({ restored, obsolete }: LayoutReceipt): TabPlace | undefined {
+    if (!restored || obsolete) return undefined;
+    const { spaceId, tabId } = restored;
+    this.#scene.selectTab(spaceId, tabId);
+    return { spaceId, tabId };
+  }
+
+  async #undoOne(): Promise<TabPlace | undefined> {
+    const last = await this.#restoreLast();
+    if (!last) return undefined;
+    const place = this.#showRestored(last.receipt);
+    const { moved = false, exited = 0 } = last.receipt.restored ?? {};
+    this.#scene.recordRestored(last.closed, place !== undefined, moved, exited);
+    return place;
+  }
+
+  async #undoSpace(tabs: number): Promise<TabPlace | undefined> {
+    let front: TabPlace | undefined;
+    let open = 0;
+    let ended = 0;
+    for (let tab = 0; tab < tabs; tab += 1) {
+      // One after the other: each tab returns to a place beside the one before.
+      const last = await this.#restoreLast();
+      if (!last) break;
+      // The tab that was in front closed last, so it is the first to come back.
+      const place = front ? undefined : this.#showRestored(last.receipt);
+      front ??= place;
+      const { restored, obsolete } = last.receipt;
+      const shown =
+        restored && !obsolete ? Math.max(0, last.closed.terminalCount - restored.exited) : 0;
+      open += shown;
+      ended += last.closed.terminalCount - shown;
+    }
+    this.#scene.recordSpaceRestored(open, ended);
+    return front;
+  }
+
+  /** Takes a layout in; `#publish` shows it. */
+  #apply({ version, value }: VersionedLayout): boolean {
+    if (!this.#scene.apply(version, value === null ? undefined : JSON.stringify(value)))
+      return false;
+    for (const space of value?.spaces ?? []) for (const { id } of space.tabs) this.#known.add(id);
+    this.#layout = { version, value };
+    return true;
+  }
+
+  #publish(): void {
+    if (this.#options.signal?.aborted) return;
+    const fronts: Record<string, string> = {};
+    const focused: Record<string, string> = {};
+    for (const space of this.#layout.value?.spaces ?? []) {
+      const front = this.#scene.frontTab(space.id);
+      if (front) fronts[space.id] = front;
+      for (const { id } of space.tabs) {
+        const pane = this.#scene.focusedPane(id);
+        if (pane) focused[id] = pane;
+      }
+    }
+    const { notice } = this.#scene;
+    // At once: a tab must not leave the layout before another one is in front.
+    this.store.setState({ layout: this.#layout, fronts, focused, notice });
+    this.#time(notice);
+  }
+
+  #time(notice: CloseNotice | undefined): void {
+    if (notice?.seq === this.#timed) return;
+    this.#timed = notice?.seq;
+    // A notice that went away under the pointer never heard it leave.
+    this.#held = false;
+    this.#startTimer(notice);
+  }
+
+  /** Shows a notice for its time; one that was held starts over when it is let go. */
+  #startTimer(notice: CloseNotice | undefined): void {
+    clearTimeout(this.#timer);
+    if (!notice || this.#held || this.#undoing > 0) return;
+    this.#timer = setTimeout(
+      () => this.#expire(notice.seq),
+      closeVariants.has(notice.variant) ? CLOSE_NOTICE_MS : RESULT_NOTICE_MS,
+    );
+  }
+
+  #expire(seq: number): void {
+    this.#scene.dismissNotice(seq);
+    this.#publish();
+    void this.#endPrograms(this.#scene.startEnding());
+  }
+
+  /** Ends the programs of what nobody can bring back any more. */
+  async #endPrograms(terminals: readonly string[]): Promise<void> {
+    const { rpc, environmentId, coreId } = this.#options;
+    const ended = await Promise.allSettled(
+      terminals.map((terminalId) =>
+        rpc.unary(
+          TerminalDirectoryService.method.endTerminal,
+          { reference: { environmentId, coreId, terminalId } },
+          { deadlineMs: END_DEADLINE_MS },
+        ),
+      ),
+    );
+    const failed = terminals.filter((_, index) => ended[index]?.status === "rejected");
+    if (failed.length === 0) return;
+    this.#scene.endingFailed(failed);
+    this.#publish();
+  }
+}

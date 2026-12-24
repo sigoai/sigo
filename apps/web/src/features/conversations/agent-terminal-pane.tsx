@@ -7,7 +7,7 @@ import { ViewSwitch } from "../../ui/view-switch.tsx";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
-import { TerminalPane } from "../workbench/terminal-pane.tsx";
+import { TerminalPane, type TerminalPaneSlots } from "../workbench/terminal-pane.tsx";
 import { useChatActivity } from "./chat-activity.ts";
 import { ChatBody } from "./chat-body.tsx";
 import { answerNotice } from "./chat-notices.ts";
@@ -88,12 +88,13 @@ export function AgentTerminalPane({
   reference,
   title,
   actions,
+  ...slots
 }: {
   readonly reference: TerminalReference;
   readonly title: string;
   /** More buttons of the page, after the switch. */
   readonly actions?: ReactNode;
-}) {
+} & Pick<TerminalPaneSlots, "shown" | "fresh">) {
   const { client } = useEnvironmentContext();
   const reported = useTerminalInboxEntry(client, reference);
   const chat = useTerminalChat(
@@ -106,6 +107,7 @@ export function AgentTerminalPane({
   const [switched, setSwitched] = useState(false);
   return (
     <TerminalPane
+      {...slots}
       reference={reference}
       title={title}
       actions={

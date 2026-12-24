@@ -143,6 +143,60 @@ for (const backend of ["webgpu", "webgl2"]) {
   });
 }
 
+/** Counts the GPU devices and WebGL2 contexts that the page made and that were not given back. */
+async function countGpuUse(page: Page) {
+  await page.addInitScript(() => {
+    const live = { devices: 0, contexts: [] as WebGL2RenderingContext[] };
+    Reflect.set(window, "gpuUse", live);
+    interface Device {
+      lost: Promise<unknown>;
+    }
+    const adapter = Reflect.get(window, "GPUAdapter") as
+      | { prototype: { requestDevice: (...args: unknown[]) => Promise<Device> } }
+      | undefined;
+    if (adapter) {
+      const { requestDevice } = adapter.prototype;
+      adapter.prototype.requestDevice = async function count(...args) {
+        const device = await requestDevice.apply(this, args);
+        live.devices += 1;
+        void device.lost.then(() => {
+          live.devices -= 1;
+        });
+        return device;
+      };
+    }
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function count(this: HTMLCanvasElement, ...args) {
+      const context = Reflect.apply(getContext, this, args) as unknown;
+      if (context instanceof WebGL2RenderingContext && !live.contexts.includes(context))
+        live.contexts.push(context);
+      return context;
+    } as typeof getContext;
+  });
+  return () =>
+    page.evaluate(() => {
+      const { devices, contexts } = Reflect.get(window, "gpuUse") as {
+        devices: number;
+        contexts: WebGL2RenderingContext[];
+      };
+      return devices + contexts.filter((context) => !context.isContextLost()).length;
+    });
+}
+
+for (const backend of ["webgpu", "webgl2"]) {
+  test(`a closed pane gives its ${backend} device back, and an open one keeps drawing`, async ({
+    page,
+  }) => {
+    if (backend === "webgpu")
+      test.skip(!(await hasWebGpu(page)), "This browser has no WebGPU adapter.");
+    const inUse = await countGpuUse(page);
+    await page.goto(`${origin}/terminal-engine.html?backend=${backend}`);
+    await page.getByRole("button", { name: "Open and close many" }).click();
+    await expect(page.getByRole("status")).toHaveText("Closed 24 panes", { timeout: 20_000 });
+    await expect.poll(inUse).toBe(1);
+  });
+}
+
 test("downloads wasm only when a terminal opens", async ({ page }) => {
   const wasm: string[] = [];
   page.on("request", (request) => {

@@ -1,0 +1,50 @@
+// @vitest-environment node
+import { expect, test } from "vitest";
+
+import { splitTabs, tabItems, type TabItem } from "./tab-strip-model.ts";
+
+const pane = (terminal: string) => ({ id: `p-${terminal}`, type: "block", content: { terminal } });
+
+test("a tab is named by its person, else by the agent in it, else by its program", () => {
+  const program = (key: string, name: string, agent: boolean) => ({ key, name, agent });
+  const items = tabItems(
+    {
+      id: "s",
+      tabs: [
+        { id: "a", name: "Release", root: pane("t1") },
+        {
+          id: "b",
+          root: { id: "split", type: "row", children: [pane("t1"), pane("t2")] },
+        },
+        { id: "c", root: pane("t1") },
+      ],
+    },
+    [
+      { terminalId: "t1", title: "~/sigo", program: program("zsh", "zsh", false) },
+      { terminalId: "t2", title: "Fix login", program: program("claude", "Claude Code", true) },
+    ],
+    "b",
+  );
+  expect(items.map(({ title, agent, front }) => [title, agent, front])).toEqual([
+    ["Release", null, false],
+    ["Fix login", "claude", true],
+    ["zsh", null, false],
+  ]);
+});
+
+test("the tab in front takes the last place when it would be out of view", () => {
+  const tabs = Array.from({ length: 6 }, (_, index): TabItem => ({
+    tabId: `t${index}`,
+    title: "",
+    name: undefined,
+    agent: null,
+    terminals: [],
+    front: index === 4,
+  }));
+  const ids = (items: readonly TabItem[]) => items.map(({ tabId }) => tabId);
+  const { shown, hidden } = splitTabs(tabs, 116 + 3 * 134);
+  expect(ids(shown)).toEqual(["t0", "t1", "t4"]);
+  expect(ids(hidden)).toEqual(["t2", "t3", "t5"]);
+  expect(splitTabs(tabs, 2_000).hidden).toEqual([]);
+  expect(ids(splitTabs(tabs, 0).shown)).toEqual(["t4"]);
+});
