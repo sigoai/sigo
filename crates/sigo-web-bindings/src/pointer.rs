@@ -9,7 +9,9 @@
 use js_sys::{Object, Reflect, Uint8Array};
 use sigo_terminal_input::KeyMods;
 use sigo_terminal_input::cells::PackedRow;
-use sigo_terminal_input::links::{LinkTarget, detect_link, is_allowed_link_url, split_path_line_col};
+use sigo_terminal_input::links::{
+    LinkTarget, detect_link, is_allowed_link_url, split_path_line_col,
+};
 use sigo_terminal_input::modes::{InputModes, TerminalModes};
 use sigo_terminal_input::mouse::{
     MouseAction, MouseButton, MouseInput, MouseModes, MouseReporting,
