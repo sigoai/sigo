@@ -87,6 +87,26 @@ The stage 1 prototype gave the numbers below. They are a reference, not a baseli
 
 Waiting for a frame dominates local time, so Web draws when output arrives. A local Relay does not show real network delay, and a headless browser does not show real display timing.
 
+### Measured typing latency (2026-12-25, SIGO-1287)
+
+**The local budget is not met.** Typing alone has a local p95 of 16.3 to 17.9 ms against 16 ms, in three valid runs. Setup: Apple M2 Max, headless Chromium 159, a Relay on the same computer, `web-typing-latency.spec.ts` with 200 keys per run. A run is valid at load 4 or less.
+
+| Milliseconds, p50 / p95  | Valid         | Local total | Key to send | Round trip | Echo to frame |
+| ------------------------ | ------------- | ----------- | ----------- | ---------- | ------------- |
+| Alone, run 1             | Yes           | 3.9 / 17.9  | 1.8 / 17.4  | 2.3 / 3.3  | 0.9 / 3.1     |
+| Alone, run 2             | Yes           | 4.1 / 16.8  | 1.8 / 16.8  | 2.2 / 3.0  | 1.0 / 3.2     |
+| Alone, run 3             | Yes           | 4.0 / 16.3  | 1.7 / 15.8  | 2.2 / 3.1  | 0.9 / 3.6     |
+| Three panes print, run 1 | Yes           | 40.2 / 50.0 | 25.4 / 33.6 | 1.2 / 2.0  | 16.4 / 18.6   |
+| Three panes print, run 2 | No, load 4.07 | 41.7 / 50.2 | 26.1 / 33.9 | 1.2 / 2.0  | 16.4 / 18.6   |
+| Three panes print, run 3 | No, load 4.03 | 41.2 / 50.3 | 26.2 / 33.9 | 1.2 / 1.9  | 16.3 / 18.7   |
+
+The budget is applied to typing alone. Typing beside panes that print is reported, without a budget of its own.
+
+- **Alone, the slow part is key to send.** It takes over 5 ms for about 31% of the keys, and it is the larger part of every key above 16 ms. The page asks the terminal Worker for the bytes of a key, because the Worker has the program's key modes. In a trace the Worker had the request within 1 ms, but its answer ran on the page only after the next frame. This fits Chromium holding other tasks back after a key.
+- **Beside panes that print**, both parts on the page are slow, because one main thread draws every pane.
+
+The next step for typing alone is to keep the key modes on the page and encode keys there, so a key leaves without waiting for the Worker. That is not tried. The echo also comes to the page as a task, so part of the wait may move to the echo, and only a measurement can show whether the budget is then met.
+
 ## Considered Options
 
 - **Revert the deletion commits.** Rejected: it restores Electron and loopback paths and overwrites newer Workspaces and design work. `origin/feat/electron` is the source to port from.
