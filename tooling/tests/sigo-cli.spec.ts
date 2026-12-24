@@ -63,10 +63,12 @@ test("help and usage errors use the JSON contract on stdout", () => {
   expect(runSigo(env, "stats").output).toContain("Did you mean status");
   const open = runSigoCapture(env, ["open", "--print", "--json"]);
   expect(open.code, open.output).toBe(0);
+  // Desktop installs on macOS only, so the link is for the browser elsewhere.
   expect(JSON.parse(open.stdout)).toMatchObject({
     schemaVersion: 1,
-    type: "open",
-    url: "sigo://open",
+    ...(process.platform === "darwin"
+      ? { type: "open", url: "sigo://open" }
+      : { type: "web_open", url: "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh" }),
   });
   expect(runSigo(env, "inbox", "--json")).toMatchObject({ code: 5 });
 });
@@ -148,11 +150,16 @@ test("foreground daemon serves its Unix socket, reports the real core, and relea
       holder: { host: "cli", pid: hostDaemon.pid },
     });
     const open = runSigoCapture(hostDaemonEnv, ["open", "--print", "--json"]);
-    expect(open.code).toBe(0);
+    // The browser reaches a Computer through an account, and nobody is signed in here.
+    expect(open.code, open.output).toBe(process.platform === "darwin" ? 0 : 3);
     expect(JSON.parse(open.stdout)).toMatchObject({
       schemaVersion: 1,
-      type: "open",
-      url: `sigo://workbench/computers/${encodeURIComponent(environmentId)}`,
+      ...(process.platform === "darwin"
+        ? {
+            type: "open",
+            url: `sigo://workbench/computers/${encodeURIComponent(environmentId)}`,
+          }
+        : { type: "error", error: { code: "sign_in_required", next: "sigo login" } }),
     });
     const contender = runSigoCapture(hostDaemonEnv, ["daemon", "run", "--json"]);
     expect(contender.code).toBe(1);
