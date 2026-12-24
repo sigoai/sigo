@@ -16,7 +16,7 @@
   "scripts": {
     "prepare": "[ -e .git ] && git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "turbo run build",
-    "build:test": "VITE_SIGO_TEST_HOOKS=1 turbo run build",
+    "build:test": "VITE_SIGO_TEST_HOOKS=1 turbo run build build:official",
     "format": "oxfmt && cargo fmt --all",
     "format:check": "oxfmt --check",
     "static:prepare": "pnpm proto:gen && pnpm static:build",
