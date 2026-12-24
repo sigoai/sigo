@@ -86,7 +86,10 @@ export const DESKTOP_DEFAULTS = {
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
   "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
+  "show-changes": ["workbench", "", "", ""],
   "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
+  // Desktop handles Cmd+Enter in the Scratch sheet itself; this row names the action for the Web.
+  "open-scratch-as-pane": ["workbench", "", "", ""],
   // Cmd+J belongs to toggle-scratch. The desktop app is macOS only, so other platforms get no chord.
   "next-attention": ["workbench", "Meta+Shift+j", "", ""],
   copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],

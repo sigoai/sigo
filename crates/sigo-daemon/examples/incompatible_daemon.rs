@@ -1,19 +1,29 @@
 //! Isolated acceptance Host daemon of another protocol version: linked to the Relay as any other,
 //! it refuses this build in `Hello`. Takes `daemon run` like `sigo`, and the protocol version from
-//! `SIGO_FIXTURE_PROTOCOL_VERSION`.
+//! `SIGO_FIXTURE_PROTOCOL_VERSION`. Bots need `sigo` built beside it.
 
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon_speaking};
 
 #[tokio::main]
 async fn main() {
+    // A daemon starts its Bot Runtime by running its own executable, and only `sigo` has a Runtime.
+    if std::env::args().nth(1).as_deref() == Some("--internal-runtime") {
+        let own = std::env::current_exe().unwrap();
+        let sigo = own.ancestors().nth(2).unwrap().join("sigo");
+        let error = std::process::Command::new(sigo)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        panic!("Could not run the Bot Runtime of sigo: {error}");
+    }
     let version = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION").unwrap();
-    // This build speaks 1, so 0 is an older computer and 2 is a newer one.
+    // This build speaks 2, so 1 is an older computer and 3 is a newer one.
     let (protocol_versions, app_version): (&'static [u32], _) = match version.as_str() {
-        "0" => (&[0], "0.0.1"),
-        "2" => (&[2], "99.0.0"),
-        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 0 or 2, not {other}"),
+        "1" => (&[1], "0.0.1"),
+        "3" => (&[3], "99.0.0"),
+        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 1 or 3, not {other}"),
     };
     let state = PathBuf::from(std::env::var_os("SIGO_STATE_DIR").unwrap());
     let socket = PathBuf::from(std::env::var_os("HC_SOCKET").unwrap());

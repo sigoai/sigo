@@ -27,7 +27,7 @@ Scrolling a Desktop terminal felt neither smooth nor attached to the fingers, no
 
 - **Patch the per-event report with a fixed multiplier**: rejected; speed would still follow event rate and inertia would still flood programs.
 - **`CAMetalDisplayLink` driving all frames**: rejected for now; it hands out its own drawables, which the wgpu surface does not accept, and output pacing is not what felt wrong.
-- **Mirror DEC 1007 in the Web WASM build too**: out of scope; Desktop appends the mode to the macOS adapter only, keeping the shared bit prefix.
+- **Mirror DEC 1007 in the Web WASM build too**: out of scope; Desktop appends the mode to the macOS adapter only, keeping the shared bit prefix. Superseded by SIGO-1273: the Web workbench (ADR-0098) needs the same routing, so the wasm build tracks it at the same bit.
 
 ## Consequences
 

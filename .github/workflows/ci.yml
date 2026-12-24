@@ -405,6 +405,8 @@ jobs:
           access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
           secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - run: pnpm build:test --filter='@sigo/web^...'
+      # The shard runs Vitest directly, without the Turbo task that builds the terminal engine.
+      - run: pnpm build:wasm
       - name: Run Web unit shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -661,6 +663,8 @@ jobs:
       - name: Mark sigo release binary executable
         run: chmod +x target/release/sigo
       - run: pnpm build:test
+      # Read by terminal-engine.spec.ts. Fails when the committed binding declarations are stale.
+      - run: pnpm build:wasm
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}

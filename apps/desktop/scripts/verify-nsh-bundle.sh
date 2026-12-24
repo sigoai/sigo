@@ -50,6 +50,8 @@ verify_bundle_dir() {
   local plist="$bundle/Contents/Info.plist"
   local icon_file
 
+  node "$(dirname "${BASH_SOURCE[0]}")/check-no-web-workbench.mjs" "$bundle"
+
   # NSH writes AppIcon.icns and registers it for Finder and the Dock.
   icon_file=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$plist" 2>/dev/null || true)
   if [[ "${icon_file%.icns}" != "AppIcon" ]]; then

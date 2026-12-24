@@ -59,7 +59,6 @@ impl ChannelState {
                     now_ms().saturating_add(INTERACTIVE_YIELD_MS),
                     Ordering::Relaxed,
                 );
-                m.images.lock_unpoisoned().supersede();
                 let receipt = match m.control.input(m.viewer, epoch, &data, false).await {
                     Ok(()) => {
                         streams.inner.tracer.record_input_hop(hop_start.elapsed());

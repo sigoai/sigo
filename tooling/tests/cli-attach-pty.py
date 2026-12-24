@@ -57,6 +57,9 @@ def main():
                     elif kind == b"resize":
                         resize(*map(int, value))
                         child.send_signal(signal.SIGWINCH)
+                    elif kind == b"interrupt":
+                        # The child has no controlling terminal, so the line discipline sends no SIGINT.
+                        child.send_signal(signal.SIGINT)
                     elif kind == b"stop" and not stopping:
                         child.send_signal(signal.SIGTERM)
                         stopping = True

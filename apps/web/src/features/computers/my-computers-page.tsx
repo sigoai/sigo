@@ -5,17 +5,19 @@ import { Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
 import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
-import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
+import { LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
+import { HomeInbox } from "../inbox/home-inbox.tsx";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
 // "My computers" (route `/`): WebEnvironments design board (ADR-0087 §6).
 // Lists linked Computers with online status, latency, and last-seen time from the Relay.
-// Browser terminals are retired; online computers are supervised from the Sigo Desktop or Mobile app.
+// An online computer opens its workbench in this browser, where its terminals can be observed and typed in (ADR-0098).
 // Offline computers offer "Remove" behind a confirm dialog (decision 0103).
 
 type Environment = AccountEnvironments["environments"][0];
@@ -119,7 +121,7 @@ function EnvironmentList({ service }: { service: URL }) {
   }, refresh);
   return (
     <>
-      <p className="m-0 -mt-3 text-body-sm text-fg-muted">
+      <p className={cn("m-0 text-body-sm text-fg-muted", desktopHost && "-mt-3")}>
         {list.length} / {quota} computers · phones and browsers don't use up a slot
       </p>
       {list.length >= quota && (
@@ -160,33 +162,34 @@ function EnvironmentList({ service }: { service: URL }) {
   );
 }
 
-export function MyComputersPage({
-  service,
-  name,
-  image,
-}: {
-  service: URL;
-  name: string;
-  image?: string | null | undefined;
-}) {
+export function MyComputersPage({ service, name }: { service: URL; name: string }) {
   const desktopHost = useDesktopHost();
   const environments = useSuspenseQuery({
     ...accountEnvironmentsQuery(service, desktopHost),
     refetchOnMount: "always",
   });
   return (
-    <div className="min-h-dvh bg-surface-ground font-sans text-body text-fg antialiased [&>header]:border-b-0">
-      {!desktopHost && <AccountHeader service={service} name={name} image={image} />}
+    <div
+      className={cn(
+        "bg-surface-ground font-sans text-body text-fg antialiased",
+        desktopHost ? "min-h-dvh" : "min-h-full",
+      )}
+    >
       <main data-layout="environments" className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-65 flex-1 flex-col gap-1.5">
             <h1 className="m-0 text-headline font-semibold text-fg">My computers</h1>
             <p className="m-0 text-body text-fg-muted">
-              Connected through the Relay. Open terminals from the Sigo Desktop or Mobile app.
+              Connected through the Relay.
+              {!desktopHost &&
+                (webWorkbenchClosed()
+                  ? " Open terminals from the Sigo Desktop or Mobile app."
+                  : " Open one to watch its terminals.")}
             </p>
           </div>
           {desktopHost && <ExplainerEntry />}
         </div>
+        {!desktopHost && !webWorkbenchClosed() && <HomeInbox />}
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On

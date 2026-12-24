@@ -102,15 +102,13 @@ pub struct ComputerOfflineState {
 }
 
 /// Runtime presentation metadata for a mounted terminal pane (sourced from `sigo-terminal-client`).
+///
+/// Whether its surface draws is not part of it: the shell sets that from [`PaneChromeSlice`], so
+/// feeding it back would keep a pane hidden once anything had hidden it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
-)]
 pub struct PaneRuntimeInput {
     pub cols: u16,
     pub rows: u16,
-    pub visible: bool,
     pub control_state: String,
     pub other_holder: String,
     pub viewers: Vec<String>,
@@ -265,6 +263,22 @@ impl ComputerRecord {
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
             bot_inbox: Vec::new(),
+        }
+    }
+
+    fn mark_offline(&mut self, offline: ComputerOfflineState) {
+        if self.meta.online {
+            self.meta_before_offline = Some(self.meta.clone());
+        }
+        self.meta.online = false;
+        self.meta.service_online = false;
+        self.meta.status = String::from("offline");
+        self.meta.can_create = false;
+        if !offline.status_message.is_empty() {
+            self.meta.status_message = offline.status_message;
+        }
+        if offline.last_seen_at_ms.is_some() {
+            self.meta.last_seen_at_ms = offline.last_seen_at_ms;
         }
     }
 
@@ -980,19 +994,7 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             if let Some(record) = state.computers.get_mut(environment_id) {
-                if record.meta.online {
-                    record.meta_before_offline = Some(record.meta.clone());
-                }
-                record.meta.online = false;
-                record.meta.service_online = false;
-                record.meta.status = String::from("offline");
-                record.meta.can_create = false;
-                if !offline.status_message.is_empty() {
-                    record.meta.status_message = offline.status_message;
-                }
-                if offline.last_seen_at_ms.is_some() {
-                    record.meta.last_seen_at_ms = offline.last_seen_at_ms;
-                }
+                record.mark_offline(offline);
             }
         }
         self.recompute_all();
@@ -1211,7 +1213,8 @@ impl WorkbenchProjection {
     /// Consumes an Inbox stream port until clean completion, cancellation, or error.
     ///
     /// If the stream terminates with an error, the Computer is marked offline while preserving
-    /// its last Inbox snapshot.
+    /// its last Inbox snapshot. The next stream that delivers an event ends that offline state:
+    /// a reconnect on the same Environment client publishes no new Computer metadata.
     pub async fn ingest_inbox_stream<P: ShellInboxStreamPort>(
         &self,
         environment_id: &str,
@@ -1227,16 +1230,18 @@ impl WorkbenchProjection {
                 res = stream.next_event() => res,
             };
             match next {
-                Ok(Some(event)) => self.apply_inbox_event(environment_id, event),
+                Ok(Some(event)) => {
+                    self.apply_inbox_event(environment_id, event);
+                }
                 Ok(None) => return Ok(()),
                 Err(err) => {
-                    self.set_computer_offline(
-                        environment_id,
-                        ComputerOfflineState {
+                    if let Some(record) = self.lock_state().computers.get_mut(environment_id) {
+                        record.mark_offline(ComputerOfflineState {
                             status_message: err.to_string(),
                             last_seen_at_ms: None,
-                        },
-                    );
+                        });
+                    }
+                    self.recompute_all();
                     return Err(ShellClientError::Environment(err));
                 }
             }
@@ -2133,7 +2138,7 @@ fn build_pane_chrome(
                 file_path: None,
                 cols: runtime.map_or(0, |r| r.cols),
                 rows: runtime.map_or(0, |r| r.rows),
-                visible: runtime.is_some_and(|r| r.visible),
+                visible: layout.visible_pane_ids.contains(&pane.id),
                 focused: state.active_pane_id == pane.id,
                 zoomed,
                 solo,

@@ -32,7 +32,12 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  runHostDaemon,
+  runSigoCapture,
+  startSigoCapture,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -224,6 +229,9 @@ export async function withComputers(
       const link = runSigoCapture({ ...env, SIGO_TOKEN: token }, ["computer", "link", "--json"]);
       expect(link.code, link.output).toBe(0);
     }
+    // The source trusts test devices. The destination keeps the default, which asks for approval.
+    trustNewDevices(from);
+    if (fixture.destinationRequiresApproval === false) trustNewDevices(to);
     source = runHostDaemon(from, 15_000);
     destination = runHostDaemon(to, 15_000);
     const [sourceOrigin] = await Promise.all([source.origin, destination.origin]);
@@ -236,8 +244,6 @@ export async function withComputers(
         "",
         process.env.SIGO_TEST_CLI_UPDATE,
       );
-    if (fixture.destinationRequiresApproval !== false)
-      expect(run(to, "device", "approval", "on").code).toBe(0);
     let id = "";
     await expect
       .poll(() => {

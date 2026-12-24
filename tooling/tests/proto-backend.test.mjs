@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ import {
   connectProtoLocalDaemon,
   createProtoBackendRegistry,
   createUnixSocketCarrier,
+  DEFAULT_PROTO_PROTOCOL_VERSIONS,
   isProtoTestBackend,
   ProtoBackendNotImplementedError,
   resolveTestDaemonProtocol,
@@ -144,12 +146,12 @@ describe("unix socket carrier and local proto daemon client", () => {
         rpc.handleUnary(EnvironmentService.method.hello, (request) => ({
           protocolVersion: request.protocolVersions[0] ?? 1,
           appVersion: "0.0.0-rust-test",
-          features: ["terminal-records-v7"],
+          features: ["terminal-directory"],
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
-            features: ["terminal-records-v7"],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
+            features: ["terminal-directory"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
             host: "test-host",
@@ -161,8 +163,8 @@ describe("unix socket carrier and local proto daemon client", () => {
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
-            features: ["terminal-records-v7"],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
+            features: ["terminal-directory"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
             host: "test-host",
@@ -178,8 +180,8 @@ describe("unix socket carrier and local proto daemon client", () => {
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
-            features: ["terminal-records-v7"],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
+            features: ["terminal-directory"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
             host: "test-host",
@@ -244,6 +246,7 @@ describe("unix socket carrier and local proto daemon client", () => {
                             epoch: 1,
                             takeId: record.takeId,
                             take: "taken",
+                            grid: { cols: record.cols, rows: record.rows },
                             owner: "self",
                             viewers: [],
                           },
@@ -267,7 +270,7 @@ describe("unix socket carrier and local proto daemon client", () => {
     const client = await connectProtoLocalDaemon(stateDir);
     try {
       const hello = await client.hello();
-      expect(hello.protocolVersion).toBe(1);
+      expect(hello.protocolVersion).toBe(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]);
       expect(hello.daemon?.environmentId).toBe("local-test-env");
 
       const status = await client.status();
@@ -287,6 +290,7 @@ describe("unix socket carrier and local proto daemon client", () => {
           {
             kind: "mount",
             mountId: 1,
+            clientInstance: randomBytes(16).toString("hex"),
             visible: true,
             reference: { environmentId: "local-test-env", coreId: "core-1", terminalId: "t7" },
           },

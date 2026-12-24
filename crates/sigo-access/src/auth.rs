@@ -16,6 +16,7 @@ use crate::manager::AccessManager;
 /// `AUTH_POLICY_PUBLIC_NEGOTIATION`: any caller, with no trust implied.
 pub struct PublicCtx {
     call: RpcContext,
+    trusted: bool,
 }
 
 /// `AUTH_POLICY_LOCAL_OWNER`: the local owner, over the Unix socket or the loopback workbench.
@@ -50,6 +51,12 @@ pub enum RuntimeInternalCtx {}
 impl PublicCtx {
     pub fn call(&self) -> &RpcContext {
         &self.call
+    }
+
+    /// Whether the caller is the local owner or a trusted device. Everyone else may read only what
+    /// it needs to negotiate the protocol and to wait for approval.
+    pub fn is_trusted(&self) -> bool {
+        self.trusted
     }
 }
 
@@ -229,10 +236,13 @@ impl RpcAuthorizer for DaemonAuthorizer {
 
     fn authorize_public(
         &self,
-        _caller: &SessionCaller,
+        caller: &SessionCaller,
         context: RpcContext,
     ) -> Result<PublicCtx, Trailer> {
-        Ok(PublicCtx { call: context })
+        Ok(PublicCtx {
+            call: context,
+            trusted: caller.is_authorized_workbench_caller(&self.access),
+        })
     }
 
     fn authorize_local_owner(

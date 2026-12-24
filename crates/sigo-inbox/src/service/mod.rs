@@ -2,6 +2,7 @@
 //! quick reply handler attribution, display topic projection, and sequential `herdr.seen` /
 //! `herdr.pinned` core label writes (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 
+mod answered;
 mod quick_reply;
 mod rpc;
 mod stream;
@@ -40,6 +41,8 @@ use crate::projection::AgentProjectionManager;
 use crate::proto::{handler_to_proto, identity_from_proto, inbox_to_proto};
 use crate::replay::{InboxDisplayReplay, InboxReplay};
 
+use self::answered::AnsweredQuestions;
+pub use self::answered::AnsweredRequest;
 pub use self::rpc::InboxRpcService;
 
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -47,13 +50,6 @@ const MAX_HANDLER_RECORDS: usize = 512;
 const SEEN_LOCK_STRIPES: usize = 64;
 const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
-
-#[derive(Debug, Clone)]
-struct AnsweredRequestRecord {
-    turn: u64,
-    blocked_at: u64,
-    handler: InboxHandlerRecord,
-}
 
 fn screen_permission_to_inbox_prompt(
     perm: &sigo_protocol::conversations::v1::PermissionEntry,
@@ -85,10 +81,11 @@ pub struct InboxService {
     access: Arc<dyn InboxAccessPort>,
     notifications: Arc<dyn InboxNotificationsPort>,
     screen: Arc<dyn ScreenPermissionPort>,
+    screen_read: Arc<watch::Sender<u64>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
-    answered_requests: Arc<StdMutex<HashMap<String, AnsweredRequestRecord>>>,
+    answered_requests: Arc<StdMutex<HashMap<String, AnsweredQuestions>>>,
     seen_locks: Arc<[Mutex<()>]>,
 }
 
@@ -120,6 +117,7 @@ impl InboxService {
             access,
             notifications,
             screen,
+            screen_read: Arc::new(watch::Sender::new(0)),
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
@@ -130,6 +128,17 @@ impl InboxService {
 
     fn subscribe_handoff(&self) -> watch::Receiver<u64> {
         self.handoff.subscribe()
+    }
+
+    fn subscribe_screen_read(&self) -> watch::Receiver<u64> {
+        self.screen_read.subscribe()
+    }
+
+    /// Makes the streams read questions from the screen again. The core reports no change when an agent asks again
+    /// within one request, so whoever finds another question tells everyone who may still show the earlier one.
+    fn note_screen_read(&self) {
+        self.screen_read
+            .send_modify(|reads| *reads = reads.wrapping_add(1));
     }
 
     fn subscribe_approvals(&self) -> watch::Receiver<u64> {
@@ -721,34 +730,30 @@ impl InboxService {
         &self,
         core_id: &str,
         address: &str,
-        turn: u64,
-        blocked_at: u64,
+        request: AnsweredRequest,
         holder: HandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
         let key = format!("{core_id}\0{address}");
+        let handler = InboxHandlerRecord {
+            holder,
+            at: self.config.now_ms(),
+            input,
+        };
         let mut guard = self.answered_requests.lock_unpoisoned();
+        if let Some(answered) = guard.get_mut(&key) {
+            answered.record(request, handler);
+            return;
+        }
         if guard.len() >= MAX_HANDLER_RECORDS
-            && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
                 .iter()
-                .min_by_key(|(_, rec)| rec.handler.at)
+                .min_by_key(|(_, answered)| answered.last_answer_at())
                 .map(|(k, _)| k.clone())
         {
             guard.remove(&oldest_key);
         }
-        guard.insert(
-            key,
-            AnsweredRequestRecord {
-                turn,
-                blocked_at,
-                handler: InboxHandlerRecord {
-                    holder,
-                    at: self.config.now_ms(),
-                    input,
-                },
-            },
-        );
+        guard.insert(key, AnsweredQuestions::new(request, handler));
     }
 
     fn answered_request_handler(
@@ -757,13 +762,14 @@ impl InboxService {
         address: &str,
         turn: u64,
         blocked_at: u64,
+        question: &str,
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
-            .filter(|rec| rec.turn == turn && rec.blocked_at == blocked_at)
-            .map(|rec| handler_to_proto(&rec.handler))
+            .and_then(|answered| answered.handler(turn, blocked_at, question))
+            .map(handler_to_proto)
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.

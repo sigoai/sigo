@@ -17,7 +17,7 @@ import { AccountSessionExpired } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
-import { AccessRefused } from "./join.ts";
+import { AccessRefused, ApprovalPending } from "./join.ts";
 import {
   createMobileConnector,
   type PhoneConnectionOptions,
@@ -69,7 +69,11 @@ async function verifyRestored(target: Target, signal: AbortSignal, allowEnrollme
       )
         throw error;
       target.enroll = true;
-      return ping();
+      return connection.join(active).catch((outcome: unknown) => {
+        // A pending request shows that the computer no longer refuses this phone. The reopened
+        // connection asks again and shows its Verification code.
+        if (!(outcome instanceof ApprovalPending)) throw outcome;
+      });
     });
     active.throwIfAborted();
     if (targets.get(connection.id) !== target)
@@ -84,7 +88,11 @@ async function verifyRestored(target: Target, signal: AbortSignal, allowEnrollme
       if (previous && !previous.lifetime.aborted) targets.set(connection.id, previous);
     }
   }
-  return relayConnectionFor(service, environmentId);
+  const reopened = relayConnectionFor(service, environmentId);
+  const next = targets.get(reopened.id);
+  // A phone that is already trusted again needs no second grant.
+  if (next) next.trusted = target.trusted;
+  return reopened;
 }
 
 /** A user-requested reconnect verifies restored device trust before reopening cached access. */
@@ -101,7 +109,11 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   manager.disconnect(current.id);
   targets.set(current.id, target);
   target.restoration = verifyRestored(target, signal, true);
-  return target.restoration;
+  const reopened = await target.restoration;
+  // Closing access also cleared the foreground computer. Only the foreground computer may ask for
+  // approval, so the one that the user reconnects becomes it again.
+  selectMobileComputer(service, environmentId);
+  return reopened;
 }
 
 /** Emitted only when the phone can open the target Computer over an admitted Access session. */

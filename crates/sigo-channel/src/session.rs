@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -405,7 +406,11 @@ impl SessionState {
     }
 }
 
+/// Numbers the sessions of this process in the order they opened.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+
 struct SessionInner {
+    number: u64,
     state: Mutex<SessionState>,
     write_notify: Notify,
     closer: CarrierCloser,
@@ -592,6 +597,7 @@ impl MuxSession {
         let (closed_tx, _) = watch::channel(None);
 
         let inner = Arc::new(SessionInner {
+            number: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
             state: Mutex::new(SessionState {
                 frame_size,
                 send_ack,
@@ -1195,6 +1201,11 @@ pub struct MuxStream {
 impl MuxStream {
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// The number of its session in this process. A session that opened later has a higher one.
+    pub fn session_number(&self) -> u64 {
+        self.session.number
     }
 
     pub fn options(&self) -> &StreamOptions {

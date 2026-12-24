@@ -168,7 +168,7 @@ For a one-time link, the CLI checks the token's format and checksum locally befo
 
 ### New-device notices and device list
 
-When a new device connects via your account for the first time, Host daemon logs a new-device notice locally, and already-trusted devices show a banner (`<Device> just connected to this computer through your account`) with **That was me** and **Not me, revoke** actions. **Devices** lists every device allowed to access the computer: name, type, how it was added, date added, and last active time. Device names are self-reported for identification only and are never used for trust decisions.
+With **New-device approval** off, a new device connects through your account right away. Host daemon then logs a new-device notice locally, and already-trusted devices show a banner (`<Device> just connected to this computer through your account`) with **That was me** and **Not me, revoke** actions. **Devices** lists every device allowed to access the computer: name, type, how it was added, date added, and last active time. Device names are self-reported for identification only and are never used for trust decisions.
 
 On the environment itself, the CLI provides the same operations (identify a device by a prefix of at least 8 characters from the list):
 
@@ -183,7 +183,7 @@ Revocation deletes all access sessions for that device in a single transaction, 
 
 ### New-device approval and verification codes
 
-Enable **New-device approval** at the bottom of **Devices**, or run `sigo devices approval on` on the environment. Once enabled, any new device signed into the same account lands on a waiting screen (`Waiting for <Computer> to approve`) displaying an `XXXX-XXXX` verification code. The exact same code appears in Host daemon's local output, `sigo devices`, and the approval banner on trusted devices. Approve only after confirming the codes match:
+**New-device approval** is on unless you turned it off. Change it at the bottom of **Devices**, or with `sigo devices approval on|off` on the environment. While it is on, any new device signed into the same account lands on a waiting screen that displays an `XXXX-XXXX` verification code and names where to approve it. The exact same code appears in Host daemon's local output, `sigo devices`, and the approval banner on trusted devices. Approve only after confirming the codes match:
 
 ```sh
 sigo devices approval on|off     # Can only be changed locally or from a trusted device
@@ -193,7 +193,7 @@ sigo devices deny <device>       # Deny: new device sees denied state and accoun
 
 The verification code is derived from the environment public key, device public key, grant challenge, and device nonce (the device commits to its nonce before fetching the challenge, so swapping either key or nonce after seeing the challenge is rejected). Codes remain valid for 10 minutes; on expiration, the waiting screen automatically requests a fresh code. A cloud-issued grant cannot obtain an access session or toggle the approval policy before approval.
 
-In default mode, an environment trusts its linked service: if the service is compromised, an attacker could issue grants or swap the environment public key as a man-in-the-middle ([ADR-0002](./docs/adr/0002-accounts-and-relay-replace-invites.md#consequences)). Enabling **New-device approval** forces both attacks through the verification-code check. The relay can see environment IDs, online status, traffic size, and timing, but cannot see terminal contents or obtain access sessions. Browsers keep separate device keys per service and computer.
+With approval off, an environment trusts its linked service: if the service is compromised, an attacker could issue grants or swap the environment public key as a man-in-the-middle ([ADR-0002](./docs/adr/0002-accounts-and-relay-replace-invites.md#consequences)). **New-device approval** forces both attacks through the verification-code check. The relay can see environment IDs, online status, traffic size, and timing, but cannot see terminal contents or obtain access sessions. Browsers keep separate device keys per service and computer.
 
 ### Accounts and deletion
 

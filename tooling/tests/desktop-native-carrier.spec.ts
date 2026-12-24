@@ -32,7 +32,7 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { compiledSigo, runDevices } from "./host-daemon-fixture.ts";
+import { compiledSigo, runDevices, trustNewDevices } from "./host-daemon-fixture.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
 // 1. S1 real-core `@desktop-native` DP-137: Bots, Routines, and Connectors operate
@@ -482,6 +482,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
     site = await startAccountSite({ github });
     const env = { ...process.env, HOME: root, SIGO_STATE_DIR: join(root, "state") };
+    trustNewDevices(env);
 
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,

@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { startAccountWebHost } from "./account-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
-import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { runHostDaemon, trustNewDevices } from "./host-daemon-fixture.ts";
 import {
   connectProtoLocalDaemon,
   defaultProtoBackendRegistry,
@@ -139,6 +139,8 @@ export async function startLocalEnvironment(
   };
   delete env.SIGO_RELAY_ORIGIN;
   if (options.scriptedCodingAgent) installScriptedCodingAgent(root);
+  // New-device approval has its own specs, which use the linked fixture's default.
+  trustNewDevices(env);
   const hostDaemon = runHostDaemon(env, undefined, false, options.daemonExecutable);
   const webHost = startAccountWebHost();
   try {

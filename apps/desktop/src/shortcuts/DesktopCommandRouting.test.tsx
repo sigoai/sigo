@@ -6,6 +6,7 @@ import { buildRustCommandInputs } from "../palette/palette-model.ts";
 import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
+  DESKTOP_SHORTCUT_IDS,
   desktopCommandTitle,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
@@ -177,6 +178,26 @@ test("every Command has a menu item and a palette row", () => {
   }
 });
 
+test("Commands that only the Web runs have no menu item, palette row or key setting", () => {
+  const webOnly = new Set(["show-changes", "open-scratch-as-pane"]);
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const menu = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  }).map(({ id }) => id);
+  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+    ({ targetId }) => targetId,
+  );
+  const settings: readonly string[] = DESKTOP_SHORTCUT_IDS;
+  for (const offered of [menu, palette, settings]) {
+    expect(offered).toContain("toggle-scratch");
+    expect(offered.filter((id) => webOnly.has(id))).toEqual([]);
+  }
+});
+
 test("Open ready Explainer has its key and says why it is off without a ready Explainer", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   expect(
@@ -251,7 +272,7 @@ test("the palette says what an unavailable Command needs", () => {
     closedHistoryLen: 1,
     tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
-    focusDirections: ["right"],
+    focusDirections: ["right" as const],
   };
   const beside = reasons(split);
   expect(beside.get("focus-pane-right")).toBe(null);

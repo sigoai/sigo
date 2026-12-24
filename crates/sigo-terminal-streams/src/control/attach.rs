@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use herdr_client::framing::Grid as CoreGrid;
-use herdr_client::session::{AttachFrame, CoreTerminalWriter};
+use herdr_client::session::{AttachFrame, CoreSession, CoreTerminalWriter};
 use herdr_client::types::{Display as CoreDisplay, TerminalAttachParams};
 use sigo_records::records::TerminalGrid;
 use sigo_types::sync::MutexExt;
@@ -21,8 +21,16 @@ pub(crate) trait DynLeaseIo: Send {
     fn input(&self, data: &[u8], automatic: bool) -> bool;
     fn resize(&self, grid: TerminalGrid) -> bool;
     fn apply_display(&mut self, display: &CoreDisplay);
+    /// Asks core for the PTY's grid. Core answers after it applied everything this daemon sent it
+    /// before the call; `None` means the terminal or its core did not answer.
+    fn actual_grid(&self) -> GridFuture;
     fn close(self: Box<Self>);
 }
+
+pub(crate) type GridFuture = Pin<Box<dyn Future<Output = Option<TerminalGrid>> + Send>>;
+
+/// How long a take waits for core to attach, and again for core to report the grid.
+const CORE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) type BoxLeaseIo = Box<dyn DynLeaseIo>;
 
@@ -73,11 +81,11 @@ impl AttachTerminal for HerdrAttach {
                 resize_notifications: Some(false),
                 resumed: None,
                 rows: grid.rows,
-                terminal: routed_address,
+                terminal: routed_address.clone(),
                 size_control: None,
             };
             let mut channel = session
-                .attach_terminal(params, Some(Duration::from_secs(5)))
+                .attach_terminal(params, Some(CORE_TIMEOUT))
                 .await
                 .ok()?;
             let writer = channel.writer();
@@ -98,6 +106,8 @@ impl AttachTerminal for HerdrAttach {
                 }
             });
             let io = HerdrLeaseIo {
+                session,
+                address: routed_address,
                 writer,
                 drain_task,
                 display,
@@ -114,6 +124,8 @@ impl AttachTerminal for HerdrAttach {
 
 /// A live `herdr-core` control channel backing a lease.
 struct HerdrLeaseIo {
+    session: CoreSession,
+    address: String,
     writer: CoreTerminalWriter,
     drain_task: tokio::task::JoinHandle<()>,
     display: CoreDisplay,
@@ -142,6 +154,22 @@ impl DynLeaseIo for HerdrLeaseIo {
         if has_display(&self.display) {
             let _ = self.writer.send_facts(&self.display);
         }
+    }
+
+    fn actual_grid(&self) -> GridFuture {
+        let session = self.session.clone();
+        let address = self.address.clone();
+        Box::pin(async move {
+            let terminal = tokio::time::timeout(CORE_TIMEOUT, session.terminal_get(address))
+                .await
+                .ok()?
+                .ok()?;
+            let grid = TerminalGrid {
+                cols: terminal.cols,
+                rows: terminal.rows,
+            };
+            (grid.cols > 0 && grid.rows > 0).then_some(grid)
+        })
     }
 
     fn close(self: Box<Self>) {

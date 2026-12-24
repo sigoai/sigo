@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { signOutFromSidebar } from "./web-shell-page.ts";
 
 // Path routing for account flows (ADR-0011): auth guard redirects to sign-in and returns, `service` persists across in-app links,
 // and an invalid `service` shows an error instead of a blank screen. Test builds inject no official service, so the local Worker acts as self-hosted.
@@ -58,7 +59,7 @@ test("in-app links preserve the self-hosted service query param", async ({ page 
   expect(url.pathname).toBe("/");
   expect(url.searchParams.get("service")).toBe(service);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   url = new URL(page.url());
   expect(url.pathname).toBe("/login");

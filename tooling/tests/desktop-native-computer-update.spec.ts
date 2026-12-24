@@ -57,16 +57,21 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
 
     await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
     await expect.poll(status, { timeout: 25_000 }).toBe("online");
+    const localEnvId = (await computers.snapshot()).computers.find(
+      ({ isSelf }) => isSelf,
+    )!.environmentId;
 
-    for (const { version, label, menu } of [
+    for (const { version, label, refusal, menu } of [
       {
-        version: "0",
+        version: "1",
         label: "Needs an update",
+        refusal: "update_computer",
         menu: ["Try again", "Update Sigo on vps-tokyo (off)"],
       },
       {
-        version: "2",
+        version: "3",
         label: "Update Sigo",
+        refusal: "update_app",
         menu: [
           "Update Sigo\u2026",
           "Try again",
@@ -84,6 +89,9 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
         // Trying again asks the computer once more, and it still refuses.
         expect(await openMenuFrom(client, row, "right")).toEqual(expect.arrayContaining(menu));
         await chooseMenuItem(client, "Try again");
+        await expect.poll(status, { timeout: 20_000 }).toBe(refusal);
+        // The row under the pointer shows its retry button in place of the hint: point at another row.
+        await clickView(client, `sidebar-row-computer:${localEnvId}`);
         await expect.poll(hint, { timeout: 20_000 }).toBe(label);
       });
     }

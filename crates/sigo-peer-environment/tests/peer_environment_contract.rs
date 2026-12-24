@@ -625,9 +625,43 @@ async fn target_service_routes_status_workbench_agents_and_terminals_to_bridge()
     let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
     let opts = RpcCallOptions::default();
 
+    let ours = SUPPORTED_PROTOCOL_VERSIONS[0];
+    // 0 is a caller that does not say: Desktop 0.1.29 and earlier.
+    for older in [0, ours - 1] {
+        let refused = client
+            .get_remote_status(
+                &sigo_protocol::environment::v1::GetRemoteStatusRequest {
+                    protocol_version: older,
+                },
+                opts.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                RpcError::Status { status, ref domain_code, .. }
+                    if status == StatusCode::FailedPrecondition as i32
+                        && domain_code == codes::UPDATE_CLIENT
+            ),
+            "{older}: {refused:?}"
+        );
+    }
+    // A newer caller decides itself, so that it can still tell this computer to update.
+    client
+        .get_remote_status(
+            &sigo_protocol::environment::v1::GetRemoteStatusRequest {
+                protocol_version: ours + 1,
+            },
+            opts.clone(),
+        )
+        .await
+        .unwrap();
     let status = client
         .get_remote_status(
-            &sigo_protocol::environment::v1::GetRemoteStatusRequest {},
+            &sigo_protocol::environment::v1::GetRemoteStatusRequest {
+                protocol_version: ours,
+            },
             opts.clone(),
         )
         .await

@@ -530,7 +530,7 @@ describe("conversations client", () => {
     await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("not_open");
   });
 
-  it("reloads and reopens every watched conversation after the channel drops", async () => {
+  it("reopens every watched conversation after the channel drops", async () => {
     const connections: ConversationsTransportEvents[] = [];
     const sent: { op: string; id: number }[][] = [];
     const client = createConversationsClient({
@@ -554,23 +554,24 @@ describe("conversations client", () => {
     );
     expect(client.getState(REF).status).toBe("open");
 
-    // Host daemon restarts: the transport closes, the view reloads, and a new connection reopens the conversation.
+    // Host daemon restarts: the transport closes, the conversation stays readable, and a new connection reopens it.
     connections[0].close();
-    expect(client.getState(REF).status).toBe("loading");
+    expect(client.getState(REF).status).toBe("open");
     await vi.waitFor(() => expect(sent[1]).toHaveLength(1));
     const reopened = sent[1][0];
     expect(reopened.op).toBe("open");
     connections[1].message(
       JSON.stringify({ id: reopened.id, op: "opened", conversationId: SESSION, entries: [] }),
     );
-    expect(states).toEqual(["loading", "open", "loading", "open"]);
+    // The drop is told once: the conversation is open but offline until it opens again.
+    expect(states).toEqual(["loading", "open", "open", "open"]);
 
     // A shutdown end reconnects too; only lost access or a protocol error closes for good.
     connections[1].message(JSON.stringify({ id: 0, op: "end", reason: "shutdown" }));
-    expect(client.getState(REF).status).toBe("loading");
+    expect(client.getState(REF).status).toBe("open");
     await vi.waitFor(() => expect(sent[2]).toHaveLength(1));
 
-    // A disconnect between the two opening frames must discard the partial conversation.
+    // A disconnect between the two opening frames discards the partial conversation.
     connections[2].message(
       JSON.stringify({
         id: sent[2][0].id,
@@ -580,11 +581,11 @@ describe("conversations client", () => {
         configFollows: true,
       }),
     );
-    expect(client.getState(REF).status).toBe("loading");
+    expect(client.getState(REF).status).toBe("open");
     connections[2].close();
     await vi.waitFor(() => expect(sent[3]).toHaveLength(1));
     connections[3].message(JSON.stringify({ id: sent[3][0].id, op: "config", options: [] }));
-    expect(client.getState(REF).status).toBe("loading");
+    expect(client.getState(REF).status).toBe("open");
     client.dispose();
     expect(client.getState(REF).status).toBe("closed");
   });

@@ -41,7 +41,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=next / last | desktop | partial | 0 |
 | state=longOptions / notSent / answeredElsewhere / queued / loadingLong | desktop | not-started | 0 |
 | state=result, textSize=12 / 18 | desktop | not-started | 0 |
-| state=result, textSize=12 / 14 / 18 | web | not-started | 0 |
+| state=result, textSize=12 / 14 / 18 | web | partial | 2 |
+| state=question / terminalOnly | web | partial | 1 |
+| state=sendFailed | web | partial | 0 |
+| state=newMessages / older | web | partial | 0 |
 | state=stopFailed / sendFailed / answerFailed / settingFailed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
@@ -94,10 +97,10 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | state=result, textSize=12 | light | `ChatThread/state-result__textSize-12.light.png` |
 | state=result, textSize=18 | dark | `ChatThread/state-result__textSize-18.dark.png` |
 | state=result, textSize=18 | light | `ChatThread/state-result__textSize-18.light.png` |
-| state=stopFailed | dark | `ChatThread/state-stopFailed.dark.png` |
-| state=stopFailed | light | `ChatThread/state-stopFailed.light.png` |
 | state=sendFailed | dark | `ChatThread/state-sendFailed.dark.png` |
 | state=sendFailed | light | `ChatThread/state-sendFailed.light.png` |
+| state=stopFailed | dark | `ChatThread/state-stopFailed.dark.png` |
+| state=stopFailed | light | `ChatThread/state-stopFailed.light.png` |
 | state=answerFailed | dark | `ChatThread/state-answerFailed.dark.png` |
 | state=answerFailed | light | `ChatThread/state-answerFailed.light.png` |
 | state=settingFailed | dark | `ChatThread/state-settingFailed.dark.png` |

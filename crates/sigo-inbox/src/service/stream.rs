@@ -97,6 +97,7 @@ impl InboxService {
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
+        let mut screen_rx = self.subscribe_screen_read();
         let mut handoff_rx = self.subscribe_handoff();
         let mut approvals_rx = self.subscribe_approvals();
 
@@ -139,6 +140,11 @@ impl InboxService {
                     }
                 }
                 res = marks_rx.changed() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+                res = screen_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
                     }
@@ -199,6 +205,7 @@ impl InboxService {
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
+        let mut screen_rx = self.subscribe_screen_read();
 
         let Some(mut initial_inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
@@ -247,6 +254,11 @@ impl InboxService {
                     }
                 }
                 res = marks_rx.changed() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+                res = screen_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
                     }
@@ -330,6 +342,7 @@ impl InboxService {
             .and_then(|c| self.replay.lock_unpoisoned().find(c));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
+        let mut screen_rx = self.subscribe_screen_read();
         let mut handoff_rx = self.subscribe_handoff();
         let mut approvals_rx = self.subscribe_approvals();
 
@@ -411,6 +424,7 @@ impl InboxService {
                 () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
+                res = screen_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = handoff_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = approvals_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
             };

@@ -14,6 +14,7 @@ use sigo_channel::session::{MuxSession, MuxStream};
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_protocol::access::v1::{
     ApproveDeviceRequest, DenyDeviceRequest, DeviceAccessServiceClient, ListDevicesRequest,
+    RevokeDeviceRequest,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::terminals::v1::{
@@ -618,13 +619,15 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
     fn approve_device<'a>(
         &'a self,
         device_id: &'a str,
-        _expected_code: Option<&'a str>,
-        _expected_expires_at_ms: Option<i64>,
+        expected_code: Option<&'a str>,
+        expected_expires_at_ms: Option<i64>,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.rpc();
         let req = ApproveDeviceRequest {
             device_id: device_id.to_owned(),
+            code: expected_code.unwrap_or_default().to_owned(),
+            expires_at_ms: expected_expires_at_ms.unwrap_or_default(),
         };
         Box::pin(async move {
             let rpc = rpc?;
@@ -652,6 +655,25 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                 .await
                 .map_err(map_rpc_error)?;
             Ok(resp.denied)
+        })
+    }
+
+    fn revoke_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = RevokeDeviceRequest {
+            device_id: device_id.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = DeviceAccessServiceClient::new(rpc)
+                .revoke_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.revoked)
         })
     }
 
@@ -1164,6 +1186,7 @@ mod tests {
     struct FakeRemoteDaemon {
         env_id: String,
         approval_state: Arc<Mutex<ApprovalState>>,
+        revoked: Arc<Mutex<Vec<String>>>,
         /// Domain code and daemon version of a Hello refused for its version.
         refuses_hello: Option<(&'static str, &'static str)>,
         /// Ends the daemon and its Secure channel, as an update does.
@@ -1175,6 +1198,7 @@ mod tests {
             Self {
                 env_id: env_id.to_owned(),
                 approval_state: Arc::new(Mutex::new(approval_state)),
+                revoked: Arc::default(),
                 refuses_hello: None,
                 stopped: CancellationToken::new(),
             }
@@ -1199,13 +1223,13 @@ mod tests {
                 )]))));
             }
             std::future::ready(Ok(HelloResponse {
-                protocol_version: 1,
+                protocol_version: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0],
                 app_version: "0.1.0".to_owned(),
                 features: vec!["diagnostics".to_owned()],
                 daemon: Some(DaemonDescriptor {
                     environment_id: self.env_id.clone(),
                     app_version: "0.1.0".to_owned(),
-                    protocol_versions: vec![1],
+                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     features: vec![],
                     pid: 4242,
                     started_at_ms: 1_000,
@@ -1367,7 +1391,10 @@ mod tests {
             _request: ListDevicesRequest,
         ) -> impl Future<Output = Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer>> + Send
         {
-            std::future::ready(Ok(sigo_protocol::access::v1::ListDevicesResponse::default()))
+            std::future::ready(Ok(sigo_protocol::access::v1::ListDevicesResponse {
+                current_device_id: "dev-self".to_owned(),
+                ..Default::default()
+            }))
         }
 
         fn set_policy(
@@ -1425,14 +1452,13 @@ mod tests {
         fn revoke_device(
             &self,
             _caller: TestCap,
-            _request: sigo_protocol::access::v1::RevokeDeviceRequest,
+            request: RevokeDeviceRequest,
         ) -> impl Future<Output = Result<sigo_protocol::access::v1::RevokeDeviceResponse, Trailer>> + Send
         {
-            std::future::ready(Err(Trailer::error(
-                StatusCode::Unimplemented,
-                codes::FAILED,
-                "unused",
-            )))
+            self.revoked.lock().unwrap().push(request.device_id);
+            std::future::ready(Ok(sigo_protocol::access::v1::RevokeDeviceResponse {
+                revoked: true,
+            }))
         }
 
         fn logout(
@@ -1539,6 +1565,7 @@ mod tests {
         let relay_origin = ServiceOrigin::parse("https://relay.example.test").unwrap();
         let daemon = FakeRemoteDaemon::new(&env_id, ApprovalState::Pending);
         let approval_state = Arc::clone(&daemon.approval_state);
+        let revoked = Arc::clone(&daemon.revoked);
 
         let (c_enroll1_i, c_enroll1_r) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
         let (c_enroll2_i, c_enroll2_r) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
@@ -1706,6 +1733,10 @@ mod tests {
         client2.retry_connect().await.unwrap();
         assert!(client2.snapshot().connected);
         assert_eq!(client2.snapshot().relay_access, RelayAccessInfo::Clear);
+
+        // Signing out asks the Environment to revoke the device it sees, not one this side names.
+        client2.end_own_trust().await.unwrap();
+        assert_eq!(*revoked.lock().unwrap(), ["dev-self"]);
         client2.shutdown().await;
     }
 

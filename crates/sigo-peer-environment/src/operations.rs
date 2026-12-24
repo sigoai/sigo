@@ -31,7 +31,8 @@ pub(crate) async fn execute_update_remote_computer(
     _identity: &dyn PeerIdentityPort,
     target: &PeerEnvironmentTarget,
 ) -> UpdatePeerEnvironmentResponse {
-    match prepare(pool, target).await {
+    let timeout = Duration::from_millis(PREPARE_TIMEOUT_MS);
+    match pool.prepare_any_protocol(target.clone(), timeout).await {
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
                 UpdatePeerEnvironmentResponse {

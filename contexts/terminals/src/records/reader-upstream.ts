@@ -15,6 +15,7 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
     case 0x01:
     case 0x0e:
     case 0x10: {
+      const clientInstance = reader.hex(16);
       const flags = reader.u8();
       if (flags > 3) outOfRange("mount flags");
       const reference = terminalReferenceSchema.safeParse({
@@ -26,6 +27,7 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
       return {
         kind: "mount",
         mountId,
+        clientInstance,
         visible: (flags & 1) === 1,
         reference: reference.data,
         ...((flags & 2) === 2 && { screenOnly: true }),
@@ -50,7 +52,8 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
     }
     case 0x05: {
       const epoch = reader.id("epoch");
-      return { kind: "resize", mountId, epoch, ...reader.grid() };
+      const seq = reader.id("seq");
+      return { kind: "resize", mountId, epoch, seq, ...reader.grid() };
     }
     case 0x06:
     case 0x0c: {

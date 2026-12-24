@@ -2,3 +2,5 @@
 channel = "1.99.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
+# The Web terminal engine (ADR-0098).
+targets = ["wasm32-unknown-unknown"]

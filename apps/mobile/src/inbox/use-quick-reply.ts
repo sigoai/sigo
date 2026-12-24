@@ -12,6 +12,7 @@ import { useState } from "react";
 import { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
 import { InboxConnectionChanged } from "../environment/connection.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import { screenQuestion } from "./card-reply.ts";
 
 /** Quick reply over Relay takes three round trips (verify, send, re-read); after paste, core waits ~5s to see if this turn starts. */
 const REPLY_TIMEOUT_MS = 25_000;
@@ -45,10 +46,19 @@ export function useQuickReply(
   });
   const [stale, setStale] = useState<StaleRequest>();
   const [notSent, setNotSent] = useState(false);
+  const [askedAgain, setAskedAgain] = useState(false);
   const send = useMutation({
     networkMode: "always",
     retry: false,
-    mutationFn: async ({ input, token }: { input: QuickReplyInput; token: symbol }) => {
+    mutationFn: async ({
+      input,
+      question,
+      token,
+    }: {
+      input: QuickReplyInput;
+      question: string | undefined;
+      token: symbol;
+    }) => {
       try {
         return await replyInboxRequest(
           connection,
@@ -56,6 +66,7 @@ export function useQuickReply(
           input,
           AbortSignal.timeout(REPLY_TIMEOUT_MS),
           () => connectionToken() === token,
+          question,
         );
       } catch (error) {
         if (error instanceof InboxConnectionChanged) return;
@@ -67,7 +78,11 @@ export function useQuickReply(
         setNotSent(true);
         return;
       }
-      if (result.status !== "sent") setStale(result);
+      if (result.status === "superseded") {
+        // Another question can wait within the same request: check again, which shows it or that nothing waits.
+        setAskedAgain(true);
+        void preview.refetch();
+      } else if (result.status !== "sent") setStale(result);
       else if (result.agent?.state === "needs_you") {
         if (connectionToken() === token) void preview.refetch();
       } else onAnswered();
@@ -91,15 +106,22 @@ export function useQuickReply(
     unconfirmed: send.isError,
     /** The connection was gone before the last reply could leave: nothing was sent. */
     notSent,
+    /** The agent asked something else before the last reply arrived: nothing was sent. */
+    askedAgain,
     reload: () => void preview.refetch(),
     /** Replying takes control implicitly on this device without a confirmation prompt. */
     reply: (input: QuickReplyInput, onSent?: () => void) => {
       const token = connectionToken();
       if (send.isPending) return;
       setNotSent(!token);
+      setAskedAgain(false);
       if (!token) return;
       send.mutate(
-        { input, token },
+        {
+          input,
+          question: view.kind === "current" ? screenQuestion(view.permission) : undefined,
+          token,
+        },
         {
           onSuccess: (result) => {
             if (result) onSent?.();

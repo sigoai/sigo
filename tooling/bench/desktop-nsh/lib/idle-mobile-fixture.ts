@@ -2,8 +2,9 @@
 // (SIGO-1144, SIGO-1138). It links an isolated Host daemon to a disposable local Service + Relay
 // and holds a real trusted-device encrypted Relay channel open as a mobile-style client. It does
 // not launch the native Mobile app binary; callers must record that limitation in evidence.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { promisify } from "node:util";
 
 import { z } from "zod";
 
@@ -167,6 +168,8 @@ export async function linkIdleAccountEnvironment(params: {
   if (code !== 0) {
     throw new Error(`sigo computer link failed (${String(code)}):\n${output}`);
   }
+  // The mobile-style device connects without a person to approve it.
+  await promisify(execFile)(sigoBin, ["device", "approval", "off", "--yes"], { env });
   const environments = await readEnvironments(account.service, bearer);
   const environment = environments[0];
   if (!environment) {

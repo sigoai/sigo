@@ -1,9 +1,9 @@
+import { createDaemonRpcSession, type DaemonRpcSession } from "@sigo/daemon-protocol";
 import {
-  createDaemonRpcSession,
-  type DaemonRpcClient,
-  type DaemonRpcSession,
-} from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired, readEnvironmentDirectory } from "@sigo/environment/client";
+  endDeviceTrust,
+  EnvironmentUpdateRequired,
+  readEnvironmentDirectory,
+} from "@sigo/environment/client";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
@@ -18,46 +18,23 @@ import {
   clearWebEnvironment,
   getWebAccessLease,
   webAccess,
-  type WebAccessLease,
 } from "../security/access-scopes.ts";
-import { channelAccountId } from "./channel-port.ts";
+import { channelAccountId, type ChannelDemand } from "./channel-port.ts";
 import {
   attachWebChannel,
   isWebGateError,
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
+import type { EnvironmentClient, EnvironmentTarget } from "./environment-client.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
   type RelayAccount,
-  type RemoteConnection,
 } from "./remote-connection.ts";
 import { RemoteAccessRefused } from "./remote-refusal.ts";
 
-/** Computer and account authority selected by the router. */
-export type EnvironmentTarget =
-  | { readonly via: "local"; readonly environmentId: string }
-  | {
-      readonly via: "relay";
-      readonly service: URL;
-      readonly environmentId: string;
-      readonly account: RelayAccount;
-    };
-
-export interface EnvironmentClient {
-  readonly target: EnvironmentTarget;
-  /** Typed RPC over the shared Environment channel, attached on first use. */
-  readonly rpc: DaemonRpcClient;
-  readonly connection: RemoteConnection | undefined;
-  readonly access?: WebAccessLease | undefined;
-  channel(): Promise<WebChannelAttachment>;
-  /** Channel for background subscriptions that may share the bounded prewarm budget without taking foreground. */
-  backgroundChannel?(signal: AbortSignal): Promise<WebChannelAttachment>;
-  prewarm?(intent: PrewarmIntent): void;
-  retainRoute?(): () => void;
-  readonly topic: WebChannelAttachment["topic"];
-}
+export type { EnvironmentClient, EnvironmentTarget };
 
 export function environmentKey(target: EnvironmentTarget): string {
   if (target.via === "local") return `local:${target.environmentId}`;
@@ -67,7 +44,12 @@ export function environmentKey(target: EnvironmentTarget): string {
   });
 }
 
-function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
+function createClient(
+  target: EnvironmentTarget,
+  verification?: AbortSignal,
+  /** Called instead of enrolling when the computer does not trust this browser. */
+  untrusted?: () => void,
+): EnvironmentClient {
   const access =
     target.via === "relay" && !verification
       ? getWebAccessLease({ origin: target.service.origin, environmentId: target.environmentId })
@@ -78,7 +60,9 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
   let attachment: Promise<WebChannelAttachment> | undefined;
   let attached: WebChannelAttachment | undefined;
   let foreground = false;
-  let routeReferences = 0;
+  let routes = 0;
+  let calls = 0;
+  let inboxes = 0;
   let session: DaemonRpcSession | undefined;
   const available = new Set<(next: WebChannelAttachment) => void>();
 
@@ -88,7 +72,17 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
       throw new DOMException("Access scope is closed.", "AbortError");
   }
 
-  async function attach(warm?: PrewarmIntent): Promise<WebChannelAttachment> {
+  /** A verification client exists because the person pressed Reconnect or signs out. */
+  function wanted(): ChannelDemand {
+    return routes > 0 || verification ? "current" : "call";
+  }
+
+  /** What keeps the channel while nobody has the computer in front and no call holds it. */
+  function background(): ChannelDemand {
+    return inboxes > 0 ? "inbox" : "recent";
+  }
+
+  async function attach(demand: ChannelDemand): Promise<WebChannelAttachment> {
     assertAccess();
     if (target.via === "local") {
       throw new EnvironmentUpdateRequired("update_client");
@@ -137,21 +131,26 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
             certificate: current.channelKeyCertificate,
           };
         },
-        readGrant: (key, signal) =>
-          connection.grant(key, lifetime ? AbortSignal.any([lifetime, signal]) : signal),
+        readGrant(key, signal) {
+          if (untrusted) {
+            untrusted();
+            return Promise.reject(new Error("Signing out never enrolls this browser."));
+          }
+          return connection.grant(key, lifetime ? AbortSignal.any([lifetime, signal]) : signal);
+        },
         ...(access && {
           onRevoked: () =>
             void clearWebEnvironment(access, new RemoteAccessRefused("device_revoked")),
         }),
       },
       false,
-      warm,
+      demand,
     );
   }
 
-  function acquire(warm?: PrewarmIntent) {
+  function acquire(demand: ChannelDemand) {
     assertAccess();
-    attachment ??= attach(warm)
+    attachment ??= attach(demand)
       .then((next) => {
         if (lifetime?.aborted) {
           next.detach();
@@ -170,18 +169,19 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
 
   async function channel() {
     foreground = true;
-    const next = await acquire();
-    if (foreground) next.demand?.("current");
+    const next = await acquire(wanted());
+    if (foreground) next.demand?.(wanted());
     return next;
   }
 
   function prewarm(intent: PrewarmIntent) {
     if (target.via !== "relay" || foreground || lifetime?.aborted) return;
+    const demand = () => (inboxes > 0 ? "inbox" : intent);
     void Promise.resolve()
       .then(() => {
         if (!foreground)
-          return acquire(intent).then((next) => {
-            if (!foreground) next.demand?.(intent);
+          return acquire(demand()).then((next) => {
+            if (!foreground) next.demand?.(demand());
           });
       })
       .catch(() => undefined);
@@ -241,6 +241,28 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     ...(lifetime && { signal: lifetime }),
   });
 
+  const connectedSession = createDaemonRpcSession({
+    async open(options) {
+      assertAccess();
+      if (!attached) throw new Error("The Computer is not connected.");
+      session ??= attached.protoSession();
+      return session.openStream(options);
+    },
+    isGateError: isWebGateError,
+    ...(lifetime && { signal: lifetime }),
+  });
+
+  function raise() {
+    foreground = true;
+    if (attached) attached.demand?.(wanted());
+    else if (available.size) void channel().catch(() => undefined);
+  }
+
+  function lower() {
+    foreground = routes + calls > 0;
+    if (target.via === "relay") attached?.demand?.(foreground ? wanted() : background());
+  }
+
   async function backgroundChannel(signal: AbortSignal) {
     if (target.via === "relay" && !foreground) return backgroundAttachment(signal);
     return channel();
@@ -251,18 +273,32 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     access,
     connection,
     rpc: rpcSession.rpc,
+    connectedRpc: connectedSession.rpc,
     channel,
     backgroundChannel,
     prewarm,
     retainRoute() {
-      routeReferences++;
-      foreground = true;
-      if (attached) attached.demand?.("current");
-      else if (available.size) void channel().catch(() => undefined);
+      routes++;
+      raise();
       return () => {
-        if (--routeReferences) return;
-        foreground = false;
-        if (target.via === "relay") attached?.demand?.("recent");
+        routes--;
+        lower();
+      };
+    },
+    retainCalls() {
+      calls++;
+      raise();
+      return () => {
+        calls--;
+        lower();
+      };
+    },
+    retainInbox() {
+      inboxes++;
+      if (attached && !foreground) attached.demand?.(background());
+      return () => {
+        inboxes--;
+        if (attached && !foreground) attached.demand?.(background());
       };
     },
     async *topic(topic, signal, seed) {
@@ -341,6 +377,31 @@ export async function reconnectRemoteEnvironment(
   } finally {
     if (reusable) channel.detach();
     else channel.retire();
+  }
+}
+
+/**
+ * End this browser's trust on one computer while signing out. It uses its own attachment, so it also
+ * works for a computer that this page already disconnected from.
+ */
+export async function endRemoteDeviceTrust(
+  target: Extract<EnvironmentTarget, { via: "relay" }>,
+  signal: AbortSignal,
+): Promise<void> {
+  let trusted = true;
+  const client = createClient(target, signal, () => {
+    trusted = false;
+  });
+  const channel = await client.channel();
+  try {
+    await endDeviceTrust(client.rpc, signal);
+  } catch (error) {
+    // Never approved, already revoked, or no longer on the account: there is no trust to end.
+    if (!trusted || error instanceof WebApprovalPending || error instanceof RemoteAccessRefused)
+      return;
+    throw error;
+  } finally {
+    channel.retire();
   }
 }
 

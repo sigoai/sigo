@@ -51,18 +51,29 @@ const grantKey = deviceKeySchema;
 const transferredBytes = z.custom<ArrayBuffer>(
   (value) => Object.prototype.toString.call(value) === "[object ArrayBuffer]",
 );
+/** This moment on the clock that the page and its Workers share; each has its own time origin. */
+export const epochNow = (): number => performance.timeOrigin + performance.now();
+
 export const operationInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["pull", "cancel"]) }),
   z.object({ kind: z.literal("send"), bytes: transferredBytes }),
 ]);
 export const operationOutput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("open") }),
-  z.object({ kind: z.literal("data"), bytes: transferredBytes }),
+  z.object({
+    kind: z.literal("data"),
+    bytes: transferredBytes,
+    /** When it left the channel, and when the last message before it was sent, by `epochNow`. */
+    arrivedAt: z.number().optional(),
+    sentAt: z.number().optional(),
+  }),
   z.object({ kind: z.literal("end") }),
   z.object({
     kind: z.literal("error"),
     error: z.enum([
       "closed",
+      // The page was hidden too long to hold a channel; ask again once it is visible.
+      "hidden",
       "update-required",
       "pending-approval",
       "local-owner-required",
@@ -70,6 +81,22 @@ export const operationOutput = z.discriminatedUnion("kind", [
     ]),
   }),
 ]);
+
+/**
+ * How much an attachment wants its computer. `current`: a person has it in front, so it may ask for
+ * approval. `call`: requests run on it, but nobody asked to open it, so it never asks. `inbox`: it
+ * stays connected in the background for its Inbox, and serves calls once connected; it never asks.
+ */
+const demandSchema = z.enum([
+  "current",
+  "call",
+  "inbox",
+  "recent",
+  "pointer",
+  "focus",
+  "notification",
+]);
+export type ChannelDemand = z.infer<typeof demandSchema>;
 
 const id = z.guid();
 export const channelPortPhaseSchema = z.enum([
@@ -131,13 +158,13 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
     id,
     scope: z.union([localScopeSchema, channelScopeSchema]),
     visible: z.boolean().optional(),
-    warm: z.enum(["recent", "pointer", "focus", "notification"]).optional(),
+    demand: demandSchema.optional(),
   }),
   z.object({ kind: z.literal("visibility"), id, visible: z.boolean() }),
   z.object({
     kind: z.literal("demand"),
     id,
-    demand: z.enum(["current", "recent", "pointer", "focus", "notification"]),
+    demand: demandSchema,
   }),
   z.object({
     kind: z.literal("topic-open"),

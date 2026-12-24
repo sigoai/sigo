@@ -107,7 +107,10 @@ export interface Viewer {
   control?: ChannelControl;
   /** Epoch from this view's take-control ack; attached to writes and must match control state to hold input control. */
   heldEpoch?: number;
+  /** The size this holder last asked for, or the Host daemon stated. */
   targetGrid?: TerminalGrid;
+  /** The size something else gave this holder's PTY. Layout changes then wait for the user's attention (ADR-0016). */
+  movedPty?: TerminalGrid | undefined;
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
@@ -196,4 +199,12 @@ export const initialViewport = { width: 160, height: 96 };
 
 export function fitsGrid(current: TerminalGrid | undefined, grid: TerminalGrid) {
   return current?.cols === grid.cols && current.rows === grid.rows;
+}
+
+/** Forgets that something else resized the PTY once the layout has reached that size too. */
+export function adoptMovedPty(connection: Viewer, grid: TerminalGrid): void {
+  const { movedPty } = connection;
+  if (movedPty?.cols !== grid.cols || movedPty.rows !== grid.rows) return;
+  connection.targetGrid = grid;
+  delete connection.movedPty;
 }

@@ -59,7 +59,7 @@ export class AddDeviceTickets {
         return "revoked";
       const policy = this.#db.prepare("SELECT policy FROM access_policy WHERE singleton = 1").get();
       const trusted = this.#db.prepare("SELECT 1 FROM devices WHERE id = ?").get(deviceId);
-      if (policy && policy.policy !== "trust" && !trusted) return "update_required";
+      if (policy?.policy !== "trust" && !trusted) return "update_required";
       this.#db
         .prepare("UPDATE add_device_tickets SET redeemed_at = ?, device_id = ? WHERE digest = ?")
         .run(now, deviceId, digest(ticket));

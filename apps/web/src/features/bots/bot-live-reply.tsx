@@ -3,11 +3,11 @@ import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useState } from "react";
 
+import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import {
   DESKTOP_SURFACE_VISIBILITY_EVENT,
   isDesktopSurfaceVisible,
 } from "../desktop-host/surface-visibility.ts";
-import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
 
 function subscribeToPacedText(
   conversation: BotConversationStore,
@@ -90,7 +90,7 @@ function LiveTextPart({ conversation, turnId, partId }: LiveReplyProps & { partI
     [conversation, turnId, partId],
   );
 
-  return visible ? <BotReplyMarkdown text={visible} live={!completed} /> : null;
+  return visible ? <ReplyMarkdown text={visible} live={!completed} /> : null;
 }
 
 export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {

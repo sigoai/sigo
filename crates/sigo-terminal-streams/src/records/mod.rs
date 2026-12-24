@@ -1,4 +1,4 @@
-//! Revision 8 binary terminal records channel over raw mux streams.
+//! Binary terminal records channel (`TERMINAL_RECORDS_VERSION`) over raw mux streams.
 
 mod forwarder;
 mod handlers;
@@ -22,8 +22,8 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
 use crate::control::{
-    ControlTake, ControllerId, Departure, HerdrAttach, PtyInstance, TerminalControl, Viewer,
-    ViewerId, ViewerRuntime,
+    Client, ControlTake, ControllerId, Departure, HerdrAttach, TerminalControl, Viewer, ViewerId,
+    ViewerRuntime,
 };
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
@@ -47,6 +47,36 @@ fn approx_f64(value: u64) -> f64 {
 pub(crate) struct OutboundFrame {
     pub bytes: Vec<u8>,
     pub is_output: bool,
+}
+
+/// Upper bound of the records that share one message; one record can be larger on its own.
+const MAX_JOINED_BYTES: usize = 64 * 1024;
+
+/// Takes the records that wait, up to [`MAX_JOINED_BYTES`], as one message.
+///
+/// A stream takes one message for each round trip, and records are framed on their own. A message
+/// for each record would let a slow network return one receipt per round trip. With an output
+/// budget, output goes alone, so nothing else waits for the budget.
+async fn next_message(
+    rx: &mut mpsc::UnboundedReceiver<OutboundFrame>,
+    held: &mut Option<OutboundFrame>,
+    budgeted: impl Fn() -> bool,
+) -> Option<OutboundFrame> {
+    let mut message = match held.take() {
+        Some(frame) => frame,
+        None => rx.recv().await?,
+    };
+    while let Ok(frame) = rx.try_recv() {
+        let joins = message.bytes.len() + frame.bytes.len() <= MAX_JOINED_BYTES
+            && !((message.is_output || frame.is_output) && budgeted());
+        if !joins {
+            *held = Some(frame);
+            break;
+        }
+        message.bytes.extend_from_slice(&frame.bytes);
+        message.is_output |= frame.is_output;
+    }
+    Some(message)
 }
 
 #[derive(Clone)]
@@ -96,7 +126,7 @@ pub(crate) fn send_record(
 pub struct RecordsCaller {
     /// How other viewers see this caller as a control holder.
     pub holder: ControlHolder,
-    /// The app instance a Control grace waits for; `None` for callers without a stable identity.
+    /// Whose client a Control grace waits for; `None` for callers without a stable identity.
     pub controller: Option<ControllerId>,
     /// Output resume scope for this caller's cursors.
     pub resume_scope: String,
@@ -130,7 +160,7 @@ impl MountLandingCallbacks for MountCallbacksImpl {
         let bytes = bytes.to_vec();
         Box::pin(async move {
             match control {
-                Some(control) => control.input(viewer, epoch, &bytes, false).await.is_ok(),
+                Some(control) => control.insert(viewer, epoch, bytes).await.is_ok(),
                 None => false,
             }
         })
@@ -231,7 +261,7 @@ impl TerminalStreams {
             interactive_yield_until_ms: Arc::new(AtomicU64::new(0)),
         };
 
-        // Send initial `0x41 hello` (revision 8, maxRecordBytes = 65600).
+        // Send initial `0x41 hello` (revision 9, maxRecordBytes = 65600).
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
@@ -253,7 +283,9 @@ impl TerminalStreams {
             let mut last_bps: u64 = 0;
             let mut tokens: f64 = 0.0;
             let mut last_refill = Instant::now();
-            while let Some(frame) = out_rx.recv().await {
+            let mut held = None;
+            let budgeted = || writer_budget.load(Ordering::Relaxed) > 0;
+            while let Some(frame) = next_message(&mut out_rx, &mut held, budgeted).await {
                 let frame_len = frame.bytes.len();
                 if frame.is_output && !frame.bytes.is_empty() {
                     let bps = writer_budget.load(Ordering::Relaxed);
@@ -348,6 +380,7 @@ impl TerminalStreams {
                     }
                     UpstreamRecord::Mount {
                         mount_id,
+                        client: instance,
                         visible,
                         screen_only,
                         reference,
@@ -431,8 +464,12 @@ impl TerminalStreams {
                                 &reference,
                                 Viewer {
                                     id: viewer,
-                                    controller: controller.clone(),
+                                    client: Client {
+                                        caller: controller.clone(),
+                                        instance,
+                                    },
                                     holder: holder.clone(),
+                                    connection: stream.session_number(),
                                     visible,
                                 },
                                 ViewerRuntime {
@@ -514,6 +551,7 @@ impl TerminalStreams {
                             Arc::clone(&budget_bps),
                             ctrl_rx,
                             start_offset,
+                            snapshot,
                             initial_size,
                             initial_settle_until,
                             channel_epoch,
@@ -576,7 +614,7 @@ impl TerminalStreams {
                         if visible {
                             m.visibility_notify.notify_one();
                         } else {
-                            m.images.lock_unpoisoned().cancel_files();
+                            m.images.lock_unpoisoned().cancel_uploads();
                             if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id)
                             {
                                 state.focused_mount_id.store(0, Ordering::Relaxed);
@@ -640,20 +678,8 @@ impl TerminalStreams {
                             }
                             continue;
                         }
-                        let (closed, pty, current_grid) = {
-                            let g = m.stream.state.lock_unpoisoned();
-                            (
-                                g.closed,
-                                g.pty_pid.map(|pid| PtyInstance {
-                                    pid,
-                                    created_ms: g.pty_created_ms,
-                                }),
-                                (g.cols > 0 && g.rows > 0).then_some(TerminalGrid {
-                                    cols: g.cols,
-                                    rows: g.rows,
-                                }),
-                            )
-                        };
+                        let closed = m.stream.state.lock_unpoisoned().closed;
+                        let pty = self.current_pty(&m.stream).await;
                         let (take_result, reply) = if closed {
                             let reply = m
                                 .control
@@ -669,7 +695,6 @@ impl TerminalStreams {
                                     grid: TerminalGrid { cols, rows },
                                     resume,
                                     pty,
-                                    current_grid,
                                     display: m.display.clone(),
                                     attach: Box::new(HerdrAttach {
                                         streams: self.clone(),
@@ -695,6 +720,7 @@ impl TerminalStreams {
                     UpstreamRecord::Resize {
                         mount_id,
                         epoch,
+                        seq,
                         cols,
                         rows,
                     } => {
@@ -711,7 +737,7 @@ impl TerminalStreams {
                         };
                         let accepted = m
                             .control
-                            .resize(m.viewer, epoch, TerminalGrid { cols, rows })
+                            .resize(m.viewer, epoch, seq, TerminalGrid { cols, rows })
                             .await;
                         if !accepted {
                             let ctrl = m
@@ -765,5 +791,60 @@ impl TerminalStreams {
         drop(out_tx);
         let _ = writer_task.await;
         stream.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(text: &str, is_output: bool) -> OutboundFrame {
+        OutboundFrame {
+            bytes: text.as_bytes().to_vec(),
+            is_output,
+        }
+    }
+
+    async fn messages(frames: Vec<OutboundFrame>, budgeted: bool) -> Vec<Vec<u8>> {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        for frame in frames {
+            assert!(tx.send(frame).is_ok());
+        }
+        drop(tx);
+        let mut held = None;
+        let mut messages = Vec::new();
+        while let Some(message) = next_message(&mut rx, &mut held, || budgeted).await {
+            messages.push(message.bytes);
+        }
+        messages
+    }
+
+    #[tokio::test]
+    async fn records_that_wait_share_a_message() {
+        let frames = vec![frame("a", false), frame("b", true), frame("c", false)];
+        assert_eq!(messages(frames, false).await, [b"abc".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn a_budget_keeps_output_apart() {
+        let frames = vec![
+            frame("a", false),
+            frame("b", false),
+            frame("c", true),
+            frame("d", false),
+        ];
+        assert_eq!(
+            messages(frames, true).await,
+            [b"ab".to_vec(), b"c".to_vec(), b"d".to_vec()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_joined_message_is_bounded_and_loses_nothing() {
+        let large = "x".repeat(MAX_JOINED_BYTES);
+        let frames = vec![frame("a", false), frame(&large, true), frame("b", false)];
+        let sent = messages(frames, false).await;
+        assert!(sent.iter().all(|message| message.len() <= MAX_JOINED_BYTES));
+        assert_eq!(sent.concat(), format!("a{large}b").into_bytes());
     }
 }

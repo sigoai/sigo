@@ -25,7 +25,7 @@ pub use file_drop::{
 pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
-pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
+pub use paste::{CtrlVDecision, detect_image_type};
 pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};
 pub use scrollback::{HistoryBoundary, ScrollbackSnapshot};
@@ -36,10 +36,11 @@ pub use sigo_environment_client::TerminalStreamPriority;
 pub use sigo_records::records::{
     FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
 };
+pub use sigo_terminal_input::{KeyRoute, LineEdit, TextRoute, route_key, route_text};
 pub use sigo_terminal_machine::{
     DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS, HandoffAction,
     HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner,
-    TakePolicy, ViewerPresence,
+    TakeOutcome, TakePolicy, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

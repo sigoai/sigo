@@ -14,6 +14,7 @@ mod hooks;
 mod images;
 mod ports;
 mod proc_files;
+mod question_name;
 mod raw_watch;
 mod rpc;
 mod screen_common;
@@ -38,5 +39,6 @@ pub use ports::{
     NativeCallerInput, NativeCallerPane, PortFuture, TerminalInputPort, TerminalStatusSnapshot,
     schema_plan,
 };
+pub use question_name::question_name;
 pub use raw_watch::{RawDirectoryWatcher, RawFsEvent};
 pub use rpc::resolve_claude_home;

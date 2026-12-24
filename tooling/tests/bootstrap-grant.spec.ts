@@ -23,7 +23,13 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
+import {
+  runHostDaemon,
+  runDevices,
+  runDevicesAsync,
+  runLogin,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 
 // Seam 2: real Host daemon (linked to account via `sigo login`) + local Worker + account fixture. Devices handshake end-to-end with the environment via Relay,
 // presenting a BootstrapGrant and proof-of-possession in the encrypted tunnel; Access redeems it into TrustedDevice and AccessSession.
@@ -108,6 +114,7 @@ test.beforeAll(async ({ browser }) => {
   expect(result.code, result.output).toBe(0);
   await page.close();
 
+  trustNewDevices(env);
   hostDaemon = startHostDaemon();
   await hostDaemon.origin;
   let environment: { id: string; publicKey: string } | undefined;

@@ -1,31 +1,11 @@
-import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
-import {
-  type AccountSnapshot,
-  type ComputerSnapshot,
-  type ComputersSnapshot,
-  type FilePeekSliceVm,
-  type FilesRailSliceVm,
-  type InboxDeviceApproval,
-  type LayoutShellSnapshot,
-  type PaletteIndexSliceVm,
-  type ScratchSnapshot,
-  type ShellSnapshot,
-  type ShortcutsSnapshot,
-  type SidebarChromeSnapshot,
-  type SidebarBotsSliceVm,
-  type SidebarInboxSliceVm,
-  type SidebarSpacesSliceVm,
-  SigoFiles,
-  SigoShortcuts,
-  type TabBarSliceVm,
-  type UpdaterSnapshot,
-  type WebSurfaceSnapshot,
-  type WindowChromeSliceVm,
-} from "sigo-native";
+import { cleanup, computed, effect, signal, View } from "nsh";
+import { SigoFiles, SigoShortcuts } from "sigo-native";
 
 import { watchDeviceApprovals } from "./account/device-approvals.ts";
+import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
 import { hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
+import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import {
   DeskOverlayRoot,
   resolveMainStageSlots,
@@ -42,7 +22,6 @@ import {
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
-  type DeskShellSlots,
   DeskSidebarDrawer,
   DeskSidebarToggle,
   type EmptyWorkKind,
@@ -52,7 +31,6 @@ import {
   resolveNarrowWindowLayout,
   resolveTabInset,
   resolveWorkArea,
-  type ShellChromeActions,
   TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
 import { spaceRefKey } from "./shell/space-ref.ts";
@@ -62,36 +40,6 @@ import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
-
-export interface DesktopShellProps {
-  readonly snapshot: Accessor<ShellSnapshot>;
-  readonly windowChrome?: Accessor<WindowChromeSliceVm>;
-  /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
-  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
-  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
-  readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
-  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
-  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
-  readonly filesRail?: Accessor<FilesRailSliceVm>;
-  readonly filePeek?: Accessor<FilePeekSliceVm>;
-  readonly layout?: Accessor<LayoutShellSnapshot>;
-  /** The tabs of the Space in front. */
-  readonly tabBar?: Accessor<TabBarSliceVm>;
-  readonly account?: Accessor<AccountSnapshot>;
-  readonly computers?: Accessor<ComputersSnapshot>;
-  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
-  readonly computerSnapshot?: Accessor<ComputerSnapshot>;
-  readonly shortcuts?: Accessor<ShortcutsSnapshot>;
-  readonly scratch?: Accessor<ScratchSnapshot>;
-  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
-  readonly windowWidth?: Accessor<number>;
-  readonly fullScreen?: Accessor<boolean>;
-  /** Asks for the devices that wait for approval on this computer. */
-  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
-  /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
-  readonly chromeActions?: ShellChromeActions;
-  readonly slots?: DeskShellSlots;
-}
 
 /**
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0179,
@@ -265,6 +213,8 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
   };
+
+  watchUnreachedComputers(props.account);
 
   // Devices are let in on the Devices page of Settings; the account row leads there.
   const devices = watchDeviceApprovals(props.loadDeviceApprovals);

@@ -434,6 +434,18 @@ pub struct PaneGridSnapshot {
     pub text: String,
 }
 
+/// The `last_take` word of [`PaneMetricsSnapshot`].
+pub(crate) fn last_take_label(pane: &sigo_terminal_client::TerminalPane) -> String {
+    use sigo_terminal_client::TakeOutcome;
+    match pane.control_snapshot().last_take_outcome {
+        TakeOutcome::None => "none",
+        TakeOutcome::Taken => "taken",
+        TakeOutcome::Conflict => "conflict",
+        TakeOutcome::Unavailable => "unavailable",
+    }
+    .to_owned()
+}
+
 /// Live render and stream metrics for a mounted pane (exposed via test-only automation seam).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -445,6 +457,9 @@ pub struct PaneMetricsSnapshot {
     pub visible: bool,
     pub focused: bool,
     pub control_state: String,
+    /// Host daemon's answer to the pane's last control take, kept across remounts: `none`, `taken`,
+    /// `conflict` or `unavailable`.
+    pub last_take: String,
     pub render_count: u64,
     pub render_thread_alive: bool,
     pub last_present_us: u32,

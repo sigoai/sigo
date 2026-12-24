@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const alert = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({ unavailable: false, checking: false }));
-const signOut = vi.hoisted(() => vi.fn(async () => undefined));
+const signOut = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("react-native", () => ({
   Alert: { alert },
   StyleSheet: { create: <T,>(styles: T) => styles },
@@ -78,6 +78,19 @@ it("says when signing out did not go through", async () => {
   const { root, tabs } = render(false);
   await act(async () => tabs()?.onSignOut());
   expect(alert).toHaveBeenCalledWith("Could not sign out", "Check your connection and try again.");
+  act(() => root.unmount());
+});
+
+it("signs out quietly, or names the computers that could not be told", async () => {
+  const { root, tabs } = render(false);
+  await act(async () => tabs()?.onSignOut());
+  expect(alert).not.toHaveBeenCalled();
+  signOut.mockResolvedValueOnce(["Studio", "Laptop"]);
+  await act(async () => tabs()?.onSignOut());
+  expect(alert).toHaveBeenCalledWith(
+    "Signed out",
+    "Could not reach Studio, Laptop. This device can no longer connect, but it stays in the device list there until you remove it.",
+  );
   act(() => root.unmount());
 });
 

@@ -14,7 +14,9 @@
     "src",
     "test",
     "vite.config.ts",
+    "vite.desktop.config.ts",
     "vite.gallery.config.ts",
+    "vite.terminal-engine.config.ts",
     "vitest.config.ts",
     "vitest.browser.config.ts",
     "shell-csp-plugin.ts"

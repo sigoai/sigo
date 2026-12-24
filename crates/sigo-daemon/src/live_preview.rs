@@ -1692,8 +1692,7 @@ mod tests {
         std::fs::create_dir_all(&state_dir).unwrap();
         let access = crate::access_ports::daemon_access(&state_dir);
         let phone_id = sigo_types::id::DeviceId::try_from(PHONE.to_owned()).unwrap();
-        let code = access.issue_add_device_code().unwrap().code;
-        access.redeem_channel_ticket(&phone_id, &code, None);
+        crate::test_support::trust_device(&state_dir, &access, &phone_id);
         let broker = LivePreviewBroker::with_access(access.clone());
         let phone = open_session(&broker, &target_url, Some(PHONE)).await;
         assert!(broker.renew(&phone.id, Some(PHONE)).is_some());

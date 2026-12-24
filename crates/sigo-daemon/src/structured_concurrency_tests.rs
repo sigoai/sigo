@@ -232,7 +232,7 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
         .unary(
             environment_service::methods::HELLO,
             &HelloRequest {
-                protocol_versions: vec![1],
+                protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                 app_version: "0.1.0".to_owned(),
                 features: vec![],
             },
@@ -240,7 +240,10 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
         )
         .await
         .expect("session B must continue serving RPCs while session A is cancelled");
-    assert_eq!(hello.protocol_version, 1);
+    assert_eq!(
+        hello.protocol_version,
+        sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+    );
 
     // Cancelling the parent subsystem token ends session B cleanly with zero lingering tasks.
     subsystem_token.cancel();
@@ -269,15 +272,13 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
     let device_a_id: sigo_types::id::DeviceId = identify_channel_device(&device_a.public_key())
         .parse()
         .unwrap();
-    let ticket_a = access.issue_add_device_code().unwrap().code;
-    access.redeem_channel_ticket(&device_a_id, &ticket_a, None);
+    crate::test_support::trust_device(&state_dir, access, &device_a_id);
 
     let device_b = AwsLcDeviceSigner::generate().unwrap();
     let device_b_id: sigo_types::id::DeviceId = identify_channel_device(&device_b.public_key())
         .parse()
         .unwrap();
-    let ticket_b = access.issue_add_device_code().unwrap().code;
-    access.redeem_channel_ticket(&device_b_id, &ticket_b, None);
+    crate::test_support::trust_device(&state_dir, access, &device_b_id);
 
     let relay_subsystem_token = daemon.daemon_token().child_token();
     let session_a_token = relay_subsystem_token.child_token();

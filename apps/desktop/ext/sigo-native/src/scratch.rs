@@ -420,6 +420,8 @@ struct ShellExitOutcome {
     terminal_id: String,
     environment_id: String,
     core_id: String,
+    /// The shell runs on as an ordinary terminal, so nothing may remove it.
+    terminal_live: bool,
 }
 
 enum CompleteOpen {
@@ -1311,10 +1313,15 @@ impl ScratchCore {
         if !is_live {
             return self.handle_removed_terminal(environment_id, core_id, &term.terminal_id);
         }
-        // A live terminal without the Scratch label is an ordinary layout terminal (for example,
-        // Host cleared the label after `Open as pane`). `open_as_pane` owns removing the cached
-        // Scratch session once its placement settles; never treat a live terminal as a shell exit.
-        None
+        // A live terminal without the Scratch label is an ordinary layout terminal: Host cleared the
+        // label after `Open as pane`. A placement of this app settles by itself; one of another
+        // device ends the cached Scratch session here.
+        if self.open_as_pane_busy {
+            return None;
+        }
+        let mut outcome = self.forget_terminal(environment_id, core_id, &term.terminal_id)?;
+        outcome.terminal_live = true;
+        Some(outcome)
     }
 
     fn handle_removed_terminal(
@@ -1328,6 +1335,16 @@ impl ScratchCore {
             core_id.to_owned(),
             terminal_id.to_owned(),
         ));
+        self.forget_terminal(environment_id, core_id, terminal_id)
+    }
+
+    /// The terminal is no longer the Scratch of its root.
+    fn forget_terminal(
+        &mut self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Option<ShellExitOutcome> {
         let session = self
             .sessions
             .values()
@@ -1370,6 +1387,7 @@ impl ScratchCore {
                 terminal_id: terminal_id.to_owned(),
                 environment_id: environment_id.to_owned(),
                 core_id: core_id.to_owned(),
+                terminal_live: false,
             });
         }
         None
@@ -1447,6 +1465,7 @@ impl ScratchCore {
             terminal_id: session.terminal_id.clone(),
             environment_id: session.environment_id.clone(),
             core_id: session.core_id.clone(),
+            terminal_live: false,
         }
     }
 
@@ -2915,11 +2934,13 @@ impl ScratchController {
                           hide_panes: &mut Vec<String>| {
                 if let Some(pane) = &outcome.pane_to_unmount {
                     hide_panes.push(pane.clone());
-                    unmount.push((
-                        outcome.environment_id.clone(),
-                        outcome.core_id.clone(),
-                        outcome.terminal_id.clone(),
-                    ));
+                    if !outcome.terminal_live {
+                        unmount.push((
+                            outcome.environment_id.clone(),
+                            outcome.core_id.clone(),
+                            outcome.terminal_id.clone(),
+                        ));
+                    }
                 }
                 if outcome.was_open {
                     focus_restores.push(outcome.restore_focus);
@@ -3836,7 +3857,7 @@ mod tests {
     }
 
     #[test]
-    fn live_ordinary_terminal_label_clear_does_not_exit_active_scratch() {
+    fn scratch_that_another_device_placed_is_forgotten() {
         use sigo_environment_client::{ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo};
         let mut core = connected_core();
         let target = target_terminal();
@@ -3875,15 +3896,25 @@ mod tests {
             scratch: None,
             ..scratch_live
         };
+        // The placement of this app settles by itself.
+        let (token, _, _, _) = core.begin_open_as_pane().expect("scratch is ready");
         assert!(
             core.apply_terminal_event("env-1", "core-1", &converted)
                 .is_none()
         );
+        assert_eq!(core.snapshot().phase, "ready");
+        assert!(core.settle_open_as_pane_failure(token, "lost".into()));
+
+        let outcome = core
+            .apply_terminal_event("env-1", "core-1", &converted)
+            .expect("the sheet has to go");
+        assert!(outcome.was_open);
+        assert!(outcome.terminal_live, "a pane's shell must not be removed");
+        assert_eq!(outcome.terminal_id, "term-1");
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "ready");
-        assert!(snap.open);
-        assert_eq!(snap.terminal_id, "term-1");
-        assert!(core.find_session_for_target(&target).is_some());
+        assert_eq!(snap.phase, "hidden");
+        assert!(!snap.open);
+        assert!(core.find_session_for_target(&target).is_none());
     }
 
     #[test]

@@ -1,9 +1,8 @@
-import type { AccessPolicy } from "@sigo/access/contract";
+import type { AccessPolicy, PendingApproval } from "@sigo/access/contract";
 import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headless";
-import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { isDaemonRpcError, StatusCode, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import {
   confirmTrustedDevice,
-  decideDeviceApproval,
   listTrustedDevices,
   revokeTrustedDevice,
   setAccessPolicy,
@@ -12,14 +11,21 @@ import { useQuery } from "@tanstack/react-query";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { decideApproval } from "./decide-approval.ts";
 
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
 const NOTICE_REFRESH_MS = 5_000;
+const MAX_NOTICE_REFRESH_MS = 30_000;
 
-async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
+/** The more computers are read at once, the less often each one is asked. */
+export function noticeRefreshMs(computers: number): number {
+  return Math.min(NOTICE_REFRESH_MS * Math.max(1, computers), MAX_NOTICE_REFRESH_MS);
+}
+
+async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
   const none = { devices: [], approvals: [] };
   try {
-    const { currentDeviceId, devices, approvals } = await listTrustedDevices(client.rpc, signal);
+    const { currentDeviceId, devices, approvals } = await listTrustedDevices(rpc, signal);
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
       approvals,
@@ -31,21 +37,29 @@ async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
   }
 }
 
+/** One computer's new devices and pending approval requests, read through `rpc`. */
+export function newDevicesQuery(
+  client: EnvironmentClient,
+  rpc: DaemonRpcClient,
+  enabled: boolean,
+  refreshMs: number = NOTICE_REFRESH_MS,
+) {
+  return trustedAccessQueryOptions(
+    { kind: "environment", key: environmentKey(client.target) },
+    "notices",
+    (signal) => readNewDevices(rpc, signal),
+    refreshMs,
+    enabled,
+  );
+}
+
 /**
  * Other devices auto-trusted via Account that have not yet been confirmed with "That's me", plus pending
  * approval requests; polled while this device is trusted (`enabled`).
  */
 export function useNewDevices(enabled: boolean) {
   const { client } = useEnvironmentContext();
-  return useQuery(
-    trustedAccessQueryOptions(
-      { kind: "environment", key: environmentKey(client.target) },
-      "notices",
-      (signal) => readNewDevices(client, signal),
-      NOTICE_REFRESH_MS,
-      enabled,
-    ),
-  );
+  return useQuery(newDevicesQuery(client, client.rpc, enabled));
 }
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */
@@ -54,10 +68,12 @@ export function useDeviceActions() {
   const scope = { kind: "environment", key: environmentKey(target) } as const;
   const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
   const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));
-  const approve = useAccessMutation(scope, (id: string) =>
-    decideDeviceApproval(rpc, id, "approve"),
+  const approve = useAccessMutation(scope, (asked: PendingApproval) =>
+    decideApproval(rpc, asked, "approve"),
   );
-  const deny = useAccessMutation(scope, (id: string) => decideDeviceApproval(rpc, id, "deny"));
+  const deny = useAccessMutation(scope, (asked: PendingApproval) =>
+    decideApproval(rpc, asked, "deny"),
+  );
   const policy = useAccessMutation(scope, (next: AccessPolicy) => setAccessPolicy(rpc, next));
   return { confirm, revoke, approve, deny, policy };
 }

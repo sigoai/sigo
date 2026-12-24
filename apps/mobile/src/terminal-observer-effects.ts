@@ -16,6 +16,7 @@ import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { AccessRefusal } from "./environment/join.ts";
 import {
+  adoptMovedPty,
   fitsGrid,
   type ChannelCommand,
   type Operation,
@@ -138,7 +139,11 @@ export function useObserverLifecycleEffects(
   }, [visible]);
 
   const resizeToFit = useEffectEvent((grid: TerminalGrid) => {
-    if (!fitsGrid(viewer.current?.targetGrid, grid)) void runCommand({ kind: "resize", ...grid });
+    const connection = viewer.current;
+    if (!connection) return;
+    adoptMovedPty(connection, grid);
+    if (!connection.movedPty && !fitsGrid(connection.targetGrid, grid))
+      void runCommand({ kind: "resize", ...grid });
   });
   useEffect(() => {
     if (!controlling || !ptyGrid || operation) return;

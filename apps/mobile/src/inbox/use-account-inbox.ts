@@ -25,10 +25,12 @@ function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
   );
 }
 
+const APPROVAL_REQUIRED =
+  "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+
 function refusalOf(error: unknown): string | undefined {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];
-  if (error instanceof ApprovalPending)
-    return "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+  if (error instanceof ApprovalPending) return APPROVAL_REQUIRED;
   return undefined;
 }
 
@@ -99,6 +101,18 @@ export function useAccountInbox(
     if (computers) feed.sync(computers, liveIds);
   }, [feed, computers, liveIds]);
   const inboxes = useInbox(feed);
+  // A refused Inbox stays closed. The channel owns the approval, so its return to live reopens it.
+  useEffect(() => {
+    if (!active) return;
+    const stops = inboxes
+      .filter(({ refused }) => refused === APPROVAL_REQUIRED)
+      .map(({ computer: { id } }) =>
+        relayConnectionFor(service, id).observeLive(() => feed.retry(id)),
+      );
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [service, feed, inboxes, active]);
   useEffect(() => {
     // Replace the array so Zustand preserves its iterable shape.
     accountInboxesStore.setState(inboxes, true);

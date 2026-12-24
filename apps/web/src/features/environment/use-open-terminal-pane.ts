@@ -1,26 +1,20 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
+import { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
+import { terminalRouteLink } from "./computer-links.ts";
 
-/**
- * Opens a Terminal pane in the Sigo Desktop app (ADR-0087 §6):
- * - Inside a native Desktop Web surface (`host: "desktop"`), sends an `OpenTerminalPane` bridge intent.
- * - In a standalone browser, notifies the user that terminals open in the Sigo Desktop app.
- */
+/** Opens a terminal: in the Desktop window that hosts this page, otherwise on its page in this browser. */
 export function useOpenTerminalPane() {
   const desktopHost = useDesktopHost();
+  const navigate = useNavigate();
   return (reference: TerminalReference, onOpen?: () => void) => {
-    if (desktopHost) {
-      desktopHost.openTerminalPane({
-        environmentId: reference.environmentId,
-        coreId: reference.coreId,
-        terminalId: reference.terminalId,
-      });
-      onOpen?.();
-      return;
-    }
-    toast.info("Open this terminal in the Sigo Desktop app.");
+    const { environmentId, coreId, terminalId } = reference;
+    if (desktopHost) desktopHost.openTerminalPane({ environmentId, coreId, terminalId });
+    else if (webWorkbenchClosed()) toast.info("Open this terminal in the Sigo Desktop app.");
+    else void navigate(terminalRouteLink({ environmentId, coreId, terminalId }));
     onOpen?.();
   };
 }

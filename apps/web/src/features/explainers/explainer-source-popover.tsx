@@ -4,14 +4,11 @@ import type {
   ExplainerVersion,
   FollowUp,
 } from "@sigo/explainers/contract";
+import type { FilesFileDiffReply } from "@sigo/files/client";
 import { GitBranch } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import {
-  FileDiffCounts,
-  FileDiffView,
-  type FileDiffViewState,
-} from "../../ui/code/file-diff-view.tsx";
+import { ChangeCounts, FileDiffView } from "../../ui/code/file-diff-view.tsx";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerCodeCheckAction } from "./explainer-code-check.tsx";
@@ -64,7 +61,7 @@ function SourceFileRow({ file, onSelect }: { file: ExplainerSourceChange; onSele
         {note ? (
           <span className="shrink-0 text-fg-muted">{note}</span>
         ) : file.added !== null && file.removed !== null ? (
-          <FileDiffCounts added={file.added} removed={file.removed} />
+          <ChangeCounts added={file.added} removed={file.removed} />
         ) : (
           <span className="shrink-0 text-fg-muted">Line counts unavailable</span>
         )}
@@ -84,43 +81,46 @@ function SourceFileDiff({
   comparison: ExplainerSourceComparison;
   loadDiff: LoadDiff;
 }) {
-  const [state, setState] = useState<FileDiffViewState>({
-    status: "loading",
-    diff: undefined,
-    error: undefined,
-  });
+  const [diff, setDiff] = useState<FilesFileDiffReply>();
+  const [failure, setFailure] = useState<string>();
   const load = useEffectEvent((signal: AbortSignal) => loadDiff(file.path, comparison, signal));
   useEffect(() => {
     const abort = new AbortController();
     void load(abort.signal).then(
-      (diff) => {
-        if (!abort.signal.aborted) setState({ status: "ready", diff, error: undefined });
+      (reply) => {
+        if (!abort.signal.aborted) setDiff(reply);
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
-        setState({
-          status: "error",
-          diff: undefined,
-          error: {
-            code: "source_unavailable",
-            message:
-              error instanceof Error && error.message === "limit_exceeded"
-                ? "The file is too large to show its differences."
-                : "These differences are unavailable on your online Computers.",
-          },
-        });
+        setFailure(
+          error instanceof Error && error.message === "limit_exceeded"
+            ? "The file is too large to show its differences."
+            : "These differences are unavailable on your online Computers.",
+        );
       },
     );
     return () => abort.abort();
   }, []);
-  if (state.status === "ready" && !state.diff.meta.binary && !state.diff.hunks.length)
+  if (failure)
+    return (
+      <p role="status" className="text-body-sm text-fg-muted">
+        {failure}
+      </p>
+    );
+  if (!diff)
+    return (
+      <p role="status" className="text-body-sm text-fg-muted">
+        Reading the differences…
+      </p>
+    );
+  if (!diff.meta.binary && !diff.meta.oversized && !diff.hunks.length)
     return <p className="text-body-sm text-fg-muted">No text lines changed in this comparison.</p>;
   return (
-    <div className="ring-hairline max-h-[40vh] overflow-auto rounded-inner ring-line-hair">
+    <div className="ring-hairline flex max-h-[40vh] flex-col overflow-hidden rounded-inner ring-line-hair">
       <FileDiffView
         path={file.newPath ?? file.path}
         ariaLabel={`Differences for ${file.path}`}
-        diffState={state}
+        diff={diff}
       />
     </div>
   );

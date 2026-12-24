@@ -22,6 +22,7 @@ ADR-0087 removed the browser workbench because a browser is slower than native a
 
 ### Connection and trust
 
+- **Web also serves computers of the previous protocol (P4).** A merge releases Web within the hour, while people update their computers later. So against Environment protocol 1 everything works that Web offered before the workbench; only the workbench asks for version 2 and otherwise names the update. Host daemon, Desktop, Mobile and CLI stay on one version ([ADR-0095](./0095-control-survives-channel-reconnect.md)).
 - **Relay only (P3).** The browser uses the account, Relay, and Secure channel even on the computer it runs on. The loopback workbench and Local owner cookie stay deleted.
 - **New-device approval defaults to on for every device (P4 over P1).** Today an Environment with no stored choice trusts any device that signs in to the account, so a stolen account would give a shell on the computer. A browser-only rule would not help, because the device kind is self-reported. An Environment that explicitly stored `trust` keeps it, and Trusted devices are unaffected. A waiting browser shows its Verification code and names where to approve it.
 - **Signing out ends device trust (P4).** Explicit sign-out revokes this browser on each reachable computer and deletes its device keys. For an unreachable computer, deleting the key makes the old trust unusable, and the stale row stays in the device list until removed. An expired account session keeps the key, so signing in again needs no new approval.
@@ -35,6 +36,8 @@ The rule: **pure computation that Desktop also needs is Rust; network, storage, 
 | ------------------------------------------- | ----------------------------------- | ----------- |
 | Terminal drawing                            | `sigo-terminal-renderer` as wasm    | Desktop     |
 | Control, input sequencing, attention        | `sigo-terminal-machine` as wasm     | Desktop     |
+| Typing, line editing and paste rules        | `sigo-terminal-input` as wasm       | Desktop     |
+| Key encoding                                | `libghostty-vt` as wasm             | Same engine |
 | Tabs, splits, focus, undo close             | `sigo-layout-machine` as wasm       | Desktop     |
 | Terminal byte parsing                       | `libghostty-vt` as wasm             | Same engine |
 | Connection, encryption, reconnect, app data | TypeScript contexts, Secure channel | Mobile      |
@@ -42,7 +45,7 @@ The rule: **pure computation that Desktop also needs is Rust; network, storage, 
 | Interface                                   | React in `apps/web`                 | None        |
 
 - **One owner per state (P2).** `TerminalMachine` already assigns take IDs, epochs, and input sequence numbers, and so does the TypeScript `MountUplink`. Web uses only `TerminalMachine`; `MountUplink` becomes Mobile's. Image chunks share the input sequence space, so the machine must number them too. The TypeScript channel manager alone owns reconnect, so `sigo-environment-machine` is not used on Web.
-- **One binding crate (P3).** A thin crate holds all `wasm-bindgen` code. The machine and renderer crates gain no browser types.
+- **One binding crate (P3).** A thin crate holds all `wasm-bindgen` code. The machine and renderer crates gain no browser types. The crate is `crates/sigo-web-bindings`; `packages/terminal-engine` loads it and Ghostty's parser on demand, and `pnpm build:wasm` builds both.
 - **Terminal output does not cross between Rust and React.** Bytes go from the channel worker to the parser, and React receives only small state changes.
 - **Desktop is unaffected.** The workbench loads lazily. The Desktop Web surface cannot route to it, and the packaged Desktop app contains none of its chunks or wasm.
 
@@ -57,6 +60,19 @@ The approval default and sign-out revocation ship before stage 4 and apply to al
 
 Guards change with the code. `post-cutover-guard` stops forbidding the Web workbench and keeps forbidding Electron and loopback paths. New checks fail when Desktop packages workbench code, or when a core capability lacks a test on any client.
 
+### Engine size (2026-12-25, SIGO-1287)
+
+Printed by `pnpm build:wasm` (gzip level 9). The prototype was 7.3 MB raw and 2.1 MB gzip in total, without `wasm-opt`.
+
+| Module                                            | Compiled | gzip    | After `wasm-opt -O3` | gzip    |
+| ------------------------------------------------- | -------- | ------- | -------------------- | ------- |
+| Parser, `ghostty-vt.wasm`                         | 1038 kB  | 366 kB  | 940 kB               | 355 kB  |
+| Renderer and machine, `sigo_web_bindings_bg.wasm` | 4060 kB  | 1533 kB | 3799 kB              | 1576 kB |
+
+On 2026-12-24 (SIGO-1273), before input rules, links, search and images, the renderer and machine module was 3571 kB, 1475 kB with gzip.
+
+`-Os` and `-Oz` save under 0.5% of the renderer's gzip size, so the build uses the speed level.
+
 ### Provisional typing latency (2026-12-23)
 
 **Local budget: p95 at most 16 ms**, about one frame at 60 Hz. Local time is key to send plus echo to the next frame, without the Relay round trip.
@@ -70,6 +86,26 @@ The stage 1 prototype gave the numbers below. They are a reference, not a baseli
 | Relay round trip                  | 7.2 / 14.7             | 6.9 / 13.2      |
 
 Waiting for a frame dominates local time, so Web draws when output arrives. A local Relay does not show real network delay, and a headless browser does not show real display timing.
+
+### Measured typing latency (2026-12-25, SIGO-1287)
+
+**The local budget is not met.** Typing alone has a local p95 of 16.3 to 17.9 ms against 16 ms, in three valid runs. Setup: Apple M2 Max, headless Chromium 159, a Relay on the same computer, `web-typing-latency.spec.ts` with 200 keys per run. A run is valid at load 4 or less.
+
+| Milliseconds, p50 / p95  | Valid         | Local total | Key to send | Round trip | Echo to frame |
+| ------------------------ | ------------- | ----------- | ----------- | ---------- | ------------- |
+| Alone, run 1             | Yes           | 3.9 / 17.9  | 1.8 / 17.4  | 2.3 / 3.3  | 0.9 / 3.1     |
+| Alone, run 2             | Yes           | 4.1 / 16.8  | 1.8 / 16.8  | 2.2 / 3.0  | 1.0 / 3.2     |
+| Alone, run 3             | Yes           | 4.0 / 16.3  | 1.7 / 15.8  | 2.2 / 3.1  | 0.9 / 3.6     |
+| Three panes print, run 1 | Yes           | 40.2 / 50.0 | 25.4 / 33.6 | 1.2 / 2.0  | 16.4 / 18.6   |
+| Three panes print, run 2 | No, load 4.07 | 41.7 / 50.2 | 26.1 / 33.9 | 1.2 / 2.0  | 16.4 / 18.6   |
+| Three panes print, run 3 | No, load 4.03 | 41.2 / 50.3 | 26.2 / 33.9 | 1.2 / 1.9  | 16.3 / 18.7   |
+
+The budget is applied to typing alone. Typing beside panes that print is reported, without a budget of its own.
+
+- **Alone, the slow part is key to send.** It takes over 5 ms for about 31% of the keys, and it is the larger part of every key above 16 ms. The page asks the terminal Worker for the bytes of a key, because the Worker has the program's key modes. In a trace the Worker had the request within 1 ms, but its answer ran on the page only after the next frame. This fits Chromium holding other tasks back after a key.
+- **Beside panes that print**, both parts on the page are slow, because one main thread draws every pane.
+
+The next step for typing alone is to keep the key modes on the page and encode keys there, so a key leaves without waiting for the Worker. That is not tried. The echo also comes to the page as a task, so part of the wait may move to the echo, and only a measurement can show whether the budget is then met.
 
 ## Considered Options
 

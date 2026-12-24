@@ -6,7 +6,7 @@
 > Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with the React-free foundation package `sqlite-store`; `terminals` retains zero-orchestration purity while `bots` owns Bot orchestration over `bots.sqlite`. The TypeScript engine packages and context server code from that version were deleted after the Rust cutover ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)).
 > Accepted architecture update ([ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)): Desktop rebuilds as a native macOS Apple Silicon app on NSH with a Rust client core (`sigo-*-machine`, `sigo-*-client`, `apps/desktop/ext/sigo-native`), Web retires the workbench (retaining Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and running inside Desktop as Web surfaces at `sigo-app://web/`), and the loopback HTTP workbench transport and Local owner cookie are removed at cutover.
 >
-> Accepted, not yet shipped ([ADR-0098](./adr/0098-web-workbench-through-the-relay.md)): the Web workbench returns over the Relay only. It shares the terminal engine, control rules, and layout rules with Desktop, and the connection with Mobile. New-device approval becomes the default. The rest of this document describes the current code.
+> Accepted, partly built ([ADR-0098](./adr/0098-web-workbench-through-the-relay.md), [client capabilities](./client-capabilities.md)): the Web workbench returns over the Relay only. It shares the terminal engine, control rules, and layout rules with Desktop, and the connection with Mobile. New-device approval is already the default. The rest of this document describes the current code.
 
 ---
 
@@ -111,7 +111,7 @@ Agents with a shared-layout pane form top-level rows, with live sub-agents neste
 
 > Deployment ([ADR-0062](./adr/0062-os-managed-host-daemon.md), [ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md), [ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)): the OS supervises one Rust Host daemon per state directory (with an on-demand Runtime process for Bots, Routines, Connectors, Model access, and Skills). Desktop installs and connects to the Host daemon over `daemon.sock` and owns its native macOS shell, terminal rendering, and Desktop account session.
 >
-> Clients use one versioned Protobuf contract with two identity classes ([ADR-0014](./adr/0014-one-environment-service-per-computer.md), [ADR-0062](./adr/0062-os-managed-host-daemon.md), [ADR-0081](./adr/0081-rust-protobuf-rpc-and-declarative-auth.md), [ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)). The Desktop Local workbench and the Sigo CLI connect as **Local owner** through the local Unix socket (`daemon.sock`; browser loopback workbench HTTP transport and Local owner cookie auth are retired at the ADR-0087 cutover, and Web has no workbench). Remote clients (Desktop opening another Computer, Mobile, and Web non-terminal Environment features) negotiate one Secure channel per app instance and Environment over Relay. Relay admits the Account and forwards ciphertext. The Host daemon alone authenticates device trust and dispatches operations. See [ADR-0066](./adr/0066-one-secure-channel-per-device-and-environment.md). The Sigo CLI's account credential is independent of Environment trust. For cross-Computer access, the local Host daemon acquires device trust using its Environment key. It also classifies local CLI calls for **Agent context** and owns the Inbox approval gate for those calls ([ADR-0063](./adr/0063-sigo-cli.md)).
+> Clients use one versioned Protobuf contract with two identity classes ([ADR-0014](./adr/0014-one-environment-service-per-computer.md), [ADR-0062](./adr/0062-os-managed-host-daemon.md), [ADR-0081](./adr/0081-rust-protobuf-rpc-and-declarative-auth.md), [ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)). The Desktop Local workbench and the Sigo CLI connect as **Local owner** through the local Unix socket (`daemon.sock`; browser loopback workbench HTTP transport and Local owner cookie auth are retired at the ADR-0087 cutover). Remote clients (Desktop opening another Computer, Mobile, and the Web workbench of [ADR-0098](./adr/0098-web-workbench-through-the-relay.md)) negotiate one Secure channel per app instance and Environment over Relay. Relay admits the Account and forwards ciphertext. The Host daemon alone authenticates device trust and dispatches operations. See [ADR-0066](./adr/0066-one-secure-channel-per-device-and-environment.md). The Sigo CLI's account credential is independent of Environment trust. For cross-Computer access, the local Host daemon acquires device trust using its Environment key. It also classifies local CLI calls for **Agent context** and owns the Inbox approval gate for those calls ([ADR-0063](./adr/0063-sigo-cli.md)).
 
 A remote Access session starts when the Secure channel handshake authenticates a Trusted device or when an authenticated channel completes enrollment. Grant and ticket redemption require the device to acknowledge the authenticated Host reply first. While approval is pending, the device can read or cancel only its own request. The session ends with the channel, sign-out, or revocation. A reconnect authenticates the device key again. It never reuses a cookie lease or an earlier request proof. The historical SQLite lease table remains inert so an installed supervisor can validate the schema of a replacement Access worker.
 
@@ -263,10 +263,10 @@ Must be eventually consistent:
 | `Account`                  | A user's identity on a Sigo service                                                                            | `user`                            |
 | `AccountSession`           | Device sign-in session against an account (better-auth, Bearer)                                                | Never use as `AccessSession`      |
 | `AccessSession`            | In-memory authorization bound to one Secure channel and its authenticated Trusted device                       | Bare `session`                    |
-| `AccessPolicy`             | Environment policy for new devices: immediate trust or require approval                                        | Never store in cloud              |
+| `AccessPolicy`             | Environment policy for new devices: require approval (default) or immediate trust                              | Never store in cloud              |
 | `PendingApproval`          | New device waiting for verification-code approval from a trusted device or local owner                         | `invite`                          |
 | `VerificationCode`         | Short code derived from environment public key, device public key, grant challenge, and committed device nonce | `PIN` / `pairing code`            |
-| `AddDeviceCode`            | One-time QR credential issued locally on an environment; redeeming counts as pre-approved                      | `invite`                          |
+| `AddDeviceCode`            | One-time QR credential issued locally on an environment; redeeming follows `AccessPolicy` like any new device  | `invite`                          |
 | `DeviceAuthorization`      | CLI device-code sign-in (RFC 8628)                                                                             | Confusing with `TrustedDevice`    |
 | `Service`                  | Backend providing accounts and relay (official or self-hosted)                                                 | `server` / `cloud`                |
 | `AttachSession`            | Transient viewer stream                                                                                        | Persisting                        |
@@ -331,7 +331,8 @@ contexts/            side     package entry points (package.json "exports")
   files/             shared   server contract client headless
 
 crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
-  Layer 0a/0b:       sigo-types, sigo-platform
+  Layer 0:           sigo-types, sigo-platform;
+                     Desktop and Web client branch: sigo-terminal-input
   Layer 1:           sigo-store, sigo-channel, sigo-rpc, sigo-records, sigo-explainer-capture,
                      herdr-client, sigo-service-client, sigo-release;
                      Desktop client branch: sigo-vt-sys, sigo-vt, sigo-terminal-renderer
@@ -342,13 +343,14 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
                      sigo-peer-environment, sigo-model-access, sigo-connectors, sigo-routines,
                      sigo-skills, sigo-bots;
                      Desktop client domains: sigo-account-client, sigo-environment-client,
-                     sigo-terminal-client, sigo-layout-client, sigo-conversation-client
+                     sigo-terminal-client, sigo-layout-client, sigo-conversation-client;
+                     Web workbench: sigo-web-bindings (all wasm-bindgen code, ADR-0098)
   Layer 4:           sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),
                      apps/desktop/ext/sigo-native (Desktop composition root, nsh.json "rust")
 
 packages/
-  desktop-bridge/ relay-tunnel/ terminal-vt/ streaming-render/ code-view/
+  desktop-bridge/ relay-tunnel/ terminal-vt/ terminal-engine/ streaming-render/ code-view/
   sqlite-store/ daemon-protocol/ secure-channel/
   collab/ state/ commands/ keymap/ design-tokens/ brand/ golden-vectors/
 ```

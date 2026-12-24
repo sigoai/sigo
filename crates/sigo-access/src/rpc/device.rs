@@ -11,16 +11,18 @@ use sigo_protocol::access::v1::{
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
+use sigo_types::time::UnixMs;
 
 use super::{
-    device_revoked, internal, invalid_request, invalid_ticket, map_pending, not_found,
-    parse_optional_label, pending_approvals, require_device_id, require_policy, require_ticket,
-    trusted_devices,
+    device_revoked, internal, internal_for_untrusted, invalid_request, invalid_ticket, map_pending,
+    not_found, parse_optional_label, pending_approvals, require_device_id, require_policy,
+    require_ticket, trusted_devices,
 };
 use crate::auth::{DaemonAuthorizer, RelayDeviceCtx, TrustedRelayCtx};
 use crate::grant::{MAX_GRANT_LEN, is_valid_token};
 use crate::manager::{
-    AccessManager, ApprovalDecisionResult, ChannelGrantRedemption, ChannelGrantResult,
+    AccessManager, ApprovalDecision, ApprovalDecisionResult, ChannelGrantRedemption,
+    ChannelGrantResult,
 };
 use crate::model::{ApprovalPollStatus, TicketRedemptionOutcome};
 
@@ -38,13 +40,13 @@ impl DeviceAccess {
         &self,
         caller: &TrustedRelayCtx,
         device_id: &str,
-        approve: bool,
+        decision: ApprovalDecision<'_>,
     ) -> Result<(), Trailer> {
         let target_device_id = require_device_id(device_id)?;
         let acting = caller.device();
         match self
             .access
-            .decide_channel_approval(&acting.device_id, &target_device_id, approve)
+            .decide_channel_approval(&acting.device_id, &target_device_id, decision)
             .await
         {
             ApprovalDecisionResult::Decided => Ok(()),
@@ -202,7 +204,11 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         request: ApproveDeviceRequest,
     ) -> Result<ApproveDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, true).await?;
+        let decision = ApprovalDecision::Approve {
+            code: &request.code,
+            expires_at: UnixMs(request.expires_at_ms),
+        };
+        self.decide(&caller, &request.device_id, decision).await?;
         Ok(ApproveDeviceResponse { approved: true })
     }
 
@@ -211,7 +217,8 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         request: DenyDeviceRequest,
     ) -> Result<DenyDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, false).await?;
+        self.decide(&caller, &request.device_id, ApprovalDecision::Deny)
+            .await?;
         Ok(DenyDeviceResponse { denied: true })
     }
 
@@ -270,7 +277,7 @@ impl DeviceAccess {
         let receipt = matches!(redeemed, Ok(TicketRedemptionOutcome::Pending { .. }))
             .then(|| SecretString::new(request.code));
         relay.finish_grant_redemption(receipt);
-        let terminal_state = match redeemed.map_err(internal)? {
+        let terminal_state = match redeemed.map_err(internal_for_untrusted)? {
             TicketRedemptionOutcome::Pending {
                 request: approval, ..
             } => {
@@ -339,14 +346,13 @@ impl DeviceAccess {
         request: &RevokeDeviceRequest,
     ) -> Result<RevokeDeviceResponse, Trailer> {
         let device_id = require_device_id(&request.device_id)?;
-        if device_id == caller.device().device_id {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
-                codes::CURRENT_DEVICE,
-                "A device cannot revoke itself; use Logout instead.",
-            ));
+        // A device may name itself: signing out ends its own trust (ADR-0098).
+        if caller.device().device_id == device_id {
+            self.access.sign_out_device(&device_id)
+        } else {
+            self.access.revoke_device(&device_id)
         }
-        self.access.revoke_device(&device_id).map_err(internal)?;
+        .map_err(internal)?;
         Ok(RevokeDeviceResponse { revoked: true })
     }
 

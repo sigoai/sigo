@@ -12,7 +12,12 @@ import { createDevice, openTestChannel } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
-import { openDeviceRecords, openRecordsChannel, type RecordsChannel } from "./records-channel.ts";
+import {
+  clientInstance,
+  openDeviceRecords,
+  openRecordsChannel,
+  type RecordsChannel,
+} from "./records-channel.ts";
 
 /** Lists direct child PIDs of `daemonPid` running the on-demand Runtime process (Rust `--internal-runtime` or legacy runtime worker). */
 function runtimeChildPids(daemonPid: number | undefined): number[] {
@@ -147,8 +152,8 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
 
     const liveRelay = relayChannel;
     const liveLocal = localChannel;
-    liveRelay.send({ kind: "mount", mountId: 1, visible: true, reference });
-    liveLocal.send({ kind: "mount", mountId: 1, visible: true, reference });
+    liveRelay.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
+    liveLocal.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
     await expect
       .poll(() => liveRelay.records.some((r) => r.kind === "mounted" && r.mountId === 1))
       .toBe(true);
@@ -240,6 +245,7 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
       {
         kind: "mount",
         mountId: 1,
+        clientInstance,
         visible: true,
         reference: { environmentId: target.environmentId, coreId, terminalId: "t7" },
       },
@@ -251,7 +257,14 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
     const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
     const archived = (await openDeviceRecords(target, device, session)).channel;
     if (!archived) throw new Error("Missing archival terminal stream.");
-    archived.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    archived.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      resume: {},
+    });
     await expect.poll(() => archived.output(1).toString()).toContain("KEYS[]");
     const started = archived.records.find((record) => record.kind === "resume_started");
     if (!started) throw new Error("Missing archival cursor.");
@@ -281,7 +294,14 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
     const reenrolled = await linked.trust(device);
     const replacement = (await openDeviceRecords(target, device, reenrolled)).channel;
     if (!replacement) throw new Error("Missing terminal stream after device re-enrollment.");
-    replacement.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    replacement.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      resume: { cursor },
+    });
     await expect.poll(() => replacement.output(1).toString()).toContain("KEYS[730d]");
     const resumed = replacement.records.find((record) => record.kind === "resume_started");
     expect(resumed).toMatchObject({ snapshot: true, offset: 0 });
@@ -327,7 +347,14 @@ test("full Host daemon restart preserves the trusted Relay terminal and original
     remote = (await openDeviceRecords(target, device, session)).channel;
     if (!remote) throw new Error("Missing Relay terminal channel.");
     const initial = remote;
-    initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    initial.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      resume: {},
+    });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");
     const started = initial.records.find((record) => record.kind === "resume_started");
     if (!started) throw new Error("Missing Relay terminal cursor.");
@@ -357,7 +384,14 @@ test("full Host daemon restart preserves the trusted Relay terminal and original
     resumed = (await openDeviceRecords(target, device, null)).channel;
     if (!resumed) throw new Error("Could not resume using the persisted trusted device.");
     const after = resumed;
-    after.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+    after.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      resume: { cursor },
+    });
     await expect.poll(() => after.output(1).toString()).toContain("KEYS[660d730d]");
     const resumedStart = after.records.find((record) => record.kind === "resume_started");
     expect(resumedStart).toMatchObject({ snapshot: true, offset: 0 });

@@ -1,3 +1,4 @@
+import type { PendingApproval } from "@sigo/access/contract";
 import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
 import { decideDeviceApproval, listTrustedDevices } from "@sigo/environment/client";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
@@ -127,12 +128,12 @@ export function useApprovalRequests(connection: EnvironmentConnection, enabled: 
   );
   const decision = useAccessMutation(
     scope,
-    ({ deviceId, choice }: { deviceId: string; choice: "approve" | "deny" }) =>
-      decideDeviceApproval(connection.rpc, deviceId, choice),
+    ({ request, choice }: { request: PendingApproval; choice: "approve" | "deny" }) =>
+      decideDeviceApproval(connection.rpc, request, choice),
   );
 
-  const onDecide = (deviceId: string, choice: "approve" | "deny") => {
-    if (!decision.isPending) decision.mutate({ deviceId, choice });
+  const onDecide = (request: PendingApproval, choice: "approve" | "deny") => {
+    if (!decision.isPending) decision.mutate({ request, choice });
   };
   return {
     approvals: (enabled && requests.data?.approvals) || [],

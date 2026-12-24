@@ -27,6 +27,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| kind=command, status=done, expanded=true / false | web | partial | 0 |
 | kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | partial | 0 |
 | kind=command, status=running / failed / interrupted, expanded=false | desktop | partial | 0 |
 | kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | partial | 0 |
@@ -37,6 +38,8 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 
 | State | Theme | File |
 | --- | --- | --- |
+| kind=command, status=done, expanded=true | dark | `ChatToolRow/kind-command__status-done__expanded-true.dark.png` |
+| kind=command, status=done, expanded=true | light | `ChatToolRow/kind-command__status-done__expanded-true.light.png` |
 | kind=command, status=done, expanded=false | dark | `ChatToolRow/kind-command__status-done__expanded-false.dark.png` |
 | kind=command, status=done, expanded=false | light | `ChatToolRow/kind-command__status-done__expanded-false.light.png` |
 | kind=file, status=done, expanded=false | dark | `ChatToolRow/kind-file__status-done__expanded-false.dark.png` |
@@ -55,8 +58,6 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=command, status=failed, expanded=false | light | `ChatToolRow/kind-command__status-failed__expanded-false.light.png` |
 | kind=command, status=interrupted, expanded=false | dark | `ChatToolRow/kind-command__status-interrupted__expanded-false.dark.png` |
 | kind=command, status=interrupted, expanded=false | light | `ChatToolRow/kind-command__status-interrupted__expanded-false.light.png` |
-| kind=command, status=done, expanded=true | dark | `ChatToolRow/kind-command__status-done__expanded-true.dark.png` |
-| kind=command, status=done, expanded=true | light | `ChatToolRow/kind-command__status-done__expanded-true.light.png` |
 | kind=file, status=done, expanded=true | dark | `ChatToolRow/kind-file__status-done__expanded-true.dark.png` |
 | kind=file, status=done, expanded=true | light | `ChatToolRow/kind-file__status-done__expanded-true.light.png` |
 | kind=edit, status=done, expanded=true | dark | `ChatToolRow/kind-edit__status-done__expanded-true.dark.png` |

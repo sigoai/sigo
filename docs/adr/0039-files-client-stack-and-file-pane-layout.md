@@ -29,6 +29,7 @@ The Files rail, peek, and file pane ([0081](../design/decisions/0081-files-rail-
 - **Caching**:
   - Listings, content, and diffs live in the TanStack Query memory cache on every client, keyed by `(environmentId, rootHandle, path, revision)` and invalidated by `watch` notices. Content is never written to disk on any client. A deleted file keeps its last read version in memory only.
   - For "Computer offline", each device keeps a tree snapshot per Files root through `FilesSnapshotCache`: loaded folder names, Git marks, and expansion, without contents. The 20 most recent roots are kept, with at most 20,000 rows per root. Snapshots are cleared on sign-out and device revocation. Web and Desktop store it in IndexedDB. Mobile uses the app's existing local store. Both are registered in the Storage Data Dictionary.
+  - Exception (2026-12-25, SIGO-1285): the Web workbench stores no snapshot. Its tree and content stay in memory, because names of files are private and a browser is often shared ([0193](../design/decisions/0193-web-files-and-changes.md)). It has no hover prefetch yet.
 - **Prefetch**: on Web and Desktop, hovering a row for 120 ms requests the first metadata frame and the first content window at prefetch priority, and cancels when the pointer leaves. Mobile has no hover. It prefetches the row under a press-in and the selected row's neighbours. Sensitive files are never prefetched.
 
 ## Considered options

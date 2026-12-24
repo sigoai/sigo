@@ -31,6 +31,24 @@ describe("terminal image paste messages", () => {
     );
   });
 
+  test("tells the user what to do next for every way an upload can end", () => {
+    expect(terminalImageNotice.lost).toBe(
+      "The connection was lost before the image was uploaded. Paste the image again.",
+    );
+    expect(terminalImageNotice.controlLost).toBe(
+      "The image was not uploaded because control moved elsewhere. Take control, then paste the image again.",
+    );
+    expect(terminalImageNotice.unsent).toBe(
+      "The image was not added to the terminal. Paste it again.",
+    );
+    expect(() => terminalImagePasteResult("invalid")).toThrow(
+      "Could not upload image. Use a PNG, JPEG, GIF or WebP image.",
+    );
+    expect(() => terminalImagePasteResult("failed")).toThrow(
+      "Could not finish uploading the image. Paste it again.",
+    );
+  });
+
   test("maps paste results and throws English ImagePasteFailure for errors", () => {
     expect(terminalImagePasteResult("done")).toBe("written");
     expect(terminalImagePasteResult("rejected")).toBe("unsent");

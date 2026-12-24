@@ -1,5 +1,7 @@
+import { chatPrompt, promptIdentity } from "@sigo/conversations/headless";
 import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
 import type {
+  InboxPermissionPrompt,
   InboxRequest,
   QuickReplyKey,
   QuickReplySequenceKey,
@@ -44,6 +46,11 @@ export function cardReplyProblem(outcome: Exclude<CardReplyOutcome, { kind: "sen
   }
 }
 
+/** The name of a question that the computer read from the terminal's screen. */
+export function screenQuestion(permission: InboxPermissionPrompt | undefined): string | undefined {
+  return permission && promptIdentity(chatPrompt(undefined, { title: "", permission }));
+}
+
 /** 403 `control_denied`: the device may view this terminal but not send input to it (definitely not sent). */
 function isForbidden(error: unknown): boolean {
   return (
@@ -75,6 +82,7 @@ export async function sendCardReply({
   environment,
   request,
   key,
+  question,
   signal,
   preview,
   send,
@@ -84,6 +92,8 @@ export async function sendCardReply({
   request: InboxRequest;
   /** One key, or several pressed in order (several questions answered together, decision 0141). */
   key: QuickReplyKey | readonly QuickReplySequenceKey[];
+  /** Names the question that the card showed; undefined when its options are not known. */
+  question?: string | undefined;
   signal: AbortSignal;
   preview: typeof previewInboxRequest;
   send: typeof replyInboxRequest;
@@ -104,7 +114,7 @@ export async function sendCardReply({
       typeof key === "string"
         ? { kind: "key" as const, key }
         : { kind: "keys" as const, keys: [...key] };
-    const result = await send(environment, request, input, signal, canSend);
+    const result = await send(environment, request, input, signal, canSend, question);
     return result.status === "sent" ? { kind: "sent" } : { kind: "stale", stale: result };
   } catch (error) {
     if (error instanceof EnvironmentRequestUnsent) return { kind: "failed" };

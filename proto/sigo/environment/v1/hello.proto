@@ -65,6 +65,7 @@ message HelloResponse {
   uint32 protocol_version = 1;
   string app_version = 2;
   repeated string features = 3;
+  // Only for the local owner and trusted devices: absent and empty for any other caller.
   DaemonDescriptor daemon = 4;
   repeated DegradedCapability degraded = 5;
 }

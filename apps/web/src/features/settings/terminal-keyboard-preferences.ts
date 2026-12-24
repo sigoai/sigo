@@ -278,14 +278,17 @@ function optionFields(stored: StoredPreferences): Pick<KeyboardPreferences, "opt
   return { optionMode: stored.value.optionMode };
 }
 
+/** Without a saved choice Option acts as Alt, as the terminals of the Desktop workbench send it. */
+export const DEFAULT_OPTION_MODE: TerminalOptionMode = "bothAlt";
+
 export function readTerminalOptionMode(host: Host): TerminalOptionMode {
-  return optionFields(read(host)).optionMode ?? "native";
+  return optionFields(read(host)).optionMode ?? DEFAULT_OPTION_MODE;
 }
 
 export function useTerminalOptionMode(host: Host): TerminalOptionMode {
   return useStore(
     preferencesFor(host).store,
-    (stored) => optionFields(stored).optionMode ?? "native",
+    (stored) => optionFields(stored).optionMode ?? DEFAULT_OPTION_MODE,
   );
 }
 

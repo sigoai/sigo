@@ -8,6 +8,7 @@ export {
 export {
   buildCodeLineRows,
   buildDiffLineRows,
+  changedWords,
   computeLineWindow,
   extractDiffTokenizationInputs,
   extractSelectedLinesText,

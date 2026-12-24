@@ -30,6 +30,7 @@ use crate::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
 use crate::claude::format_unix_ms_iso;
 use crate::images::{ChatImageUploads, SaveImageFn, terminal_image_extension};
 use crate::ports::{ConversationCaller, Conversations};
+use crate::question_name::question_name;
 use crate::rpc::open::{
     InternalEvent, OpenTaskConfig, OpeningHandle, run_open_subscription, send_unavailable,
 };
@@ -288,33 +289,10 @@ async fn stop_agent_turn_in_terminal(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ScreenPermissionFingerprint {
-    question: String,
-    command: Option<String>,
-    options: Vec<(String, String)>,
-    escape: Option<String>,
-}
-
-impl ScreenPermissionFingerprint {
-    fn from_entry(entry: &PermissionEntry) -> Self {
-        Self {
-            question: entry.question.clone(),
-            command: entry.command.clone(),
-            options: entry
-                .options
-                .iter()
-                .map(|o| (o.key.clone(), o.text.clone()))
-                .collect(),
-            escape: entry.escape.clone(),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 struct ActiveScreenPermission {
     entry_id: String,
-    fingerprint: ScreenPermissionFingerprint,
+    question: String,
     allowed_keys: Vec<String>,
     detected_at_ms: u64,
     answered: bool,
@@ -669,12 +647,11 @@ async fn run_channel_coordinator(
                                         None,
                                     );
                                     if feeds.contains_key(&id) {
-                                        let fingerprint =
-                                            ScreenPermissionFingerprint::from_entry(&entry);
+                                        let question = question_name(&entry);
                                         let already_active = screen_permissions_by_sub
                                             .lock_unpoisoned()
                                             .get(&id)
-                                            .is_some_and(|cur| cur.fingerprint == fingerprint);
+                                            .is_some_and(|cur| cur.question == question);
                                         if !already_active {
                                             next_screen_permission_id =
                                                 next_screen_permission_id.saturating_add(1);
@@ -697,7 +674,7 @@ async fn run_channel_coordinator(
                                                     id,
                                                     ActiveScreenPermission {
                                                         entry_id,
-                                                        fingerprint,
+                                                        question,
                                                         allowed_keys,
                                                         detected_at_ms: now_ms,
                                                         answered: false,
@@ -1711,7 +1688,7 @@ async fn answer_screen_permission(
     };
     match adapter.detect_screen(&screen_text) {
         ScreenState::PendingPermission(live_entry)
-            if ScreenPermissionFingerprint::from_entry(&live_entry) == perm.fingerprint
+            if question_name(&live_entry) == perm.question
                 && permission_entry_allows_key(&live_entry, &chosen_key) => {}
         other => {
             remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
@@ -1763,6 +1740,7 @@ async fn answer_screen_permission(
                 reference,
                 turn,
                 blocked_at,
+                perm.question.clone(),
                 holder,
                 Some(InboxQuickReplyInput {
                     kind: InboxQuickReplyInputKind::Key as i32,

@@ -92,7 +92,7 @@ function names(inboxes: readonly ComputerInbox[]) {
 }
 
 describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
-  test("每台在线电脑各订阅一条流，合并后两台的条目都在，筛选后只剩一台", async () => {
+  test("follows every online computer, joins their entries, and filters to one", async () => {
     const streams = new FakeStreams();
     const feed = new AccountInboxStore<TerminalInbox>(streams.follow, () => undefined, 10);
     feed.resume();
