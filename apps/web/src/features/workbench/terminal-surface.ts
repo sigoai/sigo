@@ -1,0 +1,259 @@
+import {
+  loadBindings,
+  type RendererBackend,
+  type TerminalRenderer,
+} from "@sigo/terminal-engine/bindings";
+import { INFO } from "@sigo/terminal-vt/layout";
+
+import { recordDrawnRows } from "./screen-probe.ts";
+import type { TerminalScreen, TerminalWindow } from "./terminal-port.ts";
+
+export interface TerminalLook {
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly foreground: number;
+  readonly background: number;
+  readonly cursor: number;
+  readonly palette: readonly number[];
+}
+
+/** Where the window is in the output. */
+export interface TerminalPosition {
+  readonly atLatest: boolean;
+  readonly atEarliest: boolean;
+}
+
+interface SurfaceEvents {
+  window(window: TerminalWindow): void;
+  drawn(): void;
+  /** A new canvas needs every row. */
+  redraw(): void;
+  moved(position: TerminalPosition): void;
+  /** The GPU failed several times in a row. */
+  failed(): void;
+}
+
+const MAX_FAILURES = 3;
+
+/**
+ * Draws one terminal in a native scroll container: a spacer as tall as the whole output, and a
+ * sticky canvas that holds the visible lines. Output is drawn when it arrives; only a second screen
+ * in the same animation frame waits for that frame.
+ */
+export class TerminalSurface {
+  readonly #host: HTMLElement;
+  readonly #events: SurfaceEvents;
+  readonly #spacer = document.createElement("div");
+  readonly #abort = new AbortController();
+  readonly #resizes: ResizeObserver;
+  #backend: RendererBackend;
+  #look: TerminalLook;
+  #canvas: HTMLCanvasElement | undefined;
+  #renderer: TerminalRenderer | undefined;
+  /** Counts renderer replacements, so a slow one never overwrites a newer one. */
+  #generation = 0;
+  #failures = 0;
+  #dpr = 1;
+  #top = 0;
+  #following = true;
+  #drewThisFrame = false;
+  #waiting: TerminalScreen | undefined;
+  /** The renderer holds rows that are not on the canvas yet. */
+  #undrawn = false;
+
+  constructor(
+    host: HTMLElement,
+    options: { backend: RendererBackend; look: TerminalLook; events: SurfaceEvents },
+  ) {
+    this.#host = host;
+    this.#backend = options.backend;
+    this.#look = options.look;
+    this.#events = options.events;
+    // Reduced motion gives every element a very short transition, and a height in transition still
+    // measures as the old one. Following the output needs the new height at once.
+    this.#spacer.className = "transition-none";
+    host.replaceChildren(this.#spacer);
+    host.addEventListener("scroll", () => this.#scrolled(), {
+      passive: true,
+      signal: this.#abort.signal,
+    });
+    this.#resizes = new ResizeObserver(() => this.#place());
+    this.#resizes.observe(host);
+    void this.#replaceRenderer();
+  }
+
+  dispose(): void {
+    this.#generation += 1;
+    this.#abort.abort();
+    this.#resizes.disconnect();
+    this.#renderer?.free();
+    this.#renderer = undefined;
+    this.#host.replaceChildren();
+  }
+
+  setLook(look: TerminalLook): void {
+    const sameFont =
+      look.fontFamily === this.#look.fontFamily && look.fontSize === this.#look.fontSize;
+    this.#look = look;
+    if (!sameFont) {
+      void this.#replaceRenderer();
+      return;
+    }
+    if (!this.#renderer) return;
+    this.#applyColors(this.#renderer);
+    this.#undrawn = true;
+    this.#nextFrame();
+  }
+
+  scrollToLatest(): void {
+    this.#following = true;
+    this.#host.scrollTop = this.#host.scrollHeight;
+    this.#place();
+  }
+
+  show(screen: TerminalScreen): void {
+    this.#waiting = screen;
+    if (!this.#drewThisFrame) this.#draw();
+  }
+
+  async #replaceRenderer(): Promise<void> {
+    this.#generation += 1;
+    const generation = this.#generation;
+    const { fontFamily, fontSize } = this.#look;
+    const dpr = window.devicePixelRatio;
+    const canvas = document.createElement("canvas");
+    canvas.className = "sticky top-0 block transition-none";
+    canvas.width = Math.max(1, Math.round(this.#host.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.round(this.#host.clientHeight * dpr));
+    try {
+      // The renderer measures cells with the font, so it must be ready first.
+      const [{ TerminalRenderer }] = await Promise.all([
+        loadBindings(),
+        document.fonts.load(`${fontSize}px ${fontFamily}`),
+      ]);
+      if (generation !== this.#generation) return;
+      const renderer = await TerminalRenderer.create(
+        canvas,
+        this.#backend,
+        fontFamily,
+        fontSize,
+        dpr,
+      );
+      if (generation !== this.#generation) {
+        renderer.free();
+        return;
+      }
+      this.#adopt(canvas, renderer, dpr);
+    } catch {
+      if (generation === this.#generation) this.#rendererFailed();
+    }
+  }
+
+  #adopt(canvas: HTMLCanvasElement, renderer: TerminalRenderer, dpr: number): void {
+    this.#renderer?.free();
+    this.#renderer = renderer;
+    this.#canvas = canvas;
+    this.#dpr = dpr;
+    this.#waiting = undefined;
+    this.#undrawn = false;
+    this.#applyColors(renderer);
+    // Moving the window to a display with another pixel ratio changes the cell size.
+    window
+      .matchMedia(`(resolution: ${dpr}dppx)`)
+      .addEventListener("change", () => void this.#replaceRenderer(), {
+        once: true,
+        signal: this.#abort.signal,
+      });
+    this.#place();
+    this.#events.redraw();
+  }
+
+  #rendererFailed(): void {
+    this.#failures += 1;
+    this.#renderer?.free();
+    this.#renderer = undefined;
+    if (this.#failures >= MAX_FAILURES) {
+      this.#generation += 1;
+      this.#events.failed();
+      return;
+    }
+    // A browser can offer a WebGPU adapter that does not work; WebGL2 is the other way to draw.
+    this.#backend = "webgl2";
+    void this.#replaceRenderer();
+  }
+
+  #applyColors(renderer: TerminalRenderer): void {
+    const { foreground, background, cursor, palette } = this.#look;
+    renderer.setTheme(foreground, background, cursor, Uint32Array.from(palette));
+  }
+
+  /** One line's height in CSS pixels. */
+  #lineHeight(): number {
+    return (this.#renderer?.cellHeight ?? 0) / this.#dpr;
+  }
+
+  #scrolled(): void {
+    const { scrollTop, scrollHeight, clientHeight } = this.#host;
+    this.#following = scrollTop >= scrollHeight - clientHeight - 1;
+    this.#place();
+  }
+
+  /** Report the lines the container shows now. */
+  #place(): void {
+    const height = this.#lineHeight();
+    if (height === 0 || this.#host.clientHeight === 0) return;
+    if (this.#following) this.#host.scrollTop = this.#host.scrollHeight;
+    // Rounding up shows the last line whole at the bottom, and line 0 at the top.
+    this.#top = Math.ceil(this.#host.scrollTop / height);
+    this.#events.window({
+      top: this.#following ? "latest" : this.#top,
+      rows: Math.max(1, Math.floor(this.#host.clientHeight / height)),
+    });
+    this.#events.moved({ atLatest: this.#following, atEarliest: this.#host.scrollTop <= 0 });
+  }
+
+  #draw(): void {
+    const renderer = this.#renderer;
+    const canvas = this.#canvas;
+    if (!renderer || !canvas) return;
+    const screen = this.#waiting;
+    this.#waiting = undefined;
+    if (screen) this.#apply(renderer, canvas, screen);
+    try {
+      this.#undrawn = !renderer.draw();
+    } catch {
+      this.#rendererFailed();
+      return;
+    }
+    if (!this.#undrawn) this.#failures = 0;
+    this.#drewThisFrame = true;
+    this.#nextFrame();
+    if (screen) this.#events.drawn();
+  }
+
+  #nextFrame(): void {
+    requestAnimationFrame(() => {
+      this.#drewThisFrame = false;
+      if (this.#waiting || this.#undrawn) this.#draw();
+    });
+  }
+
+  #apply(renderer: TerminalRenderer, canvas: HTMLCanvasElement, screen: TerminalScreen): void {
+    const { info, rows, cells, extras } = screen.update;
+    const width = Math.ceil((info[INFO.cols] ?? 0) * renderer.cellWidth);
+    const height = Math.ceil((info[INFO.rows] ?? 0) * renderer.cellHeight);
+    if (canvas.width !== width || canvas.height !== height) {
+      renderer.resize(width, height);
+      canvas.style.width = `${canvas.width / this.#dpr}px`;
+      canvas.style.height = `${canvas.height / this.#dpr}px`;
+    }
+    renderer.applyScreen(info, rows, cells, extras);
+    recordDrawnRows(canvas, screen.update);
+    this.#spacer.style.width = `${width / this.#dpr}px`;
+    this.#spacer.style.height = `${screen.total * this.#lineHeight()}px`;
+    if (canvas.parentElement !== this.#spacer) this.#spacer.replaceChildren(canvas);
+    // The spacer grew under the reader's position, or under the latest line while following.
+    if (this.#following) this.#host.scrollTop = this.#host.scrollHeight;
+    this.#events.moved({ atLatest: this.#following, atEarliest: screen.top === 0 });
+  }
+}

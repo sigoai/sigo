@@ -1,0 +1,189 @@
+import { useStore } from "@sigo/state/react";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import { useEffect, useState } from "react";
+
+import {
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "../../ui/index.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
+import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
+import {
+  createTerminalSession,
+  type TerminalProblem,
+  type TerminalSession,
+  type TerminalSessionState,
+} from "./terminal-session.ts";
+import type { TerminalLook } from "./terminal-surface.ts";
+
+const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: boolean }> = {
+  unsupported: {
+    title: "This browser cannot show terminals",
+    detail:
+      "Terminals need WebGPU or WebGL2. Use a current version of Chrome or Edge with hardware acceleration on, or open the terminal in the Sigo Desktop app.",
+    retry: false,
+  },
+  "update-required": {
+    title: "Update Sigo to open this terminal",
+    detail:
+      "This page and the computer run different versions. Reload the page, and update Sigo on the computer if this message stays.",
+    retry: false,
+  },
+  ended: {
+    title: "This terminal has ended",
+    detail: "Its program exited on the computer. Choose another terminal.",
+    retry: false,
+  },
+  unavailable: {
+    title: "This terminal is not available",
+    detail: "The computer has no terminal at this address, or this browser may not open it.",
+    retry: true,
+  },
+  limit: {
+    title: "Too many terminals are open",
+    detail: "Close a terminal in another tab or device, then try again.",
+    retry: true,
+  },
+  engine: {
+    title: "The terminal could not be drawn",
+    detail: "The graphics engine did not start. Your program is still running on the computer.",
+    retry: true,
+  },
+};
+
+const rgb = (hex: string) => Number.parseInt(hex.slice(1), 16);
+
+function useTerminalLook(): TerminalLook {
+  const appearance = useAppearance();
+  const palette = currentTerminalPalette(appearance, useResolvedTheme());
+  return {
+    fontFamily: terminalFontFamily(appearance.terminalFont),
+    fontSize: appearance.terminalFontSize,
+    foreground: rgb(palette.foreground),
+    background: rgb(palette.background),
+    cursor: rgb(palette.foreground),
+    palette: palette.ansi.map(rgb),
+  };
+}
+
+function Problem({ problem, onRetry }: { problem: TerminalProblem; onRetry: () => void }) {
+  const { title, detail, retry } = PROBLEMS[problem];
+  return (
+    <Empty role="alert">
+      <EmptyHeader>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{detail}</EmptyDescription>
+      </EmptyHeader>
+      {retry && (
+        <EmptyContent>
+          <Button type="button" variant="primary" onClick={onRetry}>
+            Try again
+          </Button>
+        </EmptyContent>
+      )}
+    </Empty>
+  );
+}
+
+function linkStatus(link: TerminalSessionState["link"]): string {
+  if (link.kind === "connecting") return "Connecting…";
+  if (link.kind === "paused") return "Paused while this page is hidden";
+  return "Observing";
+}
+
+/** The capsules of the TerminalViewport board: the edge of the history, and the way back. */
+function ViewportCapsules({ session }: { session: TerminalSession }) {
+  const state = useStore(session.store, (current) => current);
+  const boundary = state.trimmed
+    ? "Earlier output exceeded retention limit"
+    : "Earliest available output";
+  return (
+    <>
+      {state.atEarliest && !state.atLatest && (
+        <div
+          role="status"
+          className="bg-surface-float pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-capsule px-3 py-1 text-label text-fg-muted shadow-rest"
+        >
+          {boundary}
+        </div>
+      )}
+      {!state.atLatest && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="small"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2"
+          onClick={session.scrollToLatest}
+        >
+          Back to latest
+        </Button>
+      )}
+    </>
+  );
+}
+
+function TerminalView({ session, title }: { session: TerminalSession; title: string }) {
+  const { attach } = session;
+  const link = useStore(session.store, (state) => state.link);
+  const holder = useStore(session.store, (state) => state.holder);
+  return (
+    <section
+      aria-label={title}
+      data-slot="terminal-page"
+      className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
+    >
+      <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
+        <h1 className="m-0 min-w-0 truncate text-body font-semibold">{title}</h1>
+        {link.kind !== "stopped" && (
+          <span role="status" className="flex-none text-label text-fg-muted">
+            {linkStatus(link)}
+          </span>
+        )}
+        {holder && (
+          <span className="min-w-0 truncate text-label text-fg-subtle">{holder} has control</span>
+        )}
+      </div>
+      {link.kind === "stopped" && <Problem problem={link.problem} onRetry={session.retry} />}
+      {/* Kept mounted while stopped: the session starts again in the same container. */}
+      <div
+        hidden={link.kind === "stopped"}
+        className="relative flex min-h-0 flex-1 bg-surface-terminal p-2 [&[hidden]]:hidden"
+      >
+        <div
+          ref={attach}
+          role="region"
+          aria-label="Terminal screen"
+          // A focusable region scrolls with the keyboard.
+          tabIndex={0}
+          data-slot="terminal-viewport"
+          className="min-w-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        />
+        <ViewportCapsules session={session} />
+      </div>
+    </section>
+  );
+}
+
+/** One live terminal of a computer, Observing: the program keeps its size and gets no input. */
+export default function TerminalPage({
+  reference,
+  title,
+}: {
+  reference: TerminalReference;
+  title: string;
+}) {
+  const { client } = useEnvironmentContext();
+  const look = useTerminalLook();
+  const create = () => ({ client, session: createTerminalSession({ client, reference, look }) });
+  const [current, setCurrent] = useState(create);
+  // Signing out or reconnecting replaces the client; its streams end with it.
+  if (current.client !== client) setCurrent(create());
+  const { session } = current;
+  useEffect(() => session.setLook(look), [session, look]);
+  return <TerminalView session={session} title={title} />;
+}

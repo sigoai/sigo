@@ -9,7 +9,7 @@ import {
 import type { TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
 
-import { serveTerminalRecords } from "./channel-operation.ts";
+import { refuseTerminalRecords, serveTerminalRecords } from "./channel-operation.ts";
 import {
   channelPortInputSchema,
   channelPortPhaseSchema,
@@ -343,9 +343,11 @@ export function createChannelWorkerHost(
         return;
       }
       if (input.kind === "terminal-records") {
-        if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
-          serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
-        else peer?.close();
+        if (!peer) return;
+        if (bindings.get(owner.binding.key) !== owner.binding)
+          refuseTerminalRecords(peer, "closed");
+        else if (!foreground(owner)) refuseTerminalRecords(peer, "hidden");
+        else serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
         return;
       }
       if (input.kind === "proto-stream") {
