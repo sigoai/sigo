@@ -505,6 +505,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(readFileSync(RUNTIME_TRUST_PATH, "utf8").includes(teamClause));
     assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
     assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
+    // The unsigned packaging commands also build the packages @sigo/web imports.
+    assert.ok(readFileSync(NSH_CLI_PATH, "utf8").includes('"--filter=@sigo/web..."'));
 
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
     const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");
