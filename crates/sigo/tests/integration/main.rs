@@ -15,3 +15,13 @@ mod project_cli;
 mod runtime_host;
 mod update_rollback;
 mod workbench_and_api;
+
+/// `PATH` for the CLI, with a recording stand-in for the system browser launcher first
+/// (`tooling/tests/fixtures/opener/open`).
+fn path_with_fake_opener() -> String {
+    format!(
+        "{}/../../tooling/tests/fixtures/opener:{}",
+        env!("CARGO_MANIFEST_DIR"),
+        std::env::var("PATH").unwrap_or_default()
+    )
+}

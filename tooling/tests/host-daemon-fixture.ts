@@ -127,6 +127,13 @@ export function runSigoWithInput(env: NodeJS.ProcessEnv, input: string, ...args:
   return { code, output };
 }
 
+/** Holds a stand-in for `open` and `xdg-open`: first in PATH, it keeps a test out of the real browser and Desktop. */
+const FAKE_OPENER = fileURLToPath(new URL("./fixtures/opener", import.meta.url));
+const withFakeOpener = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  PATH: `${FAKE_OPENER}:${env.PATH ?? ""}`,
+});
+
 /** Capture independent streams for callers verifying versioned stdout. */
 export function runSigoCapture(
   env: NodeJS.ProcessEnv,
@@ -135,7 +142,7 @@ export function runSigoCapture(
   executable = compiledSigo(),
 ) {
   const result = spawnSync(executable, args, {
-    env,
+    env: withFakeOpener(env),
     input,
     encoding: "utf8",
     timeout: 15_000,
@@ -245,7 +252,7 @@ export function runLogin(
     compiledSigo(),
     command === "unlink" ? [command, "--yes"] : ["computer", "link", "--device-code"],
     {
-      env,
+      env: withFakeOpener(env),
       stdio: ["ignore", "pipe", "pipe"],
       timeout,
     },
@@ -319,7 +326,7 @@ export function startSigoCapture(
   executable = compiledSigo(),
 ) {
   const child = spawn(executable, args, {
-    env,
+    env: withFakeOpener(env),
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 75_000,
   });

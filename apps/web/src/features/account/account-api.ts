@@ -18,7 +18,11 @@ import {
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
 import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
-import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
+import {
+  authorizeWebService,
+  clearWebService,
+  reopenListedComputers,
+} from "../security/access-scopes.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { pageOrigin } from "./page-location.ts";
@@ -211,12 +215,22 @@ export async function endAccountSession(service: URL, desktopHost?: DesktopHost)
 }
 
 /** Account computer quota and linked environments ("My computers"). */
-export function readAccountEnvironments(
+export async function readAccountEnvironments(
   service: URL,
   signal?: AbortSignal,
   desktopHost?: DesktopHost,
 ): Promise<AccountEnvironments> {
-  return withSession(service, (account) => account.readEnvironments(signal), desktopHost);
+  const listed = await withSession(
+    service,
+    (account) => account.readEnvironments(signal),
+    desktopHost,
+  );
+  // The list does not wait for the erasure of local data.
+  void reopenListedComputers(
+    service.origin,
+    listed.environments.map(({ id }) => id),
+  );
+  return listed;
 }
 
 /** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */

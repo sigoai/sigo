@@ -16,6 +16,7 @@ import {
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+import { sidebarOf } from "./web-shell-page.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
 // shows "Account unlinked", and the Environment retains its TrustedDevices.
@@ -139,6 +140,8 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
 
   // Delete account from Web "My computers".
   await page.goto(site.entry);
+  // A new page returns to the computer that the viewer opened.
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
   await expect(page.getByRole("list", { name: "Computers" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Delete account…" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
