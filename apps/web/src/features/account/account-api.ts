@@ -19,11 +19,8 @@ import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
 import { clearChatViews } from "../conversations/chat-view-choices.ts";
 import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
-import {
-  authorizeWebService,
-  clearWebService,
-  reopenListedComputers,
-} from "../security/access-scopes.ts";
+import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
+import { reopenListedComputers } from "../security/reopen-listed-computers.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { pageOrigin } from "./page-location.ts";
