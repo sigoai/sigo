@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (sections 4 and 5 amended by ADR-0099)
 ---
 
 # Rust Harness v2: Locked Desktop Dependencies, Native Guard Mechanisms, and a Strict Lint Set
+
+> Amended by [ADR-0099](./0099-rust-crate-dag-v2-and-typed-boundaries.md): section 4 gains structure and boundary rules with a baseline that can only shrink, and section 5 no longer allows `too_many_lines`, which leaves six allowed lints. `SIGO-1233` changes the configuration.
 
 Date: 2026-12-21. Decided in `SIGO-1165` (recorded by `SIGO-1166`). Supersedes sections 2 to 4 of [ADR-0080](./0080-rust-workspace-governance-and-harness.md). Revises [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) (unsafe quarantine mechanism, thread rule, machine crate constraints, `sigo-native` declaration) and the guard mechanism of [ADR-0082](./0082-rust-crate-dag-and-structured-concurrency.md) section 5. Decided against the principles of [ADR-0091](./0091-engineering-principles.md); each item below names the principle that decides it.
 
