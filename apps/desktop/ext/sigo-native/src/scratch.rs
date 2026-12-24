@@ -1311,10 +1311,13 @@ impl ScratchCore {
         if !is_live {
             return self.handle_removed_terminal(environment_id, core_id, &term.terminal_id);
         }
-        // A live terminal without the Scratch label is an ordinary layout terminal (for example,
-        // Host cleared the label after `Open as pane`). `open_as_pane` owns removing the cached
-        // Scratch session once its placement settles; never treat a live terminal as a shell exit.
-        None
+        // A live terminal without the Scratch label is an ordinary layout terminal: Host cleared the
+        // label after `Open as pane`. A placement of this app settles by itself; one of another
+        // device ends the cached Scratch session here.
+        if self.open_as_pane_busy {
+            return None;
+        }
+        self.forget_terminal(environment_id, core_id, &term.terminal_id)
     }
 
     fn handle_removed_terminal(
@@ -1328,6 +1331,16 @@ impl ScratchCore {
             core_id.to_owned(),
             terminal_id.to_owned(),
         ));
+        self.forget_terminal(environment_id, core_id, terminal_id)
+    }
+
+    /// The terminal is no longer the Scratch of its root.
+    fn forget_terminal(
+        &mut self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Option<ShellExitOutcome> {
         let session = self
             .sessions
             .values()
@@ -3836,7 +3849,7 @@ mod tests {
     }
 
     #[test]
-    fn live_ordinary_terminal_label_clear_does_not_exit_active_scratch() {
+    fn scratch_that_another_device_placed_is_forgotten() {
         use sigo_environment_client::{ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo};
         let mut core = connected_core();
         let target = target_terminal();
@@ -3875,15 +3888,24 @@ mod tests {
             scratch: None,
             ..scratch_live
         };
+        // The placement of this app settles by itself.
+        let (token, _, _, _) = core.begin_open_as_pane().expect("scratch is ready");
         assert!(
             core.apply_terminal_event("env-1", "core-1", &converted)
                 .is_none()
         );
+        assert_eq!(core.snapshot().phase, "ready");
+        assert!(core.settle_open_as_pane_failure(token, "lost".into()));
+
+        let outcome = core
+            .apply_terminal_event("env-1", "core-1", &converted)
+            .expect("the sheet has to go");
+        assert!(outcome.was_open);
+        assert_eq!(outcome.terminal_id, "term-1");
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "ready");
-        assert!(snap.open);
-        assert_eq!(snap.terminal_id, "term-1");
-        assert!(core.find_session_for_target(&target).is_some());
+        assert_eq!(snap.phase, "hidden");
+        assert!(!snap.open);
+        assert!(core.find_session_for_target(&target).is_none());
     }
 
     #[test]
