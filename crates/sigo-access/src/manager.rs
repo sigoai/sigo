@@ -14,8 +14,9 @@ use tokio::sync::{broadcast, watch as tokio_watch};
 
 use crate::config::Config;
 use crate::grant::{
-    GrantExpectation, ServiceJwksCache, ValidatedDeviceLabel, device_jwk_from_point,
-    opens_commitment, parse_grant_kid, verification_code, verify_bootstrap_grant,
+    GrantExpectation, ServiceJwksCache, ValidatedDeviceLabel, add_device_verification_code,
+    device_jwk_from_point, opens_commitment, parse_grant_kid, verification_code,
+    verify_bootstrap_grant,
 };
 use crate::model::{
     AccessError, AccessEvent, ApprovalPollStatus, DeviceTrust, GrantLink, GrantRedemptionOutcome,
@@ -200,11 +201,10 @@ impl AccessManager {
         let Some(link) = self.current_ticket_link() else {
             return Ok(TicketRedemptionOutcome::Invalid);
         };
-        let code = verification_code(
+        let code = add_device_verification_code(
             environment_key,
             &device_jwk_from_point(public_key),
             ticket,
-            "add-device",
         );
         let outcome =
             self.store

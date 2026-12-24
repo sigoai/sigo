@@ -13,9 +13,9 @@ use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 
 use super::{
-    device_revoked, internal, invalid_request, invalid_ticket, map_pending, not_found,
-    parse_optional_label, pending_approvals, require_device_id, require_policy, require_ticket,
-    trusted_devices,
+    device_revoked, internal, internal_for_untrusted, invalid_request, invalid_ticket, map_pending,
+    not_found, parse_optional_label, pending_approvals, require_device_id, require_policy,
+    require_ticket, trusted_devices,
 };
 use crate::auth::{DaemonAuthorizer, RelayDeviceCtx, TrustedRelayCtx};
 use crate::grant::{MAX_GRANT_LEN, is_valid_token};
@@ -270,7 +270,7 @@ impl DeviceAccess {
         let receipt = matches!(redeemed, Ok(TicketRedemptionOutcome::Pending { .. }))
             .then(|| SecretString::new(request.code));
         relay.finish_grant_redemption(receipt);
-        let terminal_state = match redeemed.map_err(internal)? {
+        let terminal_state = match redeemed.map_err(internal_for_untrusted)? {
             TicketRedemptionOutcome::Pending {
                 request: approval, ..
             } => {

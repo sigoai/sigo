@@ -135,6 +135,21 @@ pub fn verification_code(
     format_verification_code(prefix)
 }
 
+/// The verification code of an Add phone request. The scanned Add-device code takes the place of
+/// the challenge, so the phone derives the same code from its own key.
+pub(crate) fn add_device_verification_code(
+    environment_key_b64u: &str,
+    device_key: &DeviceKeyJwk,
+    add_device_code: &str,
+) -> String {
+    verification_code(
+        environment_key_b64u,
+        device_key,
+        add_device_code,
+        "add-device",
+    )
+}
+
 fn format_verification_code(prefix: [u8; 5]) -> String {
     let mut bits: u64 = 0;
     for byte in prefix {
@@ -406,6 +421,20 @@ mod tests {
             code.bytes()
                 .enumerate()
                 .all(|(i, b)| i == 4 || CODE_ALPHABET.contains(&b))
+        );
+    }
+
+    #[test]
+    fn add_device_verification_code_matches_the_phone() {
+        // `access-rpc.test.ts` has the same example: the phone derives this code itself.
+        let jwk = DeviceKeyJwk {
+            x: "x".repeat(43),
+            y: "y".repeat(43),
+            ..device_jwk_from_point(&[4; POINT_SIZE])
+        };
+        assert_eq!(
+            add_device_verification_code("pin-value", &jwk, &"A".repeat(43)),
+            "JG2A-VW8R"
         );
     }
 

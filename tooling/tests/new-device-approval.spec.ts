@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { exchangeProtoEnvironmentHello } from "../../contexts/environment/src/client/proto-hello.ts";
+import { environmentHello } from "../../contexts/environment/src/protocol.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
@@ -94,6 +96,27 @@ function pendingWith(code: string) {
   return request;
 }
 
+/** Asks for access over the Relay without a browser, so a test can read every reply a waiting device gets. */
+async function askForAccess(computer: LinkedEnvironment) {
+  const device = await createDevice();
+  const grant = await computer.site.service.fetch(
+    `/v1/account/environments/${computer.target.environmentId}/grant`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${computer.owner.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ key: device.key }),
+    },
+  );
+  return environmentRequest(computer.target, "/api/grant", {
+    ...(await proveGrant(computer.target, device)),
+    grant: z.object({ grant: z.string() }).parse(await grant.json()).grant,
+    device: { name: "Tablet", kind: "tablet" },
+  });
+}
+
 async function expectSameDocument(page: Page) {
   expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
 }
@@ -112,24 +135,7 @@ test("without a stored choice a browser reads nothing until the computer approve
   const { deviceId } = pendingWith(code);
 
   // The same state over the protocol: a pending device gets no terminal, directory or device data.
-  const device = await createDevice();
-  const grant = await linked.site.service.fetch(
-    `/v1/account/environments/${linked.target.environmentId}/grant`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${linked.owner.sessionToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ key: device.key }),
-    },
-  );
-  const proof = await proveGrant(linked.target, device);
-  const waiting = await environmentRequest(linked.target, "/api/grant", {
-    ...proof,
-    grant: z.object({ grant: z.string() }).parse(await grant.json()).grant,
-    device: { name: "Tablet", kind: "tablet" },
-  });
+  const waiting = await askForAccess(linked);
   expect(waiting.status).toBe(202);
   for (const path of ["/api/terminals", "/api/devices"]) {
     const refused = await environmentRequest(linked.target, path, undefined, waiting.session);
@@ -141,6 +147,60 @@ test("without a stored choice a browser reads nothing until the computer approve
   await decide("approve", deviceId);
   await expect(connected(page)).toBeVisible({ timeout: 15_000 });
   await expectSameDocument(page);
+});
+
+test("a waiting device learns only the protocol, and the computer's details after approval", async ({
+  browser,
+}) => {
+  const damagedRoot = mkdtempSync(join(root, "damaged-"));
+  // The recovery command of a damaged store names the state directory.
+  mkdirSync(join(damagedRoot, "state"), { mode: 0o700 });
+  writeFileSync(join(damagedRoot, "state", "bots.sqlite"), "not a database", { mode: 0o600 });
+  const damaged = await startLinkedEnvironment({
+    browser,
+    root: damagedRoot,
+    coreSocket: core.socketPath,
+    account: { site: linked.site, owner: linked.owner },
+    newDevices: "default",
+  });
+  try {
+    const { status, session } = await askForAccess(damaged);
+    expect(status).toBe(202);
+    if (!session) throw new Error("Missing channel.");
+    const hello = async () =>
+      (
+        await exchangeProtoEnvironmentHello(
+          session,
+          environmentHello("0.0.0"),
+          AbortSignal.timeout(10_000),
+        )
+      ).raw;
+
+    const before = await hello();
+    expect(before.protocolVersion).toBe(1);
+    expect(before.appVersion).not.toBe("");
+    expect(before.daemon).toBeUndefined();
+    expect(before.degraded).toEqual([]);
+
+    const request = devices(damaged.env).pending[0];
+    if (!request) throw new Error("Missing pending request.");
+    const approved = await runDevicesAsync(damaged.env, "approve", request.deviceId.slice(0, 12));
+    expect(approved.code, approved.output).toBe(0);
+    await expect
+      .poll(
+        async () => (await environmentRequest(damaged.target, "/api/approval", {}, session)).body,
+      )
+      .toMatchObject({ state: "approved" });
+
+    const after = await hello();
+    expect(after.daemon?.pid).toBeGreaterThan(0);
+    expect(after.degraded.map(({ recoveryAction }) => recoveryAction).join()).toContain(
+      damagedRoot,
+    );
+    session.close();
+  } finally {
+    await damaged.dispose();
+  }
 });
 
 test("another browser shows the same code, stays usable, and approves without a reload", async ({

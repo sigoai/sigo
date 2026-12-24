@@ -140,6 +140,9 @@ export function createMobileConnector(
         async redeemAddDeviceCode(transport, attemptSignal) {
           const { redeemAddDeviceCode } = await import("@sigo/environment/device-enrollment");
           return redeemAddDeviceCode(transport, addDeviceCode, attemptSignal, {
+            key: device.key,
+            pin,
+            sha256,
             ...(target.attempt?.cancelPendingFor && { cancelPending: true }),
             ...(target.attempt?.pending && {
               pending(waiting, cancel) {

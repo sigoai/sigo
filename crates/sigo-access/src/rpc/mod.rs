@@ -28,6 +28,15 @@ fn internal(error: AccessError) -> Trailer {
     DomainError::from(error).into()
 }
 
+/// [`internal`] for a caller that may be untrusted. A store error can name files on this computer,
+/// so its text goes to the log only.
+fn internal_for_untrusted(error: AccessError) -> Trailer {
+    tracing::warn!(error = %error, "Access call of an untrusted device failed");
+    let mut trailer = internal(error);
+    "The computer could not handle this request. Try again.".clone_into(&mut trailer.message);
+    trailer
+}
+
 fn device_revoked(message: &str) -> Trailer {
     Trailer::error(StatusCode::PermissionDenied, codes::DEVICE_REVOKED, message)
 }
@@ -147,4 +156,25 @@ fn pending_approvals(access: &AccessManager) -> Vec<ProtoPendingApproval> {
         .into_iter()
         .map(map_pending)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_untrusted_caller_gets_the_error_code_without_local_paths() {
+        let corrupt = || {
+            AccessError::Store(sigo_store::StoreError::Corrupt {
+                path: "/Users/ada/.sigo/access.sqlite".into(),
+                detail: "malformed".to_owned(),
+            })
+        };
+        assert!(internal(corrupt()).message.contains("/Users/ada"));
+
+        let public = internal_for_untrusted(corrupt());
+        assert_eq!(public.domain_code, codes::STORE_CORRUPT);
+        assert!(!public.message.contains("/Users/ada"));
+        assert!(public.details.is_empty());
+    }
 }
