@@ -168,6 +168,14 @@ function ChatComposer({
     else setDraft((current) => withTextBack(current, text));
   }
 
+  /** The text is on its way: gone from the kept draft at once, since sending can close Chat before the next render. */
+  function clearDraft() {
+    pastes.current.clear();
+    draftSlot?.write({ text: "", pastes: new Map(), images: images.images });
+    setDraft("");
+    setCaret(0);
+  }
+
   function deliver(text: string) {
     if (!text) return;
     void onSend(text)?.then((sent) => {
@@ -182,9 +190,7 @@ function ChatComposer({
       .trim()
       .replace(PASTED, (label, id) => pastes.current.get(Number(id)) ?? label);
     if (!typed && images.images.length === 0) return;
-    pastes.current.clear();
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     if (images.images.length === 0) return deliver(typed);
     // Images still uploading hold the message back until they finish; their paths go before the text.
     // Without one of its images the message would say something else, so it comes back.
@@ -210,8 +216,7 @@ function ChatComposer({
 
   /** Enter on a command runs it at once, like Claude Code; one that opens a dialog brings the terminal up for it. */
   function runCommand(name: string, terminal: boolean) {
-    setDraft("");
-    setCaret(0);
+    clearDraft();
     deliver(`/${name}`);
     if (terminal) onTerminal?.();
   }

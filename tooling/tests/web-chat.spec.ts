@@ -183,17 +183,18 @@ test.describe("across a lost connection", () => {
     const agent = core.agent([agentRecord("a1", "Ready.")]);
     const { page, relay } = await openThroughProxy(browser, agent);
     try {
+      await field(page).fill("/compact");
+      await expect(page.getByRole("option", { name: /compact/ })).toBeVisible();
       relay.loseReplies();
-      await field(page).fill("/sigo-check");
       await field(page).press("Enter");
-      await expect.poll(() => agent.messages()).toEqual(["/sigo-check"]);
+      await expect.poll(() => agent.messages()).toEqual(["/compact"]);
       relay.drop();
       relay.restore();
-      await expect(conversation(page).getByText("/sigo-check")).toBeVisible({ timeout: 40_000 });
+      await expect(conversation(page).getByText("/compact")).toBeVisible({ timeout: 40_000 });
       await page.waitForTimeout(4_000);
       await expect(page.getByRole("alert")).toHaveCount(0);
       await expect(field(page)).toHaveValue("");
-      expect(agent.messages()).toEqual(["/sigo-check"]);
+      expect(agent.messages()).toEqual(["/compact"]);
     } finally {
       await relay.close();
     }
@@ -275,10 +276,10 @@ test("answers a permission request and a question with options, once each", asyn
 
   const message = (text: string) => Buffer.from(text).toString("base64");
   agent.report(`blocked:kind=permission:msg=${message("Remove the build folder?")}`);
-  await expect(page.getByText("Remove the build folder?")).toBeVisible();
+  await expect(page.getByText("Remove the build folder?", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Send key 1" }).click();
   await expect.poll(() => agent.answers()).toEqual(["1"]);
-  await expect(page.getByText("Remove the build folder?")).toHaveCount(0);
+  await expect(page.getByText("Remove the build folder?", { exact: true })).toHaveCount(0);
 
   agent.append(
     agentRecord("ask1", {

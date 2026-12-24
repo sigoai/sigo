@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ChatCommand, ChatFileMatch } from "./chat-composer-pickers.tsx";
@@ -384,6 +385,23 @@ describe("ChatComposer draftSlot", () => {
     render(<ChatComposer onSend={vi.fn()} draftSlot={drafts.slot("pane-sent")} />);
     expect(field().value).toBe("");
   });
+
+  test.each(["hello", "/model"])(
+    "%s leaves the draft also when Send closes Chat at once",
+    (text) => {
+      const slot = drafts.slot("pane-closed");
+      function Page() {
+        const [open, setOpen] = useState(true);
+        return open && <ChatComposer onSend={vi.fn(() => setOpen(false))} draftSlot={slot} />;
+      }
+      const page = render(<Page />);
+      fireEvent.change(field(), { target: { value: text } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(screen.queryByRole("textbox")).toBeNull();
+      page.unmount();
+      expect(slot.read()).toBeUndefined();
+    },
+  );
 
   test("a message that did not go out comes back after its composer left the screen", async () => {
     let refuse: (sent: boolean) => void = () => undefined;
