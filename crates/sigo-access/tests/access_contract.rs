@@ -879,6 +879,7 @@ fn label_and_verification_helpers_match_wire_contract() {
 #[tokio::test]
 async fn a_trusted_device_can_end_its_own_trust() {
     let dir = temp_state_dir("sigo-access-self-revoke");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::linked(
         "env-test",

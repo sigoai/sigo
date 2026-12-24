@@ -679,7 +679,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
 
-    fixture = await setupTwoComputers({ probes: true });
+    fixture = await setupTwoComputers({ approval: false, probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
     await signInAndConnect(fixture, desktop, computers);
     const enrolled = trustedOn(fixture.remoteEnv);
@@ -721,7 +721,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
 
-    fixture = await setupTwoComputers({ probes: true });
+    fixture = await setupTwoComputers({ approval: false, probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
     await signInAndConnect(fixture, desktop, computers);
     const enrolled = trustedOn(fixture.remoteEnv);

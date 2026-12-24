@@ -34,6 +34,7 @@ test.beforeEach(async ({ browser, page }) => {
     root,
     coreSocket: core.socketPath,
     account: { site, owner },
+    newDevices: "trust",
   });
   await routeGitHub(page, github);
 });
