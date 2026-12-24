@@ -163,7 +163,11 @@ message CallRemoteWorkbenchResponse {
   string error_code = 7;
 }
 
-message GetRemoteStatusRequest {}
+message GetRemoteStatusRequest {
+  // The newest Environment protocol version of the calling computer. Callers up to Desktop 0.1.29 do not send it,
+  // and a caller older than this computer is refused with `update_client`.
+  uint32 protocol_version = 1;
+}
 
 message GetRemoteStatusResponse {
   uint32 protocol_version = 1;

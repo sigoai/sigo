@@ -507,6 +507,7 @@ impl InboxSeenPort for ConversationsPort {
         reference: &TerminalRef,
         turn: u64,
         blocked_at: u64,
+        question: String,
         holder: ChatHandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
@@ -516,7 +517,7 @@ impl InboxSeenPort for ConversationsPort {
             AnsweredRequest {
                 turn,
                 blocked_at,
-                question: String::new(),
+                question,
             },
             to_handler_holder(holder),
             input,

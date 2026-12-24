@@ -8,7 +8,7 @@ import { NewBotModal } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
 import { previewInboxRequest, replyInboxRequest } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
-import { sendCardReply } from "./inbox/card-reply.ts";
+import { screenQuestion, sendCardReply } from "./inbox/card-reply.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { planPurchase } from "./workspaces/storekit-upgrade.ts";
 
@@ -162,6 +162,7 @@ export function HomeOverlays(props: HomeOverlaysProps) {
                 environment: relayConnectionFor(service, entry.reference.environmentId),
                 request: entry.request,
                 key,
+                question: screenQuestion(entry.permission),
                 signal: AbortSignal.timeout(25_000),
                 preview: previewInboxRequest,
                 send: replyInboxRequest,

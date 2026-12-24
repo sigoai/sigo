@@ -366,6 +366,28 @@ describe("promptIdentity", () => {
     );
   });
 
+  test("a question read from a screen has one name on every device and on the computer", () => {
+    const screen = {
+      question: "Run this command?",
+      command: 'echo "hi"\nls',
+      options: [{ key: "1", text: "Yes" }],
+      escape: "Cancel",
+    };
+    // The same example as in crates/sigo-conversations/src/rpc/channel.rs.
+    const name =
+      '[["$ echo \\"hi\\"","  ls"],"Run this command?",[{"key":"1","text":"Yes"},{"key":"esc","text":"Cancel"}],null]';
+    expect(promptIdentity(chatPrompt(undefined, { title: "agy", permission: screen }))).toBe(name);
+    const inChat = (id: string) =>
+      promptIdentity(
+        chatPrompt([{ id, kind: "permission", toolUseId: id, ...screen }], {
+          title: "agy",
+          message: screen.question,
+        }),
+      );
+    expect(inChat("screen-permission-1")).toBe(name);
+    expect(inChat("screen-permission-7")).toBe(name);
+  });
+
   test("Inbox's own words name no question", () => {
     expect(promptIdentity(chatPrompt([], { message: "Push now?", title: "x" }))).toBeUndefined();
   });

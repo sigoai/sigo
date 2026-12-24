@@ -14,8 +14,8 @@ use sigo_records::records::{
 use sigo_terminal_client::{
     HistoryBoundary, KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
     MouseRouteOutcome, SelectionMode, TerminalAddress, TerminalFontSettings, TerminalPane,
-    TerminalPaneConfig, TerminalSession, TerminalStreamPriority, WheelDelta, WheelInput,
-    WheelMotion, WheelPhase, WheelPointer,
+    TerminalPaneConfig, TerminalSession, TerminalStreamPriority, UploadReceipt, WheelDelta,
+    WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
@@ -422,6 +422,56 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         UpstreamRecord::Input { ref data, .. } if data == b"'/tmp/remote dir/my shot.png'"
     ));
 
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_dropped_file_waits_for_control_and_is_refused_without_it() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_taking_pane(80, 24).await;
+    let upload_id = pane.upload_file("shot.png", b"data", true).unwrap();
+    down_tx
+        .send(control(9, TakeResult::Taken, ControlOwner::SelfOwned))
+        .unwrap();
+    let epoch = loop {
+        if let UpstreamRecord::FileUpload {
+            paste_id, epoch, ..
+        } = next_upstream(&mut up_rx, &mut dec).await
+        {
+            assert_eq!(paste_id, upload_id);
+            break epoch;
+        }
+    };
+    assert_eq!(epoch, 9, "the file belongs to the control this pane got");
+    session.shutdown().await;
+
+    let (session, pane, down_tx, _up_rx, _dec) = setup_taking_pane(80, 24).await;
+    let refused_id = pane.upload_file("shot.png", b"data", true).unwrap();
+    assert_eq!(pane.take_upload_receipts(), []);
+    let other = ControlOwner::Other {
+        holder: ControlHolder::Computer,
+        same_device: false,
+    };
+    down_tx
+        .send(control(9, TakeResult::Conflict, other))
+        .unwrap();
+    let receipts = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let receipts = pane.take_upload_receipts();
+            if !receipts.is_empty() {
+                break receipts;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a file that cannot be sent says so");
+    assert_eq!(
+        receipts,
+        [UploadReceipt::File {
+            paste_id: refused_id,
+            status: FileUploadStatus::Rejected,
+        }]
+    );
     session.shutdown().await;
 }
 
