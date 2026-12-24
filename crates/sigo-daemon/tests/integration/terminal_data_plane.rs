@@ -537,8 +537,16 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     )
     .await
     .unwrap();
+    // Until the program runs, the terminal itself echoes input, and READY would follow it.
+    let mut controlled = false;
+    let mut printed = Vec::new();
     recv_until(&s1, &mut d1, Duration::from_secs(3), |r| {
-        matches!(r, DownstreamRecord::Control { mount_id: 1, .. })
+        match r {
+            DownstreamRecord::Control { mount_id: 1, .. } => controlled = true,
+            DownstreamRecord::Output { data, .. } => printed.extend_from_slice(data),
+            _ => {}
+        }
+        controlled && contains_marker(&printed, b"READY")
     })
     .await;
 
