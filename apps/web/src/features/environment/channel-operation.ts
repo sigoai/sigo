@@ -8,7 +8,12 @@ import { RELAY_V2_CLOSE } from "@sigo/relay/contract";
 import type { Stream } from "@sigo/secure-channel";
 import { terminalRecordsStreamOptions } from "@sigo/terminals/client";
 
-import { LocalOwnerRequired, operationInput, type ChannelPortInput } from "./channel-port.ts";
+import {
+  epochNow,
+  LocalOwnerRequired,
+  operationInput,
+  type ChannelPortInput,
+} from "./channel-port.ts";
 
 type TerminalRecordsCommand = Extract<ChannelPortInput, { kind: "terminal-records" }>;
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
@@ -48,6 +53,7 @@ export function serveTerminalRecords(
   const queue: Uint8Array<ArrayBuffer>[] = [];
   let queuedBytes = 0;
   let sending = false;
+  let sentAt: number | undefined;
 
   function finish(error?: unknown, report = true) {
     if (finished) return;
@@ -76,8 +82,9 @@ export function serveTerminalRecords(
           finish();
           return;
         }
+        const arrivedAt = epochNow();
         const bytes = value.slice().buffer;
-        port.postMessage({ kind: "data", bytes }, [bytes]);
+        port.postMessage({ kind: "data", bytes, arrivedAt, ...(sentAt && { sentAt }) }, [bytes]);
       })
       .catch(finish);
   }
@@ -93,6 +100,7 @@ export function serveTerminalRecords(
     while (queue.length > 0) {
       signal.throwIfAborted();
       const message = takeMessage();
+      sentAt = epochNow();
       await live.send(message);
       queuedBytes -= message.length;
     }

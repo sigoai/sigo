@@ -8,7 +8,14 @@ import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environ
 import { decodePng } from "./png-pixels.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 import { storedText } from "./stored-text.ts";
-import { canvas, openTerminal, rows, screen, viewport } from "./web-terminal-page.ts";
+import {
+  canvas,
+  openTerminal,
+  rows,
+  screen,
+  skipWithoutWebGpu,
+  viewport,
+} from "./web-terminal-page.ts";
 
 // A live terminal in the Web workbench (ADR-0098): a real isolated core, the local Relay, and the page
 // from `pnpm build:test`. The page only observes, so the probe must see no byte and no resize. Typing is
@@ -80,7 +87,7 @@ for (const backend of ["webgpu", "webgl2"] as const)
         };
         return Boolean(await gpu?.requestAdapter());
       });
-      test.skip(!adapter, "This browser has no WebGPU adapter.");
+      skipWithoutWebGpu(!adapter);
     }
     await openTerminal(page);
     await expect.poll(() => screen(page)).toContain(`KEYS[${before.keys}]`);

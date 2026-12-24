@@ -105,6 +105,36 @@ test("the production build has no terminal engine test page, and pages without a
   }
 });
 
+/** The engine, and what is only shown beside a terminal. */
+const BESIDE_TERMINALS =
+  /^(?:\.\.\/\.\.\/packages\/terminal-engine|src\/features\/(?:workbench|files|peek))\//;
+
+test("no lazy page without a terminal loads wasm", () => {
+  const manifest = readManifest();
+  const holdsWasm = new Set(
+    Object.keys(manifest).filter((key) => {
+      const { file, assets = [] } = manifest[key];
+      return (
+        [file, ...assets].some((name) => name.endsWith(".wasm")) ||
+        /\.wasm\b/.test(readFileSync(resolve(dist, file), "utf8"))
+      );
+    }),
+  );
+  const loadsWasm = Object.keys(manifest).filter((key) => {
+    if (!manifest[key].isDynamicEntry) return false;
+    const graph = new Set([key]);
+    for (const chunk of graph) for (const next of manifest[chunk].imports ?? []) graph.add(next);
+    return [...graph].some((chunk) => holdsWasm.has(chunk));
+  });
+  // Without these two the check no longer sees wasm.
+  for (const page of ["space-page", "terminal-page"])
+    assert.ok(loadsWasm.includes(`src/features/workbench/${page}.tsx`), page);
+  assert.deepEqual(
+    loadsWasm.filter((key) => !BESIDE_TERMINALS.test(key)),
+    [],
+  );
+});
+
 test("the Desktop build has the app without the Web workbench that the browser build carries", () => {
   const desktop = resolve(cwd(), "apps/web/dist-desktop");
   assert.ok(existsSync(resolve(desktop, "index.html")), "run `turbo run build:desktop` first");

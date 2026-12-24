@@ -171,6 +171,9 @@ impl InboxService {
                             _ => None,
                         }
                     });
+                    if screen_only_app.is_some() {
+                        self.note_screen_read();
+                    }
                     let mut lines: Vec<String> = res
                         .text
                         .split('\n')
@@ -398,9 +401,19 @@ impl InboxService {
                     ));
                 }
             };
+            // Only the adapters that read permissions from the screen can name the question on it, and there an answer
+            // to another question stops here. The others (Claude Code, Codex) tell from the screen that some prompt is
+            // open, not which one: its name comes from the conversation, which can lag behind the screen. Comparing
+            // with that would refuse answers that are right, so they keep the plain screen guard.
             let state = self.screen.detect_screen(&app, &screen_text);
             let reject_status = if self.screen.screen_only_permissions(&app) {
                 match state {
+                    InboxScreenState::PendingPermission(live_perm)
+                        if !req.question.is_empty()
+                            && self.screen.question_name(&live_perm) != req.question =>
+                    {
+                        Some(InboxRequestStatus::Superseded)
+                    }
                     InboxScreenState::PendingPermission(live_perm) => {
                         let key_ok = match reply {
                             QuickReply::Key(key) => permission_entry_allows_key(&live_perm, key),
@@ -426,6 +439,7 @@ impl InboxService {
                 None
             };
             if let Some(status) = reject_status {
+                self.note_screen_read();
                 return Ok(ReplyInboxResponse {
                     status: status as i32,
                     agent: agent_summary_of(&projected, &request.reference),

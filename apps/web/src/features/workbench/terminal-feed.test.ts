@@ -120,6 +120,12 @@ function setup() {
           }
           await vi.waitFor(() => expect(pulls).toBe(expected));
         },
+        async output(text: string, times: { sentAt: number; arrivedAt: number }) {
+          expected += 1;
+          const data = encodeTerminalRecord({ kind: "output", mountId: 1, data: bytes(text) });
+          port1.postMessage({ kind: "data", bytes: data.buffer, ...times });
+          await vi.waitFor(() => expect(pulls).toBe(expected));
+        },
       };
     },
   };
@@ -394,4 +400,52 @@ test("a program's question about images is answered once, and never one in store
   expect(events.filter(({ kind }) => kind === "answers")).toEqual([
     { kind: "answers", answers: [bytes("new")] },
   ]);
+});
+
+test("a screen has the channel's times of its first new output, and none without output", async () => {
+  const { feed, screens, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await stream.receive(
+    { kind: "mounted", mountId: 1 },
+    { kind: "size", mountId: 1, cols: 3, rows: 1 },
+  );
+  await stream.output("a", { sentAt: 1, arrivedAt: 2 });
+  await stream.output("b", { sentAt: 3, arrivedAt: 4 });
+  await stream.output("c", { sentAt: 5, arrivedAt: 6 });
+  feed.handle({ kind: "drawn" });
+  feed.handle({ kind: "window", window: { top: "latest", rows: 2 } });
+  feed.handle({ kind: "drawn" });
+  expect(screens().map(({ times }) => times)).toEqual([
+    { sentAt: 1, arrivedAt: 2 },
+    { sentAt: 3, arrivedAt: 4 },
+    undefined,
+  ]);
+});
+
+test("reporting the same window again composes no screen, so the next output is drawn at once", async () => {
+  const { feed, screens, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await stream.receive(
+    { kind: "mounted", mountId: 1 },
+    { kind: "size", mountId: 1, cols: 3, rows: 1 },
+    { kind: "output", mountId: 1, data: bytes("ab") },
+  );
+  feed.handle({ kind: "drawn" });
+  const before = screens().length;
+
+  // Every key scrolls to the latest line, which reports the window that is already shown.
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  expect(screens()).toHaveLength(before);
+
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("c") });
+  expect(screens()).toHaveLength(before + 1);
+  feed.handle({ kind: "drawn" });
+  feed.handle({ kind: "window", window: { top: "latest", rows: 2 } });
+  expect(screens()).toHaveLength(before + 2);
 });
