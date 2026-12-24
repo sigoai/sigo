@@ -149,7 +149,7 @@ class TerminalConnection {
   dispose(): void {
     this.#abort.abort();
     clearTimeout(this.#retry);
-    // The Worker closes itself after it has told the channel.
+    // The Worker closes itself after it has told the channel, also when its parser did not load.
     this.#command({ kind: "close" });
     this.surface?.dispose();
     this.surface = undefined;
@@ -196,7 +196,15 @@ class TerminalConnection {
       ({ data }: MessageEvent<TerminalWorkerEvent>) => this.#receive(data),
       { signal },
     );
-    worker.addEventListener("error", () => this.#stop("engine"), { signal });
+    worker.addEventListener(
+      "error",
+      () => {
+        this.#stop("engine");
+        // Its script may never run, so it may never read the close command.
+        worker.terminate();
+      },
+      { signal },
+    );
     this.#worker = worker;
   }
 
@@ -244,8 +252,11 @@ class TerminalConnection {
   }
 
   #receive(event: TerminalWorkerEvent): void {
+    if (this.#abort.signal.aborted) return;
+    // The parser can fail before the bindings bring the machine.
+    if (event.kind === "failed") return this.#stop("engine");
     const machine = this.#machine;
-    if (this.#abort.signal.aborted || !machine) return;
+    if (!machine) return;
     switch (event.kind) {
       case "hello":
         if (!event.supported) return this.#stop("update-required");
@@ -268,9 +279,6 @@ class TerminalConnection {
       case "screen":
         this.surface?.show(event.screen);
         this.#update({ trimmed: event.screen.trimmed });
-        return;
-      case "failed":
-        this.#stop("engine");
     }
   }
 

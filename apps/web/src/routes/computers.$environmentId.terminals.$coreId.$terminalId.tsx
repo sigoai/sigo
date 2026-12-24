@@ -6,7 +6,7 @@ import { enforceShell } from "../features/environment/shell-guard.ts";
 import { useEnvironment } from "../features/environment/use-environment.ts";
 
 // The workbench and its wasm load only here. The Desktop build of this app leaves the module out
-// (apps/web/desktop-build.ts); `enforceShell` keeps its Web surfaces away from this page.
+// (apps/web/vite.desktop.config.ts); `enforceShell` keeps its Web surfaces away from this page.
 const TerminalPage = lazy(() => import("../features/workbench/terminal-page.tsx"));
 
 /** One terminal (`/computers/$environmentId/terminals/$coreId/$terminalId`), in a browser only. */
