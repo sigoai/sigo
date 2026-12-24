@@ -483,6 +483,7 @@ All stored via `expo-secure-store`:
   - `sigo.account-push-device` → stable per-device UUID used for direct Account push token registration (`PUT / DELETE /v1/push/account-devices/{device}`).
   - `sigo.push-installation` / `sigo.push-installation-secret.<installation>` → official gateway installation ID & 32-byte secret for self-hosted services.
   - `sigo.live-activity.installation` / `sigo.live-activity.display-key` → Live Activity installation ID and dedicated AES-256 display key (also mirrored to App Group file below).
+  - `sigo.device-scopes.v1` → scopes of the hardware device keys, see [Mobile Hardware Device Key](#mobile-hardware-device-key).
   - `sigo.push-pending-marks` → up to 50 queued lock-screen actions `[{"envelope": ..., "action": "read"|"snooze"}]` (`notification-actions.ts`); cleared once flushed in foreground.
   - `sigo.snapshot-keys.v2.<hex UTF-8 serviceOrigin>` stores an Environment ID to AES-256-GCM key map in SecureStore. Values are 43-character base64url keys synced from a trusted Host daemon and used to decrypt Bot snapshots without waking the Environment. Revocation deletes one mapping and account exit deletes the Service document. Legacy keys have no trustworthy Service owner. Clients never read them. Authorized sync and scoped cleanup remove exact aliases for known Environments. SecureStore cannot enumerate the unknown aliases of older installs. An offline Computer with only a legacy key requires one authorized online sync to restore snapshot access.
 
@@ -500,7 +501,8 @@ Native module `SigoDeviceKey` (`apps/mobile/modules/device-key`), alias `sigo.de
 
 - **iOS**: `kSecClassKey` in Secure Enclave (`WhenUnlockedThisDeviceOnly` + `privateKeyUsage`); private key is non-exportable. Simulators fall back to software Keychain (`simulatorKeychain`); physical devices fail closed if Secure Enclave is unavailable.
 - **Android**: `AndroidKeyStore` (`PURPOSE_SIGN`, `secp256r1`, `SHA-256`), preferring StrongBox with TEE fallback.
-- Explicit sign-out revokes the phone on each reachable Computer and deletes the keys of the Account's Computers (`environment/sign-out-trust.ts`, `deleteKey`); an expired session keeps them.
+- SecureStore `sigo.device-scopes.v1` (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`) → JSON `string[]` of every scope with a key (`environment/device-key.ts`), because an alias is a hash. A scope is added before its key is created and removed after the key is deleted; a key older than this record joins it on its next use.
+- Explicit sign-out revokes the phone on each reachable Computer and deletes every key of that Service origin in this record (`environment/sign-out-trust.ts`, `deleteKey`), also when the session has expired or the Computer left the Account. A session expiry alone keeps the keys.
 - Removed on OS uninstall (iOS Keychain entries may persist across reinstalls and are reused by alias).
 
 ## Out of Scope

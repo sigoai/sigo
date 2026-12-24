@@ -4,7 +4,7 @@ import { ChannelPendingTrust } from "@sigo/relay/channel-client";
 
 import { accountApi, AccountSessionExpired } from "../account/account-api.ts";
 import { authorizeMobileEnvironment } from "../security/access-scopes.ts";
-import { deleteDevice, deviceScope, loadDevice } from "./device-key.ts";
+import { deleteDevice, deviceKeyEnvironments, deviceScope, loadDevice } from "./device-key.ts";
 import { AccessRefused } from "./join.ts";
 import { createMobileConnector } from "./relay-connect.ts";
 import { channelKey } from "./relay-target.ts";
@@ -50,36 +50,41 @@ async function endTrustOn(service: URL, environmentId: string, signal: AbortSign
   }
 }
 
-/** `known` is the last computer list on screen, used when the session turns out to have expired. */
+/** `known` is the last computer list on screen: it names computers when the session has expired. */
 export async function endMobileTrust(
   service: URL,
   known: readonly AccountComputer[],
 ): Promise<EndedTrust> {
   const { origin } = service;
+  // Without a session no computer can be reached.
   const listed = await accountApi(service)
     .readEnvironments()
     .then(
       ({ environments }) => environments,
       (error: unknown) => {
-        // Without a session no computer can be reached.
-        if (error instanceof AccountSessionExpired)
-          return known.map(({ id, name }) => ({ id, name, online: false }));
+        if (error instanceof AccountSessionExpired) return undefined;
         throw error;
       },
     );
-  const keys = await Promise.all(listed.map(({ id }) => loadDevice(deviceScope(origin, id))));
-  const computers = listed.filter((_, index) => keys[index]);
-  const unreached = await endTrustOnComputers(computers, (id, signal) =>
-    endTrustOn(service, id, signal),
-  );
+  const named: readonly AccountComputer[] = listed ?? known;
+  // The phone's own record decides which keys go: a computer may have left the account. Loading the
+  // named ones adds keys that are older than the record.
+  const loaded = await Promise.all(named.map(({ id }) => loadDevice(deviceScope(origin, id))));
+  const computers = named.filter((_, index) => loaded[index]);
+  const held = await deviceKeyEnvironments(origin);
   return {
-    unreached,
+    unreached: listed
+      ? await endTrustOnComputers(computers, (id, signal) => endTrustOn(service, id, signal))
+      : held.length > computers.length
+        ? ["your computers"]
+        : computers.map(({ name }) => name),
     async deleteKeys() {
-      await Promise.all(listed.map(({ id }) => deleteDevice(deviceScope(origin, id))));
+      const remaining = [...new Set([...held, ...(await deviceKeyEnvironments(origin))])];
+      await Promise.all(remaining.map((id) => deleteDevice(deviceScope(origin, id))));
       // The next key is a new device: a refusal recorded for the old one does not apply to it.
       await Promise.all(
-        computers.map(({ id }) =>
-          authorizeMobileEnvironment({ origin, environmentId: id }).catch(() => {
+        remaining.map((environmentId) =>
+          authorizeMobileEnvironment({ origin, environmentId }).catch(() => {
             // The computer stays closed here; Reconnect on its screen opens it.
           }),
         ),

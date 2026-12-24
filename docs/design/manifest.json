@@ -1560,6 +1560,15 @@
           "what": "Retired Desktop sign-in bookmarks show an upgrade card with a download link",
           "reason": "Only active HTTPS requests can reach provider selection or account approval.",
           "ticket": "SIGO-1152"
+        },
+        {
+          "state": {
+            "mode": "desktopContinue",
+            "lastUsed": "none"
+          },
+          "what": "Use another account signs this browser out first, and a notice names Computers that could not be told",
+          "reason": "ADR-0098: the next sign-in replaces the browser's account, so its device trust ends with the old one",
+          "ticket": "SIGO-1272"
         }
       ]
     },
@@ -2783,7 +2792,18 @@
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "ios",
+            "state": "account"
+          },
+          "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "IOSSettings",
@@ -2795,7 +2815,18 @@
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "android",
+            "state": "account"
+          },
+          "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "IOSPair",

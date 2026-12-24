@@ -13,6 +13,8 @@ const endDeviceTrust = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("./device-key.ts", () => ({
   deviceScope: (origin: string, id: string) => `relay:${origin}|${id}`,
   loadDevice: async (scope: string) => (keys.has(scope) ? {} : undefined),
+  deviceKeyEnvironments: async (origin: string) =>
+    [...keys].filter((key) => key.startsWith(`relay:${origin}|`)).map((key) => key.split("|")[1]),
   deleteDevice: async (scope: string) => void keys.delete(scope),
 }));
 vi.mock("../account/account-api.ts", async () => {
@@ -98,6 +100,28 @@ test("an expired session still signs out: known computers are named and their ke
   const ended = await endMobileTrust(SERVICE, [{ id: "studio", name: "Studio", online: true }]);
   expect(ended.unreached).toEqual(["Studio"]);
   expect(connect).not.toHaveBeenCalled();
+  await ended.deleteKeys();
+  expect(keys.size).toBe(0);
+});
+
+test("an expired session without a cached list still deletes every key of this Service", async () => {
+  for (const id of ["studio", "laptop"]) keys.add(scope(id));
+  const elsewhere = "relay:https://other.example|studio";
+  keys.add(elsewhere);
+  directory.read.mockRejectedValue(new AccountSessionExpired());
+  const ended = await endMobileTrust(SERVICE, []);
+  expect(ended.unreached).toEqual(["your computers"]);
+  await ended.deleteKeys();
+  expect([...keys]).toEqual([elsewhere]);
+});
+
+test("the key of a computer that left the account is deleted too", async () => {
+  for (const id of ["studio", "removed"]) keys.add(scope(id));
+  directory.read.mockResolvedValue({
+    environments: [{ id: "studio", name: "Studio", online: true }],
+  });
+  const ended = await endMobileTrust(SERVICE, []);
+  expect(ended.unreached).toEqual([]);
   await ended.deleteKeys();
   expect(keys.size).toBe(0);
 });
