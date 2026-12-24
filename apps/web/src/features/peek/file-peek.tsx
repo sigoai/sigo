@@ -62,7 +62,6 @@ function OpenFile({ target, close }: { target: FilePeekTarget; close: () => void
             path={reference.path}
             relative={file.place?.path}
             onOpenAsPane={narrow && file.pinnable ? pin : undefined}
-            onLeave={close}
           />
           <button
             type="button"

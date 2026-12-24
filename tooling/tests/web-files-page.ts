@@ -89,7 +89,10 @@ export function useWebFiles(name: string) {
 export const rail = (page: Page) => page.locator('[data-slot="files-rail"]');
 export const tree = (page: Page) => rail(page).getByRole("tree");
 export const row = (page: Page, name: string) =>
-  tree(page).getByRole("treeitem").filter({ hasText: name }).first();
+  tree(page)
+    .getByRole("treeitem")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first();
 export const changedFiles = (page: Page) =>
   rail(page).getByRole("list", { name: "Changed files" }).getByRole("button");
 export const filePeek = (page: Page) => page.locator('[data-slot="file-peek"]');

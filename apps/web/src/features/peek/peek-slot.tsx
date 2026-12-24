@@ -39,6 +39,8 @@ export interface PeekSlot {
   readonly open: (target: PeekTarget) => void;
   /** Gives the keyboard back to where it was before the peek, unless the person moved it. */
   readonly close: () => void;
+  /** Closes, then runs what goes on under the peek, once the panes there take the keyboard again. */
+  readonly closeThen: (run: () => void) => void;
 }
 
 const PeekContext = createContext<PeekSlot | undefined>(undefined);
@@ -58,11 +60,15 @@ const focusedPane = () =>
 export function PeekProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<PeekTarget>();
   const opener = useRef<Element | null>(null);
+  const afterClose = useRef<() => void>(undefined);
   const isOpen = target !== undefined;
   useEffect(() => {
     if (!isOpen) return;
     // After the sheet has left the page, and the panes under it take the keyboard again.
     return () => {
+      const run = afterClose.current;
+      afterClose.current = undefined;
+      run?.();
       const { activeElement } = document;
       if (activeElement && activeElement !== document.body) return;
       const back = opener.current;
@@ -80,6 +86,10 @@ export function PeekProvider({ children }: { children: ReactNode }) {
         setTarget(next);
       },
       close: () => setTarget(undefined),
+      closeThen(run) {
+        afterClose.current = run;
+        setTarget(undefined);
+      },
     }),
     [target],
   );

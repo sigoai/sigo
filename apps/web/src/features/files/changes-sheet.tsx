@@ -250,7 +250,6 @@ export function ChangesSheet({ target, close }: { target: ChangesTarget; close: 
                   path={absolute}
                   relative={current.path}
                   onOpenAsPane={narrow && pinnable ? pin : undefined}
-                  onLeave={close}
                 />
               )}
               <button
