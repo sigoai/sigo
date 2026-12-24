@@ -525,7 +525,8 @@ test("cursor overflow falls back to snapshot and unconfirmed input is never repl
           message: "Terminal input was not confirmed. It will not be sent again.",
         }),
       );
-    await expect.poll(core.probe).toMatchObject({ grid: before.grid });
+    // The Control grace (ADR-0095) keeps the size while the client is away.
+    expect(await core.probe()).toMatchObject({ grid: [101, 31], pid: before.pid });
     proxy.resume();
     await expect
       .poll(

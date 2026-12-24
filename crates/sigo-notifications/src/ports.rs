@@ -49,6 +49,9 @@ pub trait InboxPort: Send + Sync + 'static {
 
     fn subscribe_projection(&self) -> watch::Receiver<u64>;
 
+    /// Follows the core if nothing does yet, and waits briefly for its first snapshot.
+    fn ensure_projected(&self) -> PortFuture<'_, ()>;
+
     fn subscribe_marks(&self) -> watch::Receiver<u64>;
 
     fn subscribe_handoff(&self) -> watch::Receiver<u64>;

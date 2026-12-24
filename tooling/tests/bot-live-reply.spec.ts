@@ -15,6 +15,7 @@ import {
   type BotStreamEvent,
 } from "../../contexts/bots/src/contract.ts";
 import { startScriptedClaude } from "./bot-streaming-fixture.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import {
   createDevice,
@@ -23,7 +24,7 @@ import {
   proveDevice,
 } from "./environment-client.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
-import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { isProtoTestBackend } from "./proto-backend/index.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
@@ -47,7 +48,7 @@ async function disposeRuntime(cleanup: readonly (() => void | Promise<void>)[]) 
 
 const test = base.extend<{
   runtime: {
-    environment: Awaited<ReturnType<typeof startLocalEnvironment>>;
+    environment: BrowserBotEnvironment;
     model: Awaited<ReturnType<typeof startScriptedClaude>>;
   };
   bot: {
@@ -56,7 +57,7 @@ const test = base.extend<{
     join(): Promise<Page>;
   };
 }>({
-  runtime: async ({ page }, use, testInfo) => {
+  runtime: async ({ browser, page }, use, testInfo) => {
     const root = mkdtempSync("/tmp/sigo-live-reply-");
     const cleanup: Array<() => void | Promise<void>> = [
       () => rmSync(root, { recursive: true, force: true }),
@@ -76,7 +77,8 @@ const test = base.extend<{
       });
       const model = await startScriptedClaude(root);
       cleanup.unshift(() => model.dispose());
-      const environment = await startLocalEnvironment({
+      const environment = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         env: { SHELL: "/bin/bash" },
@@ -95,7 +97,7 @@ const test = base.extend<{
     const dialog = page.locator('[data-slot="new-bot-dialog"]');
     await dialog.getByLabel("Name").fill(botName);
     await dialog.getByRole("button", { name: /^Create/ }).click();
-    await expect(page).toHaveURL(/\/bots\/bot_[a-f0-9]+$/);
+    await expect(page).toHaveURL(/\/bots\/bot_[a-f0-9]+(?:\?|$)/);
     const href = page.url();
     const botId = z
       .string()

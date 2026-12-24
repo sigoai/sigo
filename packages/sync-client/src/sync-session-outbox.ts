@@ -6,7 +6,7 @@ import {
 } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
-import { isBrowserOffline } from "./sync-transport.ts";
+import { isBrowserOffline, untilLost } from "./sync-transport.ts";
 
 // Draining the persistent outbox over the live sync socket, with rejection, retry, and idle reporting.
 
@@ -80,7 +80,7 @@ export async function sendOverSocket(
   if (!runtime.activeRpcClient) {
     throw new Error("Sync session is not connected.");
   }
-  return runtime.activeRpcClient.mutate(input);
+  return untilLost(runtime.activeRpcClient.mutate(input), runtime.networkLoss.signal);
 }
 
 function canDrainOutbox(runtime: SyncSessionRuntime): boolean {

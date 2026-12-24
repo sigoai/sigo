@@ -1,5 +1,5 @@
 import { useShallow, useStore } from "@sigo/state/react";
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { matchQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import {
@@ -95,6 +95,13 @@ export function useBotConversationSubscription(
   const query = useQuery({
     ...botDetailQueryOptions(client, botId, avoidWake, () => conversation.store.getState().online),
     enabled: active,
+    // Losing or regaining the computer changes the source. Keep this Bot on screen meanwhile: going
+    // back to loading would unmount an open document and drop its unsaved text.
+    placeholderData: (read, previous) =>
+      previous &&
+      matchQuery({ queryKey: botQueryKeys.detail(client.environmentKey, botId) }, previous)
+        ? read
+        : undefined,
   });
 
   const state = conversation.project(

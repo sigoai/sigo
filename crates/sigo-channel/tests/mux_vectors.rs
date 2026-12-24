@@ -691,3 +691,33 @@ async fn dropped_recv_clears_reader_and_drains_cleanly_without_leaking_buffers()
     assert_eq!(init.buffered_bytes(), 0);
     assert_eq!(resp.buffered_bytes(), 0);
 }
+
+/// A Host daemon that restarts answers the call and closes the socket at once.
+#[tokio::test]
+async fn reply_finished_before_the_channel_ends_stays_readable() {
+    let (client, host) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let init = MuxSession::open_local(client, SessionRole::Initiator, SessionOptions::default());
+    let resp = MuxSession::open_local(host, SessionRole::Responder, SessionOptions::default());
+
+    let call = init
+        .open_stream(&StreamOptions::new(StreamPriority::Control))
+        .unwrap();
+    let unfinished = init
+        .open_stream(&StreamOptions::new(StreamPriority::Control))
+        .unwrap();
+    let served = resp.accept_stream().await.unwrap();
+    let served_unfinished = resp.accept_stream().await.unwrap();
+    served.send(b"reply".to_vec()).await.unwrap();
+    served.close_and_flush().await;
+    served_unfinished.send(b"part".to_vec()).await.unwrap();
+    resp.close("Host daemon restarts.");
+    init.closed().await;
+
+    assert_eq!(
+        call.recv().await.unwrap().as_deref(),
+        Some(b"reply".as_slice())
+    );
+    assert_eq!(call.recv().await.unwrap(), None);
+    assert!(unfinished.recv().await.is_err());
+    assert!(call.send(b"late".to_vec()).await.is_err());
+}
