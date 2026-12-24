@@ -766,7 +766,7 @@ impl WorkbenchManager {
             .iter()
             .find(|target| match core_id {
                 Some(core_id) => target.id == core_id,
-                None => !target.socket_path.is_empty() && target.status == "ready",
+                None => !target.is_remote_machine() && target.status == "ready",
             })
             .filter(|target| target.status == "ready")
             .ok_or_else(|| ShellError::Notice(target_offline(&catalog, core_id)))?;
@@ -784,7 +784,7 @@ impl WorkbenchManager {
                 core_id: target.id.clone(),
                 core_name: target.name.clone(),
                 state_dir: self.state_dir(),
-                machine_target: target.socket_path.is_empty(),
+                machine_target: target.is_remote_machine(),
                 epoch,
             },
             ActiveCatalog::from_target(catalog.environment_id.clone(), target),
@@ -1831,7 +1831,7 @@ impl WorkbenchManager {
                     core_id: target.id.clone(),
                     core_name: target.name.clone(),
                     state_dir: state_dir.clone(),
-                    machine_target: target.socket_path.is_empty(),
+                    machine_target: target.is_remote_machine(),
                     epoch: self
                         .inner
                         .connection_epoch
@@ -2630,7 +2630,7 @@ pub(crate) fn computer_offline(name: &str) -> String {
 
 fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&str>) -> String {
     match core_id.and_then(|id| catalog.targets.iter().find(|target| target.id == id)) {
-        Some(target) if target.socket_path.is_empty() => format!(
+        Some(target) if target.is_remote_machine() => format!(
             "{} is offline. Check that {} can reach it, then try again.",
             target.name, catalog.name
         ),
@@ -2695,6 +2695,20 @@ mod tests {
         assert!(metrics.render_thread_alive());
         metrics.record_thread_exit();
         assert!(!metrics.render_thread_alive());
+    }
+
+    #[tokio::test]
+    async fn the_own_core_of_another_computer_opens_and_is_no_remote_machine() {
+        let other = crate::fake_host::FakeHost::connect("env-remote").await;
+        let computer = ReachableComputer {
+            env: other.client,
+            own_computer: false,
+            name: String::from("vps-tokyo"),
+        };
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let (core, _) = workbench.layout_target(computer, None).await.unwrap();
+        assert_eq!(core.core_id, "core-1");
+        assert!(!core.machine_target);
     }
 
     #[tokio::test]

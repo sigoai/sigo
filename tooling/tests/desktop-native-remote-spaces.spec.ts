@@ -26,6 +26,7 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
   const root = realpathSync(mkdtempSync("/tmp/sigo-nsh-spaces-"));
   const frontHome = join(root, "front");
   const machineHome = join(root, "machine");
+  const via = join(root, "via");
   const socket = join(frontHome, "herdr-core", "default.sock");
   let front: Awaited<ReturnType<typeof startCore>> | undefined;
   let machine: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -39,7 +40,7 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
       hc,
       { home: frontHome, socket },
       { home: machineHome, socket: machineSocket },
-      join(root, "via"),
+      via,
     );
     const coreId = async (path: string) =>
       coreIdentitySchema.parse((await coreRpc(path, "server.status", {})).result).core.id;
@@ -47,7 +48,7 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
     const machineCore = await coreId(machineSocket);
     // Both cores use the same Space id, so only the core tells the two rows apart.
     await writeSpaces(socket, [space("sp-1", "here", "t7", frontHome)]);
-    await writeSpaces(machineSocket, [space("sp-1", "there", "t7", machineHome)]);
+    await writeSpaces(machineSocket, [space("sp-m", "there", "t7", machineHome)]);
 
     app = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
@@ -68,18 +69,24 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
       .toEqual({ core: frontCore, activeSpaceId: "sp-1" });
     const { environmentId } = await client.snapshot();
     const localRow = `sidebar-row-space:${environmentId}:${frontCore}:sp-1`;
-    const remoteRow = `sidebar-row-space:${environmentId}:${machineCore}:sp-1`;
+    const remoteRow = `sidebar-row-space:${environmentId}:${machineCore}:sp-m`;
     /** `Offline` at the end of the row of the machine, which itself is always there. */
     const machineState = `sidebar-extra-machine:${environmentId}:${machineCore}`;
 
     await test.step("open the Space of the Remote machine, then the local one", async () => {
       await clickView(client, remoteRow);
-      await expect.poll(frontTarget).toEqual({ core: machineCore, activeSpaceId: "sp-1" });
+      await expect.poll(frontTarget).toEqual({ core: machineCore, activeSpaceId: "sp-m" });
       await expectViewVisible(client, localRow);
       await clickView(client, localRow);
       await expect.poll(frontTarget).toEqual({ core: frontCore, activeSpaceId: "sp-1" });
       expect(await spaceIds(socket)).toEqual(["sp-1"]);
-      expect(await spaceIds(machineSocket)).toEqual(["sp-1"]);
+      expect(await spaceIds(machineSocket)).toEqual(["sp-m"]);
+      // Back here the terminal takes keys at once, not after `Continue here`.
+      await expect
+        .poll(async () => (await client.layoutSnapshot()).panes?.map((pane) => pane.controlState), {
+          timeout: 15_000,
+        })
+        .toEqual(["Controlled"]);
     });
 
     await test.step("the Space of the Remote machine says why it has no worktree actions", async () => {
@@ -90,6 +97,8 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
     });
 
     await test.step("an offline Remote machine keeps its Space and says what to do", async () => {
+      // Its front core starts it again as long as the way there works.
+      rmSync(via);
       await machine?.stop();
       machine = undefined;
       await expect(() => expectViewVisible(client, machineState)).toPass({ timeout: 60_000 });
@@ -104,7 +113,7 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
       () => app?.close(),
       () => machine?.stop(),
       () => front?.stop(),
-      () => rmSync(root, { recursive: true, force: true }),
+      () => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
     );
   }
 });

@@ -172,7 +172,8 @@ impl EnvironmentConnectionPort for FakeHost {
             targets: vec![CatalogTargetInfo {
                 id: String::from("core-1"),
                 name: String::new(),
-                socket_path: String::from("/nonexistent/core.sock"),
+                // As another Computer reports its own core.
+                socket_path: String::new(),
                 status: String::from("ready"),
                 spaces: Vec::new(),
                 terminals: Vec::new(),

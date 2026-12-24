@@ -183,11 +183,8 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
       expectedGeneration: menuGeneration,
       expectedSpaceId: "sp-a",
     });
-    const choice = (await openMenuFrom(client, "desk-new-terminal-where")).find((row) =>
-      row.endsWith("/ beta"),
-    );
-    expect(choice).toBeTruthy();
-    await chooseMenuItem(client, choice!);
+    expect(await openMenuFrom(client, "desk-new-terminal-where")).toContain("beta");
+    await chooseMenuItem(client, "beta");
     // The new worktree is a row of the same menu, for the Space that is chosen now.
     expect(await openMenuFrom(client, "desk-new-terminal-where")).toContain(
       "New worktree of beta…",

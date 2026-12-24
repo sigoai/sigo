@@ -389,6 +389,17 @@ pub struct CatalogTargetInfo {
     pub terminals: Vec<CatalogTerminalInfo>,
 }
 
+impl CatalogTargetInfo {
+    /// Whether this is a Remote machine reached through the Computer, not a core of its own.
+    ///
+    /// Only a Remote machine has a name. `socket_path` cannot tell: another Computer leaves out
+    /// the path of its own core.
+    #[must_use]
+    pub fn is_remote_machine(&self) -> bool {
+        !self.name.is_empty()
+    }
+}
+
 /// Domain view of `WorkbenchService/GetCatalog`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentCatalog {
