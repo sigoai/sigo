@@ -1,9 +1,9 @@
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
-import { Box, ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn } from "../../../ui/index.ts";
+import { Button, cn, EmptyPage } from "../../../ui/index.ts";
 import { formatShortDueDate, TaskOwnerAvatar } from "../../tasks/task-glyphs.tsx";
 import { projectLink } from "../workspaces-links.ts";
 import {
@@ -102,14 +102,12 @@ function GroupLabel({ group, count }: { group: ProjectGroup; count: number }) {
 export function ProjectList({
   projects,
   workspaceId,
-  workspaceName,
   members,
   metrics,
   onNew,
 }: {
   projects: readonly WorkspaceProject[];
   workspaceId: string;
-  workspaceName: string;
   members: readonly WorkspaceMember[];
   metrics: ReturnType<typeof useProjectTaskMetrics>;
   onNew?: (() => void) | undefined;
@@ -118,19 +116,17 @@ export function ProjectList({
   const [today] = useState(() => new Date());
   if (projects.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center">
-        <span className="grid size-10 place-items-center rounded-inner bg-fill-regular text-fg-muted">
-          <Box aria-hidden="true" className="size-5" />
-        </span>
-        <h1 className="m-0 text-title-lg font-semibold text-fg">
-          No Projects in {workspaceName} yet
-        </h1>
-        <p className="m-0 max-w-105 text-body text-fg-muted">
-          Projects group Tasks toward one goal. Give a Project a brief and its repositories, and
-          Bots start with both.
-        </p>
-        {onNew && <NewProjectButton onClick={onNew} />}
-      </div>
+      <EmptyPage
+        art="folder"
+        title="What are you working toward?"
+        detail="A Project gathers the Tasks for one goal, with a brief Bots read first."
+      >
+        {onNew && (
+          <Button type="button" variant="primary" onClick={onNew}>
+            New Project
+          </Button>
+        )}
+      </EmptyPage>
     );
   }
   const groups = groupProjects(projects);

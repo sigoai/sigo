@@ -22,8 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| shape=mark / terminal / computer | desktop | partial | 1 |
-| shape=power / folder / tasks / page / design | desktop | not-started | 0 |
+| shape=mark / terminal / computer | desktop | partial | 0 |
+| shape=folder / tasks / page | desktop | partial | 0 |
+| shape=power / design | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render EmptyArt` into `docs/design/export/EmptyArt/`, 2×, not committed):
 
@@ -35,14 +36,14 @@ State screenshots (run `pnpm design:render EmptyArt` into `docs/design/export/Em
 | shape=terminal | light | `EmptyArt/shape-terminal.light.png` |
 | shape=computer | dark | `EmptyArt/shape-computer.dark.png` |
 | shape=computer | light | `EmptyArt/shape-computer.light.png` |
-| shape=power | dark | `EmptyArt/shape-power.dark.png` |
-| shape=power | light | `EmptyArt/shape-power.light.png` |
 | shape=folder | dark | `EmptyArt/shape-folder.dark.png` |
 | shape=folder | light | `EmptyArt/shape-folder.light.png` |
 | shape=tasks | dark | `EmptyArt/shape-tasks.dark.png` |
 | shape=tasks | light | `EmptyArt/shape-tasks.light.png` |
 | shape=page | dark | `EmptyArt/shape-page.dark.png` |
 | shape=page | light | `EmptyArt/shape-page.light.png` |
+| shape=power | dark | `EmptyArt/shape-power.dark.png` |
+| shape=power | light | `EmptyArt/shape-power.light.png` |
 | shape=design | dark | `EmptyArt/shape-design.dark.png` |
 | shape=design | light | `EmptyArt/shape-design.light.png` |
 

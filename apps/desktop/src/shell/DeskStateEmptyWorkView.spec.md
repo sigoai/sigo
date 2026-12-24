@@ -10,7 +10,7 @@ What the page shows while there is nothing to show ([DeskStateEmptyWork.dc.html]
 ## Structure
 
 - `loading`: the shape of two panes, each with a title and lines of text. One pane in a narrow window.
-- The other kinds are one card with a picture (`EmptyArt`), a sentence, one line and what fills the page (rule M9):
+- The other kinds are one card with a picture (`EmptyArt`), a sentence, one line and what fills the page (rule M9, sizes in decision 0185):
   - `noCore`: nothing on this computer runs terminals. `Look again` and `Open Settings`.
   - `noSpace`: there is no Space, as on the very first launch. `New Space`.
   - `emptySpace`: the last tab of the Space in front was closed. The agents of the `+` menu and `Terminal`, all equal (decision 0174). The tab strip stays above it with its `+`.

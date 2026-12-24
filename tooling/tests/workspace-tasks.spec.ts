@@ -82,7 +82,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await openWorkspacePage(page, localEnv, service, owner.sessionToken, workspace.id);
 
       // Empty state matches DeskTaskList `empty`.
-      await expect(page.getByRole("heading", { name: "No Tasks in Payments yet" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "What needs to be done?" })).toBeVisible();
       await recordDesignShot(page, {
         board: "DeskTaskList",
         state: { platform: "web", tab: "tasks", state: "empty" },
@@ -382,10 +382,10 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await openWorkspacePage(ownerPage, localEnv, service, owner.sessionToken, workspace.id);
       await openWorkspacePage(memberPage, localEnv, service, mei.sessionToken, workspace.id);
       await expect(
-        ownerPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
+        ownerPage.getByRole("heading", { name: "What needs to be done?" }),
       ).toBeVisible();
       await expect(
-        memberPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
+        memberPage.getByRole("heading", { name: "What needs to be done?" }),
       ).toBeVisible();
 
       // 1. Real-time sync <= 1s: Owner creates a Task, Member sees it within 1000ms.

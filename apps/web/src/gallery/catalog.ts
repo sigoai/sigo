@@ -99,6 +99,7 @@ export const GALLERY_ENTRIES = [
   { id: "tooltip", title: "Tooltip" },
   { id: "unread-title", title: "UnreadTitle" },
   { id: "data-table", title: "DataTable" },
+  { id: "empty-page", title: "EmptyPage" },
   { id: "empty-state", title: "EmptyState" },
   { id: "filter-bar", title: "FilterBar" },
   { id: "list-row", title: "ListRow" },

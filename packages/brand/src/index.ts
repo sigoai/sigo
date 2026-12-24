@@ -1,3 +1,4 @@
+export { emptyArtDots, emptyArtSvg, type EmptyArtDot, type EmptyArtShape } from "./empty-art.ts";
 export {
   dotsPath,
   MARK_CENTER,

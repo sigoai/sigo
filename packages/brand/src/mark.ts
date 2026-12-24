@@ -180,7 +180,10 @@ function ramp(t: number): string {
  * Dot color for the multicolor nebula variant: sampled along the color ring by angle from center (starting top-left),
  * brightened 55% toward white on dark backgrounds and darkened 35% toward #111113 on light backgrounds based on proximity to the S. Returns lowercase `#rrggbb`.
  */
-export function nebulaColor(dot: MainMarkDot, background: "dark" | "light"): string {
+export function nebulaColor(
+  dot: Pick<MainMarkDot, "x" | "y" | "k">,
+  background: "dark" | "light",
+): string {
   const angle = Math.atan2(dot.y - MARK_CENTER, dot.x - MARK_CENTER);
   const t = ((angle + Math.PI * 0.75) / (Math.PI * 2) + 1) % 1;
   return background === "dark"

@@ -112,7 +112,6 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
         <ProjectList
           projects={active}
           workspaceId={workspace.id}
-          workspaceName={workspace.name}
           members={context.members}
           metrics={metrics}
           onNew={canMutate ? openNew : undefined}

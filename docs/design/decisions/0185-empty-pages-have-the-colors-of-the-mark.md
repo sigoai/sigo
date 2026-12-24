@@ -7,7 +7,7 @@ date: 2026-12-24
 
 # 0185 The picture of an empty page has the colors of the mark, and is larger than its words
 
-> 2026-12-24, decided by the owner on the boards. While making a promo film the owner saw the mark in color next to empty pages in black and white, and asked why. Two versions were drawn on seven pages, in dark and light; the owner chose the one with every dot in color, and asked for a larger picture and smaller words. No code follows this decision yet.
+> 2026-12-24, decided by the owner on the boards. While making a promo film the owner saw the mark in color next to empty pages in black and white, and asked why. Two versions were drawn on seven pages, in dark and light; the owner chose the one with every dot in color, and asked for a larger picture and smaller words.
 
 ## Background
 
@@ -36,7 +36,7 @@ An empty page has no status on it that the colors could be mistaken for, and not
 
 - Marks that say what works: the dots of a Space, the tail of a folded group and the light of the front tab keep their colors ([0179](./0179-tabs-on-top-places-and-agents.md)).
 - Phone and tablet, which have no such picture.
-- Code. Desktop shows the picture in one color, and the Tasks, Projects and Documents pages still have their earlier gray icons and titles.
+- The Designs page, which is not built yet.
 
 ## Superseded old decisions
 
@@ -44,4 +44,5 @@ An empty page has no status on it that the colors could be mistaken for, and not
 
 ## Corresponding check rules
 
+- `packages/brand/src/empty-art.ts` has the dots and colors for both clients. `pnpm brand:generate` writes the files of Desktop from it.
 - Rule [M9](../rules/main-window.md), checked by eye. `EmptyArt` is a board of the "Brand ·" group, whose fixed colors the literal color check leaves out.

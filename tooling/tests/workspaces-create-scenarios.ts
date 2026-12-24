@@ -155,7 +155,9 @@ export async function explainsServiceWithoutWorkspacesScenario({ page }: { page:
 
     await page.unroute(isList);
     await card.getByRole("button", { name: "Try again" }).click();
-    await expect(card.getByRole("heading", { name: "Create your first Workspace" })).toBeVisible();
+    await expect(
+      card.getByRole("heading", { name: "One place for your team’s work" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Workspaces, switch Workspace" })).toBeVisible();
   } finally {
     await localEnv?.dispose();

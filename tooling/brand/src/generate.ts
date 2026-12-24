@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { markSvg, type MarkSvgOptions } from "@sigo/brand";
+import { emptyArtSvg, markSvg, type MarkSvgOptions } from "@sigo/brand";
 import sharp from "sharp";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -122,4 +122,14 @@ for (const output of OUTPUTS) {
     output.path,
     output.png ? await rasterize(output.svg, output.png === "opaque") : markSvg(output.svg),
   );
+}
+
+// Pictures of the empty pages Desktop draws from files; Web draws the same dots itself (decision 0185).
+for (const shape of ["mark", "terminal", "computer"] as const) {
+  for (const background of ["dark", "light"] as const) {
+    write(
+      `apps/desktop/src/ui/assets/empty/${shape}-${background}.svg`,
+      emptyArtSvg(shape, background),
+    );
+  }
 }

@@ -241,13 +241,13 @@ function EmptyPage(props: {
         <EmptyArt shape={props.shape} active={props.active()} />
         <Text
           testID="desk-state-empty-work-heading"
-          class={`text-(--text-headline) leading-[30px] font-semibold text-fg text-center ${props.shape === "mark" ? "" : "mt-3"}`}
+          class={`text-[17px] leading-[24px] font-semibold text-fg text-center ${props.shape === "mark" ? "" : "mt-4"}`}
         >
           {props.title}
         </Text>
         <Text
           testID="desk-state-empty-work-body"
-          class="mt-0.5 text-(--text-body-lg) leading-[22px] text-fg-muted text-center"
+          class="text-(--text-body) leading-[20px] text-fg-muted text-center"
         >
           {props.detail}
         </Text>

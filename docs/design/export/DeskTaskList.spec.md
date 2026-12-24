@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=project-group, platform=desktop | desktop | partial | 0 |
 | state=project-filter, platform=web, width=wide / narrow | web | partial | 1 |
 | state=project-group, platform=web | web | partial | 0 |
-| state=mine / all / empty, platform=desktop | desktop | partial | 1 |
-| state=mine / all / empty, platform=web | web | partial | 1 |
+| state=mine / all / empty, platform=desktop | desktop | partial | 2 |
+| state=mine / all / empty, platform=web | web | partial | 2 |
 | state=board, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=members / switcher / switcherDeleted / display, platform=desktop | desktop | not-started | 0 |
 | state=bulk, platform=desktop | desktop | partial | 0 |
