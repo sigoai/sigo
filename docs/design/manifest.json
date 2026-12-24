@@ -15,6 +15,18 @@
           "state": {},
           "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
+        },
+        {
+          "state": {},
+          "what": "The reason a row is off follows its label (New worktree… (not a Git repository)), and a footer is a disabled row.",
+          "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
+          "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
+          "ticket": "SIGO-1212"
         }
       ]
     },
@@ -25,9 +37,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/shortcuts.rs#ShortcutsController"
+        "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -37,6 +49,14 @@
           "what": "Native application menu surface",
           "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The row reads Install sigo command and follows About and the update item.",
+          "reason": "The board was redrawn after the ticket fixed the label and the position. docs/cli.md names the menu item with the same words.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -47,9 +67,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs#ComputerController"
+        "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -59,6 +79,14 @@
           "what": "Native result dialog surface",
           "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "installed|error"
+          },
+          "what": "Both results are a message box with one OK button. A taken name is reported, not replaced.",
+          "reason": "The redrawn board shows a notice, and asks before it moves the other program to the Trash. The command never touches a file it did not write, so a replacement needs a change of the CLI first.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -95,7 +123,8 @@
     {
       "board": "DeskComputerService",
       "state": {
-        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop"
+        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop",
+        "login": "chosen|needsApproval|turnOnFailed|turnOffFailed|legacyItemKept"
       },
       "platform": "desktop",
       "target": {
@@ -150,11 +179,64 @@
     {
       "board": "DeskLivePreview",
       "state": {
-        "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|unavailable"
+        "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|expired|unavailable"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/live-preview/LivePreviewFrame.tsx#LivePreviewFrame"
+      },
+      "fixture": "desktop-native:apps/desktop/src/live-preview/LivePreviewFrame.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ready|reconnecting|offline"
+          },
+          "what": "Sample page",
+          "reason": "The page is the user's own site. The fixture has a plain stand-in for the sample shop on the board.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "waking"
+          },
+          "what": "Time to wake",
+          "reason": "The computer sends no estimate for this wait, so the app leaves out the sentence with the 5 seconds.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "slow|waking"
+          },
+          "what": "Name of the computer",
+          "reason": "People name their computers, so the name stands without an article: Starting Cloud computer.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "opening|slow|waking|reconnecting"
+          },
+          "what": "Spinner",
+          "reason": "The only mark that moves on Desktop is the working dots of decision 0179. The board draws an arc.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "serverStopped|expired|unavailable"
+          },
+          "what": "Line breaks",
+          "reason": "NSH has no balanced wrapping, so the first line of a long sentence is fuller than on the board.",
+          "ticket": "SIGO-1215"
+        },
+        {
+          "state": {
+            "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|expired|unavailable"
+          },
+          "what": "Reload icon",
+          "reason": "Desktop has one icon for this, refresh-cw with two arrows. The board draws one arrow.",
+          "ticket": "SIGO-1215"
+        }
+      ]
     },
     {
       "board": "Foundations",
@@ -377,6 +459,18 @@
       "status": "not-started"
     },
     {
+      "board": "ChatThread",
+      "state": {
+        "state": "stopFailed|sendFailed|answerFailed|settingFailed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatNotice.tsx#ChatNotice"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",
@@ -419,8 +513,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "A machine reached over SSH from a computer has a row of its own under that computer, and agents that are in no Space come after the Spaces",
-          "reason": "The board draws neither. Both would have no place to open from without a row.",
+          "what": "An agent that is in no Space has its folder, or else its computer, in front of its title",
+          "reason": "The board draws agents in a Space or of a Bot. Without a place nobody could tell where this one is.",
           "ticket": "SIGO-1136"
         }
       ],
@@ -580,6 +674,32 @@
     {
       "board": "DeskShell",
       "state": {
+        "machines": "none|online|offline|empty",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-remote-spaces.spec.ts#local Spaces stay listed while a Remote machine is open, and a click returns to them @desktop-native",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "computerUpdate": "none|computer|app",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-computer-update.spec.ts#a remote computer of another version says which side to update in its row, and connects after its update",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "workspaces": "solo|shared",
         "bots": "populated",
         "platform": "desktop"
@@ -710,7 +830,18 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx"
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "agentSort": "need|space",
+            "platform": "desktop"
+          },
+          "what": "A request for approval that comes from no terminal has its own row in Needs you. A click opens a native menu that says the operation and has Approve and Decline.",
+          "reason": "The board draws agents only. Such a request has no tab to open, and it expires. The design owner has to confirm it.",
+          "ticket": "SIGO-1216"
+        }
+      ]
     },
     {
       "board": "PaneCard",
@@ -726,7 +857,18 @@
         "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "status": "attention",
+            "view": "terminal"
+          },
+          "what": "An operation that the agent asks approval for is a message below the terminal with Approve and Decline (`PaneApprovalBar`): one sentence with the operation, the asking computer and the target.",
+          "reason": "No board draws it. It was a card on Home, which decision 0179 removed; `Needs you` opens the terminal, so the answer has to be there. RequestCard draws approvals for Chat only. The design owner has to confirm it.",
+          "ticket": "SIGO-1216"
+        }
+      ]
     },
     {
       "board": "PaneCard",
@@ -784,6 +926,18 @@
         "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "PaneCard",
+      "state": {
+        "resize": "none|on|tight"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
       "status": "partial"
     },
     {
@@ -1215,6 +1369,19 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
+        "state": "imageWaiting"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
         "state": "mention"
       },
       "platform": "desktop",
@@ -1248,7 +1415,17 @@
         "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
       },
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "usage"
+          },
+          "what": "Usage is a ring at the end of the settings row whenever the agent reported its limits, and its card has a title with the time of the report. The board shows words only when a limit is nearly used up, and a card without a title.",
+          "reason": "Decision 0119 section 1 asks for the ring and this card, and no later decision replaces it. The board was redrawn without one.",
+          "ticket": "SIGO-1226"
+        }
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1973,7 +2150,7 @@
           "state": {
             "view": "empty|results"
           },
-          "what": "Web surface entities (Tasks, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.",
+          "what": "Web surface entities (Tasks, Projects, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.",
           "reason": "Native palette indexes Computers, Spaces, Terminals, Inbox, Bots, Workspaces, and Commands in Rust immediately without depending on WKWebView readiness.",
           "ticket": "SIGO-1109"
         }
@@ -2274,9 +2451,31 @@
       "status": "partial"
     },
     {
+      "board": "DeskPaneResize",
+      "state": {
+        "state": "menu|menuOff|ready|column|row|limit|changed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/split/PaneResizeOverlay.tsx#PaneResizeOverlay"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|menuOff"
+          },
+          "what": "The More headings are disabled rows, and the reason follows the label of Resize pane",
+          "reason": "An NSMenu item has no heading style or note on the right",
+          "ticket": "SIGO-1204"
+        }
+      ]
+    },
+    {
       "board": "DeskStateCoreLost",
       "state": {
-        "phase": "reconnecting|warning"
+        "phase": "reconnecting"
       },
       "platform": "desktop",
       "target": {
@@ -2286,18 +2485,33 @@
       "status": "partial",
       "exceptions": [
         {
-          "what": "The notices come after 3 and 15 seconds, not after 1 and 10",
-          "reason": "The Host counts the time (`core_health.rs`), and a restart of the core takes a few seconds.",
           "state": {
-            "phase": "reconnecting|warning"
-          }
-        },
+            "phase": "reconnecting"
+          },
+          "what": "The notices come after 3 and 15 seconds, not after 1 and 10",
+          "reason": "The Host counts the time (`core_health.rs`), and a restart of the core takes a few seconds."
+        }
+      ]
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "phase": "warning",
+        "log": "closed|entries|loading|empty|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
         {
           "state": {
             "phase": "warning"
           },
-          "what": "The line does not say how old the panes are",
-          "reason": "The view is not told when the last output came."
+          "what": "The notices come after 3 and 15 seconds, not after 1 and 10",
+          "reason": "The Host counts the time (`core_health.rs`), and a restart of the core takes a few seconds."
         }
       ]
     },
@@ -2965,7 +3179,7 @@
     {
       "board": "TerminalViewport",
       "state": {
-        "state": "latest|history|fit|original|fullscreen"
+        "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
       },
       "platform": "desktop",
       "target": {
@@ -2976,7 +3190,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "latest|history|fit|original|fullscreen"
+            "state": "latest|history|earliest|trimmed|fit|original|fullscreen"
           },
           "what": "The terminal grid uses 8 points of padding on every edge",
           "reason": "The native workbench follows the Electron terminal spacing of 8 pixels on every edge. This also matches the alternate-screen sample."
@@ -3017,11 +3231,6 @@
           "what": "Shows the configured font size by default. The full-picture scale is kept until the next explicit fit; after fitting, 'Full picture' and 'Original size' are shown side by side.",
           "reason": "Design decision 0040 has been updated; the original board only shows the toggle button.",
           "ticket": "SIGO-272"
-        },
-        {
-          "what": "When the local VT scrolls to the top of history, a one-line read-only hint 'Already the earliest output kept by core' is centered at the top of the pane; it collapses when leaving the top, with no backfill entry",
-          "reason": "herdr-core only keeps about 2630 lines; the local side replayed more at mount, so no earlier output can be fetched (ADR-0028); the board has no such state, so for now a hint is made with surface-card and label text styles, pending a board addition.",
-          "ticket": "SIGO-301"
         }
       ]
     },
@@ -3136,6 +3345,19 @@
       "state": {
         "platform": "desktop",
         "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "desktop",
+        "state": "terminalKeys"
       },
       "platform": "desktop",
       "target": {
@@ -3393,8 +3615,11 @@
         "step": "menu"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-files-actions.spec.ts#Files put a path, lines and a picked file at the prompt, and open a file as a pane @desktop-native",
+      "status": "partial"
     },
     {
       "board": "MainInsertFile",
@@ -3402,18 +3627,8 @@
         "step": "localDrop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
-          "ticket": "SIGO-600"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
@@ -3421,18 +3636,8 @@
         "step": "observingDrop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
-          "ticket": "SIGO-600"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
@@ -3440,18 +3645,8 @@
         "step": "drop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the Files rail overlay for OS file drops.",
-          "ticket": "SIGO-602"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
@@ -7925,7 +8120,7 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "filter",
+        "files": "filter|truncated",
         "titlebar": "mac"
       },
       "platform": "desktop",
@@ -7940,6 +8135,20 @@
       "state": {
         "files": "offline",
         "titlebar": "mac"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "refused",
+        "titlebar": "mac",
+        "width": "wide"
       },
       "platform": "desktop",
       "target": {
@@ -7985,13 +8194,16 @@
     {
       "board": "DeskFiles",
       "state": {
-        "files": "clean",
+        "files": "clean|nogit",
         "titlebar": "mac",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -8005,16 +8217,52 @@
       "status": "not-started"
     },
     {
+      "board": "DeskFiles",
+      "state": {
+        "files": "error",
+        "titlebar": "mac"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "FilePeek",
       "state": {
-        "peek": "file|markdown|loading|gone|image|binary|oversized"
+        "peek": "file|markdown|loading|gone|image|binary|oversized|offline"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "file"
+          },
+          "what": "Lines an agent just wrote use the Working tint",
+          "reason": "The board draws the neutral selected fill, and decision 0081 asks for the color of an agent at work. The neutral fill already marks the line a terminal link opened."
+        },
+        {
+          "state": {
+            "peek": "file"
+          },
+          "what": "The fill of a marked line starts after its line number",
+          "reason": "The NSH editor draws a line decoration behind the text only. Its rows are what keeps a long file fast."
+        },
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "An image in a Markdown file shows as its alternative text",
+          "reason": "The file is not trusted, so it must not load anything from the network, and a path in it can be on another computer."
+        }
+      ]
     },
     {
       "board": "FilePeek",
@@ -8074,6 +8322,30 @@
       "status": "not-started"
     },
     {
+      "board": "FilePeek",
+      "state": {
+        "peek": "error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "paneError|paneLoading|paneGone|paneBinary|paneImage|paneOffline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilePaneContent.tsx#FilePaneContent"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "FilePeekWide",
       "state": {
         "peek": "diff"
@@ -8107,7 +8379,17 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "fitted"
+          },
+          "what": "An operation that the agent asks approval for is a message below the terminal with Approve and Decline (`PaneApprovalBar`): one sentence with the operation, the asking computer and the target.",
+          "reason": "No board draws it. It was a card on Home, which decision 0179 removed; `Needs you` opens the terminal, so the answer has to be there. RequestCard draws approvals for Chat only. The design owner has to confirm it.",
+          "ticket": "SIGO-1216"
+        }
+      ]
     },
     {
       "board": "TerminalPeek",
@@ -8119,7 +8401,17 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "observing"
+          },
+          "what": "An operation that the agent asks approval for is a message below the terminal with Approve and Decline (`PaneApprovalBar`): one sentence with the operation, the asking computer and the target.",
+          "reason": "No board draws it. It was a card on Home, which decision 0179 removed; `Needs you` opens the terminal, so the answer has to be there. RequestCard draws approvals for Chat only. The design owner has to confirm it.",
+          "ticket": "SIGO-1216"
+        }
+      ]
     },
     {
       "board": "TerminalPeek",
@@ -8131,7 +8423,17 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "control"
+          },
+          "what": "An operation that the agent asks approval for is a message below the terminal with Approve and Decline (`PaneApprovalBar`): one sentence with the operation, the asking computer and the target.",
+          "reason": "No board draws it. It was a card on Home, which decision 0179 removed; `Needs you` opens the terminal, so the answer has to be there. RequestCard draws approvals for Chat only. The design owner has to confirm it.",
+          "ticket": "SIGO-1216"
+        }
+      ]
     },
     {
       "board": "TerminalPeek",
@@ -9424,7 +9726,19 @@
     {
       "board": "DeskExplainerReader",
       "state": {
-        "view": "ready|peek|pane"
+        "view": "ready"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/explainer-ready/ExplainerReadyCard.tsx#ExplainerReadyCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/explainer-ready/ExplainerReadyCard.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "peek|pane"
       },
       "platform": "desktop",
       "target": {

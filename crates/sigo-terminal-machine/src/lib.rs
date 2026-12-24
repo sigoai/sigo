@@ -26,8 +26,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub use handoff::{
-    FocusedTerminal, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent,
-    HandoffMachine, HandoffPhase, HandoffTarget,
+    FocusedTerminal, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS, HandoffAction,
+    HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget,
 };
 pub use presence::{PresenceRoster, ViewerPresence, format_viewers_label};
 

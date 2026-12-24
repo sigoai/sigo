@@ -1,4 +1,5 @@
-import type { DesktopMenuEntry } from "../../ui/index.ts";
+import type { ChatDetailMode } from "../../chat/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../../ui/index.ts";
 import { MAX_PANE_FONT_SIZE_PX, MIN_PANE_FONT_SIZE_PX } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
 import type { TuckedPane } from "./PaneTitleRow.tsx";
@@ -10,7 +11,10 @@ export interface PaneMenuActions {
   readonly openWorktree: (spaceId: string) => void;
   readonly pickWorktree: (mode: "new" | "open") => void;
   readonly showChanges: () => void;
+  readonly insertFile: () => void;
   readonly copyTerminalId: () => void;
+  readonly setChatView: (view: ChatDetailMode) => void;
+  readonly resize: () => void;
   readonly stepFontSize: (direction: -1 | 0 | 1) => void;
   readonly close: () => void;
   readonly end: () => void;
@@ -23,6 +27,10 @@ export interface PaneMenuContext {
   readonly terminalId: string;
   readonly copyableTerminalId: string;
   readonly fontSizePx: number;
+  /** `null` for a pane without Chat. */
+  readonly chatView: ChatDetailMode | null;
+  /** Whether other panes of its split are there, and on screen. */
+  readonly split: "none" | "hidden" | "shown";
   /** There is a Files card that can show the changed files. */
   readonly canShowChanges: boolean;
   /** Changed lines of the Space, when Files has read them. */
@@ -36,6 +44,7 @@ function branchEntry(
   if (worktrees.length === 0) return null;
   const pick = (mode: "new" | "open") =>
     computerOnline ? { onSelect: () => actions.pickWorktree(mode) } : { disabled: true };
+  const reason = computerOnline ? null : "Offline";
   return {
     id: "branch",
     label: branch || "Worktrees",
@@ -48,13 +57,91 @@ function branchEntry(
         onSelect: () => actions.openWorktree(spaceId),
       })),
       { type: "separator" },
-      { id: "new-worktree", label: "New worktree…", icon: "plus", ...pick("new") },
-      { id: "open-worktree", label: "Open worktree…", icon: "folder-open", ...pick("open") },
+      {
+        id: "new-worktree",
+        label: menuLabel("New worktree…", reason),
+        icon: "plus",
+        ...pick("new"),
+      },
+      {
+        id: "open-worktree",
+        label: menuLabel("Open worktree…", reason),
+        icon: "folder-open",
+        ...pick("open"),
+      },
       ...(folder
         ? ([{ type: "separator" }, { id: "footer", label: folder, disabled: true }] as const)
         : []),
     ],
   };
+}
+
+/** Why `Resize pane` is off, or `null` when a divider can move. */
+function resizeUnavailable({ split }: PaneMenuContext): string | null {
+  if (split === "none") return "No split";
+  return split === "hidden" ? "Show split first" : null;
+}
+
+function chatViewEntries(
+  view: ChatDetailMode,
+  setChatView: (view: ChatDetailMode) => void,
+): readonly DesktopMenuEntry[] {
+  return [
+    { id: "chat-view", label: "Chat view", disabled: true },
+    {
+      id: "chat-normal",
+      label: "Normal",
+      checked: view === "normal",
+      onSelect: () => setChatView("normal"),
+    },
+    {
+      id: "chat-detailed",
+      label: "Detailed",
+      checked: view === "detailed",
+      onSelect: () => setChatView("detailed"),
+    },
+    { type: "separator" },
+  ];
+}
+
+/**
+ * `More` (decision 0183): Chat view, Resize pane and Font size, all one level deep. The headings
+ * are disabled rows and a reason follows its label, because an `NSMenu` item has neither a heading
+ * style nor a note on the right.
+ */
+function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly DesktopMenuEntry[] {
+  const unavailable = resizeUnavailable(ctx);
+  return [
+    ...(ctx.chatView ? chatViewEntries(ctx.chatView, actions.setChatView) : []),
+    {
+      id: "resize-pane",
+      label: menuLabel("Resize pane", unavailable),
+      disabled: unavailable !== null,
+      onSelect: actions.resize,
+    },
+    { type: "separator" },
+    { id: "font-size", label: `Font size (${ctx.fontSizePx}px)`, disabled: true },
+    {
+      id: "font-increase",
+      label: "Increase font size",
+      shortcut: "mod+=",
+      disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
+      onSelect: () => actions.stepFontSize(1),
+    },
+    {
+      id: "font-decrease",
+      label: "Decrease font size",
+      shortcut: "mod+-",
+      disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
+      onSelect: () => actions.stepFontSize(-1),
+    },
+    {
+      id: "font-reset",
+      label: "Reset font size",
+      shortcut: "mod+0",
+      onSelect: () => actions.stepFontSize(0),
+    },
+  ];
 }
 
 /**
@@ -101,7 +188,15 @@ export function buildPaneTitleMenu(
           onSelect: actions.showChanges,
         }
       : null,
-    ctx.space.worktrees.length > 0 ? { type: "separator" } : null,
+    {
+      id: "insert-file",
+      label: "Insert file…",
+      icon: "paperclip",
+      shortcut: "mod+shift+o",
+      disabled: noTerminal,
+      onSelect: actions.insertFile,
+    },
+    { type: "separator" },
     {
       id: "copy-terminal-id",
       // The name is for people, the ID is for agents (decision 0144).
@@ -112,36 +207,7 @@ export function buildPaneTitleMenu(
       shortcut: "mod+.",
       onSelect: actions.copyTerminalId,
     },
-    {
-      id: "font-size",
-      label: `Font size (${ctx.fontSizePx}px)`,
-      icon: "sliders-horizontal",
-      submenu: [
-        {
-          id: "font-increase",
-          label: "Increase font size",
-          icon: "zoom-in",
-          shortcut: "mod+=",
-          disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
-          onSelect: () => actions.stepFontSize(1),
-        },
-        {
-          id: "font-decrease",
-          label: "Decrease font size",
-          icon: "zoom-out",
-          shortcut: "mod+-",
-          disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
-          onSelect: () => actions.stepFontSize(-1),
-        },
-        { type: "separator" },
-        {
-          id: "font-reset",
-          label: "Reset font size",
-          shortcut: "mod+0",
-          onSelect: () => actions.stepFontSize(0),
-        },
-      ],
-    },
+    { id: "more", label: "More", icon: "more-horizontal", submenu: moreEntries(ctx, actions) },
     { type: "separator" },
     {
       id: "close-pane",

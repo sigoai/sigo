@@ -8,23 +8,26 @@ use sigo_environment_client::{
 };
 use sigo_protocol::conversations::v1::{
     AnswerFailureReason, AnswerQuestion, ChannelRequest, ChannelResponse, CloseConversation,
-    ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ListCommands, LoadOlder,
-    MessageKind, NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
-    OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus,
-    SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopTurn,
-    ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
+    ConfigFailureReason, ConfigOption, ConversationAsk, ConversationEntry, ImageCancel,
+    ImageFailureReason, ImageSlice as ProtoImageSlice, ListCommands, LoadOlder, MessageKind,
+    NeedsTerminalReason as ProtoNeedsTerminalReason, NoticeTone as ProtoNoticeTone,
+    OpenConversation, PermissionFile, PlanTaskStatus as ProtoPlanTaskStatus, ReadSuggestion,
+    SendFailureReason as ProtoSendFailureReason, SendMessage, SetConfig, StopFailureReason,
+    StopTurn, ToolKind as ProtoToolKind, ToolResultStatus as ProtoToolResultStatus,
     UnavailableReason as ProtoUnavailableReason, channel_request, channel_response,
     conversation_entry,
 };
 use sigo_protocol::terminals::v1::{
-    AgentRequest, AgentState, InboxEntry, InboxPermissionPrompt, InboxQuickReplyInput,
-    InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse,
-    ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
-    stream_inbox_response,
+    AgentLimitState, AgentLimitWindow, AgentLimitWindowKind, AgentRequest, AgentState,
+    GetAgentLimitsRequest, GetAgentLimitsResponse, InboxEntry, InboxPermissionPrompt,
+    InboxQuickReplyInput, InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest,
+    PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest,
+    StreamInboxResponse, TerminalRef, stream_inbox_response,
 };
 use std::fmt::Write as _;
 use tokio::sync::watch;
 
+use crate::agent_limits::{AgentLimits, LimitWindow, LimitWindowKind, LimitsAgent};
 use crate::port::{
     BoxFuture, ConversationChannelReceiver, ConversationChannelSender, ConversationTransportPort,
     InboxStreamPort,
@@ -33,11 +36,11 @@ use crate::types::{
     AgentConfigChoice, AgentConfigMore, AgentConfigOption, AnswerFailureKind, ConfigFailureKind,
     ConversationAskDomain, ConversationAskOptionDomain, ConversationAskQuestionDomain,
     ConversationChannelCommand, ConversationChannelEvent, ConversationClientError,
-    ConversationEntryDomain, ConversationTarget, InboxAgentState, InboxPermissionDetail,
-    InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
-    InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone, PermissionOption,
-    PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, ToolHunkDomain, ToolInputPair,
-    ToolKind, ToolStatus, UnavailableReason,
+    ConversationEntryDomain, ConversationTarget, ImageFailureKind, InboxAgentState,
+    InboxPermissionDetail, InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus,
+    InboxRequestToken, InboxStreamEvent, MessageKindDomain, NeedsTerminalReason, NoticeTone,
+    PermissionOption, PlanTask, PlanTaskStatus, SendFailureKind, SlashCommand, StopFailureKind,
+    ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
 };
 
 /// Formats domain diff hunks into a valid unified diff patch accepted by NSH `<DiffView patch={...} />`.
@@ -204,9 +207,63 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
         })
     }
 
+    fn read_agent_limits(
+        &self,
+        core_id: String,
+        agent: LimitsAgent,
+    ) -> BoxFuture<'_, Result<Option<AgentLimits>, ConversationClientError>> {
+        Box::pin(async move {
+            let req = GetAgentLimitsRequest {
+                core_id,
+                agents: vec![agent.id().to_owned()],
+            };
+            let bytes = self.env.get_agent_limits(req.encode_to_vec()).await?;
+            let resp = GetAgentLimitsResponse::decode(bytes.as_slice()).map_err(|err| {
+                ConversationClientError::Transport(format!("decode GetAgentLimitsResponse: {err}"))
+            })?;
+            Ok(map_agent_limits(agent, resp))
+        })
+    }
+
     fn subscribe_connection(&self) -> Option<watch::Receiver<EnvironmentConnectionSnapshot>> {
         Some(self.env.subscribe())
     }
+}
+
+/// The windows `agent` reported. `None` when it reported nothing, or a run without limits (for
+/// example an API key sign-in): neither has anything to show.
+fn map_agent_limits(agent: LimitsAgent, resp: GetAgentLimitsResponse) -> Option<AgentLimits> {
+    let entry = resp
+        .entries
+        .into_iter()
+        .find(|entry| entry.agent == agent.id())?;
+    if entry.state() != AgentLimitState::Reported {
+        return None;
+    }
+    let windows: Vec<LimitWindow> = entry
+        .windows
+        .into_iter()
+        .filter_map(map_limit_window)
+        .collect();
+    (!windows.is_empty()).then_some(AgentLimits {
+        agent,
+        reported_at_ms: entry.reported_at_ms,
+        windows,
+    })
+}
+
+fn map_limit_window(window: AgentLimitWindow) -> Option<LimitWindow> {
+    let kind = match window.kind() {
+        AgentLimitWindowKind::Session => LimitWindowKind::Session,
+        AgentLimitWindowKind::Weekly => LimitWindowKind::Weekly,
+        AgentLimitWindowKind::Other | AgentLimitWindowKind::Unspecified => LimitWindowKind::Other,
+    };
+    window.used_percent.is_finite().then_some(LimitWindow {
+        kind,
+        label: window.label.filter(|label| !label.trim().is_empty()),
+        used_percent: window.used_percent.clamp(0.0, 100.0),
+        resets_at_ms: window.has_resets_at.then_some(window.resets_at_ms),
+    })
 }
 
 struct ProtoChannelSender {
@@ -478,6 +535,10 @@ fn encode_channel_command(command: ConversationChannelCommand) -> ChannelRequest
             id: sub_id,
             payload: Some(channel_request::Payload::Older(LoadOlder { seq })),
         },
+        ConversationChannelCommand::ReadSuggestion { sub_id, seq } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::Suggestion(ReadSuggestion { seq })),
+        },
         ConversationChannelCommand::ListCommands { sub_id, seq } => ChannelRequest {
             id: sub_id,
             payload: Some(channel_request::Payload::Commands(ListCommands { seq })),
@@ -494,6 +555,21 @@ fn encode_channel_command(command: ConversationChannelCommand) -> ChannelRequest
                 config_id,
                 value,
             })),
+        },
+        ConversationChannelCommand::Image { sub_id, slice } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::Image(ProtoImageSlice {
+                seq: slice.seq,
+                media_type: slice.media_type,
+                total: slice.total,
+                offset: slice.offset,
+                data: slice.data,
+                last: slice.last,
+            })),
+        },
+        ConversationChannelCommand::CancelImage { sub_id, seq } => ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::ImageCancel(ImageCancel { seq })),
         },
     }
 }
@@ -556,7 +632,7 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
         channel_response::Payload::Stopped(ev) => ConversationChannelEvent::Stopped { seq: ev.seq },
         channel_response::Payload::StopFailed(ev) => ConversationChannelEvent::StopFailed {
             seq: ev.seq,
-            reason: format!("StopFailed({})", ev.reason),
+            reason: map_stop_failure(ev.reason),
         },
         channel_response::Payload::ConfigSet(ev) => {
             ConversationChannelEvent::ConfigSet { seq: ev.seq }
@@ -565,17 +641,27 @@ fn map_channel_response(resp: ChannelResponse) -> Option<ConversationChannelEven
             seq: ev.seq,
             reason: map_config_failure(ev.reason),
         },
+        channel_response::Payload::ImageSaved(ev) => ConversationChannelEvent::ImageSaved {
+            seq: ev.seq,
+            path: ev.path,
+        },
+        channel_response::Payload::ImageFailed(ev) => ConversationChannelEvent::ImageFailed {
+            seq: ev.seq,
+            reason: map_image_failure(ev.reason),
+        },
+        channel_response::Payload::Suggestion(ev) => ConversationChannelEvent::Suggestion {
+            seq: ev.seq,
+            text: ev.text,
+        },
         channel_response::Payload::Error(ev) => ConversationChannelEvent::Error {
             code: format!("ChannelError({})", ev.code),
         },
         channel_response::Payload::End(ev) => ConversationChannelEvent::End {
             reason: format!("ChannelEnded({})", ev.reason),
         },
-        channel_response::Payload::Display(_)
-        | channel_response::Payload::ImageSaved(_)
-        | channel_response::Payload::ImageFailed(_)
-        | channel_response::Payload::Suggestion(_)
-        | channel_response::Payload::Unsupported(_) => return None,
+        channel_response::Payload::Display(_) | channel_response::Payload::Unsupported(_) => {
+            return None;
+        }
     })
 }
 
@@ -860,6 +946,16 @@ fn map_answer_failure(raw: i32) -> AnswerFailureKind {
     }
 }
 
+fn map_stop_failure(raw: i32) -> StopFailureKind {
+    match StopFailureReason::try_from(raw).unwrap_or(StopFailureReason::Unspecified) {
+        StopFailureReason::NotStopped => StopFailureKind::NotStopped,
+        StopFailureReason::Forbidden => StopFailureKind::Forbidden,
+        StopFailureReason::Unavailable => StopFailureKind::Unavailable,
+        StopFailureReason::NotOpen => StopFailureKind::NotOpen,
+        StopFailureReason::Unknown | StopFailureReason::Unspecified => StopFailureKind::Unknown,
+    }
+}
+
 fn map_config_failure(raw: i32) -> ConfigFailureKind {
     match ConfigFailureReason::try_from(raw).unwrap_or(ConfigFailureReason::Unspecified) {
         ConfigFailureReason::Forbidden => ConfigFailureKind::Forbidden,
@@ -868,6 +964,229 @@ fn map_config_failure(raw: i32) -> ConfigFailureKind {
         ConfigFailureReason::Failed => ConfigFailureKind::Failed,
         ConfigFailureReason::Unknown | ConfigFailureReason::Unspecified => {
             ConfigFailureKind::Unknown
+        }
+    }
+}
+
+fn map_image_failure(raw: i32) -> ImageFailureKind {
+    match ImageFailureReason::try_from(raw).unwrap_or(ImageFailureReason::Unspecified) {
+        ImageFailureReason::Forbidden => ImageFailureKind::Forbidden,
+        ImageFailureReason::Invalid => ImageFailureKind::Invalid,
+        ImageFailureReason::Unavailable => ImageFailureKind::Unavailable,
+        ImageFailureReason::NotOpen => ImageFailureKind::NotOpen,
+        ImageFailureReason::Failed | ImageFailureReason::Unspecified => ImageFailureKind::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_protocol::conversations::v1::{
+        ImageFailedEvent, ImageSavedEvent, StopFailedEvent, SuggestionEvent,
+    };
+    use sigo_protocol::terminals::v1::AgentLimitEntry;
+
+    use super::*;
+
+    fn limit_window(
+        kind: AgentLimitWindowKind,
+        used: f64,
+        resets: Option<i64>,
+    ) -> AgentLimitWindow {
+        AgentLimitWindow {
+            kind: kind as i32,
+            label: None,
+            used_percent: used,
+            has_resets_at: resets.is_some(),
+            resets_at_ms: resets.unwrap_or(0),
+        }
+    }
+
+    fn limits_response(
+        agent: &str,
+        state: AgentLimitState,
+        windows: Vec<AgentLimitWindow>,
+    ) -> GetAgentLimitsResponse {
+        GetAgentLimitsResponse {
+            entries: vec![AgentLimitEntry {
+                agent: agent.to_owned(),
+                state: state as i32,
+                has_reported_at: true,
+                reported_at_ms: 1_700_000_100_000,
+                windows,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_reported_limit_keeps_its_windows_and_a_reset_one_stays_at_zero() {
+        // The Host answers 0% with the passed time for a window that has reset.
+        let resp = limits_response(
+            "claude-code",
+            AgentLimitState::Reported,
+            vec![
+                limit_window(AgentLimitWindowKind::Session, 0.0, Some(1_600_000_000_000)),
+                limit_window(AgentLimitWindowKind::Weekly, 82.5, None),
+            ],
+        );
+        let limits = map_agent_limits(LimitsAgent::ClaudeCode, resp).expect("reported");
+        assert_eq!(
+            serde_json::to_value(&limits).unwrap(),
+            serde_json::json!({
+                "agent": "claude-code",
+                "reportedAtMs": 1_700_000_100_000_i64,
+                "windows": [
+                    {"kind": "session", "label": null, "usedPercent": 0.0, "resetsAtMs": 1_600_000_000_000_i64},
+                    {"kind": "weekly", "label": null, "usedPercent": 82.5, "resetsAtMs": null},
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn an_agent_without_a_report_has_no_limits() {
+        let window = || vec![limit_window(AgentLimitWindowKind::Session, 34.0, None)];
+        for resp in [
+            GetAgentLimitsResponse { entries: vec![] },
+            limits_response("codex", AgentLimitState::None, vec![]),
+            limits_response("codex", AgentLimitState::Unreported, vec![]),
+            limits_response("codex", AgentLimitState::Unspecified, window()),
+            limits_response("codex", AgentLimitState::Reported, vec![]),
+            limits_response("claude-code", AgentLimitState::Reported, window()),
+        ] {
+            assert_eq!(map_agent_limits(LimitsAgent::Codex, resp), None);
+        }
+    }
+
+    #[test]
+    fn a_limit_out_of_range_never_reaches_the_view() {
+        let window = |used| limit_window(AgentLimitWindowKind::Session, used, None);
+        let resp = limits_response(
+            "codex",
+            AgentLimitState::Reported,
+            vec![window(f64::NAN), window(140.0), window(-3.0)],
+        );
+        let limits = map_agent_limits(LimitsAgent::Codex, resp).expect("reported");
+        let used: Vec<f64> = limits.windows.iter().map(|w| w.used_percent).collect();
+        assert_eq!(used, [100.0, 0.0]);
+    }
+
+    #[test]
+    fn stop_failures_keep_their_reason_across_the_protocol_edge() {
+        // Wire numbers from `StopFailureReason` in conversations.proto; 99 is a future value.
+        for (raw, expected) in [
+            (0, StopFailureKind::Unknown),
+            (1, StopFailureKind::NotStopped),
+            (2, StopFailureKind::Forbidden),
+            (3, StopFailureKind::Unavailable),
+            (4, StopFailureKind::NotOpen),
+            (5, StopFailureKind::Unknown),
+            (99, StopFailureKind::Unknown),
+        ] {
+            let event = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::StopFailed(StopFailedEvent {
+                    seq: 7,
+                    reason: raw,
+                })),
+            });
+            let Some(ConversationChannelEvent::StopFailed { seq: 7, reason }) = event else {
+                panic!("expected StopFailed for {raw}, got {event:?}");
+            };
+            assert_eq!(reason, expected, "wire reason {raw}");
+        }
+    }
+
+    #[test]
+    fn image_messages_cross_the_protocol_edge() {
+        let slice = crate::types::ImageSlice {
+            seq: 3,
+            media_type: String::from("image/png"),
+            total: 5,
+            offset: 2,
+            data: vec![7, 8, 9],
+            last: true,
+        };
+        let request =
+            encode_channel_command(ConversationChannelCommand::Image { sub_id: 1, slice });
+        assert_eq!(
+            request,
+            ChannelRequest {
+                id: 1,
+                payload: Some(channel_request::Payload::Image(ProtoImageSlice {
+                    seq: 3,
+                    media_type: String::from("image/png"),
+                    total: 5,
+                    offset: 2,
+                    data: vec![7, 8, 9],
+                    last: true,
+                })),
+            }
+        );
+        let saved = map_channel_response(ChannelResponse {
+            id: 1,
+            payload: Some(channel_response::Payload::ImageSaved(ImageSavedEvent {
+                seq: 3,
+                path: String::from("'/tmp/a.png'"),
+            })),
+        });
+        assert_eq!(
+            saved,
+            Some(ConversationChannelEvent::ImageSaved {
+                seq: 3,
+                path: String::from("'/tmp/a.png'"),
+            })
+        );
+        // Wire numbers from `ImageFailureReason` in conversations.proto; 99 is a future value.
+        for (raw, reason) in [
+            (0, ImageFailureKind::Failed),
+            (1, ImageFailureKind::Forbidden),
+            (2, ImageFailureKind::Invalid),
+            (3, ImageFailureKind::Unavailable),
+            (4, ImageFailureKind::NotOpen),
+            (5, ImageFailureKind::Failed),
+            (99, ImageFailureKind::Failed),
+        ] {
+            let failed = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::ImageFailed(ImageFailedEvent {
+                    seq: 3,
+                    reason: raw,
+                })),
+            });
+            assert_eq!(
+                failed,
+                Some(ConversationChannelEvent::ImageFailed { seq: 3, reason }),
+                "wire reason {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn suggestion_messages_cross_the_protocol_edge() {
+        assert_eq!(
+            encode_channel_command(ConversationChannelCommand::ReadSuggestion {
+                sub_id: 1,
+                seq: 4
+            }),
+            ChannelRequest {
+                id: 1,
+                payload: Some(channel_request::Payload::Suggestion(ReadSuggestion {
+                    seq: 4
+                })),
+            }
+        );
+        for text in [Some(String::from("run the tests")), None] {
+            let event = map_channel_response(ChannelResponse {
+                id: 1,
+                payload: Some(channel_response::Payload::Suggestion(SuggestionEvent {
+                    seq: 4,
+                    text: text.clone(),
+                })),
+            });
+            assert_eq!(
+                event,
+                Some(ConversationChannelEvent::Suggestion { seq: 4, text })
+            );
         }
     }
 }

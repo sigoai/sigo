@@ -36,8 +36,8 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `fg` | `#EDEDEF` | `#18181B` | `#FFFFFF` | `#000000` | `#E4E4E7` | `#1B1B1E` | Primary text and icons on surface-canvas, surface-card, surface-popover and surface-modal. | Not for fills, borders or dividers. |
 | `fg-on-card` | → `fg` | → `fg` | → `fg` | → `fg` | → `fg` | → `fg` | Text on surface-card. | Not on any fill other than card. |
 | `fg-on-popover` | → `fg` | → `fg` | — | — | — | — | Text on surface-popover. | Not on any fill other than popover. |
-| `fg-muted` | `#A1A1AA` | `#55565E` | `rgba(235,235,245,0.62)` | `rgba(60,60,67,0.75)` | `#C7C7CC` | `#47474C` | Secondary text: labels, column headers, timestamps. | Not for fills, borders or dividers. |
-| `fg-subtle` | `#92929C` | `#696A73` | `rgba(235,235,245,0.48)` | `rgba(60,60,67,0.62)` | `#A1A1A8` | `#5F5F66` | Tertiary text and idle status. Never for essential information. | Not for essential information or body text. |
+| `fg-muted` | `#A9A9B2` | `#55565E` | `rgba(235,235,245,0.62)` | `rgba(60,60,67,0.75)` | `#C7C7CC` | `#47474C` | Secondary text: labels, column headers, timestamps. | Not for fills, borders or dividers. |
+| `fg-subtle` | `#9E9EA8` | `#66676F` | `rgba(235,235,245,0.48)` | `rgba(60,60,67,0.62)` | `#A1A1A8` | `#5F5F66` | Tertiary text and idle status. Never for essential information. | Not for essential information or body text. |
 | `fg-request` | — | — | → `fg` | → `fg` | → `fg-muted` | → `fg-muted` | Excerpt of a pending request in an Inbox row: primary text on iOS (IOSInbox), secondary on Android (AndroidInbox on-surface-variant). | Not for fills, borders or dividers. |
 | `fg-on-primary` | `#0B0B0D` | `#FFFFFF` | → `fg-on-accent` | → `fg-on-accent` | → `fg-on-accent` | → `fg-on-accent` | Text on fill-primary. | Not on any fill other than primary. |
 | `fg-on-accent` | `#0B0B0D` | `#FFFFFF` | `#000000` | `#FFFFFF` | `#1B1B1E` | `#FFFFFF` | Text and icons on an accent fill. | Not on any fill other than accent. |

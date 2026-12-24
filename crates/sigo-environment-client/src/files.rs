@@ -115,6 +115,70 @@ pub struct FilesTerminalTarget {
     pub directory_uri: String,
 }
 
+/// Environment and core of the surface that starts a Files request.
+///
+/// Host refuses blank ids, and a Remote machine shares its Environment with the computer it is
+/// reached through, so only `core_id` tells the two apart. Both ids are checked once, here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilesTarget {
+    environment_id: String,
+    core_id: String,
+}
+
+impl FilesTarget {
+    /// Rejects blank ids and the `local` alias: a surface without real ids has no connected core.
+    pub fn parse(environment_id: &str, core_id: &str) -> Result<Self, EnvironmentClientError> {
+        let (environment_id, core_id) = (environment_id.trim(), core_id.trim());
+        if environment_id.is_empty() || environment_id == "local" || core_id.is_empty() {
+            return Err(EnvironmentClientError::NotConnected);
+        }
+        Ok(Self {
+            environment_id: environment_id.to_owned(),
+            core_id: core_id.to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub fn environment_id(&self) -> &str {
+        &self.environment_id
+    }
+
+    #[must_use]
+    pub fn core_id(&self) -> &str {
+        &self.core_id
+    }
+}
+
+/// Terminal whose output holds a clicked path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilesTerminalSource {
+    target: FilesTarget,
+    terminal_id: String,
+}
+
+impl FilesTerminalSource {
+    pub fn parse(target: FilesTarget, terminal_id: &str) -> Result<Self, EnvironmentClientError> {
+        let terminal_id = terminal_id.trim();
+        if terminal_id.is_empty() {
+            return Err(EnvironmentClientError::NotConnected);
+        }
+        Ok(Self {
+            target,
+            terminal_id: terminal_id.to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub const fn target(&self) -> &FilesTarget {
+        &self.target
+    }
+
+    #[must_use]
+    pub fn terminal_id(&self) -> &str {
+        &self.terminal_id
+    }
+}
+
 /// Response from `FilesService/FilesHello`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -566,14 +630,13 @@ pub(crate) fn encode_files_hello_request() -> Vec<u8> {
 }
 
 pub(crate) fn encode_open_root_for_space_request(
-    environment_id: &str,
-    core_id: &str,
+    target: &FilesTarget,
     space_id: &str,
     operation_id: &str,
 ) -> Vec<u8> {
     OpenRootForSpaceRequest {
-        environment_id: environment_id.to_owned(),
-        core_id: core_id.to_owned(),
+        environment_id: target.environment_id.clone(),
+        core_id: target.core_id.clone(),
         space_id: space_id.to_owned(),
         operation_id: operation_id.to_owned(),
     }
@@ -581,14 +644,13 @@ pub(crate) fn encode_open_root_for_space_request(
 }
 
 pub(crate) fn encode_open_root_for_file_request(
-    environment_id: &str,
-    core_id: &str,
+    target: &FilesTarget,
     path: &str,
     operation_id: &str,
 ) -> Vec<u8> {
     OpenRootForFileRequest {
-        environment_id: environment_id.to_owned(),
-        core_id: core_id.to_owned(),
+        environment_id: target.environment_id.clone(),
+        core_id: target.core_id.clone(),
         path: path.to_owned(),
         operation_id: operation_id.to_owned(),
     }
@@ -596,9 +658,7 @@ pub(crate) fn encode_open_root_for_file_request(
 }
 
 pub(crate) fn encode_resolve_terminal_path_request(
-    environment_id: &str,
-    core_id: &str,
-    terminal_id: &str,
+    source: &FilesTerminalSource,
     target: &FilesTerminalTarget,
     mode: FilesTerminalResolveModeInfo,
     operation_id: &str,
@@ -614,9 +674,9 @@ pub(crate) fn encode_resolve_terminal_path_request(
     };
     ResolveTerminalPathRequest {
         reference: Some(TerminalRef {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: source.target.environment_id.clone(),
+            core_id: source.target.core_id.clone(),
+            terminal_id: source.terminal_id.clone(),
         }),
         target: Some(FilesTerminalPathTarget {
             kind,
@@ -1157,13 +1217,11 @@ impl EnvironmentClient {
     /// Executes `FilesService/OpenRootForSpace` to resolve a Space's Git/directory root handle.
     pub async fn files_open_root_for_space(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        target: &FilesTarget,
         space_id: &str,
         operation_id: &str,
     ) -> Result<FilesRootInfo, EnvironmentClientError> {
-        let req =
-            encode_open_root_for_space_request(environment_id, core_id, space_id, operation_id);
+        let req = encode_open_root_for_space_request(target, space_id, operation_id);
         let bytes = self
             .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_SPACE_PATH, req, true)
             .await?;
@@ -1173,12 +1231,11 @@ impl EnvironmentClient {
     /// Executes `FilesService/OpenRootForFile` to resolve a root handle and relative path for a file.
     pub async fn files_open_root_for_file(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        target: &FilesTarget,
         path: &str,
         operation_id: &str,
     ) -> Result<OpenRootForFileInfo, EnvironmentClientError> {
-        let req = encode_open_root_for_file_request(environment_id, core_id, path, operation_id);
+        let req = encode_open_root_for_file_request(target, path, operation_id);
         let bytes = self
             .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_FILE_PATH, req, true)
             .await?;
@@ -1188,21 +1245,12 @@ impl EnvironmentClient {
     /// Executes `FilesService/ResolveTerminalPath` against a terminal's active cell cwd.
     pub async fn files_resolve_terminal_path(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        source: &FilesTerminalSource,
         target: &FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
         operation_id: &str,
     ) -> Result<ResolveTerminalPathInfo, EnvironmentClientError> {
-        let req = encode_resolve_terminal_path_request(
-            environment_id,
-            core_id,
-            terminal_id,
-            target,
-            mode,
-            operation_id,
-        );
+        let req = encode_resolve_terminal_path_request(source, target, mode, operation_id);
         let bytes = self
             .unary_rpc_bytes(FILES_RESOLVE_TERMINAL_PATH, req, true)
             .await?;
@@ -1421,9 +1469,8 @@ mod tests {
         assert_eq!(dir.entries[1].size, Some(1024));
 
         let resolve_req = encode_resolve_terminal_path_request(
-            "env-1",
-            "core-1",
-            "term-1",
+            &FilesTerminalSource::parse(FilesTarget::parse("env-1", "core-1").unwrap(), "term-1")
+                .unwrap(),
             &FilesTerminalTarget {
                 kind: FilesTerminalTargetKind::Relative,
                 value: "src/lib.rs".into(),
@@ -1434,6 +1481,15 @@ mod tests {
             "op-1",
         );
         let parsed_req = ResolveTerminalPathRequest::decode(resolve_req.as_slice()).unwrap();
+        let reference = parsed_req.reference.unwrap();
+        assert_eq!(
+            (
+                reference.environment_id.as_str(),
+                reference.core_id.as_str(),
+                reference.terminal_id.as_str()
+            ),
+            ("env-1", "core-1", "term-1")
+        );
         assert_eq!(
             parsed_req.target.unwrap().directory_uri,
             "file:///Users/dev/sigo/crates/sigo-files"
@@ -1456,6 +1512,18 @@ mod tests {
         let resolved = decode_resolve_terminal_path_response(&resolve_resp).unwrap();
         assert!(resolved.found);
         assert_eq!(resolved.relative_path, "crates/sigo-files/src/lib.rs");
+    }
+
+    #[test]
+    fn files_target_rejects_blank_ids_before_any_request() {
+        for (environment_id, core_id) in [("", "core-1"), ("env-1", " "), ("local", "core-1")] {
+            assert!(matches!(
+                FilesTarget::parse(environment_id, core_id),
+                Err(EnvironmentClientError::NotConnected)
+            ));
+        }
+        let target = FilesTarget::parse("env-1", "core-1").unwrap();
+        assert!(FilesTerminalSource::parse(target, "").is_err());
     }
 
     #[tokio::test]

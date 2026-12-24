@@ -259,6 +259,7 @@ const APPROVAL_SNAPSHOT: ConversationSnapshotVm = {
   activePermission: null,
   activeApproval: {
     id: "op-99",
+    environmentId: "local",
     action: "Restart Computer service",
     agent: "Claude Code",
     fromComputer: "MacBook Pro",
@@ -377,7 +378,7 @@ mount(() => (
       >
         <ChatPane
           paneId="pane-fixture"
-          terminalId={() => "t1"}
+          terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
           active={() => viewMode() === "chat"}
           theme={() => "dark"}
           fontSizePx={() => 15}

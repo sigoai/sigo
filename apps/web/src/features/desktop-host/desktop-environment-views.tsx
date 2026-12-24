@@ -1,4 +1,7 @@
+import type { BotSummary } from "@sigo/bots/contract";
+
 import { BotChatView } from "../bots/bot-chat-view.tsx";
+import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
 
@@ -34,6 +37,38 @@ export function DesktopBotSurface({
       >
         <BotChatView environmentId={environmentId} botId={botId} leading={null} />
       </div>
+    </EnvironmentContext>
+  );
+}
+
+/** Embedded `host: "desktop"` New Bot tab: the creation dialog over an empty Bot surface. */
+export function DesktopNewBotSurface({
+  service,
+  environmentId = "",
+  active,
+  onClose,
+  onCreated,
+}: {
+  readonly service: URL;
+  readonly environmentId?: string | undefined;
+  readonly active: boolean;
+  readonly onClose: () => void;
+  readonly onCreated: (bot: BotSummary) => void;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div data-slot="desktop-new-bot-surface" className="absolute inset-0 bg-surface-ground" />
+      <NewBotDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        environmentId={environmentId}
+        computerName="This computer"
+        tab={{ active }}
+        onCreated={onCreated}
+      />
     </EnvironmentContext>
   );
 }

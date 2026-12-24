@@ -85,8 +85,8 @@ deny = [
 skip = [
   { crate = "base64@0.23", reason = "hyper-util 0.1.21+ requires base64 0.23 while reqwest 0.12 still requires 0.22" },
   { crate = "bitflags@1", reason = "Build-only: globwalk 0.8 (via rust-i18n in nsh-core 0.10.1) requires bitflags 1" },
-  { crate = "foldhash@0.1", reason = "Build-only: hashbrown 0.15 (petgraph, via prost-build) requires foldhash 0.1" },
-  { crate = "hashbrown@0.15", reason = "Build-only: petgraph 0.8 (via prost-build) requires hashbrown 0.15" },
+  { crate = "foldhash@0.1", reason = "hashbrown 0.15 (via imara-diff and prost-build) requires foldhash 0.1" },
+  { crate = "hashbrown@0.15", reason = "imara-diff 0.2 (sigo-shell-client, nsh-base 0.10.1) and petgraph 0.8 (via prost-build) require hashbrown 0.15" },
   { crate = "html5ever@0.27", reason = "nsh-base 0.10.1 requires html5ever 0.27 while sigo-explainer-capture uses 0.40" },
   { crate = "io-lifetimes@2", reason = "io-extras 0.19 (via cap-std in nsh-core 0.10.1) requires io-lifetimes 2 while cap-primitives 4 uses 3" },
   { crate = "itertools@0.11", reason = "nsh-base 0.10.1 transitive dependency requires itertools 0.11 while workspace uses 0.15" },

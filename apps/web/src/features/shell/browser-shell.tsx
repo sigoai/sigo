@@ -1,6 +1,6 @@
 import type { Scope } from "@sigo/commands";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { BookOpen, FolderKanban, Laptop, Search, Settings } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -9,6 +9,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { Brand } from "../account/account-chrome.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { botLink } from "../bots/bot-links.ts";
 import {
   useAccountBots,
   useBotsSidebarHidden,
@@ -357,6 +358,7 @@ function EnvironmentSidebarBody({
     onNewBot,
     onHide: onHideBots,
   });
+  const navigate = useNavigate();
   const currentEnvMeta = envMeta.find((item) => item.environmentId === defaultEnvironmentId);
   return (
     <>
@@ -374,6 +376,10 @@ function EnvironmentSidebarBody({
         environmentId={defaultEnvironmentId}
         computerName={currentEnvMeta?.name ?? "This computer"}
         localOnline={!currentEnvMeta?.offline}
+        onCreated={(bot) => {
+          onNewBotOpenChange(false);
+          void navigate(botLink(bot.environmentId, bot.id));
+        }}
       />
     </>
   );

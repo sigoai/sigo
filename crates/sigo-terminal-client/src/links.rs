@@ -1,4 +1,4 @@
-//! OSC 8 hyperlinks, plain `http`/`https` URL detection, and output file-path hit-testing with
+//! OSC 8 hyperlinks, plain `http`/`https`/`mailto` URL detection, and output file-path hit-testing with
 //! OSC 7 cell CWD resolution (SIGO-1068, NT-05, DP-083, DP-084).
 
 use std::path::{Component, Path, PathBuf};
@@ -8,7 +8,7 @@ use sigo_vt::{DecodedCell, RenderState, RowSpan};
 /// Classification of an interactive terminal link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkTarget {
-    /// External `http://` or `https://` URL (opened via `ExternalUrlPort` only).
+    /// External `http`, `https`, or `mailto` URL (opened via `ExternalUrlPort` only).
     ExternalUrl(String),
     /// Resolved local or remote file path (opened via File Peek, with optional line/col).
     FilePath {
@@ -32,17 +32,22 @@ pub struct DetectedLink {
     pub target: LinkTarget,
 }
 
-/// Validates that a URL is strictly `http://` or `https://` (rejects `javascript:`, `file:`, etc.).
+const LINK_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
+
+/// Whether a link the user clicked may leave the app: `http`, `https`, or `mailto` (ADR-0087
+/// section 5). Everything else, such as `javascript:` or `file:`, is refused.
 #[must_use]
-pub fn is_allowed_external_url(url: &str) -> bool {
+pub fn is_allowed_link_url(url: &str) -> bool {
     let trimmed = url.trim();
-    if let Some(rest) = trimmed.strip_prefix("https://") {
-        !rest.is_empty() && !rest.chars().any(char::is_whitespace)
-    } else if let Some(rest) = trimmed.strip_prefix("http://") {
-        !rest.is_empty() && !rest.chars().any(char::is_whitespace)
-    } else {
-        false
-    }
+    LINK_SCHEMES.iter().any(|scheme| {
+        trimmed
+            .split_at_checked(scheme.len())
+            .is_some_and(|(prefix, rest)| {
+                prefix.eq_ignore_ascii_case(scheme)
+                    && !rest.is_empty()
+                    && !rest.chars().any(|c| c.is_whitespace() || c.is_control())
+            })
+    })
 }
 
 /// Converts a `file://host/path` URI (as emitted by OSC 7 or OSC 8) into a filesystem path.
@@ -123,7 +128,7 @@ pub fn detect_link_in_row(
         .iter()
         .find(|s| col >= s.start_col && col <= s.end_col)
     {
-        if is_allowed_external_url(&span.value) {
+        if is_allowed_link_url(&span.value) {
             return Some(DetectedLink {
                 row,
                 start_col: span.start_col,
@@ -141,7 +146,7 @@ pub fn detect_link_in_row(
         .iter()
         .position(|&(c0, c1)| col >= c0 && col <= c1)?;
 
-    // 2. Plain `http://` or `https://` URLs.
+    // 2. Plain `http`, `https`, or `mailto` URLs.
     if let Some(link) = detect_plain_url(row, &line_text, &char_cols, target_char_idx) {
         return Some(link);
     }
@@ -186,10 +191,8 @@ fn detect_plain_url(
     let (tok_start, tok_end) = token_bounds(&chars, target_char_idx)?;
     let raw_token: String = chars.get(tok_start..=tok_end)?.iter().collect();
 
-    // Find `https://` or `http://` inside the token (handles wrappers like `(https://...)`).
-    let scheme_byte = raw_token
-        .find("https://")
-        .or_else(|| raw_token.find("http://"))?;
+    // Find the first link scheme inside the token (handles wrappers like `(https://...)`).
+    let scheme_byte = first_link_scheme(&raw_token)?;
     let scheme_char_offset = raw_token[..scheme_byte].chars().count();
     let url_start = tok_start + scheme_char_offset;
     let mut url_end = tok_end;
@@ -223,7 +226,7 @@ fn detect_plain_url(
         return None;
     }
     let candidate: String = chars.get(url_start..=url_end)?.iter().collect();
-    if !is_allowed_external_url(&candidate) {
+    if !is_allowed_link_url(&candidate) {
         return None;
     }
     let start_col = char_cols.get(url_start)?.0;
@@ -234,6 +237,19 @@ fn detect_plain_url(
         end_col,
         target: LinkTarget::ExternalUrl(candidate),
     })
+}
+
+/// Byte offset of the first link scheme in `token`. `mailto:` must not continue a longer word.
+fn first_link_scheme(token: &str) -> Option<usize> {
+    let mail = token
+        .match_indices("mailto:")
+        .map(|(at, _)| at)
+        .find(|&at| !token[..at].ends_with(char::is_alphanumeric));
+    ["https://", "http://"]
+        .into_iter()
+        .filter_map(|scheme| token.find(scheme))
+        .chain(mail)
+        .min()
 }
 
 fn detect_file_path(
@@ -424,6 +440,58 @@ mod tests {
 
         // OSC 8 javascript: link is rejected.
         assert!(detect_link_at(&state, 10, 1, None).is_none());
+    }
+
+    #[test]
+    fn detects_mailto_links_in_osc8_and_plain_text() {
+        let mut vt = Terminal::new(80, 4, ScrollbackConfig::default()).expect("terminal init");
+        vt.feed(b"write <mailto:a@b.c>, or xmailto:a@b.c\r\n");
+        vt.feed(b"\x1b]8;;MAILTO:a@b.c?subject=Hi\x07mail us\x1b]8;;\x07\r\n");
+        vt.feed(b"mailto:a@b.c?body=https://example.com\r\n");
+
+        let state = vt.capture(true).expect("capture");
+        let plain = detect_link_at(&state, 10, 0, None).expect("plain mailto");
+        assert_eq!((plain.start_col, plain.end_col), (7, 18));
+        assert_eq!(
+            plain.target,
+            LinkTarget::ExternalUrl(String::from("mailto:a@b.c"))
+        );
+        // `mailto:` inside a longer word is not a scheme.
+        assert!(!matches!(
+            detect_link_at(&state, 30, 0, None).map(|link| link.target),
+            Some(LinkTarget::ExternalUrl(_))
+        ));
+
+        let osc8 = detect_link_at(&state, 2, 1, None).expect("osc8 mailto");
+        assert_eq!(
+            osc8.target,
+            LinkTarget::ExternalUrl(String::from("MAILTO:a@b.c?subject=Hi"))
+        );
+
+        let with_url = detect_link_at(&state, 3, 2, None).expect("mailto with a URL in its body");
+        assert_eq!(
+            with_url.target,
+            LinkTarget::ExternalUrl(String::from("mailto:a@b.c?body=https://example.com"))
+        );
+    }
+
+    #[test]
+    fn link_urls_allow_web_and_mail_only() {
+        for url in ["https://sigo.sh", "http://sigo.sh", "mailto:a@b.c"] {
+            assert!(is_allowed_link_url(url), "{url}");
+        }
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "tel:123",
+            "mailto:",
+            "mailto:a@b.c\nx",
+            "mailto:a\u{0}@b.c",
+            "",
+        ] {
+            assert!(!is_allowed_link_url(url), "{url:?}");
+        }
     }
 
     #[test]

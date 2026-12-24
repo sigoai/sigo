@@ -17,9 +17,10 @@ import type {
   TabBarSliceVm,
 } from "sigo-native";
 
+import { sameTerminal } from "../../shell/terminal-ref.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
 import { endQuestion } from "../../sidebar/end-questions.ts";
-import { markRows } from "../../sidebar/sidebar-menus.ts";
+import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
 import {
   askOnce,
   FoldTail,
@@ -187,14 +188,17 @@ export function TabStrip(props: TabStripProps): JSX.Element {
     const index = tabs().findIndex((tab) => tab.id === tabId);
     if (index < 0) return;
     const tab = tabs()[index];
+    const { environmentId, coreId } = props.tabBar();
+    const terminalId = tab?.terminalIds[0] ?? "";
+    const terminal = { environmentId, coreId, terminalId };
     const entry = props
       .inbox?.()
-      .entries.find(
-        (one) =>
-          one.environmentId === props.tabBar().environmentId &&
-          one.terminalId === tab?.terminalIds[0],
-      );
-    const agent = tab?.isAgent ? (entry ? markRows({ ...entry, entry }, actions) : []) : null;
+      .entries.find(({ target }) => target.kind === "terminal" && sameTerminal(target, terminal));
+    const agent = tab?.isAgent
+      ? entry
+        ? markRows({ target: entry.target, entry }, actions)
+        : []
+      : null;
     const entries = tabMenu(index, tabs().length, agent, {
       rename: () => renamingId.set(tabId),
       move: (to) => move(tabId, to),

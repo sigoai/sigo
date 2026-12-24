@@ -1,7 +1,7 @@
 import type { DeskPaletteFixtureScene } from "./palette-fixture-data.ts";
 import type { PaletteActionRowVm, PaletteResultRowVm } from "./palette-types.ts";
 
-function row(
+export function row(
   id: string,
   itemKind: string,
   lead: PaletteResultRowVm["lead"],
@@ -26,16 +26,20 @@ function row(
     enterable: opts?.enterable ?? itemKind === "space",
     targetId: opts?.targetId ?? id,
     targetRoute: opts?.targetRoute ?? "",
+    inboxTarget: opts?.inboxTarget ?? null,
+    paneId: opts?.paneId ?? null,
+    copyId: opts?.copyId ?? null,
     environmentId: opts?.environmentId ?? "local",
+    coreId: opts?.coreId ?? null,
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
   };
 }
 
-const tile = (value: string, tone: number) => ({ kind: "tile", value, tone });
-const icon = (value: string) => ({ kind: "icon", value, tone: 0 });
+export const tile = (value: string, tone: number) => ({ kind: "tile", value, tone });
+export const icon = (value: string) => ({ kind: "icon", value, tone: 0 });
 const labelDot = (value: string) => ({ kind: "label-dot", value, tone: 0 });
-const plain = (pre: string) => ({ pre, hit: "", post: "" });
+export const plain = (pre: string) => ({ pre, hit: "", post: "" });
 
 export function buildExtendedDeskPaletteFixtureScene(
   view:
@@ -158,6 +162,14 @@ export function buildExtendedDeskPaletteFixtureScene(
                   { pre: "Close ", hit: "pane", post: " (keep running)" },
                   "",
                   { kbd: "⌘W" },
+                ),
+                row(
+                  "command:focus-pane-left",
+                  "command",
+                  icon("command"),
+                  { pre: "Focus ", hit: "pane", post: " left" },
+                  "Requires a pane to the left",
+                  { disabled: true },
                 ),
               ],
             },

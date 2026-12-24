@@ -1,4 +1,11 @@
-import type { PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  InboxTargetVm,
+  PeekSnapshotVm,
+  SidebarInboxSliceVm,
+  TerminalTargetVm,
+} from "sigo-native";
+
+import { sameTerminal } from "../../shell/terminal-ref.ts";
 
 export interface PeekFooterHint {
   readonly key: string;
@@ -9,12 +16,6 @@ export interface PeekStripView {
   readonly visible: boolean;
   readonly text: string;
   readonly right: string;
-}
-
-export interface PeekInboxTarget {
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly title: string;
 }
 
 /**
@@ -63,20 +64,19 @@ export function resolvePeekStrip(peek: PeekSnapshotVm): PeekStripView {
 
 /**
  * Finds the previous or next Inbox entry relative to the currently peeked terminal so
- * `ArrowUp` / `ArrowDown` in `Observing` mode can browse Inbox rows (Decision 0083).
+ * `ArrowUp` / `ArrowDown` in `Observing` mode can browse Inbox rows (Decision 0083). Bot tasks are
+ * skipped: a peek shows only terminals.
  */
 export function resolveAdjacentInboxTarget(
   inbox: SidebarInboxSliceVm | null | undefined,
-  currentTerminalId: string,
+  current: TerminalTargetVm | null,
   delta: -1 | 1,
-): PeekInboxTarget | null {
-  if (!inbox || inbox.entries.length === 0) return null;
-  const flat: PeekInboxTarget[] = inbox.entries.map((entry) => ({
-    coreId: entry.coreId,
-    terminalId: entry.terminalId,
-    title: entry.title,
-  }));
-  const idx = flat.findIndex((item) => item.terminalId === currentTerminalId);
+): Extract<InboxTargetVm, { kind: "terminal" }> | null {
+  const flat = (inbox?.entries ?? []).flatMap(({ target }) =>
+    target.kind === "terminal" ? [target] : [],
+  );
+  if (flat.length === 0) return null;
+  const idx = flat.findIndex((item) => sameTerminal(current, item));
   if (idx < 0) {
     return delta > 0 ? (flat[0] ?? null) : (flat[flat.length - 1] ?? null);
   }

@@ -95,3 +95,17 @@ export function fallbackPaneSliceFromLegacy(
     fitLocked: layoutPane?.fitLocked ?? false,
   };
 }
+
+/** Why keys do not reach the terminal of a pane now, or empty when they do. */
+export function paneKeyboardStatus(
+  pane: PaneSummarySnapshot | undefined,
+  terminalId: string,
+): string {
+  if (!pane || pane.terminalId !== terminalId || pane.controlState === "Mounting") {
+    return "Waiting for terminal...";
+  }
+  if (pane.inputGated) return "Waiting for terminal input...";
+  if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
+  if (pane.controlState === "Taking") return "Taking control...";
+  return "";
+}

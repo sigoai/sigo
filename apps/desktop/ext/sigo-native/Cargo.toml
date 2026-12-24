@@ -13,6 +13,9 @@ workspace = true
 default = []
 # Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
 automation = ["tokio/net", "tokio/io-util"]
+# Scenarios that need `appkit` and the main thread, run from `tests/`. On only through the
+# dev-dependency below, so no app build has it.
+test-support = []
 
 [dependencies]
 base64 = { workspace = true }
@@ -38,7 +41,7 @@ sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 sigo-types = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 unicode-general-category = { workspace = true }
@@ -57,6 +60,7 @@ objc2-core-foundation = { workspace = true, features = [
   "CFArray",
   "CFAttributedString",
   "CFCGTypes",
+  "CFDictionary",
   "CFNumber",
   "CFString",
 ] }
@@ -65,7 +69,10 @@ objc2-core-graphics = { workspace = true, features = [
   "CGBitmapContext",
   "CGColorSpace",
   "CGContext",
+  "CGEventSource",
+  "CGEventTypes",
   "CGImage",
+  "CGSession",
 ] }
 objc2-core-text = { workspace = true, features = [
   "std",
@@ -89,3 +96,10 @@ objc2-quartz-core = { workspace = true, features = [
 
 [dev-dependencies]
 quircs = { workspace = true }
+sigo-native = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "test-util"] }
+
+# WebKit views need the main thread, which the default harness does not give a test.
+[[test]]
+name = "live_preview_isolation"
+harness = false

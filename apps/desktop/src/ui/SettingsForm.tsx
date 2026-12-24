@@ -104,6 +104,8 @@ export interface SettingsRowProps {
   title: string;
   /** A 15px mark before the title. */
   mark?: JSX.Element;
+  /** One quiet word beside the title, such as `Fixed`. */
+  tag?: string;
   /** Only what the title does not say. */
   description?: string | undefined;
   tone?: "default" | "attention" | "danger";
@@ -139,7 +141,14 @@ export function SettingsRow(props: SettingsRowProps) {
     <>
       {props.mark}
       <View class="flex-1 min-w-0 flex-col">
-        <Text class="text-(--text-body) text-fg">{props.title}</Text>
+        <View class="flex-row items-center gap-2">
+          <Text class="shrink min-w-0 text-(--text-body) text-fg">{props.title}</Text>
+          {() =>
+            props.tag ? (
+              <Text class="shrink-0 text-(--text-label) text-fg-subtle">{props.tag}</Text>
+            ) : null
+          }
+        </View>
         {() =>
           props.description ? (
             <Text

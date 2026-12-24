@@ -101,6 +101,7 @@ body{margin:0}
 .edit .say{color:var(--fg)}
 .key{flex:none;font-size:12px;letter-spacing:.04em;color:var(--fg-subtle)}
 .key.word{letter-spacing:0}
+.fixed{margin-left:8px;font-size:12px;color:var(--fg-subtle)}
 .key.fix{letter-spacing:0;color:var(--accent)}
 .edit{margin:4px -14px;display:flex;flex-direction:column;gap:6px;padding:6px 14px 12px;border-radius:var(--radius-card);background:var(--fill-faint)}
 .edit .set-actions{margin-top:6px}
@@ -156,6 +157,10 @@ body{margin:0}
                   <span class="set-sub">{{r.sub}}</span>
                 </sc-if></span><span class="key {{r.tone}}">{{r.key}}</span></button></li>
               </sc-if>
+              <sc-if value="{{r.fixed}}" hint-placeholder-val="{{ true }}">
+                <!-- A key that cannot change says so beside its name. The row is not a button: no pointer wash, nothing to press -->
+                <li class="set-row"><span class="set-text">{{r.name}}<span class="fixed">Fixed</span></span><span class="key">{{r.key}}</span></li>
+              </sc-if>
               <sc-if value="{{r.editing}}" hint-placeholder-val="{{ true }}">
                 <!-- Changing a key happens on its row: press the new keys, then Save. A clash is one sentence, and the button says what happens; there is nothing to tick.
                      The rarer choices wait behind Options -->
@@ -188,7 +193,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","menu","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"dimmed":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","menu","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","terminalKeys","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"dimmed":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -208,8 +213,22 @@ class Component extends DCLogic {
     const editing = help !== '';
     const none = { disabled: 'No key', terminal: 'Goes to the terminal', layoutConflict: 'Off in this keyboard layout' }[state];
     const unset = isWeb && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
-    const row = (name, key, sub = '', tone = '') => ({ name, key, sub: conflicts ? sub : '', size: conflicts && sub ? 'two' : '', tone, plain: true, editing: false });
-    const rows = [
+    const row = (name, key, sub = '', tone = '') => ({ name, key, sub: conflicts ? sub : '', size: conflicts && sub ? 'two' : '', tone, plain: true, editing: false, fixed: false });
+    const fixedRow = (name, key) => ({ ...row(name, key), plain: false, fixed: true });
+    // Desktop: the end of the list, scrolled to. The keys that edit a line in a terminal change like any other; the ones after them are fixed (approved 2026-12-23)
+    const terminalRows = [
+      row('Move back one word', '⌥←'),
+      row('Move forward one word', '⌥→'),
+      row('Delete previous word', '⌥⌫'),
+      row('Move to start of line', '⌘←'),
+      row('Move to end of line', '⌘→'),
+      row('Delete to start of line', '⌘⌫'),
+      fixedRow('Next match', 'Enter or ⌘G'),
+      fixedRow('Previous match', '⇧Enter or ⇧⌘G'),
+      fixedRow('Enter terminal input', 'Enter'),
+      fixedRow('Return to terminal output', '⇧Esc')
+    ];
+    const rows = !isWeb && state === 'terminalKeys' ? terminalRows : [
       row('Next that needs you', '⇧⌘J'),
       row('Command palette', '⌘K'),
       ...(isWeb ? [] : [row('New Space', '⌘N'), row('New terminal', '⌘T'), row('New Scratch Terminal', '⌘J')]),
@@ -218,8 +237,8 @@ class Component extends DCLogic {
       { ...row('Collapse sidebar', none ?? (isWeb ? 'No key' : '⌘B'), '', none || isWeb ? 'word' : ''), plain: !editing, editing },
       ...(isWeb ? [] : [row('Files', '⇧⌘E')]),
       row('Search terminal', '⌘F', "Instead of the browser's find"),
-      // Opens the test in TerminalKeyboardAccess: the old key stays until a new one is tested and saved
-      row('Leave the terminal', unset ? 'Set a key' : isWeb ? 'Ctrl+Shift+F9' : '⇧Esc', '', unset ? 'fix' : ''),
+      // Web opens the test in TerminalKeyboardAccess: the old key stays until a new one is tested and saved. On Desktop the key is fixed
+      isWeb ? row('Leave the terminal', unset ? 'Set a key' : 'Ctrl+Shift+F9', '', unset ? 'fix' : '') : fixedRow('Return to terminal output', '⇧Esc'),
       ...(isWeb ? [] : [row('Bigger terminal text', '⌘+ or ⌘=')])
     ].filter((r) => state !== 'position' || !['New Space', 'Next that needs you', 'Files', 'Bigger terminal text'].includes(r.name)); // The open options need the room; the list scrolls in the app
     return {

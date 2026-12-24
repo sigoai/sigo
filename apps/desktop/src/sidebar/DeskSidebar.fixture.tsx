@@ -1,6 +1,6 @@
 import { mount, setColorScheme, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { InboxEntrySliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm } from "sigo-native";
+import type { ComputerFoldVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import {
   makeFixtureInboxEntry,
@@ -26,8 +26,22 @@ const PROGRAMS: Readonly<Record<string, string>> = {
   metrics: "agy",
 };
 
-const entry = (terminalId: string, minutes: number, over: Partial<InboxEntrySliceVm>) =>
-  makeFixtureInboxEntry({ terminalId, since: ago(minutes), unread: false, ...over });
+const entry = (
+  terminalId: string,
+  minutes: number,
+  over: Parameters<typeof makeFixtureInboxEntry>[0],
+) => makeFixtureInboxEntry({ terminalId, since: ago(minutes), unread: false, ...over });
+
+// A target reads as `computer:core:id`.
+const say = (arg: unknown) =>
+  typeof arg === "object" && arg !== null
+    ? ["environmentId", "coreId", "botId", "spaceId", "terminalId", "taskId"]
+        .flatMap((key) => {
+          const part: unknown = Reflect.get(arg, key);
+          return typeof part === "string" ? [part] : [];
+        })
+        .join(":")
+    : String(arg);
 
 function makeSpaces(): SidebarSpacesSliceVm {
   const slice = makeFixtureSidebarSpaces();
@@ -81,6 +95,7 @@ function makeSpaces(): SidebarSpacesSliceVm {
             online: false,
             freshness: "live",
             terminalCount: 0,
+            spaceCount: 0,
           },
         ],
         spaces: [
@@ -108,43 +123,47 @@ function makeSpaces(): SidebarSpacesSliceVm {
 }
 
 const spaces = signal(makeSpaces());
-const inbox = signal({
-  ...makeFixtureSidebarInbox(),
-  entries: [
-    entry("t1", 12, { title: "SIGO-13 wrap-up" }),
-    entry("slow", 4, { title: "Computer slowdown check", agent: "agy" }),
-    entry("audit", 60, { title: "Audit terminal shortcuts", state: "Done", unread: true }),
-    entry("review", 6, { title: "Review MR 769", agent: "codex", state: "In progress" }),
-    entry("e2e", 5, {
-      title: "Run e2e regression",
-      agent: "codex",
-      state: "In progress",
-      parentCoreId: "core",
-      parentTerminalId: "review",
-    }),
-    entry("pay", 30, { title: "Pay sheet on Safari", state: "Idle" }),
-    entry("runner", 60, { title: "Check GitHub Runner", state: "In progress", snoozed: true }),
-    entry("metrics", 23, {
-      title: "Metrics API",
-      agent: "agy",
-      state: "In progress",
-      environmentId: "tokyo",
-    }),
-    entry("bot:bot-iris:1", 9, {
-      title: "Add an index to the orders table",
-      coreId: "bot:bot-iris",
-      spaceName: "Iris",
-    }),
-    entry("bot:bot-sentry:2", 2, {
-      title: "Checkout error 8F21",
-      coreId: "bot:bot-sentry",
-      spaceName: "Sentry on-call",
-      state: "In progress",
-    }),
-  ],
-});
+const botTask = (botId: string, taskId: string) =>
+  ({ kind: "botTask", environmentId: "env-local", botId, taskId }) as const;
+const inbox = signal(
+  makeFixtureSidebarInbox({
+    entries: [
+      entry("t1", 12, { title: "SIGO-13 wrap-up" }),
+      entry("slow", 4, { title: "Computer slowdown check", agent: "agy" }),
+      entry("audit", 60, { title: "Audit terminal shortcuts", state: "Done", unread: true }),
+      entry("review", 6, { title: "Review MR 769", agent: "codex", state: "In progress" }),
+      entry("e2e", 5, {
+        title: "Run e2e regression",
+        agent: "codex",
+        state: "In progress",
+        parentCoreId: "core",
+        parentTerminalId: "review",
+      }),
+      entry("pay", 30, { title: "Pay sheet on Safari", state: "Idle" }),
+      entry("runner", 60, { title: "Check GitHub Runner", state: "In progress", snoozed: true }),
+      entry("metrics", 23, {
+        title: "Metrics API",
+        agent: "agy",
+        state: "In progress",
+        environmentId: "tokyo",
+      }),
+      entry("", 9, {
+        title: "Add an index to the orders table",
+        target: botTask("bot-iris", "1"),
+        spaceName: "Iris",
+      }),
+      entry("", 2, {
+        title: "Checkout error 8F21",
+        target: botTask("bot-sentry", "2"),
+        spaceName: "Sentry on-call",
+        state: "In progress",
+      }),
+    ],
+  }),
+);
+const folds = signal<readonly ComputerFoldVm[]>([]);
 const bots = signal(makeFixtureBotsSlice("populated", "solo", true, false, false));
-const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, true));
+const layout = signal(makeFixtureLayoutSnapshot(theme, false, true));
 const waiting = signal(false);
 const lastAction = signal("");
 let failsOnce = true;
@@ -154,11 +173,12 @@ function DeskSidebarFixture() {
   const log =
     (name: string) =>
     (...args: readonly unknown[]) =>
-      lastAction.set([name, ...args.filter((arg) => typeof arg !== "function")].join(" "));
+      lastAction.set([name, ...args.filter((arg) => typeof arg !== "function").map(say)].join(" "));
   return (
     <View class="flex-1 px-2.5 pt-4 pb-2.5 flex-col bg-surface-ground">
       <DeskSidebar
         spaces={spaces}
+        computerFolds={folds}
         inbox={inbox}
         bots={bots}
         layout={layout}
@@ -167,15 +187,24 @@ function DeskSidebarFixture() {
         nowMs={NOW}
         onOpenNewTerminal={log("newTerminal")}
         actions={{
-          openAgent: (coreId, terminalId) => {
-            log("openAgent")(coreId, terminalId);
+          openTarget: (target) => {
+            log("openTarget")(target);
+            if (target.kind !== "terminal") return;
+            const { environmentId, coreId, terminalId } = target;
             layout.set({
               ...layout(),
+              environmentId,
+              coreId,
               panes: layout().panes.map((pane) => Object.assign({}, pane, { terminalId })),
             });
           },
-          openSpace: (spaceId, next) => {
-            log("openSpace")(spaceId);
+          setComputerOpen: (environmentId, open) =>
+            folds.set([
+              ...folds().filter((fold) => fold.environmentId !== environmentId),
+              { environmentId, open },
+            ]),
+          openSpace: (space, next) => {
+            log("openSpace")(space);
             if (!next) return;
             const opened = lastAction();
             next();
@@ -189,8 +218,7 @@ function DeskSidebarFixture() {
           closeSpace: log("closeSpace"),
           markAgent: log("markAgent"),
           endAgents: async (agents) => {
-            const ids = agents.map(({ terminalId }) => terminalId);
-            log("endAgents")(...ids);
+            log("endAgents")(...agents);
             // The first try fails, so the question says so and stays.
             if (failsOnce) {
               failsOnce = false;
@@ -211,7 +239,7 @@ function DeskSidebarFixture() {
             removable: true,
             reason: "",
           }),
-          removeWorktree: async (spaceId, discard) => log("removeWorktree")(spaceId, discard),
+          removeWorktree: async (space, discard) => log("removeWorktree")(space, discard),
         }}
       />
       <View

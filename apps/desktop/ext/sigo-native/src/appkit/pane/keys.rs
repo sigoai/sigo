@@ -58,9 +58,9 @@ impl SigoPaneImeView {
 
         let route = keystroke(event)
             .and_then(|stroke| {
-                crate::shortcuts_handle()
-                    .ok()
-                    .map(|shortcuts| shortcuts.terminal_key_route(&stroke))
+                crate::shortcuts_handle().ok().map(|shortcuts| {
+                    shortcuts.terminal_key_route(&stroke, pane.search_snapshot().open)
+                })
             })
             .unwrap_or(TerminalKeyRoute::Unbound);
         match route {
@@ -88,6 +88,13 @@ impl SigoPaneImeView {
         // `handle_key_down` hands program input to Scratch.
         if claimed {
             return false;
+        }
+
+        // An open search takes one Escape even when the terminal has the keyboard, so that closing
+        // it cannot interrupt an agent (decision 0083).
+        if key_code == KEY_ESCAPE && mods == KeyMods::NONE && pane.dismiss_search() {
+            sync_workbench();
+            return true;
         }
 
         // Output review keeps every program key; Enter resumes input.
@@ -169,6 +176,7 @@ impl SigoPaneImeView {
             }
             TerminalKeyCommand::Copy
             | TerminalKeyCommand::Search
+            | TerminalKeyCommand::StepSearch(_)
             | TerminalKeyCommand::Redraw
             | TerminalKeyCommand::StepFont(_)
             | TerminalKeyCommand::Scroll(_) => {}
@@ -191,6 +199,14 @@ impl SigoPaneImeView {
             TerminalKeyCommand::Paste => self.paste_clipboard(),
             TerminalKeyCommand::Search => {
                 let _ = pane.open_search();
+                sync_workbench();
+            }
+            TerminalKeyCommand::StepSearch(direction) => {
+                let _ = if direction < 0 {
+                    pane.search_prev()
+                } else {
+                    pane.search_next()
+                };
                 sync_workbench();
             }
             TerminalKeyCommand::Redraw => {
@@ -255,7 +271,7 @@ fn key_input(event: &NSEvent) -> KeyInput<'static> {
 
 /// Canonical keystroke of `event`, matching NSH's own rule: the letter the layout types, the US
 /// digit row under Command or Control, and the US key where the layout types no ASCII.
-fn keystroke(event: &NSEvent) -> Option<String> {
+pub(crate) fn keystroke(event: &NSEvent) -> Option<String> {
     let flags = event.modifierFlags();
     let mut stroke = String::new();
     for (flag, name) in [

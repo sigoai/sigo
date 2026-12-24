@@ -294,8 +294,10 @@ it("keeps failed writes out of usage and applies retries and parallel versions c
     ]);
     expect(first.status).toBe(201);
     expect(duplicate.status).toBe(201);
-    const original = publication.parse(await first.json());
-    expect(await duplicate.json()).toEqual(original);
+    const firstBody: unknown = await first.json();
+    expect(firstBody).toMatchObject({ version: 1, thumbnail: 0 });
+    expect(await duplicate.json()).toEqual(firstBody);
+    const original = publication.parse(firstBody);
     const conflict = await publish(initialId, secondHtml);
     expect(conflict.status).toBe(409);
 

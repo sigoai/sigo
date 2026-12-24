@@ -1,0 +1,40 @@
+[
+  {
+    "name": "with a thumbnail",
+    "wireHex": "32640a2430623966366331652d336630612d346135332d396433632d36613462326631643765313010031a21486f772061207465726d696e616c207265616368657320796f75722070686f6e652206636f72652d312a067465726d2d373080d885c4b4333801",
+    "expected": {
+      "explainerId": "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
+      "version": 3,
+      "title": "How a terminal reaches your phone",
+      "coreId": "core-1",
+      "terminalId": "term-7",
+      "publishedAtMs": 1766448000000,
+      "hasThumbnail": true
+    }
+  },
+  {
+    "name": "without a thumbnail",
+    "wireHex": "325b0a2430623966366331652d336630612d346135332d396433632d36613462326631643765313010011a18e7bb88e7abafe5a682e4bd95e588b0e8bebee6898be69cba2206636f72652d312a067465726d2d373081d885c4b4333800",
+    "expected": {
+      "explainerId": "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10",
+      "version": 1,
+      "title": "终端如何到达手机",
+      "coreId": "core-1",
+      "terminalId": "term-7",
+      "publishedAtMs": 1766448000001,
+      "hasThumbnail": false
+    }
+  },
+  {
+    "name": "from a service that does not say",
+    "wireHex": "324d0a2437643163396135322d383464652d346330632d386135352d30663766326636663562323110011a0c526574727920706f6c6963792206636f72652d322a067465726d2d313082d885c4b433",
+    "expected": {
+      "explainerId": "7d1c9a52-84de-4c0c-8a55-0f7f2f6f5b21",
+      "version": 1,
+      "title": "Retry policy",
+      "coreId": "core-2",
+      "terminalId": "term-1",
+      "publishedAtMs": 1766448000002
+    }
+  }
+]

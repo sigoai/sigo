@@ -34,6 +34,8 @@ export function createServiceActions(
   const updatesDesktop = () => snapshot().servicePhase === "updateDesktop";
   return {
     run: (action: ServiceAction) => attempt(ACTIONS[action]),
+    setOpenAtLogin: (enabled: boolean) => attempt(() => SigoComputer.setOpenAtLogin(enabled)),
+    openLoginItems: () => attempt(() => SigoComputer.openLoginItemsSettings()),
     copy: (text: string) => attempt(() => Clipboard.writeText(text)),
     busy: () =>
       snapshot().actionInFlight ||

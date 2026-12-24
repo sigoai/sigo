@@ -1,0 +1,101 @@
+import {
+  encodeNativeToWeb,
+  type DesktopBridgeTransport,
+  type NativeToWebInit,
+} from "@sigo/desktop-bridge";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, onTestFinished, test } from "vitest";
+
+import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { createDesktopHost } from "./desktop-host.ts";
+import { DesktopHostSurface } from "./desktop-web-tab-pool.tsx";
+import { DesktopHostContext } from "./use-desktop-host.ts";
+
+const SERVICE = new URL("https://api.sigo.test");
+
+function renderSurface() {
+  const listeners = new Set<(bytes: Uint8Array) => void>();
+  const transport: DesktopBridgeTransport = {
+    host: "desktop",
+    serviceOrigin: SERVICE.origin,
+    send: () => undefined,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const desktopHost = createDesktopHost(transport);
+  onTestFinished(() => desktopHost.dispose());
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(accountEnvironmentsQuery(SERVICE, desktopHost).queryKey, {
+    environments: [],
+    quota: 10,
+  });
+  const rootRoute = createRootRoute();
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/",
+        component: () => (
+          <QueryClientProvider client={queryClient}>
+            <DesktopHostContext value={desktopHost}>
+              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} accountName="Ada" />
+            </DesktopHostContext>
+          </QueryClientProvider>
+        ),
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(<RouterProvider router={router as never} />);
+  const deliver = (message: NativeToWebInit) =>
+    act(async () => {
+      for (const listener of listeners) listener(encodeNativeToWeb(message));
+    });
+  let request = 0;
+  return {
+    desktopHost,
+    open: (tabId: string, route: string) =>
+      deliver({
+        requestId: String((request += 1)),
+        payload: {
+          case: "navigateWebSurface",
+          value: { tabId, route, activate: true, peek: false },
+        },
+      }),
+    routeOf: (tabId: string) =>
+      desktopHost.getTabPool().tabs.find((tab) => tab.tabId === tabId)?.route,
+  };
+}
+
+test("New Bot keeps its draft while its tab is hidden, and closing it shows My computers", async () => {
+  const surface = renderSurface();
+  await screen.findByRole("heading", { name: "My computers" });
+
+  await surface.open("bot:new", "/?bot=new&env=env-local");
+  fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), {
+    target: { value: "Nova" },
+  });
+
+  await surface.open("other", "/?bot=bot_123456abcdef&env=env-local");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(surface.routeOf("bot:new")).toBe("/?bot=new&env=env-local");
+
+  await surface.open("bot:new", "/?bot=new&env=env-local");
+  expect(await screen.findByRole("textbox", { name: "Name" })).toHaveProperty("value", "Nova");
+
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(surface.routeOf("bot:new")).toBe("/");
+  expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");
+});

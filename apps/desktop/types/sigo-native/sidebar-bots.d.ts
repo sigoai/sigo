@@ -32,7 +32,10 @@ export interface SidebarBotsSliceVm {
   readonly signedIn: boolean;
   readonly activeBots: readonly SidebarBotItemSliceVm[];
   readonly pausedBots: readonly SidebarBotItemSliceVm[];
+  /** Bots that the person hid and that still exist. */
   readonly hiddenBotIds: readonly string[];
+  /** Web surface route that opens New Bot on this computer. */
+  readonly newBotRoute: string;
   readonly hasWorkspacesEntry: boolean;
   readonly workspaces: readonly SidebarWorkspaceItemSliceVm[];
   readonly explainerEntryVisible: boolean;

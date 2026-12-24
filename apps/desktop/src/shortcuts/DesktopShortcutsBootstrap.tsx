@@ -1,33 +1,47 @@
 import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import { type Accessor, computed, effect, keymap, untracked } from "nsh";
 import { focusedWindow, Menu } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
+  type SidebarChromeSnapshot,
+  SigoComputer,
+  SigoExplainerReady,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
   SigoShell,
+  SigoUpdater,
+  SigoWebSurface,
   type TerminalCommandQueue,
+  type UpdaterSnapshot,
+  type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
+import { isLivePreviewWindow } from "../live-preview/index.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
-import { buildApplicationMenuTree } from "./application-menu.ts";
-import { runComponentCommand } from "./command-handlers.ts";
 import {
-  routeTerminalCreationCommand,
-  type UnsupportedDesktopCommandId,
-} from "./desktop-command-routing.ts";
+  buildApplicationMenuTree,
+  updateMenuItem,
+  type UpdateMenuActions,
+} from "./application-menu.ts";
+import { runComponentCommand } from "./command-handlers.ts";
+import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
+import { createInstallCommand } from "./install-command.ts";
 import {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
   buildTerminalEditBindings,
   buildTerminalPassKeystrokes,
+  pageZoomForBinding,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
   toRegisteredBindingVm,
@@ -37,6 +51,9 @@ export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
+  readonly updater?: Accessor<UpdaterSnapshot>;
   /** Workbench commands pressed while a native terminal owned the keyboard. */
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
@@ -63,12 +80,28 @@ export function runDesktopCommand(
     return;
   }
   const focused = focusedWindow();
-  if (focused?.id === SETTINGS_WINDOW_ID) {
+  // These windows have no panes. A workbench command must not act behind them.
+  if (focused && (focused.id === SETTINGS_WINDOW_ID || isLivePreviewWindow(focused.id))) {
     if (action === "close-pane" || action === "close-window") focused.close();
     else if (action === "settings") openSettings();
     else if (action === "keyboard-settings") openSettings("keyboard");
     return;
   }
+  if (!layoutSnap?.paneResize?.paneId) {
+    runWorkbenchCommand(action, layoutSnap, scratchSnap);
+  } else if (action !== "resize-split") {
+    // Any other Command keeps the sizes on screen, as a click elsewhere does (Decision 0183).
+    void SigoLayout.dispatch(JSON.stringify({ type: "finishPaneResize" })).finally(() =>
+      runWorkbenchCommand(action, layoutSnap, scratchSnap),
+    );
+  }
+}
+
+function runWorkbenchCommand(
+  action: Exclude<DesktopCommandId, "copy" | "paste">,
+  layoutSnap: LayoutShellSnapshot | undefined,
+  scratchSnap: ScratchSnapshot | undefined,
+): void {
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
   switch (action) {
     case "command-palette":
@@ -85,9 +118,6 @@ export function runDesktopCommand(
       return;
     case "settings":
       openSettings();
-      return;
-    case "toggle-sidebar":
-      void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" }));
       return;
     case "toggle-scratch":
       void SigoScratch.toggle();
@@ -126,6 +156,9 @@ export function runDesktopCommand(
       }
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
       return;
+    case "resize-split":
+      void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize" }));
+      return;
     case "close-pane":
       void SigoLayout.dispatch(JSON.stringify({ type: "closePane", disposition: "keep" }));
       return;
@@ -159,8 +192,16 @@ export function runDesktopCommand(
     case "focus-pane-down":
       void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "down" }));
       return;
+    case "insert-file":
+      void SigoLayout.dispatch(JSON.stringify({ type: "insertFile" })).catch(() => {
+        // The native side already says why in the layout notice.
+      });
+      return;
+    case "open-ready-explainer":
+      SigoExplainerReady.open(focusedPaneId);
+      return;
     case "copy-terminal-id":
-      void SigoLayout.dispatch(JSON.stringify({ type: "copyTerminalId" }));
+      copyTerminalId();
       return;
     case "font-increase":
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 1 }));
@@ -172,7 +213,11 @@ export function runDesktopCommand(
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 0 }));
       return;
     case "terminal-search":
-      dispatchToPane(focusedPaneId, { type: "setPaneSearchOpen", open: true });
+      // An open Peek covers the focused pane, so search the terminal the user sees.
+      dispatchToPane(layoutSnap?.peek.open ? layoutSnap.peek.paneId : focusedPaneId, {
+        type: "setPaneSearchOpen",
+        open: true,
+      });
       return;
     case "redraw-terminal":
       dispatchToPane(focusedPaneId, { type: "redrawPane" });
@@ -190,9 +235,10 @@ export function runDesktopCommand(
       dispatchToPane(focusedPaneId, { type: "scrollPane", target: "bottom" });
       return;
     case "close-window":
-      focused?.close();
+      focusedWindow()?.close();
       return;
     case "next-attention":
+    case "toggle-sidebar":
     case "toggle-files":
     case "toggle-right-panel":
     case "rename-pane":
@@ -219,10 +265,27 @@ export function runDesktopCommand(
       return;
     }
     default:
-      // Every catalog Command is handled above or declared unsupported.
-      action satisfies UnsupportedDesktopCommandId;
+      // Every catalog Command is handled above.
+      action satisfies never;
   }
 }
+
+/** Zooms the Web content of the main window. The other windows ignore the request. */
+function zoomPage(action: DesktopPageZoom): void {
+  const id = focusedWindow()?.id ?? "";
+  if (id !== SETTINGS_WINDOW_ID && !isLivePreviewWindow(id)) SigoWebSurface.zoomPage(action);
+}
+
+const updateMenuActions: UpdateMenuActions = {
+  check: () => {
+    // The answer shows in Settings, as it does for the menu bar item.
+    openSettings("general");
+    void SigoUpdater.checkForUpdates(true);
+  },
+  download: () => void SigoUpdater.downloadUpdate(),
+  openDownloadPage: () => void SigoUpdater.openDownloadUrl(),
+  installAndRestart: () => void SigoUpdater.installAndRestart(),
+};
 
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
@@ -233,6 +296,11 @@ export function runDesktopCommand(
 export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps) {
   let lastSyncKey = "";
   let lastTerminalCommand = 0;
+
+  const install = createInstallCommand();
+  const installItem = SigoComputer.canInstallSigoCommand()
+    ? { installCommand: () => void install() }
+    : {};
 
   effect(() => {
     const pending = (props.terminalCommands?.().requests ?? []).filter(
@@ -254,6 +322,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   );
   const specs = computed(() => buildNshKeymapSpecs(effective()));
 
+  const webContentVisible = computed(() => {
+    const kind = props.webSurface?.().presentation.kind;
+    return kind === "page" || kind === "peek";
+  });
+
   const recording = computed(() => props.shortcuts().diagnosticFocused);
 
   // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
@@ -262,12 +335,18 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const disposers: Array<() => void> = [];
     // A bound key never reaches the focused view, so nothing is bound while Settings records one.
     for (const spec of recording() ? [] : specs()) {
+      const zoom = pageZoomForBinding(spec);
       try {
         const unbind = keymap.bind(
           spec.keystroke,
           () => {
             const currentShortcuts = props.shortcuts();
             if (currentShortcuts.diagnosticFocused) return;
+            // The Web content covers the terminals, so its zoom replaces their font size.
+            if (zoom && webContentVisible()) {
+              zoomPage(zoom);
+              return;
+            }
             runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
           },
           { when: spec.when, repeat: spec.repeat, overFocused: spec.when === "always" },
@@ -289,14 +368,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const layoutSnap = props.layout?.();
     const scratchSnap = props.scratch?.();
     const menuItems = buildDesktopMenuItems(effective(), {
-      sidebarCollapsed: layoutSnap?.sidebarCollapsed ?? false,
+      sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       paletteOpen: snap.paletteOpen,
-      hasActiveSpace: Boolean(layoutSnap?.activeSpaceId),
-      hasFocusedPane: Boolean(layoutSnap?.focusedPaneId),
-      hasFocusedTerminal:
-        layoutSnap?.panes.some(
-          (pane) => pane.paneId === layoutSnap.focusedPaneId && pane.terminalId.length > 0,
-        ) ?? false,
+      layout: layoutSnap,
+      scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
+      explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
@@ -305,9 +381,19 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     // Update native macOS application menu immediately.
     try {
       Menu.setApplicationMenu(
-        buildApplicationMenuTree(menuItems, (action) => {
-          runDesktopCommand(action, props.layout?.(), props.scratch?.());
-        }),
+        buildApplicationMenuTree(
+          menuItems,
+          (action) => {
+            runDesktopCommand(action, props.layout?.(), props.scratch?.());
+          },
+          { enabled: webContentVisible(), onZoom: zoomPage },
+          {
+            ...(props.updater && {
+              updateItem: updateMenuItem(props.updater(), updateMenuActions),
+            }),
+            ...installItem,
+          },
+        ),
       );
     } catch {
       // Headless NSH test runner without a native menu bar ignores setApplicationMenu safely.

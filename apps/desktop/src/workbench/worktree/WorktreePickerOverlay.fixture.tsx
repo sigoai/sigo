@@ -55,11 +55,10 @@ const matching = (query: string) => known.filter(({ branch }) => branch.includes
 const query = boot.mode === "noMatch" ? "fix/sidebar-folders" : "";
 const lastIntent = signal("");
 const layout = signal<LayoutShellSnapshot>({
-  ...makeFixtureLayoutSnapshot(boot.theme, false, false, true),
+  ...makeFixtureLayoutSnapshot(boot.theme, false, true),
   worktreePicker: {
     open: true,
     mode: lists ? "open" : "new",
-    loading: false,
     query,
     error: "",
     sourceCommonDir: "/Users/dev/Code/sigo/.git",

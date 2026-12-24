@@ -70,14 +70,16 @@ export function UndoCloseToast(props: UndoCloseToastProps) {
   };
 
   const askToEnd = () => {
-    const { coreId, undoToast } = props.layout();
+    const { environmentId, coreId, undoToast } = props.layout();
     const { terminalIds, seq, detail } = undoToast;
     const count = terminalIds.length;
     // The notice counts only the agents when there are others too, and those end as well.
     const noun = detail.startsWith(`${count} agent`) ? "agent" : "terminal";
     askOnce(
       endQuestion({ noun, count }, async () => {
-        await endTerminals(terminalIds.map((terminalId) => ({ coreId, terminalId })));
+        await endTerminals(
+          terminalIds.map((terminalId) => ({ environmentId, coreId, terminalId })),
+        );
         expire(seq);
       }),
     );

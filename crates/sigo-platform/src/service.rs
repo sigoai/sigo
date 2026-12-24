@@ -129,6 +129,10 @@ pub trait OsServiceManager: Send + Sync {
     /// Verifies the signature and notarization of `executable` against a code requirement. A
     /// platform without code signing accepts everything.
     fn verifies_signature(&self, executable: &Path, requirement: &str) -> bool;
+
+    /// Team that signed `executable`. `None` when it is unsigned, signed ad hoc or unreadable, and
+    /// on a platform without code signing.
+    fn signing_team(&self, executable: &Path) -> Option<String>;
 }
 
 /// launchd, controlled through `launchctl`.
@@ -275,6 +279,22 @@ impl OsServiceManager for Launchd {
             .call(CODESIGN, &args)
             .is_ok_and(|output| output.code == 0)
     }
+
+    fn signing_team(&self, executable: &Path) -> Option<String> {
+        let executable = executable.to_string_lossy();
+        let args = ["--display", "--verbose=2", &executable];
+        let output = self.run.call(CODESIGN, &args).ok()?;
+        if output.code != 0 {
+            return None;
+        }
+        // codesign prints the description on stderr.
+        output
+            .stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("TeamIdentifier="))
+            .filter(|team| *team != "not set")
+            .map(ToOwned::to_owned)
+    }
 }
 
 fn wait_for_exit(pid: u32) -> Result<(), ServiceControlError> {
@@ -397,6 +417,10 @@ impl OsServiceManager for Systemd {
     fn verifies_signature(&self, _executable: &Path, _requirement: &str) -> bool {
         true
     }
+
+    fn signing_team(&self, _executable: &Path) -> Option<String> {
+        None
+    }
 }
 
 struct ToolOutput {
@@ -447,6 +471,34 @@ fn run_tool(program: &str, args: &[&str]) -> io::Result<ToolOutput> {
     })
 }
 
+/// Developer ID signature that every executable has in [`FakeServiceManager::signed_by`].
+#[cfg(feature = "test-support")]
+#[derive(Debug, Clone)]
+struct FakeSignature {
+    identifier: String,
+    team: String,
+}
+
+#[cfg(feature = "test-support")]
+impl FakeSignature {
+    /// Evaluates the identifier and team clauses of `requirement` and fails on a clause it does not
+    /// know, so a test never passes on a rule nobody checked.
+    fn satisfies(&self, requirement: &str) -> bool {
+        requirement.split(" and ").all(|clause| {
+            if let Some(identifier) = clause.strip_prefix("identifier ") {
+                return identifier == format!("\"{}\"", self.identifier);
+            }
+            if let Some(team) = clause.strip_prefix("certificate leaf[subject.OU] = ") {
+                return team == format!("\"{}\"", self.team);
+            }
+            matches!(
+                clause,
+                "anchor apple generic" | "certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            )
+        })
+    }
+}
+
 /// Service manager that keeps units in memory. A started unit runs as this process.
 #[cfg(feature = "test-support")]
 #[derive(Debug, Default)]
@@ -455,6 +507,7 @@ pub struct FakeServiceManager {
     calls: std::sync::Mutex<Vec<String>>,
     refused: std::sync::Mutex<Option<ServiceAction>>,
     unsigned: bool,
+    signature: Option<FakeSignature>,
 }
 
 #[cfg(feature = "test-support")]
@@ -463,6 +516,17 @@ impl FakeServiceManager {
     pub fn rejecting_signatures() -> Self {
         Self {
             unsigned: true,
+            ..Self::default()
+        }
+    }
+
+    /// Manager that sees one Developer ID signature on every executable.
+    pub fn signed_by(identifier: &str, team: &str) -> Self {
+        Self {
+            signature: Some(FakeSignature {
+                identifier: identifier.to_owned(),
+                team: team.to_owned(),
+            }),
             ..Self::default()
         }
     }
@@ -558,8 +622,18 @@ impl OsServiceManager for FakeServiceManager {
         None
     }
 
-    fn verifies_signature(&self, _executable: &Path, _requirement: &str) -> bool {
+    fn verifies_signature(&self, _executable: &Path, requirement: &str) -> bool {
         !self.unsigned
+            && self
+                .signature
+                .as_ref()
+                .is_none_or(|signature| signature.satisfies(requirement))
+    }
+
+    fn signing_team(&self, _executable: &Path) -> Option<String> {
+        self.signature
+            .as_ref()
+            .map(|signature| signature.team.clone())
     }
 }
 
@@ -705,6 +779,40 @@ mod tests {
         assert!(verify());
         assert!(!verify());
         assert_all_called();
+    }
+
+    #[test]
+    fn signing_team_reads_what_codesign_prints_on_stderr() {
+        fn described(description: &str, code: i32) -> ToolOutput {
+            ToolOutput {
+                code,
+                stdout: String::new(),
+                stderr: description.to_owned(),
+            }
+        }
+        let team = |run: RunTool| Launchd { run: Runner(run) }.signing_team(Path::new("/bin/tool"));
+        assert_eq!(
+            team(|program, args| {
+                assert_eq!(program, "/usr/bin/codesign");
+                assert_eq!(args, ["--display", "--verbose=2", "/bin/tool"]);
+                Ok(described(
+                    "Identifier=tool\nTeamIdentifier=AB12CD34EF\nSealed Resources=none\n",
+                    0,
+                ))
+            }),
+            Some("AB12CD34EF".to_owned())
+        );
+        assert_eq!(
+            team(|_, _| Ok(described("Signature=adhoc\nTeamIdentifier=not set\n", 0))),
+            None
+        );
+        assert_eq!(
+            team(|_, _| Ok(described(
+                "/bin/tool: code object is not signed at all\n",
+                1
+            ))),
+            None
+        );
     }
 
     #[test]

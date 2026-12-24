@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::EnvironmentClientError;
 use thiserror::Error;
 
+use crate::agent_limits::LimitsAgent;
+
 /// Typed errors returned by `sigo-conversation-client`.
 #[derive(Debug, Error)]
 pub enum ConversationClientError {
@@ -530,6 +532,10 @@ pub struct ConversationStats {
 }
 
 /// Complete, acyclic, pure-data view-model snapshot for one native Chat pane.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts that the snapshot serializes for the Chat view"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSnapshot {
@@ -538,6 +544,11 @@ pub struct ConversationSnapshot {
     pub conversation_id: String,
     pub terminal_label: String,
     pub agent_name: String,
+    /// The agent whose limits can be read; `None` until the Inbox names one that reports them.
+    pub limits_agent: Option<LimitsAgent>,
+    /// Whether the agent drafts the user's next message (decision 0127); `false` until the Inbox
+    /// names the agent.
+    pub suggests_next_message: bool,
     pub rows: Vec<ChatRow>,
     pub active_permission: Option<PermissionPrompt>,
     pub active_plan: Vec<PlanTask>,
@@ -557,6 +568,47 @@ pub struct ConversationSnapshot {
     pub stats: ConversationStats,
 }
 
+const VIEW_ONLY_INPUT: &str = "This device can view this terminal but not type into it.";
+const NO_INPUT: &str = "This terminal can no longer take input.";
+const NOT_CONNECTED: &str = "Chat is not connected yet. Try again in a moment.";
+
+/// Why a Chat action did not happen: the typed reason and the copy Chat shows for it, a sentence
+/// that says what did not happen and a line that says why or what to do (`ChatThread.dc.html`).
+///
+/// Built only from a reason, so they never disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ActionFailure<R> {
+    reason: R,
+    title: &'static str,
+    message: &'static str,
+}
+
+impl<R: Copy> ActionFailure<R> {
+    /// The typed reason reported by the Host daemon or this client.
+    #[must_use]
+    pub const fn reason(&self) -> R {
+        self.reason
+    }
+}
+
+macro_rules! action_failure_from {
+    ($($reason:ty),+ $(,)?) => {
+        $(impl From<$reason> for ActionFailure<$reason> {
+            fn from(reason: $reason) -> Self {
+                Self { reason, title: reason.title(), message: reason.user_message() }
+            }
+        })+
+    };
+}
+
+action_failure_from!(
+    SendFailureKind,
+    AnswerFailureKind,
+    StopFailureKind,
+    ConfigFailureKind,
+    ImageFailureKind,
+);
+
 /// Typed reason why `SendMessage` failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -569,13 +621,39 @@ pub enum SendFailureKind {
     Unknown,
 }
 
+impl SendFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "Your message may not have arrived",
+            _ => "Your message was not sent",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_SEND_FAILURE_COPY` without what [`Self::title`] says already.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Blocked => "The agent is waiting on a request. Answer it first.",
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Unavailable => NO_INPUT,
+            Self::NotOpen => NOT_CONNECTED,
+            Self::HasDraft => {
+                "The terminal has unsent text. Replace it or open the terminal to keep it."
+            }
+            Self::Unknown => "Check the terminal before you send it again.",
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::send_message`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
 pub enum SendMessageOutcome {
     Sent,
     HasDraft { draft: Option<String> },
-    Failed { reason: SendFailureKind },
+    Failed(ActionFailure<SendFailureKind>),
 }
 
 /// Typed reason why `AnswerQuestion` failed.
@@ -589,22 +667,82 @@ pub enum AnswerFailureKind {
     Unknown,
 }
 
+impl AnswerFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "Your answer may not have arrived",
+            _ => "Your answer was not sent",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_ANSWER_FAILURE_COPY` without what [`Self::title`] says already.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Stale => "The question is no longer open. Check the terminal.",
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Unavailable => NO_INPUT,
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Unknown => "Check the terminal before you answer again.",
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::answer_permission`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnswerPermissionOutcome {
-    pub ok: bool,
-    pub via: PermissionSource,
-    pub status: String,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum AnswerPermissionOutcome {
+    Answered { via: PermissionSource },
+    Failed(ActionFailure<AnswerFailureKind>),
+}
+
+/// Typed reason why `StopTurn` did not end the agent's turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopFailureKind {
+    NotStopped,
+    Forbidden,
+    Unavailable,
+    NotOpen,
+    Unknown,
+}
+
+impl StopFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Unknown => "The agent may still be working",
+            _ => "Stop did not take effect",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_STOP_FAILURE_COPY` without what [`Self::title`] says already.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::NotStopped => "The agent is still working.",
+            Self::Forbidden => "This device can view this terminal but not stop it.",
+            Self::Unavailable => "This agent can't be stopped from Chat yet.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Unknown => "Check the terminal.",
+        }
+    }
 }
 
 /// Outcome of `ConversationSession::stop_turn`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StopTurnOutcome {
-    pub ok: bool,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum StopTurnOutcome {
+    Stopped {
+        /// The user's message, when the agent put it back into its input because Stop came before
+        /// the answer (decision 0119 section 8). The composer takes it back.
+        #[serde(rename = "handedBack")]
+        handed_back: Option<String>,
+    },
+    Failed(ActionFailure<StopFailureKind>),
 }
 
 /// Typed reason why `SetConfig` failed.
@@ -618,12 +756,82 @@ pub enum ConfigFailureKind {
     Unknown,
 }
 
+impl ConfigFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Failed => "The agent did not take that setting",
+            Self::Unknown => "The setting may not have changed",
+            _ => "The setting did not change",
+        }
+    }
+
+    /// Why, or the next step: `CHAT_CONFIG_FAILURE_COPY` without what [`Self::title`] says already.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Forbidden => {
+                "This device can view this terminal but not change the agent's settings."
+            }
+            Self::Unavailable => "This agent's settings can't be changed from Chat.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Failed => "You can change it in the terminal.",
+            Self::Unknown => "Check the terminal.",
+        }
+    }
+}
+
 /// Outcome of `ConversationSession::set_config`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetConfigOutcome {
-    pub ok: bool,
-    pub error: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SetConfigOutcome {
+    Set,
+    Failed(ActionFailure<ConfigFailureKind>),
+}
+
+/// Typed reason why an image did not upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFailureKind {
+    Forbidden,
+    Invalid,
+    Unavailable,
+    NotOpen,
+    Failed,
+}
+
+impl ImageFailureKind {
+    /// What did not happen, in one sentence.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        "The image was not attached"
+    }
+
+    /// User-facing explanation and next step, worded as `CHAT_IMAGE_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Invalid => "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+            Self::Unavailable => "This terminal cannot take images right now.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Failed => "The image did not upload. Try again.",
+        }
+    }
+}
+
+/// Outcome of `ConversationSession::upload_image`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum UploadImageOutcome {
+    /// The image is on the terminal's computer. `path` is already quoted for the terminal's
+    /// shell, so a message takes it as it is.
+    Uploaded {
+        path: String,
+    },
+    Cancelled,
+    Failed(ActionFailure<ImageFailureKind>),
 }
 
 /// Outcome of `ConversationSession::load_older`.
@@ -783,12 +991,35 @@ pub enum ConversationChannelCommand {
         sub_id: u64,
         seq: u64,
     },
+    ReadSuggestion {
+        sub_id: u64,
+        seq: u64,
+    },
     SetConfig {
         sub_id: u64,
         seq: u64,
         config_id: String,
         value: String,
     },
+    Image {
+        sub_id: u64,
+        slice: ImageSlice,
+    },
+    CancelImage {
+        sub_id: u64,
+        seq: u64,
+    },
+}
+
+/// One part of an image, written in order until `last`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageSlice {
+    pub seq: u64,
+    pub media_type: String,
+    pub total: u32,
+    pub offset: u32,
+    pub data: Vec<u8>,
+    pub last: bool,
 }
 
 /// Inbound event read from `ConversationsService/Channel`.
@@ -844,7 +1075,7 @@ pub enum ConversationChannelEvent {
     },
     StopFailed {
         seq: u64,
-        reason: String,
+        reason: StopFailureKind,
     },
     ConfigSet {
         seq: u64,
@@ -852,6 +1083,18 @@ pub enum ConversationChannelEvent {
     ConfigFailed {
         seq: u64,
         reason: ConfigFailureKind,
+    },
+    Suggestion {
+        seq: u64,
+        text: Option<String>,
+    },
+    ImageSaved {
+        seq: u64,
+        path: String,
+    },
+    ImageFailed {
+        seq: u64,
+        reason: ImageFailureKind,
     },
     Error {
         code: String,
@@ -927,6 +1170,7 @@ pub enum InboxReplyStatus {
 }
 
 impl InboxReplyStatus {
+    /// Name that Home reads.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -936,6 +1180,17 @@ impl InboxReplyStatus {
             Self::Unverifiable => "Unverifiable",
             Self::TerminalUnavailable => "TerminalUnavailable",
             Self::Unknown => "Unknown",
+        }
+    }
+
+    /// Why an answer did not go in, or `None` when it did.
+    #[must_use]
+    pub const fn failure(self) -> Option<AnswerFailureKind> {
+        match self {
+            Self::Sent => None,
+            Self::Handled | Self::Superseded => Some(AnswerFailureKind::Stale),
+            Self::TerminalUnavailable => Some(AnswerFailureKind::Unavailable),
+            Self::Unverifiable | Self::Unknown => Some(AnswerFailureKind::Unknown),
         }
     }
 }

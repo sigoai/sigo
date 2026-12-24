@@ -29,5 +29,11 @@ export function makeFixtureTabBar(count = 4): TabBarSliceVm {
       terminalIds: [`terminal-${index + 1}`],
     }),
   );
-  return { environmentId: "local", spaceId: "space-1", spaceName: "sigo", tabs };
+  return {
+    environmentId: "local",
+    coreId: "core",
+    spaceId: "space-1",
+    spaceName: "sigo",
+    tabs,
+  };
 }

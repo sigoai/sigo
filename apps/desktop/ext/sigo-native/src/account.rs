@@ -1087,3 +1087,27 @@ fn map_account_error(err: AccountError) -> ShellError {
         other => ShellError::Account(other.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sign_in_opens_web_pages_only() {
+        let store = ShellStore::new();
+        for launch_system_browser in [false, true] {
+            let browser = ShellExternalBrowser {
+                store: store.clone(),
+                launch_system_browser,
+            };
+            assert!(matches!(
+                browser.open_external("mailto:a@b.c"),
+                Err(AccountError::ExternalBrowser(_))
+            ));
+        }
+        assert_eq!(
+            store.with_hooks(|hooks| hooks.opened_urls.len()).unwrap(),
+            0
+        );
+    }
+}

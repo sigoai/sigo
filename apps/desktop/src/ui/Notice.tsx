@@ -1,6 +1,6 @@
 import { type Accessor, computed, effect, signal, Text, View } from "nsh";
 
-import { CapsuleButton } from "./Button.tsx";
+import { Button, CapsuleButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 
 export interface NoticeAction {
@@ -17,6 +17,8 @@ export interface NoticeContent {
   readonly detail?: string | undefined;
   /** Something goes on by itself. */
   readonly busy?: boolean;
+  /** Opens the details, as an underlined link before the button. */
+  readonly link?: NoticeAction | undefined;
   /** The way back, and the only filled button. */
   readonly action?: NoticeAction | undefined;
   /** The way on, as quiet as the words. Only the notice of a closed Space has it. */
@@ -72,6 +74,7 @@ export function NoticeCard(props: NoticeContent) {
           </Text>
         ) : null}
       </View>
+      {props.link ? <Button variant="link" size="sm" {...props.link} /> : null}
       {props.other ? <CapsuleButton tone="quiet" {...props.other} /> : null}
       {props.action ? <CapsuleButton tone="filled" {...props.action} /> : null}
     </View>

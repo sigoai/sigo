@@ -1,11 +1,7 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
-import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { RelayAccount } from "../environment/remote-connection.ts";
-import {
-  launchAuthenticatedPreview,
-  resolveAuthenticatedPreviewRedeemUrl,
-} from "./live-preview-launch.ts";
+import { resolveAuthenticatedPreviewRedeemUrl } from "./live-preview-launch.ts";
 
 // ADR-0040: proxied Live Preview content is served from the Relay origin advertised by Service discovery, isolated from
 // the Service (API) origin that holds Account endpoints.
@@ -54,21 +50,4 @@ test("the local computer keeps Host daemon's isolated preview origin", async () 
     },
   });
   expect(url).toBe("http://127.0.0.1:4321/preview/redeem?grant=tok_secret_once");
-});
-
-test("Desktop opens only an absolute redeem URL and never falls back to another local origin", async () => {
-  const openExternalUrl = vi.fn();
-  const desktopHost = { openExternalUrl } as unknown as DesktopHost;
-  await launchAuthenticatedPreview({
-    desktopHost,
-    grant: { ...grant, previewOrigin: "http://127.0.0.1:4321" },
-  });
-  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(
-    "http://127.0.0.1:4321/preview/redeem?grant=tok_secret_once",
-  );
-
-  await expect(launchAuthenticatedPreview({ desktopHost, grant })).rejects.toThrow(
-    "Live Preview origin",
-  );
-  expect(openExternalUrl).toHaveBeenCalledOnce();
 });

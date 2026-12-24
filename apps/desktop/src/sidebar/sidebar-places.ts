@@ -1,19 +1,20 @@
 import type {
+  ComputerFoldVm,
   ComputerGroupSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarSpaceSliceVm,
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
+import { menuLabel } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
+import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
-  BOT_CORE_PREFIX,
   computerIcon,
   computerKey,
-  isOpen,
   PLAIN_ROW,
   type SidebarCurrent,
-  type SidebarFolds,
   type SidebarRow,
   spaceKey,
   tailOf,
@@ -23,6 +24,7 @@ import {
   computerName,
   groupSpaces,
   resolveComputerStatusInfo,
+  resolveComputerUpdate,
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
 
@@ -30,7 +32,8 @@ export interface SidebarPlacesInput {
   readonly spaces: SidebarSpacesSliceVm;
   readonly agents: readonly SidebarAgent[];
   readonly current: SidebarCurrent;
-  readonly folds: SidebarFolds;
+  /** The computers that a person opened or folded. */
+  readonly computerFolds: readonly ComputerFoldVm[];
   readonly icons: SpaceIcons;
   /** Remote machines that are being reached again, by row key. */
   readonly reconnecting: ReadonlySet<string>;
@@ -39,8 +42,8 @@ export interface SidebarPlacesInput {
 }
 
 /**
- * Every Space under its computer, a worktree under its checkout (`DeskShell.dc.html`, rule M3).
- * The computer in use is open and the others wait folded.
+ * Every Space under its computer or its Remote machine, a worktree under its checkout
+ * (`DeskShell.dc.html`, rule M3). The computer in use is open and the others wait folded.
  */
 export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[] {
   let spaceIndex = 0;
@@ -51,15 +54,25 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
     spaceIndex += groups.length;
     const head = computerRow(computer, input);
     if (head.expanded !== true) return [head];
+    const listed = groups.map(({ space, members }, i) => ({
+      machine: computer.remoteMachines.find(
+        ({ name }) => space.isRemoteMachine && name === space.machineName,
+      ),
+      rows: members.map((member) =>
+        spaceRow(computer, member, member === space ? first + i : null, input),
+      ),
+    }));
+    const spacesOn = (machine?: RemoteMachineGroupSliceVm) =>
+      listed.filter((group) => group.machine === machine).flatMap((group) => group.rows);
+    const own = spacesOn();
     const rows = [
       head,
-      ...groups.flatMap(({ members }, i) =>
-        members.map((space) =>
-          spaceRow(computer, space, space === members[0] ? first + i : null, input),
-        ),
-      ),
-      ...(groups.length === 0 && computer.canCreate ? [newSpaceRow(computer)] : []),
-      ...computer.remoteMachines.map((machine) => machineRow(machine, input)),
+      ...own,
+      ...(own.length === 0 && computer.online && computer.canCreate ? [newSpaceRow(computer)] : []),
+      ...computer.remoteMachines.flatMap((machine) => [
+        machineRow(machine, computer, input),
+        ...spacesOn(machine),
+      ]),
     ];
     const end = rows.pop() ?? head;
     return [...rows, { ...end, last: true }];
@@ -74,27 +87,36 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
     nowMs: input.nowMs,
     ...(code !== undefined && { verificationCode: code }),
   });
+  const update = resolveComputerUpdate(computer);
   const off = status.offlineVisual;
-  const key = computerKey(environmentId);
+  // Out of reach it still lists the places it had, so a person sees what is there.
+  const holds = !off || computer.spaces.length + computer.remoteMachines.length > 0;
   const inUse = environmentId === input.spaces.activeEnvironmentId;
-  const open = !off && isOpen(input.folds, key, inUse);
+  const chosen = input.computerFolds.find((fold) => fold.environmentId === environmentId);
+  const open = holds && (chosen?.open ?? (inUse && !off));
+  const addUnavailable = newSpaceUnavailableReason(computer);
   const here = input.agents.filter(
-    ({ target }) =>
-      target.environmentId === environmentId && !target.coreId.startsWith(BOT_CORE_PREFIX),
+    ({ target: { target } }) =>
+      target.kind === "terminal" && target.environmentId === environmentId,
   );
   return {
     ...PLAIN_ROW,
-    key,
+    key: computerKey(environmentId),
     target: { kind: "computer", computer },
     name,
     icon: computerIcon(computer),
     off,
-    tail: open || off ? null : tailOf(here),
+    tail: open ? null : tailOf(here),
     extra: status.label?.startsWith("Offline") ? "Offline" : (status.label ?? ""),
-    expanded: off ? null : open,
-    addLabel: off || !computer.canCreate ? "" : newSpaceOn(computer),
+    expanded: holds ? open : null,
+    // A computer that cannot be reached says so in its row.
+    addLabel: off ? "" : menuLabel(newSpaceOn(computer), addUnavailable),
+    addOff: !off && addUnavailable !== null,
+    retryLabel: update ? `Try ${name} again` : "",
     last: !open,
-    tip: [name, status.label ?? ""].filter(Boolean).join(", "),
+    tip: [[name, status.label].filter(Boolean).join(", "), update?.detail]
+      .filter(Boolean)
+      .join("\n"),
   };
 }
 
@@ -105,20 +127,23 @@ function spaceRow(
   index: number | null,
   { spaces, agents, current, icons }: SidebarPlacesInput,
 ): SidebarRow {
-  const { environmentId, spaceId, displayName: name } = space;
+  const { displayName: name } = space;
+  const off = !space.online || resolveComputerStatusInfo(computer).offlineVisual;
+  const isThis = (other: SpaceRef) => spaceRefKey(other) === spaceRefKey(space);
   const selected =
     current.work &&
-    environmentId === spaces.activeEnvironmentId &&
-    spaceId === spaces.activeSpaceId;
-  const inside = agents.filter(
-    ({ target, place }) => target.environmentId === environmentId && place.spaceId === spaceId,
-  );
+    isThis({
+      environmentId: spaces.activeEnvironmentId,
+      coreId: spaces.activeCoreId,
+      spaceId: spaces.activeSpaceId,
+    });
+  const inside = agents.filter(({ place }) => place.space !== null && isThis(place.space));
   // The Space in front has its tabs above, which say it (rule M4).
   const hidden = selected ? null : tailOf(inside);
   const working = hidden !== null && hidden.working > 0;
   const branch = space.branch?.trim() ?? "";
   const behind = space.behind ? `↓${space.behind}` : "";
-  const key = spaceKey(environmentId, spaceId);
+  const key = spaceKey(space);
   return {
     ...PLAIN_ROW,
     key,
@@ -128,14 +153,21 @@ function spaceRow(
     icon: index === null ? "git-branch" : null,
     space: index === null ? null : { icon: spaceIconOf(icons, key, index), working },
     selected,
+    off,
     quiet: index === null,
     // A worktree has no dots that could move, so it shows the mark of an agent instead.
     state: hidden?.needs ? "needs" : working && index === null ? "working" : null,
     extra: [index === null || space.isDefaultBranch ? "" : branch, behind]
       .filter(Boolean)
       .join(" "),
-    addLabel: `New in ${name}`,
-    tip: [name, branch === name ? "" : branch].filter(Boolean).join(", "),
+    addLabel: off ? "" : `New in ${name}`,
+    tip: [
+      space.machineName ? `${name} on ${space.machineName}` : name,
+      branch === name ? "" : branch,
+      off ? "Offline" : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
   };
 }
 
@@ -157,11 +189,12 @@ function newSpaceRow(computer: ComputerGroupSliceVm): SidebarRow {
 
 function machineRow(
   machine: RemoteMachineGroupSliceVm,
+  computer: ComputerGroupSliceVm,
   { reconnecting }: SidebarPlacesInput,
 ): SidebarRow {
   const notice = resolveRemoteMachineNotice(machine);
   const key = `machine:${machine.environmentId}:${machine.id}`;
-  const offline = reconnecting.has(key) ? "Connecting…" : "Offline";
+  const online = machine.online && computer.online;
   return {
     ...PLAIN_ROW,
     key,
@@ -169,9 +202,9 @@ function machineRow(
     level: 1,
     name: machine.name,
     icon: "server",
-    off: !machine.online,
-    extra: machine.online ? "" : offline,
-    addLabel: notice.showNewSpace ? `New Space on ${machine.name}` : "",
-    tip: [machine.name, notice.label].filter(Boolean).join(", "),
+    off: !online,
+    extra: reconnecting.has(key) ? "Connecting…" : (notice?.label ?? ""),
+    addLabel: online ? `New Space on ${machine.name}` : "",
+    tip: [machine.name, notice?.detail].filter(Boolean).join(", "),
   };
 }

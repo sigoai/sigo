@@ -18,6 +18,7 @@ import {
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
+  makeFixtureSidebarChrome,
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
   makeFixtureWebSurface,
@@ -84,8 +85,11 @@ const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, boot.sidebarCollapsed, boot.fullScreen, true),
+  makeFixtureLayoutSnapshot(boot.theme, boot.fullScreen, true),
 );
+const { sidebarChrome, chromeActions } = makeFixtureSidebarChrome({
+  sidebarCollapsed: boot.sidebarCollapsed,
+});
 const computerSnap = signal<ComputerSnapshot>(makeFixtureComputerSnapshot("connected"));
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 
@@ -152,15 +156,7 @@ mount(() => (
               label="Stage Workbench"
               onPress={() => {
                 shellSnap.set(makeFixtureShellSnapshot(true));
-                const curLayout = layoutSnap();
-                layoutSnap.set(
-                  makeFixtureLayoutSnapshot(
-                    boot.theme,
-                    curLayout.sidebarCollapsed,
-                    fullScreen(),
-                    true,
-                  ),
-                );
+                layoutSnap.set(makeFixtureLayoutSnapshot(boot.theme, fullScreen(), true));
                 computerSnap.set({ ...computerSnap(), corePhase: "connected" });
                 webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
@@ -183,15 +179,7 @@ mount(() => (
               label="Stage No Space"
               onPress={() => {
                 shellSnap.set(makeFixtureShellSnapshot(false));
-                const curLayout = layoutSnap();
-                layoutSnap.set(
-                  makeFixtureLayoutSnapshot(
-                    boot.theme,
-                    curLayout.sidebarCollapsed,
-                    fullScreen(),
-                    false,
-                  ),
-                );
+                layoutSnap.set(makeFixtureLayoutSnapshot(boot.theme, fullScreen(), false));
                 computerSnap.set({ ...computerSnap(), corePhase: "connected" });
                 webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
@@ -221,12 +209,7 @@ mount(() => (
               onPress={() => {
                 shellSnap.set(makeFixtureShellSnapshot(false));
                 layoutSnap.set({
-                  ...makeFixtureLayoutSnapshot(
-                    boot.theme,
-                    layoutSnap().sidebarCollapsed,
-                    fullScreen(),
-                    true,
-                  ),
+                  ...makeFixtureLayoutSnapshot(boot.theme, fullScreen(), true),
                   activeTabId: "",
                   focusedPaneId: "",
                   tabs: [],
@@ -242,6 +225,12 @@ mount(() => (
               size="sm"
               label="Toggle Files"
               onPress={() => runComponentCommand("toggle-files")}
+            />
+            <Button
+              testID="btn-toggle-sidebar"
+              size="sm"
+              label="Toggle sidebar"
+              onPress={() => runComponentCommand("toggle-sidebar")}
             />
             <Button
               testID="btn-toggle-recovery"
@@ -278,6 +267,8 @@ mount(() => (
         <DesktopShell
           snapshot={shellSnap}
           windowChrome={windowChrome}
+          sidebarChrome={sidebarChrome}
+          chromeActions={chromeActions}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
           layout={layoutSnap}

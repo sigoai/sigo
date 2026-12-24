@@ -1,23 +1,106 @@
 import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
-import type { DesktopCommandId } from "@sigo/keymap";
+import { DESKTOP_COMMAND_IDS, TERMINAL_EDIT_SHORTCUTS, type DesktopCommandId } from "@sigo/keymap";
+import type { LayoutShellSnapshot } from "sigo-native";
 
 /**
  * Desktop title for the dialog-opening `new-terminal` Command. The trailing ellipsis follows the
  * macOS convention for commands that open a dialog before acting (`DeskNewTerminal`).
  */
-export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
+export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal…";
+
+/** A shortcut whose key people can set: a Command, or a line-editing key of a focused terminal. */
+export type DesktopShortcutId = DesktopCommandId | (typeof TERMINAL_EDIT_SHORTCUTS)[number];
+
+export const DESKTOP_SHORTCUT_IDS: readonly DesktopShortcutId[] = [
+  ...DESKTOP_COMMAND_IDS,
+  ...TERMINAL_EDIT_SHORTCUTS,
+];
+
+const FOCUS_DIRECTIONS = {
+  "focus-pane-left": "left",
+  "focus-pane-right": "right",
+  "focus-pane-up": "up",
+  "focus-pane-down": "down",
+} as const;
+
+/** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
+function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boolean {
+  const tabs = layout.tabs.length;
+  const inTerminal = layout.panes.some(
+    (pane) => pane.paneId === layout.focusedPaneId && pane.terminalId.length > 0,
+  );
+  switch (action) {
+    case "new-space":
+      return layout.connected;
+    case "new-tab":
+    case "new-terminal":
+    case "toggle-files":
+      return layout.activeSpaceId.length > 0;
+    case "split-right":
+    case "split-down":
+    case "split-left":
+    case "split-up":
+    case "rename-pane":
+    case "insert-file":
+    case "redraw-terminal":
+    case "scroll-page-up":
+    case "scroll-page-down":
+    case "scroll-top":
+    case "scroll-bottom":
+      return inTerminal;
+    case "terminal-search":
+    case "copy-terminal-id":
+      return layout.peek.open || inTerminal;
+    case "close-pane":
+      return layout.focusedPaneId.length > 0;
+    case "close-tab":
+      return layout.activeTabId.length > 0;
+    case "reopen-closed":
+      return layout.closedHistoryLen > 0;
+    case "previous-tab":
+    case "next-tab":
+      return tabs > 1;
+    case "select-last-tab":
+      return tabs > 0;
+    case "select-tab-1":
+    case "select-tab-2":
+    case "select-tab-3":
+    case "select-tab-4":
+    case "select-tab-5":
+    case "select-tab-6":
+    case "select-tab-7":
+    case "select-tab-8":
+      return tabs >= Number.parseInt(action.slice("select-tab-".length), 10);
+    case "previous-pane":
+    case "next-pane":
+    case "toggle-pane-zoom":
+      return layout.panes.length > 1;
+    case "resize-split":
+      return layout.panes.length > 1 && !layout.zoomedPaneId;
+    case "focus-pane-left":
+    case "focus-pane-right":
+    case "focus-pane-up":
+    case "focus-pane-down":
+      return layout.focusDirections.includes(FOCUS_DIRECTIONS[action]);
+    default:
+      return true;
+  }
+}
 
 /**
- * Catalog Commands the NSH workbench does not implement yet. They get no key and a disabled menu
- * and palette row, so a press never disappears silently.
+ * Why `action` cannot run now, in the words of the Command catalog, or `null` when it can.
+ * `explainerReady` says that the focused terminal has a ready Explainer.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "move-tab", "resize-split"] as const;
-export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
-
-export function isUnsupportedDesktopCommand(
+export function desktopCommandUnavailableReason(
   action: DesktopCommandId,
-): action is UnsupportedDesktopCommandId {
-  return UNSUPPORTED_DESKTOP_COMMANDS.some((id) => id === action);
+  layout: LayoutShellSnapshot | undefined,
+  explainerReady = false,
+): string | null {
+  if (action === "open-ready-explainer") {
+    return explainerReady ? null : SHORTCUT_COMMAND_COPY[action][2];
+  }
+  if (!layout || hasTarget(action, layout)) return null;
+  return SHORTCUT_COMMAND_COPY[action][2];
 }
 
 /** How a terminal-creation Desktop Command is executed against native controllers. */
@@ -30,7 +113,7 @@ export type TerminalCreationRoute =
 /**
  * Routes terminal-creation Commands:
  * - `new-tab` (`Cmd+T`) keeps the direct `createTab` behavior for parity.
- * - `new-terminal` (application menu and Command palette `New terminal...`) opens the
+ * - `new-terminal` (application menu and Command palette `New terminal…`) opens the
  *   `DeskNewTerminal` dialog for the active Space, and is unavailable without one.
  */
 export function routeTerminalCreationCommand(

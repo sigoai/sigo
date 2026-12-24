@@ -122,31 +122,25 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
       .toBe("connected");
-    await expect
-      .poll(
-        async () =>
-          (await session!.client.paneGridText("probe-pane")).lines
-            .slice(0, 4)
-            .map((line) => line.trimEnd()),
-        {
-          timeout: 15_000,
-        },
-      )
-      .toEqual([` ${markers}`, ` ${markers}`, ` ${mixed}`, "我们的🚀"]);
+    // The pane mounts after the connection; until then reading it is an error.
+    await expect(async () => {
+      const { lines } = await session!.client.paneGridText("probe-pane");
+      expect(lines.slice(0, 4).map((line) => line.trimEnd())).toEqual([
+        ` ${markers}`,
+        ` ${markers}`,
+        ` ${mixed}`,
+        "我们的🚀",
+      ]);
+    }).toPass({ timeout: 15_000 });
 
-    await expect
-      .poll(
-        async () => {
-          const cursor = await session!.client.paneIme("probe-pane", {
-            action: "firstRect",
-            location: 0,
-            length: 0,
-          });
-          return [cursor.cursorCol, cursor.cursorRow];
-        },
-        { timeout: 10_000 },
-      )
-      .toEqual([0, 4]);
+    await expect(async () => {
+      const { cursorCol, cursorRow } = await session!.client.paneIme("probe-pane", {
+        action: "firstRect",
+        location: 0,
+        length: 0,
+      });
+      expect([cursorCol, cursorRow]).toEqual([0, 4]);
+    }).toPass({ timeout: 10_000 });
 
     let lastPng: Buffer | undefined;
     try {

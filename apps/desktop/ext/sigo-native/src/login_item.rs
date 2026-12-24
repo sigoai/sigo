@@ -1,21 +1,32 @@
-//! Login-item auto-launch controller (`SMAppService` on macOS + isolated `DF-04` file stub).
+//! Login-item auto-launch controller for "Start at login" (DP-020, DP-021, SIGO-1213).
 //!
-//! Pure policy lives in `sigo_environment_client::LoginItemMachine` (follows account sign-in state
-//! by default until the user makes an explicit manual choice in Settings -> General, DP-020).
-//! Also tracks background login launch (`--hidden` / `SIGO_DESKTOP_START_HIDDEN=1`, DP-021).
+//! `LoginItemMachine` holds what the user chose (or what follows the account until they choose).
+//! macOS holds whether Sigo really opens at login. Settings shows what macOS says; a difference
+//! between the two only changes the display and never registers the item again.
+//!
+//! - `port`: the operating-system boundary (`SMAppService` in the packaged app, a stub in tests).
+//! - `legacy`: the one-time removal of the login item that older versions added through System Events.
+
+mod legacy;
+mod port;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_environment_client::{LoginItemMachine, LoginItemPolicy};
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use self::port::LoginItemError;
+pub(crate) use self::port::LoginItemStatus;
+use self::port::{LoginItemPort, StubLoginItem, SystemLoginItem};
 use crate::state::{ShellError, ShellStore};
 
 /// Environment variable overriding the isolated test login-item persistence file (`DF-04`).
@@ -35,6 +46,23 @@ pub const INVALID_LOGIN_ITEM_ERROR: &str = "Invalid login item setting.";
 struct PersistedLoginItem {
     policy: String,
     open_at_login: bool,
+    /// Whether the System Events login item of an older version may still exist. Files written by
+    /// those versions do not have the field; then a saved "on" means the item was added.
+    legacy_item_pending: Option<bool>,
+}
+
+/// What keeps "Start at login" from being what the user chose, for Settings to explain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum LoginItemIssue {
+    #[default]
+    None,
+    /// macOS keeps the item but does not open it until the user allows it in System Settings.
+    NeedsApproval,
+    TurnOnFailed,
+    TurnOffFailed,
+    /// The item that an older version added could not be removed.
+    LegacyItemKept,
 }
 
 /// Read-only snapshot of the desktop login-item and window-activation state.
@@ -47,138 +75,233 @@ struct PersistedLoginItem {
 pub struct LoginItemSnapshot {
     pub open_at_login: bool,
     pub policy: String,
+    pub issue: LoginItemIssue,
     pub started_hidden: bool,
     pub window_open: bool,
     pub stubbed: bool,
 }
 
+/// The System Events login item of an older version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LegacyItem {
+    Gone,
+    Pending,
+    /// macOS refused the removal in this run. The next launch tries again.
+    Kept,
+}
+
 struct LoginItemInner {
     machine: LoginItemMachine,
+    /// What macOS last answered. `None` until the first read.
+    status: Option<LoginItemStatus>,
+    /// The change macOS last refused (`true` for turning on), while it still explains the status.
+    refused: Option<bool>,
+    legacy_item: LegacyItem,
     persist_path: PathBuf,
     stubbed: bool,
     started_hidden: bool,
     window_open: bool,
 }
 
+impl LoginItemInner {
+    fn open_at_login(&self) -> bool {
+        self.status.map_or_else(
+            || self.machine.is_enabled(),
+            |status| status == LoginItemStatus::Enabled,
+        )
+    }
+
+    fn issue(&self) -> LoginItemIssue {
+        if self.machine.is_enabled() && self.status == Some(LoginItemStatus::RequiresApproval) {
+            return LoginItemIssue::NeedsApproval;
+        }
+        match self.refused {
+            Some(true) => LoginItemIssue::TurnOnFailed,
+            Some(false) => LoginItemIssue::TurnOffFailed,
+            None if self.legacy_item == LegacyItem::Kept => LoginItemIssue::LegacyItemKept,
+            None => LoginItemIssue::None,
+        }
+    }
+
+    fn observe(&mut self, status: LoginItemStatus) {
+        self.status = Some(status);
+        // Once macOS has the item as it was asked for, by whatever way, the refusal is history.
+        if self.refused.is_some_and(|wanted| status.settles(wanted)) {
+            self.refused = None;
+        }
+    }
+
+    fn record(&self) -> PersistedLoginItem {
+        PersistedLoginItem {
+            policy: policy_name(self.machine.policy()).to_owned(),
+            open_at_login: self.machine.is_enabled(),
+            legacy_item_pending: Some(self.legacy_item != LegacyItem::Gone),
+        }
+    }
+}
+
 /// Thread-safe login-item controller persisting preferences at `0600` and syncing `ShellStore`.
 #[derive(Clone)]
 pub struct LoginItemStore {
     inner: Arc<RwLock<LoginItemInner>>,
+    port: Arc<dyn LoginItemPort>,
+    /// Serializes changes and reads of the OS item, so a late read cannot hide a newer change.
+    os_access: Arc<Mutex<()>>,
     shell_store: ShellStore,
 }
 
 impl LoginItemStore {
     /// Initializes from environment (`DF-04` test stub when `SIGO_TEST_DATA_DIR` /
-    /// `SIGO_TEST_LOGIN_ITEM_FILE` is set or `feature = "automation"` is compiled in).
+    /// `SIGO_TEST_LOGIN_ITEM_FILE` is set, and in development and automation builds, which share
+    /// the installed app's bundle identifier and would change its login item).
+    ///
+    /// Does not ask macOS yet: [`Self::refresh`] and [`Self::remove_legacy_item`] do, off the
+    /// startup path.
     #[must_use]
     pub fn from_env(state_dir: &Path, shell_store: ShellStore) -> Self {
         let (persist_path, stubbed) = resolve_persist_path(state_dir);
-        let started_hidden = detect_started_hidden();
-        let machine = load_persisted(&persist_path).unwrap_or_default();
-        let open_at_login = machine.is_enabled();
-        let _ = shell_store.update_workbench(|snap| {
-            snap.open_at_login = open_at_login;
-        });
-        Self {
+        let port: Arc<dyn LoginItemPort> = if stubbed {
+            let saved_on = load_persisted(&persist_path).is_some_and(|saved| saved.open_at_login);
+            Arc::new(StubLoginItem::new(saved_on))
+        } else {
+            Arc::new(SystemLoginItem)
+        };
+        Self::with_port(
+            persist_path,
+            port,
+            stubbed,
+            detect_started_hidden(),
+            shell_store,
+        )
+    }
+
+    /// A store whose login item exists only in memory, for tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn stubbed(persist_path: PathBuf, shell_store: ShellStore) -> Self {
+        let port = Arc::new(StubLoginItem::new(false));
+        Self::with_port(persist_path, port, true, false, shell_store)
+    }
+
+    fn with_port(
+        persist_path: PathBuf,
+        port: Arc<dyn LoginItemPort>,
+        stubbed: bool,
+        started_hidden: bool,
+        shell_store: ShellStore,
+    ) -> Self {
+        let saved = load_persisted(&persist_path);
+        let legacy_item_pending = saved
+            .as_ref()
+            .is_some_and(|saved| saved.legacy_item_pending.unwrap_or(saved.open_at_login));
+        let machine = saved
+            .map(|saved| {
+                LoginItemMachine::from_persisted(parse_policy(&saved.policy), saved.open_at_login)
+            })
+            .unwrap_or_default();
+        let store = Self {
             inner: Arc::new(RwLock::new(LoginItemInner {
                 machine,
+                status: None,
+                refused: None,
+                legacy_item: if legacy_item_pending {
+                    LegacyItem::Pending
+                } else {
+                    LegacyItem::Gone
+                },
                 persist_path,
                 stubbed,
                 started_hidden,
                 window_open: !started_hidden,
             })),
+            port,
+            os_access: Arc::new(Mutex::new(())),
             shell_store,
-        }
+        };
+        store.publish();
+        store
     }
 
-    /// Creates an isolated store backed by `persist_path` (unit test seam).
-    #[must_use]
-    pub fn with_path(persist_path: PathBuf, started_hidden: bool, shell_store: ShellStore) -> Self {
-        let machine = load_persisted(&persist_path).unwrap_or_default();
-        let open_at_login = machine.is_enabled();
-        let _ = shell_store.update_workbench(|snap| {
-            snap.open_at_login = open_at_login;
-        });
-        Self {
-            inner: Arc::new(RwLock::new(LoginItemInner {
-                machine,
-                persist_path,
-                stubbed: true,
-                started_hidden,
-                window_open: !started_hidden,
-            })),
-            shell_store,
+    /// Reads the item from macOS and updates what Settings shows. Never changes the item. Blocks.
+    pub fn refresh(&self) -> LoginItemSnapshot {
+        let _os = self
+            .os_access
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let status = self.port.status();
+        self.write().observe(status);
+        self.publish()
+    }
+
+    /// Opens Login Items in System Settings.
+    pub fn open_system_settings(&self) {
+        self.port.open_system_settings();
+    }
+
+    /// Removes the login item an older version added through System Events, once. Blocks while macOS
+    /// asks for Automation permission, so call it off the startup path.
+    ///
+    /// Only a state file that an older version saved as "on" gets here, so nobody else sees that
+    /// question. An item that was there moves to `SMAppService`, because the user had it on; when
+    /// it was already gone, the user removed it and Sigo does not add it back. A failed removal
+    /// stays pending for the next launch. A stubbed store leaves it to the installed app.
+    pub fn remove_legacy_item(&self) -> LoginItemSnapshot {
+        {
+            let guard = self.read();
+            if guard.stubbed || guard.legacy_item == LegacyItem::Gone {
+                return snapshot_from_inner(&guard);
+            }
         }
+        let removed = self.port.remove_legacy_item();
+        let _os = self
+            .os_access
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match removed {
+            Ok(count) => {
+                let wanted = {
+                    let mut guard = self.write();
+                    guard.legacy_item = LegacyItem::Gone;
+                    guard.machine.is_enabled()
+                };
+                let status = self.port.status();
+                if count > 0 && wanted && !status.is_registered() {
+                    self.change_os_item(true);
+                } else {
+                    self.write().observe(status);
+                }
+                self.persist();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not remove the login item of an older version");
+                self.write().legacy_item = LegacyItem::Kept;
+            }
+        }
+        self.publish()
     }
 
     /// Returns the current login-item snapshot.
     #[must_use]
     pub fn snapshot(&self) -> LoginItemSnapshot {
-        let guard = self
-            .inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        snapshot_from_inner(&guard)
+        snapshot_from_inner(&self.read())
     }
 
     /// Updates login-item state on account sign-in (enabled when policy is `AutoFollow`, DP-020).
     pub fn on_account_signed_in(&self) -> LoginItemSnapshot {
-        let (snap, changed, persist_path, stubbed) = {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let changed = guard.machine.on_account_signed_in();
-            (
-                snapshot_from_inner(&guard),
-                changed,
-                guard.persist_path.clone(),
-                guard.stubbed,
-            )
-        };
-        if changed {
-            self.commit_change(&persist_path, stubbed, &snap);
-        }
-        snap
+        self.apply(LoginItemMachine::on_account_signed_in)
     }
 
     /// Updates login-item state on account sign-out (disabled when policy is `AutoFollow`, DP-020).
     pub fn on_account_signed_out(&self) -> LoginItemSnapshot {
-        let (snap, changed, persist_path, stubbed) = {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let changed = guard.machine.on_account_signed_out();
-            (
-                snapshot_from_inner(&guard),
-                changed,
-                guard.persist_path.clone(),
-                guard.stubbed,
-            )
-        };
-        if changed {
-            self.commit_change(&persist_path, stubbed, &snap);
-        }
-        snap
+        self.apply(LoginItemMachine::on_account_signed_out)
     }
 
     /// Applies an explicit manual user toggle in Settings -> General (`ManualOverride`, DP-020).
+    /// It always reaches macOS, also when the choice is already saved: the item may differ.
     pub fn set_manual(&self, enabled: bool) -> LoginItemSnapshot {
-        let (snap, persist_path, stubbed) = {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = guard.machine.set_manual(enabled);
-            (
-                snapshot_from_inner(&guard),
-                guard.persist_path.clone(),
-                guard.stubbed,
-            )
-        };
-        self.commit_change(&persist_path, stubbed, &snap);
-        snap
+        self.apply(|machine| {
+            let _ = machine.set_manual(enabled);
+            true
+        })
     }
 
     /// Validates a raw JSON value from TSX/IPC strictly as a boolean, returning a stable error
@@ -194,70 +317,104 @@ impl LoginItemStore {
 
     /// Disables login-item launch during "Remove Sigo from this computer" (DP-007).
     pub fn on_remove_sigo(&self) -> LoginItemSnapshot {
-        let (snap, persist_path, stubbed) = {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = guard.machine.on_remove_sigo();
-            (
-                snapshot_from_inner(&guard),
-                guard.persist_path.clone(),
-                guard.stubbed,
-            )
-        };
-        self.commit_change(&persist_path, stubbed, &snap);
-        snap
+        self.set_manual(false)
     }
 
     /// Marks the main window as open (e.g. Dock activation or tray "Open Sigo", DP-021).
     pub fn activate_window(&self) -> LoginItemSnapshot {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
         guard.window_open = true;
         snapshot_from_inner(&guard)
     }
 
     /// Marks the main window as closed while keeping the app + managed daemon resident (DP-016).
     pub fn close_window(&self) -> LoginItemSnapshot {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
         guard.window_open = false;
         snapshot_from_inner(&guard)
     }
 
-    fn commit_change(&self, persist_path: &Path, stubbed: bool, snap: &LoginItemSnapshot) {
-        let _ = write_persisted(
-            persist_path,
-            &PersistedLoginItem {
-                policy: snap.policy.clone(),
-                open_at_login: snap.open_at_login,
-            },
-        );
-        if !stubbed {
-            apply_os_login_item(snap.open_at_login);
+    /// Runs one choice through the machine and, when it asks for a change, saves it and changes the
+    /// OS item.
+    fn apply(&self, choose: impl FnOnce(&mut LoginItemMachine) -> bool) -> LoginItemSnapshot {
+        let _os = self
+            .os_access
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let wanted = {
+            let mut guard = self.write();
+            choose(&mut guard.machine).then(|| guard.machine.is_enabled())
+        };
+        if let Some(enabled) = wanted {
+            self.persist();
+            self.change_os_item(enabled);
         }
+        self.publish()
+    }
+
+    /// Asks macOS for the change and keeps what it answers, not what was asked.
+    fn change_os_item(&self, enabled: bool) {
+        let refused = self.port.set(enabled).err();
+        let status = self.port.status();
+        if let Some(error) = &refused {
+            tracing::warn!(%error, enabled, ?status, "macOS refused the login item change");
+        }
+        let mut guard = self.write();
+        guard.refused = refused.map(|_| enabled);
+        guard.observe(status);
+    }
+
+    fn persist(&self) {
+        let (path, record) = {
+            let guard = self.read();
+            (guard.persist_path.clone(), guard.record())
+        };
+        if let Err(error) = write_persisted(&path, &record) {
+            tracing::warn!(%error, "could not save the login item choice");
+        }
+    }
+
+    fn publish(&self) -> LoginItemSnapshot {
+        let snap = self.snapshot();
         let open = snap.open_at_login;
         let _ = self.shell_store.update_workbench(|s| {
             s.open_at_login = open;
         });
+        snap
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, LoginItemInner> {
+        self.inner.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, LoginItemInner> {
+        self.inner.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 fn snapshot_from_inner(inner: &LoginItemInner) -> LoginItemSnapshot {
     LoginItemSnapshot {
-        open_at_login: inner.machine.is_enabled(),
-        policy: match inner.machine.policy() {
-            LoginItemPolicy::AutoFollow => String::from("autoFollow"),
-            LoginItemPolicy::ManualOverride => String::from("manualOverride"),
-        },
+        open_at_login: inner.open_at_login(),
+        policy: policy_name(inner.machine.policy()).to_owned(),
+        issue: inner.issue(),
         started_hidden: inner.started_hidden,
         window_open: inner.window_open,
         stubbed: inner.stubbed,
+    }
+}
+
+const fn policy_name(policy: LoginItemPolicy) -> &'static str {
+    match policy {
+        LoginItemPolicy::AutoFollow => "autoFollow",
+        LoginItemPolicy::ManualOverride => "manualOverride",
+    }
+}
+
+fn parse_policy(name: &str) -> LoginItemPolicy {
+    if name == "manualOverride" {
+        LoginItemPolicy::ManualOverride
+    } else {
+        LoginItemPolicy::AutoFollow
     }
 }
 
@@ -272,29 +429,42 @@ fn resolve_persist_path(state_dir: &Path) -> (PathBuf, bool) {
     {
         return (PathBuf::from(data_dir).join("login-item.json"), true);
     }
-    let stubbed = cfg!(feature = "automation");
+    let stubbed = cfg!(any(feature = "automation", debug_assertions));
     (state_dir.join("desktop-login-item.json"), stubbed)
 }
 
+/// Whether this launch opens no window (DP-021): macOS opened Sigo as a login item, which passes no
+/// argument, or a launcher asked for it.
 pub(crate) fn detect_started_hidden() -> bool {
-    if std::env::var(START_HIDDEN_ENV).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
-        return true;
-    }
-    std::env::args().any(|arg| arg == "--hidden")
+    starts_hidden(
+        std::env::var(START_HIDDEN_ENV).ok().as_deref(),
+        std::env::args().skip(1),
+        launched_as_login_item,
+    )
 }
 
-fn load_persisted(path: &Path) -> Option<LoginItemMachine> {
-    let raw = fs::read_to_string(path).ok()?;
-    let parsed: PersistedLoginItem = serde_json::from_str(&raw).ok()?;
-    let policy = if parsed.policy == "manualOverride" {
-        LoginItemPolicy::ManualOverride
-    } else {
-        LoginItemPolicy::AutoFollow
-    };
-    Some(LoginItemMachine::from_persisted(
-        policy,
-        parsed.open_at_login,
-    ))
+fn starts_hidden(
+    env: Option<&str>,
+    mut args: impl Iterator<Item = String>,
+    launched_as_login_item: impl FnOnce() -> bool,
+) -> bool {
+    env.is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        || args.any(|arg| arg == "--hidden")
+        || launched_as_login_item()
+}
+
+#[cfg(target_os = "macos")]
+fn launched_as_login_item() -> bool {
+    crate::appkit::login_item::launched_as_login_item()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launched_as_login_item() -> bool {
+    false
+}
+
+fn load_persisted(path: &Path) -> Option<PersistedLoginItem> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
 fn write_persisted(path: &Path, record: &PersistedLoginItem) -> std::io::Result<()> {
@@ -317,85 +487,5 @@ fn write_persisted(path: &Path, record: &PersistedLoginItem) -> std::io::Result<
     fs::rename(&tmp, path)
 }
 
-/// Applies macOS login-item registration (`SMAppService` / `osascript` safe bridge) when running
-/// outside test-stub mode. Linux and non-macOS targets are compile-safe no-ops.
-#[cfg(target_os = "macos")]
-fn apply_os_login_item(enabled: bool) {
-    // Only touch host login items when launched from a bundled `.app`; never mutate host login
-    // items during `cargo test` or local CLI development.
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let Some(app_bundle) = exe
-        .ancestors()
-        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
-    else {
-        return;
-    };
-    let bundle_path = app_bundle.to_string_lossy();
-    let script = if enabled {
-        format!(
-            "tell application \"System Events\" to make login item at end with properties {{path:\"{bundle_path}\", hidden:true}}"
-        )
-    } else {
-        String::from(
-            "tell application \"System Events\" to delete (every login item whose name is \"Sigo\")",
-        )
-    };
-    let _ = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-}
-
-#[cfg(not(target_os = "macos"))]
-fn apply_os_login_item(_enabled: bool) {}
-
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn login_item_follows_account_until_manual_override_and_rejects_non_boolean() {
-        let dir = std::env::temp_dir().join(format!("sigo-login-item-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("login-item.json");
-        let shell = ShellStore::new();
-        let store = LoginItemStore::with_path(file.clone(), false, shell);
-
-        assert!(!store.snapshot().open_at_login);
-        assert!(store.on_account_signed_in().open_at_login);
-        assert!(!store.on_account_signed_out().open_at_login);
-        assert!(store.on_account_signed_in().open_at_login);
-
-        // Manual disable sticks across sign-out and sign-in.
-        assert!(!store.set_manual(false).open_at_login);
-        assert!(!store.on_account_signed_out().open_at_login);
-        assert!(!store.on_account_signed_in().open_at_login);
-
-        // Manual enable sticks across sign-out.
-        assert!(store.set_manual(true).open_at_login);
-        assert!(store.on_account_signed_out().open_at_login);
-
-        // Non-boolean rejected with stable error without leaking internals.
-        let err = store.set_manual_json(&json!("yes")).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            format!("invalid shell intent: {INVALID_LOGIN_ITEM_ERROR}")
-        );
-        assert!(store.snapshot().open_at_login);
-
-        // Persists across restart.
-        let reloaded = LoginItemStore::with_path(file, true, ShellStore::new());
-        assert!(reloaded.snapshot().open_at_login);
-        assert!(reloaded.snapshot().started_hidden);
-        assert!(!reloaded.snapshot().window_open);
-        assert!(reloaded.activate_window().window_open);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

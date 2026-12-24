@@ -14,13 +14,17 @@ The terminal inside a pane, the Scratch sheet and the terminal peek ([TerminalVi
 - History and the live screen scroll on one axis. New output does not move a person who reads history; `Back to latest` (`ViewportScrollPill`) floats at the bottom right until they return.
 - The default background is the token of the card it is in, so the title row and the terminal are one surface. A color scheme of its own keeps its own background.
 
+## Top of history
+
+`TerminalHistoryBoundary` shows a text capsule at the top center while the oldest kept row is at the top: `Earliest available output`, or `Earlier output exceeded retention limit` once this device has dropped older rows. `PaneSummarySnapshot.historyBoundary` drives it and is empty away from the top, without scrollable history, and on the alternate screen. It takes no pointer events, has the `status` role, and sits below an open search bar or the keyboard status.
+
 ## Variants
 
 - `backgroundToken` set: follows the card (panes, Scratch). Not set: the background of the color scheme.
 
 ## States
 
-- `state`: latest / history / fit / original / fullscreen
+- `state`: latest / history / earliest / trimmed / fit / original / fullscreen
 
 `fit` and `original` belong to a window that observes a terminal of another size.
 

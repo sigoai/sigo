@@ -6,6 +6,7 @@ import {
   type BotAgentDriver,
   type BotAvatar,
   type BotRuntimeTarget,
+  type BotSummary,
 } from "@sigo/bots/contract";
 import {
   resolveNewBotCreateDisabledReason,
@@ -20,7 +21,7 @@ import {
   type CodingCliChoice,
 } from "@sigo/model-access/contract";
 import { defaultAgentOptionId } from "@sigo/model-access/headless";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Cloud, Laptop, RotateCw, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -38,7 +39,6 @@ import {
 import { useCloudUsage, useProvisionCloudEnvironment } from "../cloud/cloud-api.ts";
 import { isApple } from "../keyboard/shortcuts.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { botLink } from "./bot-links.ts";
 import { useCreateBotMutation } from "./bots-api.ts";
 import { useModelAccessMutations, useModelAccessOverview } from "./model-access-api.ts";
 import { NewBotModelRow } from "./new-bot-model-row.tsx";
@@ -70,6 +70,7 @@ export interface NewBotDialogViewProps {
   };
   readonly renderUpgradeLink?: ((label: NewBotUpgradeLabel) => ReactNode) | undefined;
   readonly modelRow?: ReactNode | undefined;
+  readonly closeOnRouteChange?: boolean | undefined;
 }
 
 /**
@@ -85,6 +86,7 @@ export function NewBotDialogView({
   submit,
   renderUpgradeLink,
   modelRow,
+  closeOnRouteChange = true,
 }: NewBotDialogViewProps) {
   const cloudLabelId = useId();
   const cloudDescId = useId();
@@ -110,7 +112,7 @@ export function NewBotDialogView({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} closeOnRouteChange={closeOnRouteChange}>
       <DialogContent
         data-slot="new-bot-dialog"
         size="default"
@@ -272,7 +274,8 @@ export function NewBotDialogView({
 /**
  * Connected single-screen New Bot creation dialog (DeskBotNew board, Decision 0052).
  * Queries live cloud daily quota and local coding CLI detection, submits a blank Bot with the
- * recommended local agent driver, and lands directly in the Bot's first-message conversation.
+ * recommended local agent driver, and hands the created Bot to `onCreated`. The caller closes the
+ * dialog and opens the Bot's first-message conversation, because Web and Desktop route differently.
  */
 export function NewBotDialog({
   open,
@@ -280,6 +283,7 @@ export function NewBotDialog({
   environmentId,
   computerName,
   localOnline = true,
+  tab,
   onCreated,
 }: {
   open: boolean;
@@ -287,7 +291,12 @@ export function NewBotDialog({
   environmentId: string;
   computerName: string;
   localOnline?: boolean | undefined;
-  onCreated?: () => void;
+  /**
+   * Set when a Desktop Web tab's route owns the dialog: route changes do not close it, and it keeps
+   * its draft while the tab is hidden.
+   */
+  tab?: { readonly active: boolean } | undefined;
+  onCreated: (bot: BotSummary) => void;
 }) {
   const cloudUsage = useCloudUsage();
   const provisionCloud = useProvisionCloudEnvironment();
@@ -322,7 +331,6 @@ export function NewBotDialog({
   }
 
   const runtime: BotRuntimeTarget = selectedRuntime ?? runtimeChoice.defaultRuntime;
-  const navigate = useNavigate();
   const createBot = useCreateBotMutation(environmentId);
   const submitting = createBot.isPending || provisionCloud.isPending;
 
@@ -368,14 +376,12 @@ export function NewBotDialog({
       {
         onSuccess(created) {
           if (runtime === "local" && chosenPlan !== null && chosenPlan !== autoPicked?.codingPlan) {
-            modelAccess.updateSlots.mutate(
-              { botId: created.bot.id, brain: codingPlanTarget(chosenPlan) },
-              { onError: () => toast.error("Could not change the Bot model.") },
-            );
+            // `onCreated` may unmount this dialog, which would drop `mutate` callbacks.
+            modelAccess.updateSlots
+              .mutateAsync({ botId: created.bot.id, brain: codingPlanTarget(chosenPlan) })
+              .catch(() => toast.error("Could not change the Bot model."));
           }
-          onOpenChange(false);
-          onCreated?.();
-          void navigate(botLink(created.bot.environmentId, created.bot.id));
+          onCreated(created.bot);
         },
         onError() {
           toast.error("Could not create Bot. Please try again.");
@@ -386,7 +392,8 @@ export function NewBotDialog({
 
   return (
     <NewBotDialogView
-      open={open}
+      open={open && (tab?.active ?? true)}
+      closeOnRouteChange={!tab}
       onOpenChange={onOpenChange}
       draft={{
         name,

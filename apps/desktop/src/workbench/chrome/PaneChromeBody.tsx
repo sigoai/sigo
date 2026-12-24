@@ -1,9 +1,11 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type Signal, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
-import { ChatPane } from "../../chat/index.ts";
+import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
+import { PaneReadyExplainer } from "../../explainer-ready/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
+  TerminalHistoryBoundary,
   TerminalSearchBar,
   TerminalSurface,
   type PaneSurfaceHandle,
@@ -19,8 +21,12 @@ export interface PaneChromeBodyProps {
   readonly surface: Accessor<PaneFocusSurface>;
   readonly isFilePane: Accessor<boolean>;
   readonly filePath: Accessor<string>;
+  /** Environment and core of the scene that holds this pane. */
+  readonly environmentId: Accessor<string>;
+  readonly coreId: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
   readonly showChat: Accessor<boolean>;
+  readonly chatDetailMode: Signal<ChatDetailMode>;
   readonly focused: Accessor<boolean>;
   readonly livePane: Accessor<PaneSummarySnapshot | undefined>;
   readonly keyboardStatus: Accessor<string>;
@@ -37,7 +43,12 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
     <View class="relative flex-1">
       {() =>
         props.isFilePane() ? (
-          <FilePaneContent paneId={props.paneId} filePath={props.filePath} />
+          <FilePaneContent
+            paneId={props.paneId}
+            environmentId={props.environmentId}
+            coreId={props.coreId}
+            filePath={props.filePath}
+          />
         ) : (
           <>
             <View
@@ -77,8 +88,13 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                   </View>
                 ) : null
               }
+              <TerminalHistoryBoundary
+                pane={props.livePane}
+                belowStatus={() => props.keyboardStatus() !== ""}
+              />
               <TerminalSearchBar pane={props.livePane} onFocusTerminal={props.onFocusTerminal} />
               <ViewportScrollPill pane={props.livePane} />
+              <PaneReadyExplainer paneId={props.paneId} focused={props.focused} />
             </View>
             <View
               testID={`chat-surface-slot-${props.paneId}`}
@@ -90,15 +106,25 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
             >
               <ChatPane
                 paneId={props.paneId}
-                terminalId={props.terminalId}
+                terminal={() => ({
+                  environmentId: props.environmentId(),
+                  coreId: props.coreId(),
+                  terminalId: props.terminalId(),
+                })}
                 active={props.showChat}
+                detailMode={props.chatDetailMode}
                 focused={props.focused}
                 theme={props.theme}
                 fontSizePx={props.fontSizePx}
                 onSwitchToTerminal={props.onSwitchToTerminal}
                 onOpenFile={(path, diffPatch) => {
                   try {
-                    SigoFiles.openFileFromChat(path, diffPatch ?? null);
+                    SigoFiles.openFileFromChat(
+                      props.environmentId(),
+                      props.coreId(),
+                      path,
+                      diffPatch ?? null,
+                    );
                   } catch {
                     // Non-fatal in standalone fixtures.
                   }

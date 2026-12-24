@@ -3,10 +3,10 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:5838a7cea263c54d`
+- Source hash: `sha256:862f609ffeb640c5`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 1904 × 1320
+- Preview size: 1904 × 1740
 - Theme: dark / light
 
 ## State table
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 1 |
+| — | desktop | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -153,6 +153,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘N”
 - “Show in My computers”
 - “Computer settings…”
+- “Another computer”
+- “No settings row; offline, the footer says since when”
+- “Offline 12 min”
 - “Remote machine”
 - “As small as a computer. Offline, a click opens the same menu”
 - “Reconnect”
@@ -167,6 +170,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New worktree…”
 - “Open worktree…”
 - “Close Space”
+- “main · 3 commits behind remote”
 - “Closed sigo. 3 agents still run.”
 - “Icon of a Space”
 - “From Icon… in its menu. The row changes at once”
@@ -175,8 +179,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove worktree…”
 - “Worktree of edgex-web”
 - “Space on another computer”
-- “Offline: what it can’t do stays, with the reason”
-- “Offline 12 min”
+- “Offline, or on a Remote machine: what is off says why”
 - “+ of a Space”
 - “Click. The same as the + after the tabs”
 - “Terminal”
@@ -216,3 +219,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add phone…”
 - “Explainers”
 - “Sign out”
+- “A computer that is too old”
+- “The footer says where to update; a click on the row tries again too”
+- “Needs an update”
+- “Try again”
+- “Update Sigo on vps-tokyo”
+- “A computer newer than this app”
+- “Update Sigo… opens General in Settings, and so does a click on the row”
+- “Update Sigo”
+- “Update Sigo…”
+- “Update Sigo first”
+- “vps-tokyo has a newer Sigo. Update Sigo on this computer”

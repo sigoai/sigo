@@ -14,15 +14,19 @@ import { StartupRecoveryView } from "./StartupRecoveryView.tsx";
 const state = await Storage.getItem("recoveryState");
 const versionMismatch =
   state === "updateDesktop" || state === "updateComputer" || state === "external";
+const rejected = state === "rejected";
+const failingPhase = rejected ? "startFailed" : state || "startFailed";
 const computer = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot(),
-  servicePhase: state === "external" ? "updateComputer" : state || "startFailed",
+  servicePhase: state === "external" ? "updateComputer" : failingPhase,
   startupRecovery: true,
   canUpdateComputer: state === "updateComputer",
-  startupFailureCount: versionMismatch ? 0 : 4,
+  startupFailureCount: versionMismatch || rejected ? 0 : 4,
   startupFailureVersion: "0.4.0",
-  startupFailureMessage: "Could not open the database.",
-  startupFailureCode: "store_corrupt",
+  startupFailureMessage: rejected
+    ? "Sigo's computer service is damaged or was changed. Reinstall Sigo, then try again."
+    : "Could not open the database.",
+  startupFailureCode: rejected ? "runtime_rejected" : "store_corrupt",
   startupFailureAtMs: Date.parse("2026-12-17T06:02:00Z"),
 });
 const updater = signal<UpdaterSnapshot>({
@@ -50,7 +54,7 @@ await SigoShortcuts.setSettingsState(true, "general");
 await SigoShortcuts.setSettingsState(false, "");
 const shortcuts = await SigoShortcuts.snapshot();
 const snapshot = signal(makeFixtureShellSnapshot(false));
-const layout = signal(makeFixtureLayoutSnapshot("dark", false, false, false));
+const layout = signal(makeFixtureLayoutSnapshot("dark", false, false));
 const theme = signal<"dark" | "light">("dark");
 
 mount(() => (

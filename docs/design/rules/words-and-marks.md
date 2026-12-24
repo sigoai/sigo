@@ -17,6 +17,8 @@ What holds **now** for every word, number and state mark on every platform. The 
 | Error            | The word itself in `danger`                                     | `Error`     |
 | Offline          | None; the row turns `fg-subtle`                                 | `Offline`   |
 
+A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
+
 Only what works moves. With reduced motion the dots stand still. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
 
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.

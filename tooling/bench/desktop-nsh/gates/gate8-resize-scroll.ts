@@ -84,7 +84,7 @@ async function runWindowResize(options: Gate8Options, gateDir: string): Promise<
 
     try {
       if (app.client) {
-        await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        await app.client.toggleSidebar();
       }
       runDriver([
         "move-resize",
@@ -199,7 +199,7 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
     try {
       let sidebarCollapsed = false;
       if (app.client) {
-        const snap = await app.client.layoutDispatchIntent({ type: "toggleSidebar" });
+        const snap = await app.client.toggleSidebar();
         sidebarCollapsed = snap.sidebarCollapsed;
       }
       runDriver([

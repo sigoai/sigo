@@ -3,11 +3,11 @@
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
+use sigo_environment_client::WorktreeRemovalRefusalInfo;
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
 use sigo_shell_client::{SidebarSpacesSlice, SliceReceiver};
 
-use super::{LayoutController, LayoutShellSnapshot};
+use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
 
 /// What removing the worktree of a Space would mean, read before the question is asked.
@@ -22,6 +22,8 @@ pub struct WorktreeStateVm {
     /// Why it cannot be removed, as a sentence. Empty when it can.
     pub reason: String,
 }
+
+const SPACE_LEFT: &str = "The worktree is gone, but its Space did not close with all its programs. End what is left from the sidebar.";
 
 const fn refusal_text(refusal: WorktreeRemovalRefusalInfo) -> &'static str {
     match refusal {
@@ -56,10 +58,12 @@ impl LayoutController {
             .get()
             .map(SliceReceiver::borrow_clone)
             .unwrap_or_default();
+        let environment_id = self.environment_of_layout();
         let is_agent = |terminal_id: &str| {
             sidebar
                 .computers
                 .iter()
+                .filter(|computer| computer.environment_id == environment_id)
                 .flat_map(|computer| &computer.spaces)
                 .flat_map(|space| &space.terminals)
                 .any(|terminal| {
@@ -71,43 +75,37 @@ impl LayoutController {
         let closed = client.close_space(space_id, is_agent).await;
         // Also after a failure: some of its tabs may be closed.
         let snapshot = self.reconcile_and_publish().await;
-        closed.map_err(ShellError::from_layout)?;
+        closed.map_err(|error| self.front_error(&error))?;
         Ok(snapshot)
     }
 
-    /// Ends a program that a tab of the attached core shows. `false` when none does.
+    /// Ends a program that a tab of its target shows. `false` when none does.
     pub(crate) async fn end_placed_terminal(
         &self,
-        core_id: &str,
+        target: LayoutTarget,
         terminal_id: &str,
     ) -> Result<bool, ShellError> {
-        let Some(client) = self.current_client().filter(|c| c.core_id() == core_id) else {
-            return Ok(false);
-        };
-        let ended = client.end_terminal(terminal_id).await;
+        let edit = self.begin_edit(Some(&target)).await?;
+        let ended = edit.client.end_terminal(terminal_id).await;
+        let ended = self.finish_edit(edit, ended).await;
         self.reconcile_and_publish().await;
-        ended.map_err(ShellError::from_layout)
-    }
-
-    fn active_layout(&self) -> Result<(EnvironmentClient, LayoutClient), ShellError> {
-        self.inner
-            .client
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|active| (active.handle.env.clone(), active.client.clone()))
-            .ok_or_else(ShellError::not_connected)
+        ended
     }
 
     /// Reads what removing the worktree of a Space would mean. Changes nothing.
-    pub async fn worktree_state(&self, space_id: &str) -> Result<WorktreeStateVm, ShellError> {
-        let (env, client) = self.active_layout()?;
-        let info = env
-            .check_worktree_removal(client.core_id(), space_id)
+    pub async fn worktree_state(
+        &self,
+        target: LayoutTarget,
+        space_id: String,
+    ) -> Result<WorktreeStateVm, ShellError> {
+        let handle = self.target_core(&target).await?;
+        let info = handle
+            .env
+            .check_worktree_removal(&handle.core_id, &space_id)
             .await
-            .map_err(ShellError::from_environment)?;
+            .map_err(|error| ShellError::from_environment(&handle.computer_name, error))?;
         self.worktree_paths()
-            .insert(space_id.to_owned(), info.path.clone());
+            .insert((target, space_id), info.path.clone());
         Ok(WorktreeStateVm {
             path: info.path,
             branch: info.branch,
@@ -125,32 +123,48 @@ impl LayoutController {
     /// the Space and closes it. Its branch stays.
     pub async fn remove_worktree(
         &self,
-        space_id: &str,
+        target: LayoutTarget,
+        space_id: String,
         discard_changes: bool,
     ) -> Result<(), ShellError> {
-        let (env, client) = self.active_layout()?;
-        let shown = self.worktree_paths().remove(space_id);
+        let handle = self.target_core(&target).await?;
+        let question = (target, space_id);
+        let shown = self.worktree_paths().remove(&question);
+        let (target, space_id) = question;
         let path = match shown {
             Some(path) => path,
-            None => self.worktree_state(space_id).await?.path,
+            None => {
+                self.worktree_state(target.clone(), space_id.clone())
+                    .await?
+                    .path
+            }
         };
-        let info = env
-            .remove_worktree(client.core_id(), space_id, &path, discard_changes)
+        let info = handle
+            .env
+            .remove_worktree(&handle.core_id, &space_id, &path, discard_changes)
             .await
-            .map_err(ShellError::from_environment)?;
+            .map_err(|error| ShellError::from_environment(&handle.computer_name, error))?;
         if !info.removed {
             let reason = info.refusal.map_or("Git did not remove it.", refusal_text);
             return Err(ShellError::Notice(reason.to_owned()));
         }
-        let ended = end_space(&client, space_id).await;
+        let Ok(edit) = self.begin_edit(Some(&target)).await else {
+            return Err(ShellError::Notice(String::from(SPACE_LEFT)));
+        };
+        let ended = end_space(&edit.client, &space_id).await;
+        self.finish_edit(edit, Ok(())).await?;
         self.reconcile_and_publish().await;
-        ended
+        if ended {
+            Ok(())
+        } else {
+            Err(ShellError::Notice(String::from(SPACE_LEFT)))
+        }
     }
 
     /// The folder each question showed, so an answer never removes another one.
     fn worktree_paths(
         &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, String>> {
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(LayoutTarget, String), String>> {
         self.inner
             .worktree_paths
             .lock()
@@ -158,7 +172,8 @@ impl LayoutController {
     }
 }
 
-async fn end_space(client: &LayoutClient, space_id: &str) -> Result<(), ShellError> {
+/// Closes a Space with its programs. `false` when something of it is left.
+async fn end_space(client: &LayoutClient, space_id: &str) -> bool {
     let tabs: Vec<String> = client.with_current_view(|view| {
         let space = view.model.space(space_id);
         space.map_or_else(Vec::new, |space| {
@@ -175,11 +190,5 @@ async fn end_space(client: &LayoutClient, space_id: &str) -> Result<(), ShellErr
             Ok(LayoutEditResult::Settled { release_failures, .. }) if release_failures.is_empty()
         );
     }
-    if all_ended {
-        Ok(())
-    } else {
-        Err(ShellError::Notice(String::from(
-            "The worktree is gone, but a program in this Space did not end.",
-        )))
-    }
+    all_ended
 }

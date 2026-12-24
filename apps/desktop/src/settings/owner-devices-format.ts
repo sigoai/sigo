@@ -1,5 +1,6 @@
 import type { ComputerEntrySnapshot, OwnerDevice } from "sigo-native";
 
+import { resolveComputerUpdate } from "../sidebar/spaces-model.ts";
 import type { IconName } from "../ui/index.ts";
 
 export function deviceName(device: { readonly name?: string | null | undefined }): string {
@@ -51,6 +52,9 @@ export function computerState(computer: ComputerEntrySnapshot, nowMs: number): s
       return "";
     case "connecting":
       return "Connecting…";
+    case "update_computer":
+    case "update_app":
+      return resolveComputerUpdate(computer)?.label ?? "";
     default: {
       const since = computer.lastSeenAtMs ? elapsed(computer.lastSeenAtMs, nowMs) : "";
       return since ? `Offline for ${since}` : "Offline";

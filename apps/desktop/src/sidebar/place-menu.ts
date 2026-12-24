@@ -1,34 +1,38 @@
 import type { SidebarSpacesSliceVm } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
+import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
 import { computerIcon } from "./sidebar-row.ts";
 import { computerName } from "./spaces-model.ts";
 
 /** Every Space under its computer, to choose where work runs (`DeskNewTerminal`). */
 export function placeMenu(
   spaces: SidebarSpacesSliceVm | undefined,
-  currentSpaceId: string | undefined,
-  onPick: (spaceId: string) => void,
+  current: SpaceRef | undefined,
+  onPick: (space: SpaceRef) => void,
 ): readonly DesktopMenuEntry[] {
   const items: DesktopMenuEntry[] = [];
   for (const computer of spaces?.computers ?? []) {
-    const hint = computer.online ? "" : "Offline";
     if (items.length > 0) items.push({ type: "separator" });
     items.push({
       id: `computer:${computer.environmentId}`,
-      label: computerName(computer),
+      label: menuLabel(computerName(computer), computer.online ? null : "Offline"),
       icon: computerIcon(computer),
       disabled: true,
-      hint,
     });
     for (const space of computer.spaces) {
+      const online = computer.online && space.online;
+      const { displayName, machineName } = space;
       items.push({
-        id: `space:${space.spaceId}`,
-        label: space.displayName,
-        checked: space.spaceId === currentSpaceId,
-        disabled: !computer.online,
-        hint,
-        onSelect: () => onPick(space.spaceId),
+        id: `space:${spaceRefKey(space)}`,
+        label: menuLabel(
+          machineName ? `${displayName} on ${machineName}` : displayName,
+          // Its computer says it already when all of it is away.
+          computer.online && !online ? "Offline" : null,
+        ),
+        checked: current !== undefined && spaceRefKey(current) === spaceRefKey(space),
+        disabled: !online,
+        onSelect: () => onPick(space),
       });
     }
   }

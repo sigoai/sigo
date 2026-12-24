@@ -4,6 +4,7 @@ import {
   DESKTOP_DEFAULTS,
   DESKTOP_COMMAND_IDS,
   desktopShortcutBindings,
+  desktopShortcutLabel,
   keyboardLayoutUnconfirmed,
   shortcutChordLabel,
   shortcutTriggerLabel,
@@ -24,6 +25,7 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "reopen-closed": ["workbench", "Meta+Shift+t", "Ctrl+Shift+z", "Ctrl+Shift+z"],
     "end-terminal": ["pane", "", "", ""],
     "rename-pane": ["pane", "", "", ""],
+    "insert-file": ["pane", "Meta+Shift+o", "", ""],
     "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
     "previous-tab": [
       "space",
@@ -48,7 +50,6 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "focus-pane-up": ["tab", "Meta+Alt+ArrowUp", "Alt+ArrowUp", "Ctrl+Shift+ArrowUp"],
     "focus-pane-down": ["tab", "Meta+Alt+ArrowDown", "Alt+ArrowDown", "Ctrl+Shift+ArrowDown"],
     "toggle-pane-zoom": ["pane", "Meta+Shift+Enter", "Ctrl+Shift+Enter", "Ctrl+Shift+Enter"],
-    "move-tab": ["tab", "", "", ""],
     "resize-split": ["pane", "", "", ""],
     "rename-tab": ["tab", "", "", ""],
     "open-ready-explainer": ["terminal", "Meta+Shift+x", "Ctrl+Shift+x", "Ctrl+Shift+x"],
@@ -153,4 +154,14 @@ test("binding, space, and numpad labels are all English", () => {
   expect(desktopShortcutBindings("toggle-scratch", "macos", false)).toEqual([
     keyboardLayoutUnconfirmed,
   ]);
+});
+
+test("macOS labels print arrows, Backspace and Escape as a Mac keyboard does", () => {
+  expect(desktopShortcutLabel("word-left", "macos")).toBe("⌥←");
+  expect(desktopShortcutLabel("delete-line", "macos")).toBe("⌘⌫");
+  expect(desktopShortcutLabel("leave-terminal-input", "macos")).toBe("⇧Esc");
+  expect(desktopShortcutLabel("focus-pane-left", "windows")).toBe("Alt+ArrowLeft");
+  const left = { kind: "named", key: "ArrowLeft", modifiers: ["Alt"] } as const;
+  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, true)).toBe("⌥←");
+  expect(shortcutTriggerLabel({ ...left, modifiers: ["Alt"] }, false)).toBe("Alt+ArrowLeft");
 });

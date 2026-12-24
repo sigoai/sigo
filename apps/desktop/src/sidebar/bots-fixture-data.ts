@@ -21,6 +21,7 @@ export function makeFixtureBotsSlice(
       activeBots: [],
       pausedBots: [],
       hiddenBotIds: [],
+      newBotRoute: "/?bot=new&env=env-local",
       hasWorkspacesEntry: false,
       workspaces: [],
       explainerEntryVisible: false,
@@ -44,7 +45,7 @@ export function makeFixtureBotsSlice(
     quotaExhausted: false,
     lastMessagePreview: "Paused",
     lastActivityLabel: "yesterday",
-    route: "/?bots=bot-deps",
+    route: "/?bot=bot-deps&env=env-local",
   };
 
   let activeBots: SidebarBotItemSliceVm[] = [];
@@ -64,7 +65,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: false,
         lastMessagePreview: "#43 guardrail awaiting approval",
         lastActivityLabel: "just",
-        route: "/?bots=bot-iris",
+        route: "/?bot=bot-iris&env=env-local",
       },
       {
         botId: "bot-sentry",
@@ -80,7 +81,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: false,
         lastMessagePreview: "Checking Sentry #88213",
         lastActivityLabel: "2m",
-        route: "/?bots=bot-sentry",
+        route: "/?bot=bot-sentry&env=env-local",
       },
       {
         botId: "bot-pr",
@@ -96,7 +97,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: false,
         lastMessagePreview: "MacBook Pro offline · 2 queued",
         lastActivityLabel: "1h",
-        route: "/?bots=bot-pr",
+        route: "/?bot=bot-pr&env=env-local",
       },
     ];
   } else if (botsMode === "localOffline") {
@@ -115,7 +116,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: false,
         lastMessagePreview: "MacBook Pro offline · 2 queued",
         lastActivityLabel: "12m",
-        route: "/?bots=bot-iris",
+        route: "/?bot=bot-iris&env=env-local",
       },
       {
         botId: "bot-sentry",
@@ -131,7 +132,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: false,
         lastMessagePreview: "Checking Sentry #88213",
         lastActivityLabel: "2m",
-        route: "/?bots=bot-sentry",
+        route: "/?bot=bot-sentry&env=env-local",
       },
     ];
   } else if (botsMode === "quotaExhausted") {
@@ -150,7 +151,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: true,
         lastMessagePreview: "Paused · cloud time used up today",
         lastActivityLabel: "just",
-        route: "/?bots=bot-iris",
+        route: "/?bot=bot-iris&env=env-local",
       },
       {
         botId: "bot-sentry",
@@ -166,7 +167,7 @@ export function makeFixtureBotsSlice(
         quotaExhausted: true,
         lastMessagePreview: "Paused · cloud time used up today",
         lastActivityLabel: "3m",
-        route: "/?bots=bot-sentry",
+        route: "/?bot=bot-sentry&env=env-local",
       },
     ];
   }
@@ -203,6 +204,7 @@ export function makeFixtureBotsSlice(
     activeBots,
     pausedBots: botsMode === "empty" ? [] : [pausedBot],
     hiddenBotIds: [],
+    newBotRoute: "/?bot=new&env=env-local",
     hasWorkspacesEntry: workspaces.length > 0,
     workspaces,
     explainerEntryVisible: explainerVisible,

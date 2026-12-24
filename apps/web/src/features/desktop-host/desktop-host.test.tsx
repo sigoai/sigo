@@ -16,7 +16,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { readAccountBearerToken, readAccountSession } from "../account/account-api.ts";
 import { requireAccount } from "../account/account-session.ts";
 import { signOut } from "../account/sign-out.ts";
+import { computerClient, environmentClient } from "../environment/environment-api.ts";
 import { enforceShell } from "../environment/shell-guard.ts";
+import { registerActiveDesktopHost, unregisterActiveDesktopHost } from "./carrier-opener.ts";
 import { createDesktopHost, type DesktopHost } from "./desktop-host.ts";
 
 const SERVICE = new URL("https://api.sigo.test");
@@ -267,6 +269,44 @@ describe("DesktopHost (host: desktop mode)", () => {
     await expect(failedPromise).rejects.toMatchObject({
       code: SensitiveActionErrorCode.CANCELLED,
     });
+  });
+
+  test("replaces the route of the tab that asked, not of the active tab", () => {
+    const { transport, deliver } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+    for (const [index, tabId] of ["bot:new", "workspaces"].entries()) {
+      deliver({
+        requestId: String(index + 1),
+        payload: {
+          case: "navigateWebSurface",
+          value: { tabId, route: `/?from=${tabId}`, activate: true, peek: false },
+        },
+      });
+    }
+    desktopHost.updateTabRoute("bot:new", "/?bot=b&env=e");
+    expect(desktopHost.getTabPool().tabs.map(({ tabId, route }) => [tabId, route])).toEqual([
+      ["bot:new", "/?bot=b&env=e"],
+      ["workspaces", "/?from=workspaces"],
+    ]);
+  });
+
+  test("reaches another computer through the carrier instead of the current one", () => {
+    const { transport } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+    registerActiveDesktopHost(desktopHost);
+    const current = environmentClient({ via: "local", environmentId: "env-local" });
+    const scope = {
+      host: true,
+      client: current,
+      localEnvironmentId: "env-local",
+      service: SERVICE,
+      relayAccount: undefined,
+    };
+    expect(computerClient(scope, "env-local")).toBe(current);
+    expect(computerClient(scope, "env-cloud").target.environmentId).toBe("env-cloud");
+    unregisterActiveDesktopHost(desktopHost);
   });
 
   test("filters stale focus handoffs by generation and routes restore through the tab controller", () => {
