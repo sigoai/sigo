@@ -1,5 +1,10 @@
 //! `LayoutScene` for JavaScript.
 
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes optional strings and lists by value"
+)]
+
 use std::collections::BTreeMap;
 
 use js_sys::JSON;
@@ -60,16 +65,20 @@ impl ClosedPlace {
         let entry = &self.inner;
         let space: serde_json::Value =
             serde_json::from_str(&entry.closed_space_json).unwrap_or_default();
-        let mut intent = json!({
+        let intent = json!({
             "id": entry.id,
             "closedSpace": space,
             "spaceIndex": entry.space_index,
             "tabIndex": entry.tab_index,
             "sharedTerminals": entry.shared_terminals,
         });
-        if let Some(pane_id) = &entry.pane_id {
-            intent["paneId"] = json!(pane_id);
-        }
+        let intent = match (intent, &entry.pane_id) {
+            (serde_json::Value::Object(mut fields), Some(pane_id)) => {
+                fields.insert("paneId".to_owned(), json!(pane_id));
+                serde_json::Value::Object(fields)
+            }
+            (intent, _) => intent,
+        };
         data(&intent)
     }
 }

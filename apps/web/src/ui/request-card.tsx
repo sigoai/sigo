@@ -157,7 +157,12 @@ function RequestCard({
           </div>
         </>
       ) : options ? (
-        <RequestOptions question={question} options={options} onKey={onKey} onTerminal={onTerminal} />
+        <RequestOptions
+          question={question}
+          options={options}
+          onKey={onKey}
+          onTerminal={onTerminal}
+        />
       ) : (
         <>
           <TerminalTail lines={tail} />
@@ -273,9 +278,8 @@ const KEYS_WAIT_MS = 600;
 
 /**
  * The options as rows (decisions 0117, 0148). None stands out until the keyboard is on it, marked with fill-hover (A5).
- * The group, never an option, takes the keyboard when the request arrives while the keyboard is already in this thread
- * (A16), so a pane in the background never takes focus. Arrows move onto the options, 1-9 pick the one with that key,
- * and Enter picks one only after the arrows moved to it (A6).
+ * A request that arrives moves no focus (decision 0186): the person goes to the options. There arrows move between
+ * them, 1-9 pick the one with that key, and Enter picks one only after the arrows moved to it (A6).
  */
 function RequestOptions({
   question,
@@ -299,10 +303,6 @@ function RequestOptions({
   const group = useRef<HTMLDivElement>(null);
   const rows = () => [...(group.current?.querySelectorAll("button") ?? [])];
   useEffect(() => {
-    const thread = group.current?.closest("[data-slot=chat-thread]");
-    if (thread?.contains(document.activeElement)) group.current?.focus();
-  }, []);
-  useEffect(() => {
     // Other options are another question, even in the same card.
     shownAt.current = performance.now();
     arrowed.current = false;
@@ -315,9 +315,7 @@ function RequestOptions({
       arrowed.current = true;
       const all = rows();
       const from = all.findIndex((row) => row === document.activeElement);
-      // From the group itself, down goes to the first and up to the last.
-      const to = from < 0 ? (step > 0 ? 0 : all.length - 1) : from + step + all.length;
-      all[to % all.length]?.focus();
+      all[(from + step + all.length) % all.length]?.focus();
       return;
     }
     if (event.key === "Enter" && !arrowed.current) return event.preventDefault();
@@ -336,9 +334,8 @@ function RequestOptions({
       ref={group}
       role="group"
       aria-label="Options"
-      tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="flex flex-col gap-0.5 rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+      className="flex flex-col gap-0.5"
     >
       {options.map((option, index) => (
         <button

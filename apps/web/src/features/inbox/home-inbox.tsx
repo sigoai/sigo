@@ -176,6 +176,19 @@ export function HomeInbox() {
       <h2 id="home-inbox" className="m-0 text-title font-semibold text-fg">
         Inbox
       </h2>
+      {/* A request moves no focus, so it is announced (rule A17); one that leaves is not. */}
+      <div aria-live="polite" data-slot="inbox-announcements" className="sr-only">
+        {visible.map(
+          ({ id, value, gone }) =>
+            value.kind === "waiting" &&
+            !value.reading &&
+            !gone && (
+              <p key={id}>
+                {`Waiting for reply, ${value.entry.title}: ${value.question.prompt.question}`}
+              </p>
+            ),
+        )}
+      </div>
       {!waits && workspaceItems === 0 && (
         <p role="status" className="m-0 text-body text-fg-muted">
           {view.loading ? "Checking your computers…" : "Nothing needs you right now."}

@@ -173,7 +173,7 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledExactlyOnceWith("esc");
   });
 
-  test("the options, and no single one, take the keyboard only when it is already in the same thread", () => {
+  test("a request that arrives takes the keyboard from nothing, in its thread or elsewhere (decision 0186)", () => {
     function Page({ asking }: { asking: boolean }) {
       return (
         <>
@@ -195,16 +195,16 @@ describe("RequestCard", () => {
       );
     }
     const { rerender } = render(<Page asking={false} />);
-    // A pane in the background leaves the keyboard where it is.
     const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
     elsewhere.focus();
     rerender(<Page asking />);
     expect(document.activeElement).toBe(elsewhere);
 
     rerender(<Page asking={false} />);
-    screen.getByRole("textbox", { name: "Draft" }).focus();
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    draft.focus();
     rerender(<Page asking />);
-    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Options" }));
+    expect(document.activeElement).toBe(draft);
   });
 
   test("question mode: the tool's header before the wait, descriptions under labels, Other reply opens the terminal (decision 0119)", () => {

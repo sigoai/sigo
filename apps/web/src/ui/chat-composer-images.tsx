@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "./dialog.tsx";
 import { cn } from "./lib/utils.ts";
@@ -19,17 +19,41 @@ const accepted = new Set(CHAT_IMAGE_TYPES.split(","));
 interface ComposerImage {
   readonly key: number;
   readonly url: string;
+  readonly file: File;
   /** Set once uploaded. */
   readonly text: string | undefined;
-  readonly controller: AbortController;
-  /** Settles with the text once the upload ends, or how it ended without one. */
-  readonly done: Promise<{ readonly text: string } | "failed" | "removed">;
+}
+
+/** How an upload ended: `removed` by the user, or cut off because its composer `left` the screen. */
+type UploadEnd = { readonly text: string } | "failed" | "removed" | "left";
+
+interface Upload {
+  readonly end: Promise<UploadEnd>;
+  readonly stop: (why: "removed" | "left") => void;
+}
+
+function startUpload(attach: AttachChatImage, file: File): Upload {
+  const controller = new AbortController();
+  // The executor runs at once, so `settle` is set before anything can call it.
+  let settle: ((why: UploadEnd) => void) | undefined;
+  const stopped = new Promise<UploadEnd>((resolve) => (settle = resolve));
+  const uploaded = attach(file, controller.signal).then(
+    (text): UploadEnd => (text ? { text } : "failed"),
+    (): UploadEnd => "failed",
+  );
+  return {
+    end: Promise.race([stopped, uploaded]),
+    stop(why) {
+      settle?.(why);
+      controller.abort();
+    },
+  };
 }
 
 /**
- * The composer's images: add, remove, and hand them over (with their texts) when the message goes. `kept` are uploaded
- * images a previous composer for the same conversation left behind; with `keep`, uploaded images outlive this composer
- * (their object URLs stay valid) so the next one can show them again.
+ * The composer's images: add, remove, and hand them over (with their texts) when the message goes. `kept` are images a
+ * previous composer for the same conversation left behind; with `keep`, images outlive this composer (their object URLs
+ * stay valid) so the next one can show them again. An upload does not outlive it: the next composer starts it again.
  */
 function useComposerImages(
   attach: AttachChatImage | undefined,
@@ -37,18 +61,25 @@ function useComposerImages(
   keep = false,
 ) {
   const [images, setImages] = useState<readonly ComposerImage[]>(kept);
-  // Every image still holding an object URL or an upload, for cleanup outside render.
+  // Every image still in the composer, for work outside render.
   const owned = useRef(new Map(kept.map((image) => [image.key, image])));
+  const uploads = useRef(new Map<number, Upload>());
   const nextKey = useRef(Math.max(0, ...kept.map((image) => image.key)) + 1);
+  const mounted = useRef(false);
 
+  const resume = useEffectEvent(() => {
+    for (const image of owned.current.values()) if (image.text === undefined) upload(image);
+  });
   useEffect(() => {
-    const live = owned.current;
+    const [live, running] = [owned.current, uploads.current];
+    mounted.current = true;
+    resume();
     return () => {
-      for (const image of live.values()) {
-        if (keep && image.text !== undefined) continue;
-        image.controller.abort();
-        URL.revokeObjectURL(image.url);
-      }
+      mounted.current = false;
+      for (const { stop } of running.values()) stop("left");
+      running.clear();
+      if (keep) return;
+      for (const image of live.values()) URL.revokeObjectURL(image.url);
       live.clear();
     };
   }, [keep]);
@@ -57,64 +88,71 @@ function useComposerImages(
     const image = owned.current.get(key);
     if (!image) return;
     owned.current.delete(key);
-    image.controller.abort();
+    uploads.current.get(key)?.stop("removed");
+    uploads.current.delete(key);
     URL.revokeObjectURL(image.url);
     setImages((current) => current.filter((each) => each.key !== key));
+  }
+
+  function upload(image: ComposerImage) {
+    if (!attach) return;
+    const { key } = image;
+    const started = startUpload(attach, image.file);
+    uploads.current.set(key, started);
+    void started.end.then((end) => {
+      if (uploads.current.get(key) === started) uploads.current.delete(key);
+      if (end === "failed") remove(key);
+      if (typeof end === "string" || !owned.current.has(key)) return;
+      const uploaded = { ...image, text: end.text };
+      owned.current.set(key, uploaded);
+      setImages((current) => current.map((each) => (each.key === key ? uploaded : each)));
+    });
   }
 
   /** Adds the images among `files`; returns whether there were any. */
   function add(files: readonly File[]): boolean {
     const added = attach ? files.filter((file) => accepted.has(file.type)) : [];
     for (const file of added) {
-      const key = nextKey.current++;
-      const controller = new AbortController();
-      const done = (attach?.(file, controller.signal) ?? Promise.resolve(undefined)).then(
-        (text) => {
-          if (controller.signal.aborted) return "removed" as const;
-          if (!text) {
-            remove(key);
-            return "failed" as const;
-          }
-          const image = owned.current.get(key);
-          if (!image) return "removed" as const;
-          const uploaded = { ...image, text };
-          owned.current.set(key, uploaded);
-          setImages((current) => current.map((each) => (each.key === key ? uploaded : each)));
-          return { text };
-        },
-        () => {
-          remove(key);
-          return "failed" as const;
-        },
-      );
-      const image: ComposerImage = {
-        key,
+      const image = {
+        key: nextKey.current++,
         url: URL.createObjectURL(file),
+        file,
         text: undefined,
-        controller,
-        done,
       };
-      owned.current.set(key, image);
+      owned.current.set(image.key, image);
       setImages((current) => [...current, image]);
+      upload(image);
     }
     return added.length > 0;
   }
 
   /**
    * Waits for the images in the composer now to finish uploading, takes them out of it and returns their texts in
-   * order; their files stay on the computer. Images added meanwhile stay for the next message. When an upload failed
-   * it returns nothing, and the images that did upload stay in the composer.
+   * order; their files stay on the computer. Images added meanwhile stay for the next message, and one the user removes
+   * meanwhile is left out. When an upload `failed`, or the composer `left` the screen before all were there, the images
+   * stay in the composer.
    */
-  async function settle(): Promise<string[] | undefined> {
+  async function settle(): Promise<string[] | "failed" | "left"> {
     const batch = [...owned.current.values()];
-    const ends = await Promise.all(batch.map((image) => image.done));
-    if (ends.includes("failed")) return undefined;
-    for (const image of batch) {
-      if (owned.current.delete(image.key)) URL.revokeObjectURL(image.url);
+    const ends = await Promise.all(
+      batch.map(({ key, text }) =>
+        text
+          ? Promise.resolve({ text })
+          : (uploads.current.get(key)?.end ?? Promise.resolve("left" as const)),
+      ),
+    );
+    if (!mounted.current || ends.includes("left")) return "left";
+    if (ends.includes("failed")) return "failed";
+    const texts = batch.flatMap(({ key }, at) => {
+      const end = ends[at];
+      return owned.current.has(key) && typeof end === "object" ? [end.text] : [];
+    });
+    for (const { key, url } of batch) {
+      if (owned.current.delete(key)) URL.revokeObjectURL(url);
     }
     const sent = new Set(batch.map((image) => image.key));
     setImages((current) => current.filter((image) => !sent.has(image.key)));
-    return ends.flatMap((end) => (typeof end === "string" ? [] : [end.text]));
+    return texts;
   }
 
   const uploading = images.filter((image) => image.text === undefined).length;

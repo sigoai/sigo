@@ -1,9 +1,10 @@
 import type { ComposerImage } from "./chat-composer-images.tsx";
+import type { ChatNotice } from "./chat-notice.tsx";
 
 // Chat drafts of conversations whose composer is off screen. Memory only: conversation text never reaches browser
 // storage, so a reload starts empty.
 
-/** What a composer leaves for the next one on its conversation: the text, its long pastes, and its uploaded images. */
+/** What a composer leaves for the next one on its conversation: the text, its long pastes, and its images. */
 export interface KeptDraft {
   readonly text: string;
   readonly pastes: ReadonlyMap<number, string>;
@@ -19,6 +20,10 @@ export interface ChatDraftSlot {
   show(take: (text: string) => void): () => void;
   /** Text that did not go out: to the composer on screen, else into the draft the next one starts with. */
   giveBack(text: string): void;
+  /** The last action that did not go through, also when it failed after Chat left the screen. */
+  readonly notice: () => ChatNotice | undefined;
+  readonly notify: (notice: ChatNotice | undefined) => void;
+  readonly subscribe: (listener: () => void) => () => void;
 }
 
 export interface ChatDrafts {
@@ -35,6 +40,8 @@ export function withTextBack(current: string, text: string): string {
 export function createChatDrafts(): ChatDrafts {
   const drafts = new Map<string, KeptDraft>();
   const shown = new Map<string, (text: string) => void>();
+  const notices = new Map<string, ChatNotice>();
+  const listeners = new Set<() => void>();
   let disposed = false;
 
   function slot(conversation: string): ChatDraftSlot {
@@ -61,6 +68,16 @@ export function createChatDrafts(): ChatDrafts {
           images: draft?.images ?? [],
         });
       },
+      notice: () => notices.get(conversation),
+      notify(notice) {
+        if (notice && !disposed) notices.set(conversation, notice);
+        else notices.delete(conversation);
+        for (const listener of listeners) listener();
+      },
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
     };
   }
 
@@ -71,6 +88,7 @@ export function createChatDrafts(): ChatDrafts {
       for (const { images } of drafts.values())
         for (const image of images) URL.revokeObjectURL(image.url);
       drafts.clear();
+      notices.clear();
     },
   };
 }
