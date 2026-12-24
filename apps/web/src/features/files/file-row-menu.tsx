@@ -8,6 +8,7 @@ import {
   ContextMenuTrigger,
 } from "../../ui/index.ts";
 import { copyPath } from "./file-body.tsx";
+import { useAfterMenu } from "./use-after-menu.ts";
 import type { FileActions } from "./use-file-actions.ts";
 
 /** The menu of a row in the rail (DeskFiles board, `files=menu`). */
@@ -25,16 +26,17 @@ export function FileRowMenu({
   readonly pinnable: boolean;
   readonly children: ReactNode;
 }) {
+  const { after, onCloseAutoFocus } = useAfterMenu();
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent>
-        {onPeek && <ContextMenuItem onSelect={onPeek}>Peek</ContextMenuItem>}
+      <ContextMenuContent onCloseAutoFocus={onCloseAutoFocus}>
+        {onPeek && <ContextMenuItem onSelect={after(onPeek)}>Peek</ContextMenuItem>}
         {pinnable && (
-          <ContextMenuItem onSelect={() => actions.pin(path)}>Open as pane</ContextMenuItem>
+          <ContextMenuItem onSelect={after(() => actions.pin(path))}>Open as pane</ContextMenuItem>
         )}
         {onPeek && <ContextMenuSeparator />}
-        <ContextMenuItem onSelect={() => actions.insert(path)}>Insert path</ContextMenuItem>
+        <ContextMenuItem onSelect={after(() => actions.insert(path))}>Insert path</ContextMenuItem>
         <ContextMenuItem onSelect={() => copyPath(actions.absolute(path))}>
           Copy path
         </ContextMenuItem>

@@ -9,6 +9,7 @@ import {
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { copyPath } from "./file-body.tsx";
 import { useSpaceFiles } from "./space-files.ts";
+import { useAfterMenu } from "./use-after-menu.ts";
 
 /** More of what can be done with a file. */
 export function FileMenu({
@@ -26,18 +27,21 @@ export function FileMenu({
   readonly onLeave: () => void;
 }) {
   const { insertPath } = useSpaceFiles();
+  const { after, onCloseAutoFocus } = useAfterMenu();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger aria-label="More" title="More" className={iconButtonClass}>
         <Ellipsis aria-hidden="true" className="size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {onOpenAsPane && <DropdownMenuItem onSelect={onOpenAsPane}>Open as pane</DropdownMenuItem>}
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+        {onOpenAsPane && (
+          <DropdownMenuItem onSelect={after(onOpenAsPane)}>Open as pane</DropdownMenuItem>
+        )}
         <DropdownMenuItem
-          onSelect={() => {
+          onSelect={after(() => {
             onLeave();
             insertPath(path);
-          }}
+          })}
         >
           Insert path
         </DropdownMenuItem>

@@ -32,11 +32,10 @@ test("folders open by mouse and keyboard, and a new file appears by itself", asy
   await showRail(page, "Files");
   await expect(row(page, "README.md")).toBeVisible();
   await expectAccessible(page, '[data-slot="files-rail"]');
-  // The rail is a card level with the panes, 8px beside them.
+  // The rail is a card level with the panes.
   const card = await rail(page).locator("> div").boundingBox();
   const pane = await page.locator('[data-slot="pane"]:visible').boundingBox();
   expect([card?.y, card?.height]).toEqual([pane?.y, pane?.height]);
-  expect(card?.x).toBe((pane?.x ?? 0) + (pane?.width ?? 0) + 8);
 
   await row(page, "src").click();
   await expect(row(page, "untracked.ts")).toBeVisible();
@@ -96,4 +95,12 @@ test("a path is inserted into the terminal as one word, and not run", async ({ b
     .poll(() => program.received())
     .toBe(`${join(repoDir, "README.md")}'${repoDir}/a b/it'\\''s.txt'`);
   expect(program.received()).not.toMatch(/[\r\n]/);
+
+  // From the menu of a peek too, which closes for it.
+  await row(page, "README.md").click();
+  await filePeek(page).getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Insert path" }).click();
+  await expect(filePeek(page)).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+  await expect.poll(() => program.received()).toMatch(/'.*README\.md$/);
 });

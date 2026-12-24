@@ -147,6 +147,6 @@ test("a large, a binary, a damaged and an unreadable file explain themselves", a
   await page.keyboard.press("Escape");
 
   await peek(page, "locked.txt");
-  await expect(filePeek(page).getByRole("alert")).toBeVisible();
+  await expect(filePeek(page).getByRole("status")).toContainText("could not read it");
   await expect(filePeek(page).getByRole("button", { name: "Try again" })).toBeVisible();
 });
