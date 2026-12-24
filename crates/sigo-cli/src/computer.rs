@@ -7,12 +7,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{
+    EnvironmentStore, LocalClientError, LocalDaemonClient, resolve_environment_origin,
+};
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
+use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
     AccountEnvironment, EnvironmentLinkOutcome, EnvironmentLinkRequest,
     EnvironmentLinkStatusRequest, EnvironmentTakenReason,
@@ -20,7 +23,6 @@ use sigo_service_client::environments::{
 use sigo_service_client::pat::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
 };
-use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::{AcquireOutcome, InstanceLock};
 use sigo_types::time::{Clock, SystemClock};
@@ -1314,7 +1316,20 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let proof_msg = environment_link_message(service.as_str(), &account.id, &environment_id);
+    let origin = resolve_environment_origin(
+        &EnvironmentStore::new(state_dir),
+        service.as_str(),
+        &account.id,
+    )
+    .map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "Could not initialize local computer identity.",
+            "sigo computer link",
+        )
+    })?;
+    let proof_msg =
+        environment_link_message(service.as_str(), &account.id, &environment_id, &origin);
     let proof = identity.sign_b64u(proof_msg.as_bytes()).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1369,6 +1384,7 @@ async fn register_environment_link(
                 public_key: identity.public_key_b64u().to_owned(),
                 name: computer_name,
                 proof,
+                origin,
                 channel_key_certificate: Some(cert),
             },
         )

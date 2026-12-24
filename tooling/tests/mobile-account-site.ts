@@ -23,6 +23,7 @@
 // The system browser's jump to GitHub authorization is rewritten by this script's front proxy: when the Service sends
 // the browser to github.com's authorize page, it rewrites the redirect to the callback with an auth code, simulating
 // the user clicking "Authorize" on GitHub. All other requests and WebSockets are forwarded to the Worker verbatim.
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { connect, createServer as createTcpServer } from "node:net";
@@ -286,6 +287,8 @@ async function linkSecondComputer(bearer: string) {
     service: new URL(front),
     stateDirectory: required("MOBILE_SITE_SECOND_STATE"),
     name,
+    // Stands in for a second computer; the daemon started below reports its own origin when it connects.
+    origin: { kind: "installed", hostKey: randomBytes(32).toString("base64url") },
     onCode: (code) => showCode(code.user_code),
   });
   // Same as the first computer: fake Account confirms the short code on the "web". An idle connection may have been closed by the proxy, so retry once on a fresh connection on failure.

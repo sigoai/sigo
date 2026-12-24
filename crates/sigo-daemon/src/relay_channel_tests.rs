@@ -27,9 +27,12 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_rpc::RpcClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
+use sigo_service_client::environment_origin::{
+    EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message,
+};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::relay::RelayDataChannel;
-use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
+use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
@@ -167,8 +170,15 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &signer).unwrap();
 
     // 1. Link Environment to Account on real Miniflare Service.
-    let proof_msg =
-        environment_link_message(service_origin.as_str(), &worker.fixture.account_id, &env_id);
+    let reported = ReportedEnvironmentOrigin::Installed {
+        host_key: "h".repeat(43),
+    };
+    let proof_msg = environment_link_message(
+        service_origin.as_str(),
+        &worker.fixture.account_id,
+        &env_id,
+        &reported,
+    );
     let proof = signer.sign_b64u(proof_msg.as_bytes()).unwrap();
     let outcome = client
         .link_environment(
@@ -178,6 +188,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
                 public_key: signer.public_key_b64u().to_owned(),
                 name: "Rust Relay Test Box".to_owned(),
                 proof,
+                origin: reported,
                 channel_key_certificate: Some(keys.current.certificate.clone()),
             },
         )
@@ -230,6 +241,27 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         .expect("environment listed");
     assert!(env_entry.online, "environment should be online on Relay");
     let generation = env_entry.generation.clone().expect("generation present");
+
+    // The daemon replaced the origin that the link was made with, using only its identity key.
+    let expected_label = state_dir.file_name().unwrap().to_str().unwrap();
+    let origin_deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let listed = client.list_environments(&worker.fixture.pat).await.unwrap();
+        let origin = listed
+            .environments
+            .into_iter()
+            .find(|e| e.id == env_id)
+            .and_then(|e| e.origin);
+        if let Some(EnvironmentOrigin::Development { label, .. }) = &origin {
+            assert_eq!(label, expected_label);
+            break;
+        }
+        assert!(
+            Instant::now() < origin_deadline,
+            "the daemon did not report its origin: {origin:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 
     // 3. Open a real remote Noise NK + mux session through Miniflare Relay!
     let account_jwt = client

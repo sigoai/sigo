@@ -78,6 +78,7 @@ it("queues one signed question across retries and devices, then retargets and wi
         environmentId,
         accountId: owner.accountId,
         publicKey: key,
+        origin: { kind: "cloud" },
       }),
     ).toBe("linked");
   }
@@ -244,6 +245,7 @@ it("delivers one signed attempt only to its linked Computer and fences the resul
         environmentId: environment.id,
         accountId: owner.accountId,
         publicKey: environment.publicKey,
+        origin: { kind: "cloud" },
       }),
     ).toBe("linked");
   }
@@ -365,6 +367,7 @@ it("records original-conversation responder, needs-you clarification, owner repl
       environmentId: target.id,
       accountId: owner.accountId,
       publicKey: target.publicKey,
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
   expect(
@@ -372,6 +375,7 @@ it("records original-conversation responder, needs-you clarification, owner repl
       environmentId: otherComputer.id,
       accountId: owner.accountId,
       publicKey: otherComputer.publicKey,
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
   function post(path: string, value: unknown, auth = authorization(owner.sessionToken)) {

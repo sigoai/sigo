@@ -7,6 +7,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
+use crate::environment_origin::{EnvironmentOrigin, ReportedEnvironmentOrigin};
 use crate::error::{ServiceError, ServiceResult};
 use crate::signing::{
     ChannelKeyCertificate, DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header,
@@ -27,6 +28,9 @@ pub struct AccountEnvironment {
     pub last_seen_at: Option<serde_json::Value>,
     #[serde(default)]
     pub generation: Option<String>,
+    /// `None` for a link from before origins whose daemon has not reported one yet.
+    #[serde(default)]
+    pub origin: Option<EnvironmentOrigin>,
     #[serde(default)]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
 }
@@ -44,6 +48,7 @@ pub struct EnvironmentLinkRequest {
     pub public_key: String,
     pub name: String,
     pub proof: String,
+    pub origin: ReportedEnvironmentOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
 }
@@ -87,6 +92,13 @@ pub struct EnvironmentLinkStatus {
     pub active: Option<bool>,
     pub key_matches: Option<bool>,
     pub generation: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentOriginReport<'a> {
+    account_id: &'a str,
+    origin: &'a ReportedEnvironmentOrigin,
 }
 
 #[derive(Deserialize)]
@@ -310,6 +322,40 @@ impl ServiceClient {
             "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/channel-key"
         ))?;
         let response = self.http().put(url).json(certificate).send().await?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            404 => Err(ServiceError::NotFound),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<EnvironmentLinkErrorBody>()
+                    .await
+                    .ok()
+                    .map(|b| b.error);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+
+    /// Records the origin of a linked Environment (`PUT /v1/account/environments/:id/origin`),
+    /// signed with its identity key: a daemon holds no Account credential.
+    pub async fn report_environment_origin(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        account_id: &str,
+        origin: &ReportedEnvironmentOrigin,
+    ) -> ServiceResult<()> {
+        let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/origin");
+        let response = self
+            .signed_environment_request(signer, reqwest::Method::PUT, &path, body)
+            .await?;
         match response.status().as_u16() {
             204 => Ok(()),
             404 => Err(ServiceError::NotFound),

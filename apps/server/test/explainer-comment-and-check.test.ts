@@ -102,6 +102,7 @@ it("enforces owner-only comment-to-agent handoff, private answers, explicit post
       environmentId: env.id,
       accountId: owner.accountId,
       publicKey: env.publicKey,
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
 
@@ -228,6 +229,7 @@ it("enforces owner-only comment-to-agent handoff, private answers, explicit post
       environmentId: meiEnv.id,
       accountId: mei.accountId,
       publicKey: meiEnv.publicKey,
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
   const memberWithOwnEnv = await service.fetch(`${base}/${id}/follow-ups`, {
@@ -490,6 +492,7 @@ it("records verified checkedAt/checkedCommit only from owner-triggered code-chec
       environmentId: env.id,
       accountId: owner.accountId,
       publicKey: env.publicKey,
+      origin: { kind: "cloud" },
     }),
   ).toBe("linked");
 

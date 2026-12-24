@@ -69,6 +69,7 @@ describe("账号下的环境", () => {
           publicKey: computer.publicKey,
           name: "Studio",
           proof: prove(computer, owner.accountId, undefined, api.origin.origin),
+          origin: computer.origin,
           channelKeyCertificate,
         }),
       });

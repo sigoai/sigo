@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { channelKeyCertificateSchema } from "./channel-key-certificate.ts";
+import { environmentOriginSchema, reportedEnvironmentOriginSchema } from "./environment-origin.ts";
 
 export {
   CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
@@ -10,6 +11,17 @@ export {
   verifyChannelKeyCertificate,
   type ChannelKeyCertificate,
 } from "./channel-key-certificate.ts";
+
+export {
+  environmentLinkMessage,
+  environmentOriginReportSchema,
+  environmentOriginSchema,
+  MAX_ORIGIN_LABEL,
+  reportedEnvironmentOriginSchema,
+  type EnvironmentOrigin,
+  type EnvironmentOriginReport,
+  type ReportedEnvironmentOrigin,
+} from "./environment-origin.ts";
 
 export const RELAY_PROTOCOL_V2 = "sigo-v2";
 export const RELAY_PAIRED = "paired";
@@ -170,6 +182,18 @@ export function readAccountEnvironmentChannelKeyPath(pathname: string): string |
     return readAccountEnvironmentPath(pathname.slice(0, -CHANNEL_KEY_PATH_SUFFIX.length));
 }
 
+const ORIGIN_PATH_SUFFIX = "/origin";
+
+/** PUT with an environment-signed `environmentOriginReportSchema` body to record the origin of an active link. */
+export function accountEnvironmentOriginPath(environmentId: string): string {
+  return accountEnvironmentPath(environmentId) + ORIGIN_PATH_SUFFIX;
+}
+
+export function readAccountEnvironmentOriginPath(pathname: string): string | undefined {
+  if (pathname.endsWith(ORIGIN_PATH_SUFFIX))
+    return readAccountEnvironmentPath(pathname.slice(0, -ORIGIN_PATH_SUFFIX.length));
+}
+
 /** The strong ETag `If-Match` carries for one persisted EnvironmentLink generation. */
 export function environmentLinkETag(generation: string): string {
   return `"${generation}"`;
@@ -197,24 +221,13 @@ export const relayLinkSchema: z.ZodObject<{
 });
 export type RelayLink = z.infer<typeof relayLinkSchema>;
 
-/**
- * Proof of key possession payload when registering an EnvironmentLink: signed by the environment private key (ECDSA P-256, SHA-256, P1363).
- * Binds service, account, and environment so the proof cannot be replayed against another account or environment.
- */
-export function environmentLinkMessage(
-  serviceOrigin: string,
-  accountId: string,
-  environmentId: string,
-): string {
-  return `Sigo environment link v1\0${serviceOrigin}\0${accountId}\0${environmentId}`;
-}
-
 /** Request body for `POST ACCOUNT_ENVIRONMENTS_PATH` (Bearer account session). */
 export const environmentLinkRequestSchema: z.ZodObject<{
   environmentId: z.ZodString;
   publicKey: z.ZodString;
   name: z.ZodString;
   proof: z.ZodString;
+  origin: typeof reportedEnvironmentOriginSchema;
   channelKeyCertificate: z.ZodOptional<typeof channelKeyCertificateSchema>;
 }> = z.object({
   environmentId: z.string().regex(uuid),
@@ -222,6 +235,7 @@ export const environmentLinkRequestSchema: z.ZodObject<{
   name: z.string().trim().min(1).max(MAX_ENVIRONMENT_NAME),
   // base64url of a 64-byte P1363 signature.
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+  origin: reportedEnvironmentOriginSchema,
   channelKeyCertificate: channelKeyCertificateSchema.optional(),
 });
 /** Request body for renaming an existing EnvironmentLink by its generation. */
@@ -306,6 +320,7 @@ export type EnvironmentLinkError = z.infer<typeof environmentLinkErrorSchema>;
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
  * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
+ * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
  */
 export const accountEnvironmentsSchema: z.ZodObject<{
   quota: z.ZodNumber;
@@ -319,6 +334,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.ZodNullable<z.ZodNumber>;
       lastSeenAt: z.ZodNullable<z.ZodCoercedDate>;
       generation: z.ZodOptional<typeof environmentLinkGenerationSchema>;
+      origin: z.ZodOptional<typeof environmentOriginSchema>;
       channelKeyCertificate: z.ZodCatch<z.ZodOptional<typeof channelKeyCertificateSchema>>;
     }>
   >;
@@ -334,6 +350,7 @@ export const accountEnvironmentsSchema: z.ZodObject<{
       latencyMs: z.number().int().nonnegative().nullable(),
       lastSeenAt: z.coerce.date().nullable(),
       generation: environmentLinkGenerationSchema.optional(),
+      origin: environmentOriginSchema.optional(),
       channelKeyCertificate: channelKeyCertificateSchema.optional().catch(undefined),
     }),
   ),

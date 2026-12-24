@@ -2,15 +2,19 @@ import {
   ACCOUNT_ENVIRONMENTS_PATH,
   channelKeyCertificateSchema,
   environmentLinkRequestSchema,
+  environmentOriginReportSchema,
   environmentRenameSchema,
   readAccountEnvironmentPath,
   readAccountEnvironmentChannelKeyPath,
+  readAccountEnvironmentOriginPath,
   readEnvironmentLinkETag,
   verifyChannelKeyCertificate,
   type AccountEnvironments,
   type EnvironmentLinkError,
+  type EnvironmentOrigin,
   type EnvironmentStatus,
   type RelayLink,
+  type ReportedEnvironmentOrigin,
 } from "@sigo/relay/contract";
 import {
   beginEnvironmentUnlink,
@@ -18,9 +22,11 @@ import {
   findEnvironmentLinkState,
   linkEnvironment,
   listAccountEnvironments,
+  recordEnvironmentOrigin,
   renameEnvironment,
   rotateEnvironmentChannelKey,
   verifyEnvironmentLinkProof,
+  verifyEnvironmentRequest,
   type RelayDatabase,
 } from "@sigo/relay/server";
 
@@ -39,7 +45,8 @@ export function isAccountEnvironmentPath(pathname: string): boolean {
   return (
     pathname === ACCOUNT_ENVIRONMENTS_PATH ||
     readAccountEnvironmentPath(pathname) !== undefined ||
-    readAccountEnvironmentChannelKeyPath(pathname) !== undefined
+    readAccountEnvironmentChannelKeyPath(pathname) !== undefined ||
+    readAccountEnvironmentOriginPath(pathname) !== undefined
   );
 }
 
@@ -48,7 +55,19 @@ interface AccountEnvironmentOptions {
   fenceLink: (environmentId: string, generation: string) => Promise<void>;
   disconnectLink: (environmentId: string, generation: string) => Promise<void>;
   publishLink: (environmentId: string, link: RelayLink) => Promise<boolean>;
+  /** Whether the Service itself runs this Environment for the Account, whatever its daemon reports. */
+  isCloud: (environmentId: string, accountId: string) => Promise<boolean>;
   quota: number;
+}
+
+/** Only the Service assigns `cloud`; any other Environment is what it reported. */
+async function resolveOrigin(
+  isCloud: AccountEnvironmentOptions["isCloud"],
+  environmentId: string,
+  accountId: string,
+  reported: ReportedEnvironmentOrigin,
+): Promise<EnvironmentOrigin> {
+  return (await isCloud(environmentId, accountId)) ? { kind: "cloud" } : reported;
 }
 
 const MAX_BODY = 2048;
@@ -77,19 +96,49 @@ async function rotateChannelKey(
   return new Response(null, { status: 204, headers });
 }
 
+/** An Environment linked before origins holds no Account credential, so it signs its report with its identity key. */
+async function recordOrigin(
+  request: Request,
+  db: RelayDatabase,
+  environmentId: string,
+  isCloud: AccountEnvironmentOptions["isCloud"],
+): Promise<Response> {
+  if (request.method !== "PUT") return new Response(null, { status: 405 });
+  const body = await request.text();
+  if (body.length > MAX_BODY) return failure({ error: "invalid_request" }, 400, {});
+  const link = await findEnvironmentLinkState(db, environmentId);
+  const headers = { "Cache-Control": "no-store" };
+  if (!link || link.unlinking) return new Response(null, { status: 404, headers });
+  const signed = await verifyEnvironmentRequest({
+    publicKey: link.publicKey,
+    method: request.method,
+    path: new URL(request.url).pathname,
+    authorization: request.headers.get("Authorization"),
+    body,
+  });
+  if (!signed) return failure({ error: "invalid_proof" }, 401, {});
+  const report = environmentOriginReportSchema.safeParse(parseJson(body));
+  if (!report.success) return failure({ error: "invalid_request" }, 400, {});
+  if (report.data.accountId !== link.accountId) return new Response(null, { status: 404, headers });
+  const origin = await resolveOrigin(isCloud, environmentId, link.accountId, report.data.origin);
+  const recorded = await recordEnvironmentOrigin(db, { ...link, environmentId }, origin);
+  return new Response(null, { status: recorded ? 204 : 404, headers });
+}
+
 export async function handleAccountEnvironments(
   request: Request,
   accounts: AccountService,
   config: AccountServiceConfig,
   db: RelayDatabase,
-  { statuses, fenceLink, disconnectLink, publishLink, quota }: AccountEnvironmentOptions,
+  { statuses, fenceLink, disconnectLink, publishLink, isCloud, quota }: AccountEnvironmentOptions,
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
   const id = readAccountEnvironmentPath(pathname);
   const rotationFor = readAccountEnvironmentChannelKeyPath(pathname);
+  const originFor = readAccountEnvironmentOriginPath(pathname);
   const cors = new WebCors(config.webOrigin);
   const headers = cors.headers(request);
-  if (request.method === "OPTIONS" && !rotationFor)
+  if (request.method === "OPTIONS" && !rotationFor && !originFor)
     return cors.preflight(request, {
       methods: id ? "DELETE, PATCH" : "GET",
       headers: id ? "Authorization, Content-Type, If-Match" : "Authorization",
@@ -104,6 +153,7 @@ export async function handleAccountEnvironments(
     );
   }
   if (rotationFor) return rotateChannelKey(request, db, rotationFor);
+  if (originFor) return recordOrigin(request, db, originFor, isCloud);
   if (
     id
       ? request.method !== "DELETE" && request.method !== "PATCH"
@@ -191,6 +241,7 @@ export async function handleAccountEnvironments(
           lastSeenAt: status?.lastSeenAt === null || !status ? null : new Date(status.lastSeenAt),
           generation: row.generation,
         };
+        if (row.origin) environment.origin = row.origin;
         if (certificate?.success) environment.channelKeyCertificate = certificate.data;
         return environment;
       }),
@@ -200,12 +251,13 @@ export async function handleAccountEnvironments(
 
   const parsed = environmentLinkRequestSchema.safeParse(await readJsonBody(request, MAX_BODY));
   if (!parsed.success) return failure({ error: "invalid_request" }, 400, headers);
-  const { environmentId, publicKey, name, proof, channelKeyCertificate } = parsed.data;
+  const { environmentId, publicKey, name, proof, origin, channelKeyCertificate } = parsed.data;
   const proven = await verifyEnvironmentLinkProof({
     serviceOrigin: config.serviceOrigin,
     accountId,
     environmentId,
     publicKey,
+    origin,
     proof,
   });
   if (
@@ -222,6 +274,7 @@ export async function handleAccountEnvironments(
     accountId,
     environmentId,
     publicKey,
+    origin: await resolveOrigin(isCloud, environmentId, accountId, origin),
     name,
     ...(channelKeyCertificate && { channelKeyCertificate }),
     quota,

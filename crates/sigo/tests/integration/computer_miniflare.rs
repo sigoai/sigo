@@ -226,6 +226,25 @@ async fn run_device_code_command(
     (code, parsed)
 }
 
+/// The platform ID is an input of the host key only (ADR-0100): neither doctor nor a log shows it.
+fn assert_platform_id_absent(state_dir: &Path, doctor: &Value) {
+    let Some(platform_id) = sigo_platform::host::platform_id() else {
+        return;
+    };
+    let platform_id = platform_id.expose_secret().to_ascii_lowercase();
+    let mut output = doctor.to_string();
+    let logs = sigo_host_core::daemon_log_path(state_dir);
+    for entry in fs::read_dir(logs.parent().unwrap()).unwrap() {
+        output.push_str(&fs::read_to_string(entry.unwrap().path()).unwrap());
+    }
+    let output = output.to_ascii_lowercase();
+    // No values in the message: the ID must not reach a test log either.
+    assert!(
+        !output.contains(&platform_id) && !output.contains(&platform_id.replace('-', "")),
+        "sigo doctor or a daemon log contains the platform ID"
+    );
+}
+
 #[tokio::test]
 #[ignore = "requires built apps/server and apps/relay Worker bundles"]
 async fn blackbox_device_code_link_and_unlink_without_a_cli_session() {
@@ -317,6 +336,7 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
         .env("SIGO_SERVICE_ORIGIN", service)
         .env("SIGO_PORT", "0")
         .env("SIGO_ALLOW_REMOTE_WRITES", "1")
+        .env("SIGO_LOG", "debug")
         .env("HC_SOCKET", source_dir.join("missing.sock"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -351,6 +371,7 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
             .find(|c| c["id"] == "relay")
             .unwrap();
         if relay_check["status"] == "pass" && relay_check["code"] == "connected" {
+            assert_platform_id_absent(&source_dir, &doc_body);
             break;
         }
         assert!(
