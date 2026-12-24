@@ -9,8 +9,9 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon}
 use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
-    ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder, TakeResult,
-    TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
+    ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
+    TakeResult, TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord,
+    encode_upstream,
 };
 use sigo_terminal_streams::{
     HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
@@ -348,6 +349,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
                                 mount_id: 1,
+                                client: ClientInstanceId([1; 16]),
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
@@ -568,6 +570,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                             .send(
                                 encode_upstream(&UpstreamRecord::Mount {
                                     mount_id: 1,
+                                    client: ClientInstanceId([1; 16]),
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
@@ -626,6 +629,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                             .send(
                                 encode_upstream(&UpstreamRecord::Mount {
                                     mount_id: 1,
+                                    client: ClientInstanceId([1; 16]),
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
@@ -702,6 +706,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                             .send(
                                 encode_upstream(&UpstreamRecord::Mount {
                                     mount_id: 1,
+                                    client: ClientInstanceId([1; 16]),
                                     visible: true,
                                     screen_only: false,
                                     reference: reference.clone(),
@@ -739,6 +744,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
                                 mount_id: 1,
+                                client: ClientInstanceId([1; 16]),
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),

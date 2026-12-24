@@ -138,7 +138,9 @@ export function useObserverLifecycleEffects(
   }, [visible]);
 
   const resizeToFit = useEffectEvent((grid: TerminalGrid) => {
-    if (!fitsGrid(viewer.current?.targetGrid, grid)) void runCommand({ kind: "resize", ...grid });
+    const connection = viewer.current;
+    if (!connection?.pty.moved && !fitsGrid(connection?.targetGrid, grid))
+      void runCommand({ kind: "resize", ...grid });
   });
   useEffect(() => {
     if (!controlling || !ptyGrid || operation) return;

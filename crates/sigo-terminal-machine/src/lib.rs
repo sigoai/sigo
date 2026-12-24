@@ -318,13 +318,11 @@ impl PtyGrid {
     fn observe(&mut self, reported: GridSize, own: Option<GridSize>) {
         self.reported = Some(reported);
         self.strayed = false;
-        if own == Some(reported) {
-            self.unconfirmed.clear();
-        } else if let Some(sent) = self.unconfirmed.iter().position(|sent| *sent == reported) {
+        if let Some(sent) = self.unconfirmed.iter().position(|sent| *sent == reported) {
             // Core may skip sizes that a later resize replaced, so this confirms those before it.
             self.unconfirmed.drain(..=sent);
         } else {
-            self.strayed = true;
+            self.strayed = own != Some(reported);
         }
     }
 
@@ -1644,6 +1642,44 @@ mod tests {
                 grid: grid(130),
             }]
         );
+    }
+
+    /// A layout that goes 110, 120, 110 is echoed as 110, 120, 110. The first echo confirms only the
+    /// first resize; the second must still be recognized as this pane's own.
+    #[test]
+    fn a_layout_that_returns_to_an_earlier_size_keeps_following() {
+        let grid = |cols| GridSize::new(cols, 30);
+        let mut machine = controlling_machine();
+        for cols in [110, 120, 110] {
+            let _ = machine.transition(TerminalEvent::GridResized {
+                grid: grid(cols),
+                cell: None,
+            });
+        }
+        for echo in [110, 120] {
+            let _ = machine.transition(TerminalEvent::PtyResized { grid: grid(echo) });
+        }
+        assert!(
+            matches!(
+                machine
+                    .transition(TerminalEvent::UserInput {
+                        data: b"a".to_vec()
+                    })
+                    .as_slice(),
+                [TerminalAction::SendInput { .. }]
+            ),
+            "nobody else moved the PTY"
+        );
+        let _ = machine.transition(TerminalEvent::PtyResized { grid: grid(110) });
+        assert!(matches!(
+            machine
+                .transition(TerminalEvent::GridResized {
+                    grid: grid(130),
+                    cell: None,
+                })
+                .as_slice(),
+            [TerminalAction::SendResize { .. }]
+        ));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import {
   type TerminalMachine,
 } from "@sigo/terminal-engine/bindings";
 import {
+  createClientInstanceId,
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   type ControlRecord,
   type TerminalReference,
@@ -17,6 +18,9 @@ import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
 import { TerminalSurface, type TerminalLook, type TerminalPosition } from "./terminal-surface.ts";
+
+/** This page: it keeps two tabs of one browser apart when one returns to a terminal (ADR-0095). */
+const clientInstance = createClientInstanceId();
 
 /** Why the pane shows something else than a live screen. */
 export type TerminalProblem =
@@ -237,7 +241,7 @@ class TerminalConnection {
       const channel = await this.#client.channel();
       if (signal.aborted) return;
       const port = channel.openTerminalRecords(MAX_TERMINAL_RECORDS_MESSAGE_BYTES);
-      this.#command({ kind: "open", reference: this.#reference }, [port]);
+      this.#command({ kind: "open", reference: this.#reference, clientInstance }, [port]);
     } catch {
       if (!signal.aborted) this.#reconnect("closed");
     }

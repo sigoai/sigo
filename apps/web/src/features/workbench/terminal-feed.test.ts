@@ -80,7 +80,7 @@ function setup() {
       );
       port1.start();
       onTestFinished(() => port1.close());
-      feed.handle({ kind: "open", reference }, port2);
+      feed.handle({ kind: "open", reference, clientInstance: "11".repeat(16) }, port2);
       port1.postMessage({ kind: "open" });
       return {
         sent,
@@ -137,7 +137,14 @@ test("a new stream resumes after the last byte parsed, and a snapshot replaces t
   );
   await vi.waitFor(() =>
     expect(first.sent).toEqual([
-      { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
+      {
+        kind: "mount",
+        mountId: 1,
+        clientInstance: "11".repeat(16),
+        visible: true,
+        reference,
+        resume: {},
+      },
     ]),
   );
   first.close("hidden");

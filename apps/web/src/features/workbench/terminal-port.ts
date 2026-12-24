@@ -26,7 +26,12 @@ export interface TerminalScreen {
 
 export type TerminalWorkerCommand =
   /** Read the records stream on the transferred port. */
-  | { readonly kind: "open"; readonly reference: TerminalReference }
+  | {
+      readonly kind: "open";
+      readonly reference: TerminalReference;
+      /** This page. */
+      readonly clientInstance: string;
+    }
   | { readonly kind: "send"; readonly actions: readonly TerminalAction[] }
   | { readonly kind: "window"; readonly window: TerminalWindow }
   /** The last screen was drawn; the next one may come. */

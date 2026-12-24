@@ -4,13 +4,13 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use sigo_records::records::{
-    ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
-    UnmountReason, UpstreamRecord,
+    ClientInstanceId, ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES,
+    PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
+    TerminalResumeCursor, UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
@@ -143,6 +143,13 @@ pub struct TerminalPane {
     pending_pastes: Mutex<HashMap<u32, oneshot::Sender<PasteResult>>>,
     view_model_tx: watch::Sender<TerminalViewModel>,
     typed_tx: watch::Sender<u64>,
+}
+
+/// This process, to the Host daemons it connects to: a pane that returns resumes control only as
+/// the client that held it (ADR-0095).
+fn this_client() -> ClientInstanceId {
+    static CLIENT: OnceLock<ClientInstanceId> = OnceLock::new();
+    *CLIENT.get_or_init(|| ClientInstanceId(uuid::Uuid::new_v4().into_bytes()))
 }
 
 impl TerminalPane {
@@ -739,7 +746,7 @@ impl TerminalPane {
         self.send_raw_bytes(&payload)
     }
 
-    /// Uploads a binary image payload via rev-7 `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
+    /// Uploads a binary image payload via `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
     /// Automatically requests control if currently `Observing`.
     pub fn paste_image_now(
         &self,
@@ -789,7 +796,7 @@ impl TerminalPane {
         Ok(paste_id)
     }
 
-    /// Uploads a file via rev-7 `UpstreamRecord::FileUpload` (`DP-098`, `DP-099`, `DP-100`, `NT-09`).
+    /// Uploads a file via `UpstreamRecord::FileUpload` (`DP-098`, `DP-099`, `DP-100`, `NT-09`).
     /// When `insert_path_on_done` is true, inserts the returned remote/staged POSIX path into the
     /// PTY once `DownstreamRecord::FileUploaded(Done { path })` arrives.
     pub fn upload_file(
@@ -1266,7 +1273,7 @@ impl TerminalPane {
         }
     }
 
-    /// Uploads an image over rev-7 `UpstreamRecord::Image` chunks and waits for the Host daemon's
+    /// Uploads an image over `UpstreamRecord::Image` chunks and waits for the Host daemon's
     /// `DownstreamRecord::Paste` completion (`DP-090`). Takes control first if currently `Observing`.
     pub async fn paste_image(
         &self,
@@ -2060,6 +2067,7 @@ impl TerminalPane {
                         .mount_mode();
                     UpstreamRecord::Mount {
                         mount_id: self.mount_id,
+                        client: this_client(),
                         visible,
                         screen_only: false,
                         reference: self.address.to_record_reference(),

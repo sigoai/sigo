@@ -38,15 +38,17 @@ export function actionRecord(
   mount: {
     mountId: number;
     reference: TerminalReference;
+    clientInstance: string;
     cursor?: TerminalResumeCursor | undefined;
   },
 ): UpstreamRecord {
-  const { mountId, reference, cursor } = mount;
+  const { mountId, reference, clientInstance, cursor } = mount;
   switch (action.kind) {
     case "mount":
       return {
         kind: "mount",
         mountId,
+        clientInstance,
         visible: action.visible,
         reference,
         resume: { ...(cursor && { cursor }) },
@@ -84,6 +86,7 @@ export class TerminalFeed {
   #grid = { cols: 80, rows: 24 };
   #transport: StreamTransport | undefined;
   #reference: TerminalReference | undefined;
+  #clientInstance = "";
   #mountId = 0;
   #cursor: TerminalResumeCursor | undefined;
   #hasOutput = false;
@@ -99,7 +102,7 @@ export class TerminalFeed {
   handle(command: TerminalWorkerCommand, port?: MessagePort): void {
     switch (command.kind) {
       case "open":
-        if (port) this.#open(port, command.reference);
+        if (port) this.#open(port, command);
         return;
       case "send":
         for (const action of command.actions) this.#send(action);
@@ -130,9 +133,13 @@ export class TerminalFeed {
     transport?.close();
   }
 
-  #open(port: MessagePort, reference: TerminalReference): void {
+  #open(
+    port: MessagePort,
+    { reference, clientInstance }: Extract<TerminalWorkerCommand, { kind: "open" }>,
+  ): void {
     this.#disconnect();
     this.#reference = reference;
+    this.#clientInstance = clientInstance;
     const reader = new TerminalRecordReader(decodeDownstreamRecord);
     const transport = openChannelPortTransport(port, {
       open() {},
@@ -159,7 +166,12 @@ export class TerminalFeed {
   #send(action: TerminalAction): void {
     if (!this.#reference) return;
     if (action.kind === "mount") this.#mountId += 1;
-    const mount = { mountId: this.#mountId, reference: this.#reference, cursor: this.#cursor };
+    const mount = {
+      mountId: this.#mountId,
+      reference: this.#reference,
+      clientInstance: this.#clientInstance,
+      cursor: this.#cursor,
+    };
     this.#transport?.send(encodeTerminalRecord(actionRecord(action, mount)));
   }
 

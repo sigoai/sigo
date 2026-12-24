@@ -144,6 +144,8 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
   const sidebarEndWords = () => visibleIds("sidebar-extra-");
   /** The bar that says "<device> is typing here". */
   const typingBars = () => visibleIds("terminal-pane-observing-");
+  /** The bar of a pane that lost its computer. It takes rows from the terminal while it is there. */
+  const offlineBars = () => visibleIds("pane-offline-bar-");
 
   async function openControllingPane() {
     await startGatedDesktop({
@@ -261,6 +263,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
       .poll(async () => (await paneControl())?.controlState, { timeout: 30_000 })
       .toBe("Controlled");
     await expect.poll(sidebarEndWords, { timeout: 10_000 }).toEqual([]);
+    await expect.poll(offlineBars, { timeout: 10_000 }).toEqual([]);
     const [after] = await waitForStablePaneGrids(app.client, [
       { paneId: PANE, probe: core!.probe },
     ]);

@@ -86,7 +86,7 @@ pub fn format_shell_escaped_paths(paths: &[PathBuf]) -> String {
         .join(" ")
 }
 
-/// Splits a file's bytes into ordered rev-7 `UpstreamRecord::FileUpload` frames (`DP-098..100`).
+/// Splits a file's bytes into ordered `UpstreamRecord::FileUpload` frames (`DP-098..100`).
 #[must_use]
 pub fn build_file_upload_records(
     mount_id: u32,

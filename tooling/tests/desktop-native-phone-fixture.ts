@@ -22,7 +22,7 @@ import {
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
 import { runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
-import { openDeviceRecords } from "./records-channel.ts";
+import { clientInstance, openDeviceRecords } from "./records-channel.ts";
 
 const environmentsListSchema = z.object({
   environments: z.array(
@@ -170,7 +170,7 @@ export async function openPhoneMount(
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
   const records = channel!;
-  records.send({ kind: "mount", mountId: 1, visible: true, reference });
+  records.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
   const state = {
     get control() {
       return records.records.findLast(

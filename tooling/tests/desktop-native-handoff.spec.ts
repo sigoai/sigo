@@ -27,7 +27,7 @@ import {
   type EnvironmentTarget,
 } from "./environment-client.ts";
 import { compiledSigo, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
-import { openDeviceRecords } from "./records-channel.ts";
+import { clientInstance, openDeviceRecords } from "./records-channel.ts";
 
 // Native NSH Desktop Handoff E2E parity suite (SIGO-1056, DP-051, ADR-0007, ADR-0014, ADR-0087).
 // Verifies against real isolated herdr-core, real Rust Host daemon managed by packaged NSH Desktop,
@@ -327,7 +327,7 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
     const { status: recStatus, channel: viewer } = await openDeviceRecords(target, phone, session);
     try {
       expect(recStatus).toBe(200);
-      viewer!.send({ kind: "mount", mountId: 1, visible: true, reference });
+      viewer!.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
       await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
     } finally {
       viewer?.close();

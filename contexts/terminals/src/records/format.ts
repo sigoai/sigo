@@ -9,7 +9,7 @@ import type { TerminalReference } from "../reference.ts";
 // Upstream (client -> Host daemon) and downstream (Host daemon -> client) type codes are separate; receiving a code from the opposite direction is treated as an unknown type.
 //
 // Upstream:
-//   0x01 mount       mountId u32, flags u8 (bit0 visible, bit1 screen-only without history), environmentId str16, coreId str16,
+//   0x01 mount       mountId u32, clientInstance 16 bytes, flags u8 (bit0 visible, bit1 screen-only without history), environmentId str16, coreId str16,
 //                    address str16
 //   0x02 unmount     mountId u32
 //   0x03 visibility  mountId u32, visible u8 (0/1)
@@ -68,7 +68,8 @@ import type { TerminalReference } from "../reference.ts";
  * - 8: no new records; control survives a reconnect. The Host daemon keeps a holder's control through a Control grace
  *   and a guarded `take { resume: true }` reclaims it (ADR-0095).
  * - 9: `control` states the PTY's actual grid: always when it answers a granted take, and in an unsolicited record when the
- *   holder's PTY moved. A guarded take no longer resizes; the holder compares the stated grid with its own.
+ *   holder's PTY moved. A guarded take no longer resizes; the holder compares the stated grid with its own. Every mount
+ *   names its running client, so a returning client is told apart from another client of the same device.
  */
 export const TERMINAL_RECORDS_VERSION = 9;
 /**
@@ -183,10 +184,24 @@ export interface TerminalResumeCursor {
   offset: number;
 }
 
+/** 16 bytes as lowercase hex. */
+export const clientInstancePattern: RegExp = /^[0-9a-f]{32}$/u;
+
+/**
+ * Names one running client of a device: a browser page, a Mobile app process or a CLI attach. Keep it in memory only and
+ * send the same one on every mount, so a returning client can resume control. It proves no identity.
+ */
+export function createClientInstanceId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export type UpstreamRecord =
   | {
       kind: "mount";
       mountId: number;
+      /** See `createClientInstanceId`. */
+      clientInstance: string;
       visible: boolean;
       reference: TerminalReference;
       /** Initial screen only without core's recent history (native mobile terminal reuses the observe stream's first screen to save relay traffic). */

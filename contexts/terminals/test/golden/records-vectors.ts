@@ -17,11 +17,12 @@ import {
 } from "../../src/contract.ts";
 
 // Generator for `terminal-records/records.json`: every upstream and downstream record type
-// (revisions 1 through 7) with its exact wire bytes, plus decode and encode failures.
+// with its exact wire bytes, plus decode and encode failures.
 
 export const RECORDS_VECTORS = "terminal-records/records.json";
 
 const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
+const clientInstance = "00112233445566778899aabbccddeeff";
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 const REVISIONS: Record<number, number> = {
@@ -41,12 +42,13 @@ const REVISIONS: Record<number, number> = {
 type Named<T> = [name: string, record: T];
 
 export const UPSTREAM: Named<UpstreamRecord>[] = [
-  ["mount", { kind: "mount", mountId: 1, visible: true, reference }],
+  ["mount", { kind: "mount", mountId: 1, clientInstance, visible: true, reference }],
   [
     "mount-hidden-screen-only",
     {
       kind: "mount",
       mountId: 2,
+      clientInstance,
       visible: false,
       screenOnly: true,
       reference: { environmentId: "環境", coreId: "core-1", terminalId: "dev/t3" },
@@ -54,17 +56,25 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
   ],
   [
     "mount-initial-grid",
-    { kind: "mount", mountId: 3, visible: true, reference, initialGrid: { cols: 108, rows: 36 } },
+    {
+      kind: "mount",
+      mountId: 3,
+      clientInstance,
+      visible: true,
+      reference,
+      initialGrid: { cols: 108, rows: 36 },
+    },
   ],
   [
     "mount-resume-without-cursor",
-    { kind: "mount", mountId: 4, visible: true, reference, resume: {} },
+    { kind: "mount", mountId: 4, clientInstance, visible: true, reference, resume: {} },
   ],
   [
     "mount-resume-with-cursor",
     {
       kind: "mount",
       mountId: 5,
+      clientInstance,
       visible: true,
       reference,
       resume: { cursor: { id: "s-9f2c", offset: 1_048_576 } },
@@ -317,6 +327,11 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
     direction: "down",
     bytes: "15000000 46 04000000 02000000 09000000 02 01 7800 2800 00 00".replaceAll(" ", ""),
   },
+  {
+    name: "truncated-client-instance",
+    direction: "up",
+    bytes: "0c000000 01 01000000 00112233445566".replaceAll(" ", ""),
+  },
   { name: "visibility-not-boolean", direction: "up", bytes: "06000000030700000002" },
 ];
 
@@ -334,11 +349,16 @@ export const ENCODE_FAILURES: Named<TerminalRecord>[] = [
     {
       kind: "mount",
       mountId: 1,
+      clientInstance,
       visible: true,
       reference,
       resume: {},
       initialGrid: { cols: 80, rows: 24 },
     },
+  ],
+  [
+    "mount-short-client-instance",
+    { kind: "mount", mountId: 1, clientInstance: "00ff", visible: true, reference },
   ],
   [
     "file-upload-path-name",
