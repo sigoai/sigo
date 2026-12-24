@@ -1,7 +1,7 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
-import { computerNote, spaceRowText, spaceTerminals } from "./places.ts";
+import { computerNote, machineNote, spaceRowText, spaceTerminals } from "./places.ts";
 
 describe("what a computer row says", () => {
   test("an online computer says nothing", () => {
@@ -25,24 +25,19 @@ describe("what a computer row says", () => {
 });
 
 describe("what a Space row says", () => {
-  const repository = {
-    commonDir: "/r/.git",
-    path: "/r",
-    behind: undefined,
-    linked: false,
-    worktrees: [],
-  };
   const space = {
     coreId: "c1",
     spaceId: "s1",
     name: "sigo",
     core: undefined,
+    machine: undefined,
+    branch: "",
     nested: false,
   };
 
   test("the branch, unless it is the default one, and how far it is behind", () => {
     const at = (branch: string, behind?: number) =>
-      spaceRowText({ ...space, repository: { ...repository, branch, behind } });
+      spaceRowText({ ...space, branch, ...(behind && { behind }) });
     expect(at("feat/sigo-13").note).toBe("feat/sigo-13");
     expect(at("main").note).toBe("");
     expect(at("main", 4).note).toBe("↓4");
@@ -51,7 +46,7 @@ describe("what a Space row says", () => {
 
   test("a worktree is named by its branch when that ends in the name of its folder", () => {
     const worktree = (name: string, branch: string) =>
-      spaceRowText({ ...space, name, nested: true, repository: { ...repository, branch } });
+      spaceRowText({ ...space, name, nested: true, branch });
     expect(worktree("safari-pay", "fix/safari-pay")).toMatchObject({
       label: "fix/safari-pay",
       note: "",
@@ -60,13 +55,22 @@ describe("what a Space row says", () => {
   });
 
   test("a Space on a remote machine names the machine", () => {
-    const machine = { name: "vps-tokyo", state: "connected", since: null, why: null };
+    const machine = {
+      id: "m1",
+      name: "vps-tokyo",
+      state: "connected",
+      since: null,
+      why: null,
+      host: null,
+      version: null,
+    };
     expect(spaceRowText({ ...space, machine }).title).toBe("sigo, vps-tokyo");
+    expect(machineNote(machine)).toBeUndefined();
+    expect(machineNote({ ...machine, state: "needs_login" })).toBe("Sign in again");
   });
 });
 
-test("a Space lists its running terminals in the order of its tabs and panes", () => {
-  const block = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+test("a Space lists its running terminals in its own order", () => {
   const core = {
     coreId: "c1",
     terminals: [
@@ -81,15 +85,7 @@ test("a Space lists its running terminals in the order of its tabs and panes", (
       { terminalId: "t4", state: "live", title: "" },
     ],
   } as unknown as TerminalDirectory["cores"][number];
-  const space = {
-    id: "s1",
-    tabs: [
-      { id: "a", root: { id: "r", type: "row", children: [block("p3", "t3"), block("p2", "t2")] } },
-      { id: "b", root: block("p1", "t1") },
-      { id: "c", root: block("p1b", "t1") },
-    ],
-  };
-  expect(spaceTerminals(space, core)).toEqual([
+  expect(spaceTerminals({ terminals: ["t3", "t2", "t1"] }, core)).toEqual([
     { terminalId: "t3", label: "Claude Code", agent: "claude" },
     { terminalId: "t1", label: "zsh", agent: null },
   ]);

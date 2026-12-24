@@ -20,9 +20,10 @@ function TerminalRoutePage() {
     environment.offlineSnapshotAt === undefined;
   const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const core = directory?.cores.find(({ coreId }) => coreId === reference.coreId);
-  useRestoredFallback(
-    live && !core?.terminals.some(({ terminalId }) => terminalId === reference.terminalId),
-  );
+  const listed = core?.terminals.some(({ terminalId }) => terminalId === reference.terminalId);
+  let target: "there" | "gone" | undefined;
+  if (live) target = listed ? "there" : "gone";
+  useRestoredFallback(target);
   // The layout shows approval, refusal and sign-out itself; the terminal waits for the directory.
   if (!directory) return null;
   return (

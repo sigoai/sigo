@@ -6,7 +6,6 @@ import { useState } from "react";
 import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
 import { SigoMark } from "../../account/brand-icons.tsx";
 import { useCloudUsage } from "../../cloud/cloud-api.ts";
-import { useKeyedComputers } from "../../environment/trusted-computers.ts";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
 import { useInboxSection } from "./inbox-section.tsx";
@@ -37,6 +36,7 @@ export function Sidebar({
   computers,
   onRetryComputers,
   visited,
+  trusted,
   inFront,
   botsSection,
   onSearch,
@@ -48,6 +48,8 @@ export function Sidebar({
   onRetryComputers: (() => void) | undefined;
   /** Computers that the person opened since this page was loaded. */
   visited: readonly string[];
+  /** Computers that this browser may read without asking them. */
+  trusted: readonly string[];
   inFront: PageInFront;
   botsSection: SplitSidebarSection | undefined;
   onSearch: () => void;
@@ -81,6 +83,7 @@ export function Sidebar({
               computers={computers}
               onRetry={onRetryComputers}
               visited={visited}
+              trusted={trusted}
               inFront={inFront}
             />
           ),
@@ -102,17 +105,19 @@ function ComputerList({
   computers,
   onRetry,
   visited,
+  trusted,
   inFront,
 }: {
   service: URL;
   computers: AccountEnvironments["environments"] | undefined;
   onRetry: (() => void) | undefined;
   visited: readonly string[];
+  /** Computers that this browser may read without asking them. */
+  trusted: readonly string[];
   inFront: PageInFront;
 }) {
   /** What the person folded or unfolded; it wins over the default. */
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const keyed = useKeyedComputers(service);
   const cloud = new Set(useCloudUsage().data?.environments.map((item) => item.environmentId));
   if (!computers)
     return onRetry ? (
@@ -133,7 +138,7 @@ function ComputerList({
           const { id } = computer;
           const opened = visited.includes(id);
           // Reading an untrusted computer waits until the person opens it.
-          const readable = opened || keyed.includes(id);
+          const readable = opened || trusted.includes(id);
           const open = readable && (folds.get(id) ?? (opened || computers.length === 1));
           return (
             <ComputerBranch

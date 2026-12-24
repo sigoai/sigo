@@ -41,7 +41,7 @@ function requestPath(version: ExplainerVersion) {
 }
 
 async function runOnComputer<T>(client: EnvironmentClient, call: () => Promise<T>): Promise<T> {
-  const release = client.retainRoute?.();
+  const release = client.retainCalls?.();
   try {
     return await call();
   } finally {

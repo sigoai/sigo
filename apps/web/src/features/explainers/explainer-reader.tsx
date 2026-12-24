@@ -144,7 +144,10 @@ export function ExplainerReader({
     !displayed &&
     !deleted &&
     (summary ? query.isFetching || query.isPending : !offline && !replica?.loaded);
-  useRestoredFallback(deleted || result?.kind === "denied" || (!summary && !loading && !offline));
+  let target: "there" | "gone" | undefined;
+  if (deleted || result?.kind === "denied" || (!summary && !loading && !offline)) target = "gone";
+  else if (displayed && !loading && !offline) target = "there";
+  useRestoredFallback(target);
   const restoreVersion = useRestoreExplainerVersion(access, id);
   const reportsOpen = Boolean(displayed && !offline && replica?.status === "synced");
   const reportOpen = useEffectEvent(

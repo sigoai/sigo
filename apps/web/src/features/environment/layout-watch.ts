@@ -1,6 +1,4 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
-import type { TopicCursor } from "@sigo/relay/contract";
-import { offlineSnapshotMatches } from "@sigo/state";
 import { queryKeys } from "@sigo/state/react";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -8,9 +6,10 @@ import { useEffect } from "react";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { LAYOUTS_TOPIC } from "./channel-port.ts";
 import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
+import { seenSpaces, seenSpacesSchema, type SeenSpaces } from "./seen-spaces.ts";
 
-// The Spaces of a computer: one subscription for all its cores, kept in the 7-day offline snapshot
-// store so that a computer out of reach still shows its places. Following never asks for approval:
+// The Spaces of a computer: one subscription for all its cores. What the sidebar shows of them stays
+// in the 7-day offline snapshot store, so that a computer out of reach still shows its places. Following never asks for approval:
 // a topic of a computer that the person did not open stays in the background (`environment-api.ts`).
 
 const RETRY_MIN_MS = 500;
@@ -18,6 +17,12 @@ const RETRY_MAX_MS = 10_000;
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
 
 export type ComputerLayouts = Readonly<Record<string, LayoutView>>;
+
+export interface FollowedLayouts {
+  /** Undefined until this browser has read the computer; a snapshot does not hold them. */
+  readonly layouts?: ComputerLayouts;
+  readonly spaces: SeenSpaces;
+}
 
 function layoutsKey(client: EnvironmentClient, coreKey: string) {
   return queryKeys.environment(environmentKey(client.target), "layouts", coreKey);
@@ -31,31 +36,26 @@ async function follow(
   client: EnvironmentClient,
   coreKey: string,
   signal: AbortSignal,
-  publish: (layouts: ComputerLayouts, live: boolean) => void,
+  publish: (followed: FollowedLayouts) => void,
 ): Promise<void> {
   const snapshot = webOfflineSnapshot(client.access, `layout:${coreKey}`, MAX_SNAPSHOT_BYTES);
-  let seed: { cursor: TopicCursor; value: unknown } | undefined;
-  const cached = await snapshot?.read();
+  const cached = seenSpacesSchema.safeParse((await snapshot?.read())?.value);
   signal.throwIfAborted();
-  if (cached) {
-    publish(parseLayoutViews(cached.value), false);
-    if (cached.cursor) seed = { cursor: cached.cursor, value: cached.value };
-  }
+  if (cached.success) publish({ spaces: cached.data });
+  let seed: Parameters<EnvironmentClient["topic"]>[2];
   const target = { method: LAYOUTS_TOPIC, params: { coreIds: coreKey.split("\0") } } as const;
   for (let attempt = 0; ; attempt += 1) {
     try {
       for await (const state of client.topic(target, signal, seed)) {
         if (!state.live || state.value === undefined) continue;
         const layouts = parseLayoutViews(state.value);
+        const spaces = seenSpaces(layouts);
         if (state.cursor) {
           seed = { cursor: state.cursor, value: state.value };
-          snapshot?.save(
-            layouts,
-            offlineSnapshotMatches(layouts, state.value) ? state.cursor : undefined,
-          );
+          snapshot?.save(spaces);
         }
         attempt = 0;
-        publish(layouts, true);
+        publish({ layouts, spaces });
       }
     } catch {
       // A lost or refused subscription is opened again below; the last places stay on screen.
@@ -78,10 +78,10 @@ export function useFollowLayouts(client: EnvironmentClient, coreIds: readonly st
     const signal = client.access
       ? AbortSignal.any([lifetime.signal, client.access.signal])
       : lifetime.signal;
-    void follow(client, coreKey, signal, (layouts, live) => {
+    void follow(client, coreKey, signal, (followed) => {
       if (signal.aborted) return;
-      queryClient.setQueryData<ComputerLayouts>(layoutsKey(client, coreKey), (current) =>
-        live || !current ? layouts : current,
+      queryClient.setQueryData<FollowedLayouts>(layoutsKey(client, coreKey), (current) =>
+        followed.layouts || !current ? followed : current,
       );
     }).catch(() => {
       // Only leaving the page or losing access ends it.
@@ -90,12 +90,12 @@ export function useFollowLayouts(client: EnvironmentClient, coreIds: readonly st
   }, [client, coreKey, queryClient]);
 }
 
-/** Layouts by core id: live, or the last ones this browser saw; undefined before the first. */
+/** The Spaces of these cores: live, or the last ones this browser saw; undefined before the first. */
 export function useComputerLayouts(
   client: EnvironmentClient,
   coreIds: readonly string[],
-): ComputerLayouts | undefined {
-  return useQuery<ComputerLayouts>({
+): FollowedLayouts | undefined {
+  return useQuery<FollowedLayouts>({
     queryKey: layoutsKey(client, coreKeyOf(coreIds)),
     queryFn: skipToken,
   }).data;

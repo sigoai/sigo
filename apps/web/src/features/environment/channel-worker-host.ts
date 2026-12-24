@@ -25,6 +25,7 @@ import {
   noOp,
   foreground,
   hasForeground,
+  mayAsk,
   syncTopics,
   scopeKey,
   send,
@@ -52,7 +53,7 @@ export function createChannelWorkerHost(
     mark,
     retryPendingTrust: (key) => {
       const binding = bindings.get(key);
-      return binding !== undefined && hasForeground(binding);
+      return binding !== undefined && [...binding.owners].some(mayAsk);
     },
   });
 
@@ -94,9 +95,9 @@ export function createChannelWorkerHost(
                 if (bindings.get(key) === binding) mark(key, phase);
               },
               {
-                allowed: () => hasForeground(binding),
+                allowed: () => [...binding.owners].some(mayAsk),
                 async issueGrant(publicKey, signal) {
-                  const owner = [...binding.owners].find(foreground);
+                  const owner = [...binding.owners].find(mayAsk);
                   if (!owner) throw new Error("No Account attachment for device enrollment.");
                   const { reply } = await requestOwner(
                     owner,
@@ -207,7 +208,7 @@ export function createChannelWorkerHost(
       );
     }
     if (owner.activity.signal.aborted) prewarm.delete(owner.id);
-    else prewarm.set(owner.id, binding.key, owner.demand);
+    else prewarm.set(owner.id, binding.key, owner.demand === "call" ? "current" : owner.demand);
     syncInbox(owner);
     syncTopics(owner);
     if (!hasForeground(binding) && !binding.warm) manager.pause(binding.key);
@@ -270,7 +271,7 @@ export function createChannelWorkerHost(
           id: input.id,
           port,
           binding,
-          demand: input.warm ?? "current",
+          demand: input.demand ?? "current",
           activity: new AbortController(),
           pending: new Map(),
           topics: new Map(),

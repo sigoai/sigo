@@ -1,6 +1,6 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import type { QueryClient } from "@tanstack/react-query";
-import { redirect, useLocation, useNavigate } from "@tanstack/react-router";
+import { redirect, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
@@ -75,11 +75,17 @@ export async function restoreLastLocation(queryClient: QueryClient, service: URL
   if (allowed) throw redirect({ ...linkOf(location), state: { restored: true }, replace: true });
 }
 
-/** Leads home when a restored address turns out to name something that is gone. */
-export function useRestoredFallback(gone: boolean): void {
+/**
+ * Leads home when a restored address turns out to name something that is `gone`. Once it was `there`
+ * the return is complete: what disappears later is explained by its own page.
+ */
+export function useRestoredFallback(target: "there" | "gone" | undefined): void {
   const navigate = useNavigate();
+  const { history } = useRouter();
   const restored = useLocation({ select: ({ state }) => state.restored === true });
   useEffect(() => {
-    if (gone && restored) void navigate({ to: "/", search: {}, replace: true });
-  }, [gone, restored, navigate]);
+    if (!restored) return;
+    if (target === "gone") void navigate({ to: "/", search: {}, replace: true });
+    if (target === "there") history.replace(history.location.href);
+  }, [target, restored, navigate, history]);
 }

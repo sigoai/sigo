@@ -11,7 +11,6 @@ import {
   createCertifiedChannelConnector,
   openRelayCarrier,
   type ChannelManagerOptions,
-  type PrewarmIntent,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
 import { LOCAL_CHANNEL_PATH, RELAY_V2_CLOSE } from "@sigo/relay/contract";
@@ -22,6 +21,7 @@ import { LocalOwnerRequired } from "./channel-port.ts";
 import {
   channelAccountId,
   type CarrierCredential,
+  type ChannelDemand,
   type ChannelPort,
   type ChannelPortInput,
   type ChannelPortOutput,
@@ -45,7 +45,7 @@ export interface Attachment {
   readonly binding: Binding;
   readonly lifetime: AbortController;
   readonly topics: Map<string, OwnerTopic>;
-  demand: PrewarmIntent | "current";
+  demand: ChannelDemand;
   activity: AbortController;
   hiddenTimer?: ReturnType<typeof setTimeout> | undefined;
   inbox?: (() => void) | undefined;
@@ -77,7 +77,12 @@ export const HIDDEN_MS = 5 * 60_000;
 export const noOp = () => {};
 
 export function foreground(owner: Attachment) {
-  return owner.demand === "current" && !owner.activity.signal.aborted;
+  return (owner.demand === "current" || owner.demand === "call") && !owner.activity.signal.aborted;
+}
+
+/** Only a person who has the computer in front may cause an approval request (ADR-0098). */
+export function mayAsk(owner: Attachment) {
+  return owner.demand === "current" && foreground(owner);
 }
 
 export function hasForeground(binding: Binding) {

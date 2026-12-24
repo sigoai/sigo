@@ -772,8 +772,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The sidebar has an Inbox section where the board has Agents, and it holds no entries yet",
-          "reason": "SIGO-1281 fills the Inbox of all trusted computers.",
+          "what": "The sidebar has an Inbox section where the board has Agents, and it holds what Workspaces ask but no agents",
+          "reason": "SIGO-1281 adds the agents of all trusted computers to it.",
           "ticket": "SIGO-1281"
         },
         {
@@ -796,9 +796,33 @@
           "state": {
             "platform": "web"
           },
-          "what": "Below 1080px one pane is shown; below 820px the sidebar lies over the page. A closed sidebar leaves a 44px strip with its button",
-          "reason": "The board draws the widths but not where they change, and the pages opened beside the sidebar have their own title row, so the button needs a line of its own.",
+          "what": "A closed sidebar leaves a 44px strip with its button above the page",
+          "reason": "The widths follow rule M15 (1080px and 820px). The pages beside the sidebar have their own title row and no tabs yet, so the button needs a line of its own. The tabs of SIGO-1280 share it.",
           "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A folded computer or section has no tail of dots (rule M18)",
+          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
+          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons), so no other client can read them.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
+          "reason": "SIGO-1281 adds the agents.",
+          "ticket": "SIGO-1281"
         },
         {
           "state": {
