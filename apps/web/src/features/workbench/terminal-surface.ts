@@ -375,6 +375,10 @@ export class TerminalSurface {
       canvas.style.height = `${canvas.height / this.#dpr}px`;
     }
     renderer.applyScreen(info, rows, cells, extras);
+    const { placements, offset, pixels } = screen.images;
+    for (const image of pixels)
+      renderer.setImage(image.id, image.generation, image.width, image.height, image.rgba);
+    renderer.setPlacements(placements, offset);
     this.#cursor = { x: info[INFO.cursorX] ?? 0, y: info[INFO.cursorY] ?? 0 };
     recordDrawnRows(canvas, screen.update);
     this.#spacer.style.width = `${width / this.#dpr}px`;

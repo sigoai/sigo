@@ -19,12 +19,14 @@ const reference = {
 };
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-/** What each write drops from the history, and what the program copied. */
+/** What each write drops from the history, what the program copied, and the parser's answers. */
 let dropping = 0;
+const answers: Uint8Array<ArrayBuffer>[] = [];
 const copied: string[] = [];
 afterEach(() => {
   dropping = 0;
   copied.length = 0;
+  answers.length = 0;
 });
 
 /** A one-line parser: the screen's first cell holds the number of bytes, and each newline is one line of history. */
@@ -70,7 +72,9 @@ function createTerminal(cols: number, rows: number) {
     }),
     encodeKey: ({ text }: { text: string }) => bytes(text),
     inputModes: () => ({ bracketedPaste: written > 0, kittyFlags: 0 }),
-    takeAnswers: () => [],
+    placements: () => new Uint32Array(0),
+    image: () => undefined,
+    takeAnswers: () => answers.splice(0),
     takeEvents: () =>
       copied
         .splice(0)
@@ -333,4 +337,61 @@ test("a program's copy reaches the page only after stored output, and mouse repo
   feed.handle({ kind: "mouse", report, press: true, cellWidth: 8, cellHeight: 16 });
   expect(events.filter(({ kind }) => kind === "copied")).toEqual([{ kind: "copied", text: "new" }]);
   expect(events.at(-1)).toEqual({ kind: "mouse", bytes: bytes("4,7"), press: true });
+});
+
+test("image chunks go out in order with the program's paste mode, and the page hears the answers", async () => {
+  const { feed, events, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("x") });
+  const chunk = {
+    kind: "image",
+    pasteId: 4,
+    epoch: 1,
+    imageType: "image/png",
+    total: 2,
+  } as const;
+  feed.handle({
+    kind: "send",
+    actions: [
+      { ...chunk, seq: 1, offset: 0, last: false, data: bytes("a") },
+      { kind: "input", epoch: 1, seq: 2, data: bytes("k") },
+      { ...chunk, seq: 3, offset: 1, last: true, data: bytes("b") },
+      { kind: "paste_cancel", pasteId: 4 },
+    ],
+  });
+  await vi.waitFor(() => expect(stream.sent).toHaveLength(5));
+  expect(stream.sent.slice(1)).toMatchObject([
+    { kind: "image", mountId: 1, pasteId: 4, seq: 1, bracketed: true },
+    { kind: "input", seq: 2 },
+    { kind: "image", mountId: 1, pasteId: 4, seq: 3, last: true, bracketed: true },
+    { kind: "paste_cancel", mountId: 1, pasteId: 4 },
+  ]);
+  await stream.receive(
+    { kind: "input_receipt", mountId: 1, seq: 1, result: "accepted" },
+    { kind: "input_receipt", mountId: 1, seq: 3, result: "rejected", reason: "stale_epoch" },
+    { kind: "paste", mountId: 1, pasteId: 4, result: "rejected" },
+  );
+  expect(events.slice(-3)).toEqual([
+    { kind: "image-receipt", seq: 1, accepted: true },
+    { kind: "image-receipt", seq: 3, accepted: false },
+    { kind: "image-result", pasteId: 4, result: "rejected" },
+  ]);
+});
+
+test("a program's question about images is answered once, and never one in stored output", async () => {
+  const { feed, events, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  answers.push(bytes("old"));
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("a") });
+  await stream.receive({ kind: "input_receipt", mountId: 1, seq: 1, result: "accepted" });
+  answers.push(bytes("new"));
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("b") });
+  await stream.receive({ kind: "output", mountId: 1, data: bytes("c") });
+  expect(events.filter(({ kind }) => kind === "answers")).toEqual([
+    { kind: "answers", answers: [bytes("new")] },
+  ]);
 });

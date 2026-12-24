@@ -148,6 +148,8 @@ export class VtTerminal {
   #rows: number;
   #cellWidth = 0;
   #cellHeight = 0;
+  /** Kitty placements in the last capture. */
+  #placed = 0;
 
   constructor(
     x: VtExports,
@@ -277,6 +279,7 @@ export class VtTerminal {
     const cols = info[INFO.cols] ?? 0;
     const rows = info[INFO.rows] ?? 0;
     const placed = info[INFO.placements] ?? 0;
+    this.#placed = placed;
     return {
       cols,
       rows,
@@ -314,6 +317,13 @@ export class VtTerminal {
       extras.set(frame.extras.subarray(y * EXTRA_WORDS, (y + 1) * EXTRA_WORDS), at * EXTRA_WORDS);
     }
     return { info: frame.info.slice(), rows: Uint16Array.from(rows), cells, extras };
+  }
+
+  /** Packed Kitty placements of the last capture, copied (`PLACEMENT_WORDS` words each). */
+  placements(): Uint32Array<ArrayBuffer> {
+    if (this.#placed === 0) return new Uint32Array(0);
+    const pointer = this.#x.sigo_vt_placements(this.#live());
+    return new Uint32Array(this.#x.memory.buffer, pointer, this.#placed * PLACEMENT_WORDS).slice();
   }
 
   /** Drain events since the last call (bell, title, OSC 52). */

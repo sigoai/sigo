@@ -1,5 +1,6 @@
 import type { UnmountReason } from "@sigo/terminals/contract";
 
+import type { ImageUploadState } from "./image-uploads.ts";
 import type { WaitCause } from "./terminal-reconnect.ts";
 import type { TerminalSearch } from "./terminal-search.ts";
 import type { TerminalPosition } from "./terminal-surface.ts";
@@ -14,7 +15,7 @@ export type TerminalProblem =
   | "limit"
   | "engine";
 
-export interface TerminalSessionState extends TerminalPosition {
+export interface TerminalSessionState extends TerminalPosition, ImageUploadState {
   readonly link:
     | { readonly kind: "connecting" }
     | { readonly kind: "live" }
@@ -39,6 +40,8 @@ export interface TerminalSessionState extends TerminalPosition {
   readonly notSent: boolean;
   /** Older output was dropped to stay inside the history limit. */
   readonly trimmed: boolean;
+  /** Files are held over the terminal, ready to drop. */
+  readonly imageOver: boolean;
   /** Searches this terminal, once it can be drawn. */
   readonly search: TerminalSearch | undefined;
 }
@@ -54,6 +57,9 @@ export const INITIAL: TerminalSessionState = {
   atLatest: true,
   atEarliest: false,
   trimmed: false,
+  imageOver: false,
+  imageUpload: undefined,
+  imageNotice: undefined,
   search: undefined,
 };
 

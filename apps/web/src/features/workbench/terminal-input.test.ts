@@ -22,6 +22,7 @@ const options = {
   focused: vi.fn<TerminalInputOptions["focused"]>(),
   entered: vi.fn<TerminalInputOptions["entered"]>(),
   copy: vi.fn<TerminalInputOptions["copy"]>(),
+  files: vi.fn<TerminalInputOptions["files"]>(),
 };
 const policy = {
   mac: true,
@@ -271,4 +272,20 @@ test("the copy chord of each platform copies here, and Ctrl+C stays the program'
   keyDown("c", { ctrlKey: true });
   expect(options.copy).toHaveBeenCalledTimes(2);
   expect(typed).toEqual(["key 2:"]);
+});
+
+test("a pasted image goes before its text, and other files only when there is no text", () => {
+  const paste = (text: string, ...files: File[]) => {
+    const clipboardData = { files, getData: () => text };
+    element.dispatchEvent(
+      Object.assign(new Event("paste", { cancelable: true }), { clipboardData }),
+    );
+  };
+  const image = new File(["i"], "a.png", { type: "image/png" });
+  const other = new File(["o"], "a.pdf", { type: "application/pdf" });
+  paste("alt", image);
+  paste("name", other);
+  paste("", other);
+  expect(options.files.mock.calls).toEqual([[[image]], [[other]]]);
+  expect(typed).toEqual(["paste name"]);
 });

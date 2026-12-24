@@ -75,6 +75,8 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     };
     pointerInput = (...args: unknown[]) => this.#tell("pointerInput", args);
     take = (...args: unknown[]) => this.#tell("take", args);
+    reply = (...args: unknown[]) => this.#tell("reply", args);
+    imageChunkReady = () => [];
     get state() {
       return { kind: engine.state };
     }
@@ -201,6 +203,8 @@ function createTerminal() {
     },
     encodeKey: () => new Uint8Array(0),
     inputModes: () => ({ bracketedPaste: false, kittyFlags: 0 }),
+    placements: () => new Uint32Array(0),
+    image: () => undefined,
     takeAnswers: () => [],
     takeEvents: () => [],
     free() {},
@@ -293,6 +297,7 @@ beforeEach(() => {
   InProcessWorker.all = [];
   page = Object.assign(new EventTarget(), { hidden: false });
   vi.stubGlobal("document", page);
+  vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("Worker", InProcessWorker);
   vi.stubGlobal("OffscreenCanvas", () => {});
   vi.stubGlobal("ResizeObserver", () => {});
@@ -645,5 +650,22 @@ test("a mouse press takes control like typing, and other reports only follow it"
   expect(engine.told).toEqual([
     ["input", Uint8Array.of(7)],
     ["pointerInput", Uint8Array.of(8)],
+  ]);
+});
+
+test("inserted text goes in as one paste, after the keys before it", async () => {
+  const { session, live } = setup();
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  await live();
+  engine.told = [];
+  engine.input.typed({ kind: "text", text: "a" });
+  session.insert("src/a.ts");
+  engine.input.typed({ kind: "text", text: "b" });
+  await vi.waitFor(() => expect(engine.told).toHaveLength(3));
+  expect(engine.told.map(([, data]) => new TextDecoder().decode(data as Uint8Array))).toEqual([
+    "a",
+    "src/a.ts",
+    "b",
   ]);
 });

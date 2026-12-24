@@ -68,7 +68,7 @@ pub(crate) struct TakeRequest {
 pub(crate) struct Broadcast {
     pub(crate) exclude: Option<ViewerId>,
     /// Pending file landings must stop because control moved.
-    pub(crate) cancel_files: bool,
+    pub(crate) cancel_uploads: bool,
 }
 
 /// Result of starting a take.
@@ -305,7 +305,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         }
         Broadcast {
             exclude: Some(id),
-            cancel_files: false,
+            cancel_uploads: false,
         }
     }
 
@@ -325,7 +325,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 self.lease = other;
                 return Broadcast {
                     exclude: None,
-                    cancel_files: false,
+                    cancel_uploads: false,
                 };
             }
         };
@@ -339,7 +339,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
             });
             return Broadcast {
                 exclude: None,
-                cancel_files: false,
+                cancel_uploads: false,
             };
         }
         self.end_writer(&client, writer);
@@ -348,7 +348,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         }
         Broadcast {
             exclude: None,
-            cancel_files: !suspended,
+            cancel_uploads: !suspended,
         }
     }
 
@@ -373,7 +373,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         }
         Broadcast {
             exclude: None,
-            cancel_files: bumped,
+            cancel_uploads: bumped,
         }
     }
 
@@ -391,7 +391,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         self.epoch = self.epoch.saturating_add(1);
         Some(Broadcast {
             exclude: None,
-            cancel_files: true,
+            cancel_uploads: true,
         })
     }
 
@@ -471,7 +471,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     result: TakeResult::Taken,
                     broadcast: Some(Broadcast {
                         exclude: Some(request.viewer),
-                        cancel_files: true,
+                        cancel_uploads: true,
                     }),
                     disturbed: false,
                 }
@@ -500,7 +500,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
             result: TakeResult::Unavailable,
             broadcast: Some(Broadcast {
                 exclude: Some(id),
-                cancel_files: !suspended,
+                cancel_uploads: !suspended,
             }),
             disturbed: false,
         }
@@ -541,6 +541,11 @@ impl<Io: LeaseIo> ControlCore<Io> {
             }
             _ => Err(InputRejection::NotHeld),
         }
+    }
+
+    /// Whether the holder's program is inside a paste, where anything else would become its text.
+    pub(crate) fn is_pasting(&self) -> bool {
+        matches!(&self.lease, Some(Lease::Held { writer, .. }) if writer.paste.is_open())
     }
 
     pub(crate) fn input(
@@ -854,7 +859,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                         result: TakeResult::Unavailable,
                         broadcast: Some(Broadcast {
                             exclude: Some(request.viewer),
-                            cancel_files: true,
+                            cancel_uploads: true,
                         }),
                         disturbed: false,
                     };
@@ -882,7 +887,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     result: TakeResult::Taken,
                     broadcast: Some(Broadcast {
                         exclude: Some(request.viewer),
-                        cancel_files: true,
+                        cancel_uploads: true,
                     }),
                     disturbed: false,
                 }

@@ -44,9 +44,10 @@ export function serveTerminalRecords(
   let stream: Stream | undefined;
   let pullWaiting = false;
   let finished = false;
-  let pendingBytes = 0;
-  let pendingMessages = 0;
-  let sending = Promise.resolve();
+  /** Records that wait for the message on its way. */
+  const queue: Uint8Array<ArrayBuffer>[] = [];
+  let queuedBytes = 0;
+  let sending = false;
 
   function finish(error?: unknown, report = true) {
     if (finished) return;
@@ -81,6 +82,36 @@ export function serveTerminalRecords(
       .catch(finish);
   }
 
+  /**
+   * The stream takes one message for each round trip, and records need no message of their own. So
+   * all that wait leave together: a slow network then delays keys by one round trip, not by one for
+   * every record in front of them.
+   */
+  async function flush(live: Stream) {
+    if (sending) return;
+    sending = true;
+    while (queue.length > 0) {
+      signal.throwIfAborted();
+      const message = takeMessage();
+      await live.send(message);
+      queuedBytes -= message.length;
+    }
+    sending = false;
+  }
+
+  function takeMessage(): Uint8Array<ArrayBuffer> {
+    let length = 0;
+    const tooLong = queue.findIndex((bytes) => (length += bytes.length) > input.maxMessageBytes);
+    const taken = queue.splice(0, tooLong < 0 ? queue.length : tooLong);
+    const message = new Uint8Array(taken.reduce((total, bytes) => total + bytes.length, 0));
+    let offset = 0;
+    for (const bytes of taken) {
+      message.set(bytes, offset);
+      offset += bytes.length;
+    }
+    return message;
+  }
+
   port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
     const command = operationInput.safeParse(data);
     if (!command.success) return finish(new Error("Invalid channel operation message."));
@@ -90,23 +121,13 @@ export function serveTerminalRecords(
     const bytes = new Uint8Array(command.data.bytes);
     if (
       bytes.length > input.maxMessageBytes ||
-      pendingBytes + bytes.length > MAX_QUEUED_BYTES ||
-      pendingMessages >= MAX_QUEUED_MESSAGES
+      queuedBytes + bytes.length > MAX_QUEUED_BYTES ||
+      queue.length >= MAX_QUEUED_MESSAGES
     )
       return finish(new Error("Channel operation send queue exceeded."));
-    pendingBytes += bytes.length;
-    pendingMessages++;
-    const live = stream;
-    sending = sending
-      .then(async () => {
-        signal.throwIfAborted();
-        await live.send(bytes);
-      })
-      .finally(() => {
-        pendingBytes -= bytes.length;
-        pendingMessages--;
-      });
-    void sending.catch(finish);
+    queuedBytes += bytes.length;
+    queue.push(bytes);
+    void flush(stream).catch(finish);
   });
   port.addEventListener("close", () => finish(undefined, false), { once: true });
   signal.addEventListener("abort", onAbort, { once: true });

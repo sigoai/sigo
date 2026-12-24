@@ -9,6 +9,8 @@ date: 2026-12-10
 
 > 2026-12-10: partially supersedes [0045](./0045-insert-file.md) (the "always upload" and "single file" rules). Board: `MainInsertFile` (drop overlay copy and multi-item states to be updated when implemented).
 
+> 2026-12-24 (SIGO-1279): on Web a drop on a pane that is `Observing` takes control, as a paste does, and the overlay says "Continue here and insert the path". Web takes images only for now: any other file is refused with a notice, and the browser never opens it.
+
 ## Background
 
 Dragging files or folders from Finder into a terminal or an agent TUI (Claude Code, Codex) is how people hand an agent a file. Sigo only accepts drags from the Files rail; OS drops are ignored. herdr-app inserts the original path, which needs no copy, has no size limit, and works for folders. 0045 uploaded every drop because it was written for the cross-device case.

@@ -3945,6 +3945,28 @@
     {
       "board": "MainInsertFile",
       "state": {
+        "step": "observingDrop|drop|uploading|done|batch|failed|unknown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-image-status.tsx#TerminalImageStatus"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-images.spec.ts#dropped images arrive in order, and another file is refused and never opened",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "observingDrop|drop|uploading|done|batch|failed|unknown"
+          },
+          "what": "Web takes images only, and shows one line with Cancel or Dismiss at the bottom of the pane. A finished image shows only its path. Files are not renamed or listed one by one.",
+          "reason": "Upload of other files is a follow-up. Web sends images one at a time, and the path in the line is the confirmation (decision 0111).",
+          "ticket": "SIGO-1279"
+        }
+      ]
+    },
+    {
+      "board": "MainInsertFile",
+      "state": {
         "step": "menu"
       },
       "platform": "desktop",

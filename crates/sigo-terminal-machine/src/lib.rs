@@ -8,8 +8,10 @@
 //! - A holder follows its viewport, except after another viewer moved the PTY: then its next user
 //!   attention puts the size back (ADR-0016).
 //! - Input and resize bytes are never sent with `epoch == 0`.
-//! - While `Take` is in flight, input/reply/resize are queued (bounded) and flushed in strict
-//!   `Resize -> Cell -> Reply -> Input` order once `Control::Taken` grants a non-zero epoch.
+//! - While `Take` is in flight, input/resize are queued (bounded) and flushed in strict
+//!   `Resize -> Cell -> Input` order once `Control::Taken` grants a non-zero epoch.
+//! - Input, terminal replies and image chunks share one sequence. Only a pane in control numbers
+//!   replies and image chunks (ADR-0027, ADR-0028).
 //! - On control loss or stream reset, ambiguous/unconfirmed state is cleared rather than silently
 //!   replayed (ADR-0016).
 
@@ -22,7 +24,6 @@ extern crate alloc;
 pub mod handoff;
 pub mod presence;
 
-use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -51,9 +52,6 @@ pub const MAX_INPUT_CHUNK_BYTES: usize = 60 * 1024;
 
 /// Input bytes kept until a take is granted. When they are full, the newest input is refused.
 pub const MAX_PENDING_INPUT_BYTES: usize = 1024 * 1024;
-
-/// Parser replies kept until a take is granted.
-const MAX_PENDING_REPLIES: usize = 64;
 
 /// Grid dimensions in terminal columns and rows (clamped to >= 1x1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -212,8 +210,12 @@ pub enum TerminalEvent {
     /// Controlled, kept behind the input that started an in-flight take, dropped otherwise
     /// (GLOSSARY "Take control": scrolling and hovering leave ownership unchanged).
     PointerInput { data: Vec<u8> },
-    /// Local VT parser produced a reply sequence (e.g., DA/DSR/Kitty response).
+    /// Local VT parser produced a reply sequence (e.g., DA/DSR/Kitty response). Every viewer parses
+    /// the same query, so only the one in control answers it, and never later (ADR-0028).
     VtReply { data: Vec<u8> },
+    /// The next chunk of an image upload is ready. The client keeps its bytes and sends chunks one
+    /// after another, so that typed input goes out between them (ADR-0027).
+    ImageChunkReady,
     /// The pane's viewport was measured at a new grid and optional device-pixel cell size.
     /// Resizes the PTY only while this pane holds control.
     GridResized {
@@ -278,6 +280,9 @@ pub enum TerminalAction {
     SendInput { epoch: u32, seq: u32, data: Vec<u8> },
     /// Send `UpstreamRecord::Reply` (always with non-zero `epoch` and `seq`).
     SendReply { epoch: u32, seq: u32, data: Vec<u8> },
+    /// Send the chunk that is ready as `UpstreamRecord::Image`. An upload that began in another
+    /// epoch lost control on the way and is over.
+    SendImageChunk { epoch: u32, seq: u32 },
     /// Tell the user that the input just given was not sent: too much waits for control already.
     /// Later input is refused too until the waiting input is sent or dropped, so that nothing
     /// arrives with a gap before it.
@@ -363,7 +368,6 @@ pub struct TerminalMachine {
     phase: Phase,
     pending_cell: Option<CellSize>,
     pending_inputs: PendingInput,
-    pending_replies: VecDeque<Vec<u8>>,
     next_take_id: u32,
     next_seq: u32,
 }
@@ -393,7 +397,6 @@ impl TerminalMachine {
             phase: Phase::Opening,
             pending_cell: None,
             pending_inputs: PendingInput::default(),
-            pending_replies: VecDeque::new(),
             next_take_id: 1,
             next_seq: 1,
         }
@@ -590,21 +593,14 @@ impl TerminalMachine {
                 }
             }
             TerminalEvent::VtReply { data } => {
-                if data.is_empty() {
-                    return actions;
+                if let ControlState::Controlled { epoch } = self.state {
+                    self.push_reply_chunks(epoch, &data, &mut actions);
                 }
-                match self.state {
-                    ControlState::Controlled { epoch } => {
-                        self.push_reply_chunks(epoch, &data, &mut actions);
-                    }
-                    ControlState::Mounting
-                    | ControlState::Observing { .. }
-                    | ControlState::Taking { .. } => {
-                        if self.pending_replies.len() < MAX_PENDING_REPLIES {
-                            self.pending_replies.push_back(data);
-                        }
-                    }
-                    ControlState::Unmounted => {}
+            }
+            TerminalEvent::ImageChunkReady => {
+                if let ControlState::Controlled { epoch } = self.state {
+                    let seq = self.alloc_seq();
+                    actions.push(TerminalAction::SendImageChunk { epoch, seq });
                 }
             }
             TerminalEvent::GridResized { grid, cell } => {
@@ -702,9 +698,6 @@ impl TerminalMachine {
                         if let Some(cell) = self.pending_cell.take() {
                             actions.push(TerminalAction::SendCell { cell });
                         }
-                        while let Some(reply) = self.pending_replies.pop_front() {
-                            self.push_reply_chunks(epoch, &reply, &mut actions);
-                        }
                         for input in core::mem::take(&mut self.pending_inputs).chunks {
                             self.push_input_chunks(epoch, &input, &mut actions);
                         }
@@ -712,7 +705,6 @@ impl TerminalMachine {
                     LeaseOwner::Other { holder } => {
                         // Control lost or conflict: drop unconfirmed queued input to avoid silent replay.
                         self.pending_inputs = PendingInput::default();
-                        self.pending_replies.clear();
                         // Another viewer's size stays, even after it leaves (ADR-0016).
                         self.pending_take.resume = None;
                         self.state = ControlState::Observing {
@@ -721,7 +713,6 @@ impl TerminalMachine {
                     }
                     LeaseOwner::None | LeaseOwner::SelfOwned => {
                         self.pending_inputs = PendingInput::default();
-                        self.pending_replies.clear();
                         // Nobody took over: the Host daemon suspended this hidden pane's lease.
                         if self.is_controlled() {
                             self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
@@ -813,7 +804,6 @@ impl TerminalMachine {
         self.pty = PtySize::default();
         self.phase = Phase::Opened;
         self.pending_inputs = PendingInput::default();
-        self.pending_replies.clear();
         self.pending_cell = None;
         self.viewers.clear();
         self.state = ControlState::Unmounted;
@@ -944,7 +934,11 @@ mod tests {
         let a5 = machine.transition(TerminalEvent::VtReply {
             data: b"\x1b[?62;c".to_vec(),
         });
-        assert_eq!(a5, Vec::<TerminalAction>::new());
+        assert_eq!(
+            a5,
+            Vec::<TerminalAction>::new(),
+            "only a viewer in control answers"
+        );
 
         let a6 = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 7,
@@ -967,19 +961,64 @@ mod tests {
                         height: 36,
                     },
                 },
-                TerminalAction::SendReply {
-                    epoch: 7,
-                    seq: 1,
-                    data: b"\x1b[?62;c".to_vec(),
-                },
                 TerminalAction::SendInput {
                     epoch: 7,
-                    seq: 2,
+                    seq: 1,
                     data: b"echo hi\r".to_vec(),
                 },
             ]
         );
         assert_eq!(machine.state(), &ControlState::Controlled { epoch: 7 });
+    }
+
+    #[test]
+    fn image_chunks_and_keys_share_one_sequence_while_controlled() {
+        let grid = GridSize::new(80, 24);
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::MountRequested {
+            grid: Some(grid),
+            cell: None,
+            visible: true,
+            take: TakePolicy::Auto,
+        });
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        assert_eq!(
+            machine.transition(TerminalEvent::ImageChunkReady),
+            Vec::new(),
+            "a chunk waits for control in the client"
+        );
+        let _ = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 4,
+            take_id: 1,
+            take: TakeOutcome::Taken,
+            grid: Some(grid),
+            owner: LeaseOwner::SelfOwned,
+        });
+        let chunk = |seq| vec![TerminalAction::SendImageChunk { epoch: 4, seq }];
+        assert_eq!(machine.transition(TerminalEvent::ImageChunkReady), chunk(1));
+        assert_eq!(
+            machine.transition(TerminalEvent::UserInput {
+                data: b"a".to_vec()
+            }),
+            vec![TerminalAction::SendInput {
+                epoch: 4,
+                seq: 2,
+                data: b"a".to_vec()
+            }]
+        );
+        assert_eq!(machine.transition(TerminalEvent::ImageChunkReady), chunk(3));
+
+        let _ = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 5,
+            take_id: 0,
+            take: TakeOutcome::None,
+            grid: None,
+            owner: LeaseOwner::Other { holder: None },
+        });
+        assert_eq!(
+            machine.transition(TerminalEvent::ImageChunkReady),
+            Vec::new()
+        );
     }
 
     #[test]
@@ -1933,6 +1972,7 @@ mod tests {
                 .prop_map(|data| TerminalEvent::PointerInput { data }),
             prop::collection::vec(any::<u8>(), 0..16)
                 .prop_map(|data| TerminalEvent::VtReply { data }),
+            Just(TerminalEvent::ImageChunkReady),
             (0_u16..300, 0_u16..100).prop_map(|(cols, rows)| TerminalEvent::GridResized {
                 grid: GridSize { cols, rows },
                 cell: Some(CellSize {
@@ -2054,7 +2094,6 @@ mod tests {
                     ControlState::Unmounted => {
                         prop_assert!(machine.viewers().is_empty());
                         prop_assert!(machine.pending_inputs.chunks.is_empty());
-                        prop_assert!(machine.pending_replies.is_empty());
                     }
                     ControlState::Mounting => {}
                 }
@@ -2086,6 +2125,11 @@ mod tests {
                             prop_assert!(seq >= 1);
                             prop_assert!(!data.is_empty());
                             prop_assert!(data.len() <= MAX_INPUT_CHUNK_BYTES);
+                        }
+                        TerminalAction::SendImageChunk { epoch, seq } => {
+                            prop_assert!(epoch >= 1);
+                            prop_assert!(seq >= 1);
+                            prop_assert_eq!(&state_before, &ControlState::Controlled { epoch });
                         }
                         TerminalAction::InputRefused
                         | TerminalAction::SendMount { .. }

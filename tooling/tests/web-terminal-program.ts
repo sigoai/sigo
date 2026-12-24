@@ -5,6 +5,10 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import {
+  shapeSecureInboxRelay,
+  useRelayProxy as routeThroughRelay,
+} from "./secure-inbox-relay-proxy.ts";
 import { canvas, openTerminal, screen } from "./web-terminal-page.ts";
 
 // A program that logs every byte it reads, for specs of the Web terminal's input and mouse.
@@ -98,12 +102,15 @@ export async function cellPoint(page: Page, size: string, col: number, row: numb
   };
 }
 
+type Relay = Awaited<ReturnType<typeof shapeSecureInboxRelay>>;
+
 /** Prepares a real isolated core and the local Relay for one spec file. */
 export function useWebTerminals(name: string) {
   let root: string;
   let core: Awaited<ReturnType<typeof startCore>>;
   let linked: LinkedEnvironment;
   const pages: Page[] = [];
+  const relays: Relay[] = [];
   test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
   test.beforeAll(async ({ browser }) => {
     root = mkdtempSync(`/tmp/hb-${name}-`);
@@ -112,6 +119,7 @@ export function useWebTerminals(name: string) {
   });
   test.afterEach(async () => {
     for (const page of pages.splice(0)) await page.context().close();
+    for (const relay of relays.splice(0)) await relay.close();
   });
   test.afterAll(async () => {
     await cleanUp(
@@ -122,12 +130,26 @@ export function useWebTerminals(name: string) {
   });
   return {
     startProgram: () => startProgram(core, root),
+    /** A way to the computer that takes `delayMs` in each direction and can break. */
+    async shapeRelay(delayMs: number): Promise<Relay> {
+      const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, delayMs);
+      relays.push(relay);
+      return relay;
+    },
     /** Signs in and opens a terminal, Observing. */
-    async openPage(browser: Browser, address: string, userAgent = MAC_CHROME): Promise<Page> {
+    async openPage(
+      browser: Browser,
+      address: string,
+      userAgent = MAC_CHROME,
+      relay?: Relay,
+      prepare?: (page: Page) => Promise<void>,
+    ): Promise<Page> {
       const context = await browser.newContext({ userAgent });
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      if (relay) await routeThroughRelay(context, linked.site.service.origin, relay);
       const page = await context.newPage();
       pages.push(page);
+      await prepare?.(page);
       await linked.signIn(page);
       await page.goto(linked.remoteHref);
       await openTerminal(page, address);

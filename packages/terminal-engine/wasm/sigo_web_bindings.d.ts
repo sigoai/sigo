@@ -56,6 +56,8 @@ export type TerminalAction =
 | { readonly kind: "colors"; readonly foreground: number; readonly background: number; readonly cursor: number }
 | { readonly kind: "input"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
 | { readonly kind: "reply"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
+/** Number for the image chunk that is ready; the page adds its bytes. */
+| { readonly kind: "imageChunk"; readonly epoch: number; readonly seq: number }
 | { readonly kind: "unmount" }
 /** Not a record: tell the user that the input just given was not sent. */
 | { readonly kind: "inputRefused" };
@@ -357,6 +359,10 @@ export class TerminalMachine {
      */
     control(epoch: number, takeId: number, take: TakeOutcome, cols: number, rows: number, owner: LeaseOwner, holder?: string | null): TerminalAction[];
     /**
+     * The next chunk of an image upload is ready. Returns nothing without control.
+     */
+    imageChunkReady(): TerminalAction[];
+    /**
      * The user typed or pasted. Takes control when Observing.
      */
     input(data: Uint8Array): TerminalAction[];
@@ -388,7 +394,7 @@ export class TerminalMachine {
      */
     remount(): TerminalAction[];
     /**
-     * The local parser answered a program's query.
+     * The local parser answered a program's query. Only a pane in control sends it.
      */
     reply(data: Uint8Array): TerminalAction[];
     /**
@@ -458,6 +464,11 @@ export class TerminalRenderer {
      */
     setFocused(focused: boolean): void;
     /**
+     * Pixels of one image (Kitty graphics protocol): RGBA with straight alpha. Send them before
+     * the first `setPlacements` that shows this generation of the image.
+     */
+    setImage(id: number, generation: number, width: number, height: number, rgba: Uint8Array): void;
+    /**
      * Underlines a link on one row; both columns belong to it.
      */
     setLink(row: number, startCol: number, endCol: number): void;
@@ -465,6 +476,11 @@ export class TerminalRenderer {
      * Shows search matches, as `SearchMatches.visible` gives them.
      */
     setMatches(matches: Uint16Array): void;
+    /**
+     * Shows the images at the parser's packed `placements`, and forgets the pixels of all others.
+     * `offset` is how many rows the first drawn row is above the program's first screen row.
+     */
+    setPlacements(placements: Uint32Array, offset: number): void;
     /**
      * Shows the text an input method is composing at the cursor; empty text removes it. `start` and
      * `length` are its selected clause in UTF-16 units, or the caret when `length` is 0.

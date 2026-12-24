@@ -17,6 +17,8 @@ export type TerminalAction =
   | { readonly kind: "colors"; readonly foreground: number; readonly background: number; readonly cursor: number }
   | { readonly kind: "input"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
   | { readonly kind: "reply"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
+  /** Number for the image chunk that is ready; the page adds its bytes. */
+  | { readonly kind: "imageChunk"; readonly epoch: number; readonly seq: number }
   | { readonly kind: "unmount" }
   /** Not a record: tell the user that the input just given was not sent. */
   | { readonly kind: "inputRefused" };
@@ -117,6 +119,10 @@ fn action(action: engine::TerminalAction) -> JsValue {
         ),
         Action::SendInput { epoch, seq, data } => bytes("input", epoch, seq, &data),
         Action::SendReply { epoch, seq, data } => bytes("reply", epoch, seq, &data),
+        Action::SendImageChunk { epoch, seq } => object(
+            "imageChunk",
+            &[("epoch", epoch.into()), ("seq", seq.into())],
+        ),
         Action::InputRefused => object("inputRefused", &[]),
         Action::SendUnmount => object("unmount", &[]),
     }
@@ -219,7 +225,13 @@ impl TerminalMachine {
         self.run(TerminalEvent::PointerInput { data })
     }
 
-    /// The local parser answered a program's query.
+    /// The next chunk of an image upload is ready. Returns nothing without control.
+    #[wasm_bindgen(js_name = imageChunkReady, unchecked_return_type = "TerminalAction[]")]
+    pub fn image_chunk_ready(&mut self) -> Vec<JsValue> {
+        self.run(TerminalEvent::ImageChunkReady)
+    }
+
+    /// The local parser answered a program's query. Only a pane in control sends it.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
     pub fn reply(&mut self, data: Vec<u8>) -> Vec<JsValue> {
         self.run(TerminalEvent::VtReply { data })
