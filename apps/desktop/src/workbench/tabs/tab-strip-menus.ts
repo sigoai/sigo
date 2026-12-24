@@ -147,7 +147,6 @@ export function tabMenu(
     readonly rename: () => void;
     readonly move: (index: number) => void;
     readonly close: () => void;
-    readonly end: () => void;
   },
 ): readonly DesktopMenuEntry[] {
   const last = count - 1;
@@ -175,23 +174,6 @@ export function tabMenu(
       ? ([{ type: "separator" }, ...agent] satisfies DesktopMenuEntry[])
       : []),
     { type: "separator" },
-    {
-      id: "tab-close",
-      label: "Close and keep running",
-      icon: "x",
-      onSelect: actions.close,
-    },
-    ...(agent
-      ? ([
-          { type: "separator" },
-          {
-            id: "tab-end",
-            label: "End…",
-            icon: "square",
-            destructive: true,
-            onSelect: actions.end,
-          },
-        ] satisfies DesktopMenuEntry[])
-      : []),
+    { id: "tab-close", label: "Close", icon: "x", onSelect: actions.close },
   ];
 }

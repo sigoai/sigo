@@ -51,9 +51,9 @@ test("a row acts on its own Computer, also while another one with the same IDs i
   ]);
 
   await app.rightClick(agent);
-  await app.chooseMenuItem("End…");
-  await app.waitFor("End agent");
-  await app.press("End agent");
+  await app.chooseMenuItem("Delete…");
+  await app.waitFor("Delete agent");
+  await app.press("Delete agent");
   await app.waitUntil(() => calls.length === 4);
   expect(calls[3]).toEqual({
     type: "end",

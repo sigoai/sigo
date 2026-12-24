@@ -159,7 +159,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "command:close-pane",
                   "command",
                   icon("command"),
-                  { pre: "Close ", hit: "pane", post: " (keep running)" },
+                  { pre: "Close ", hit: "pane", post: "" },
                   "",
                   { kbd: "⌘W" },
                 ),

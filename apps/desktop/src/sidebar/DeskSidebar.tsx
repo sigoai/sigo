@@ -1,4 +1,15 @@
-import { type Accessor, computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type Modifiers,
+  type Point,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import type {
   AccountSnapshot,
   ComputerFoldVm,
@@ -8,36 +19,37 @@ import type {
   ScratchSnapshot,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
-  SidebarSpaceSliceVm,
   SidebarSpacesSliceVm,
   WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { inboxTargetKey } from "../inbox/inbox-target.ts";
 import type { MainStageMode } from "../shell/slots.ts";
 import { terminalInFront } from "../shell/terminal-ref.ts";
 import { handleTargetedCommand } from "../shortcuts/index.ts";
-import { Scroll, toast } from "../ui/index.ts";
+import { Scroll } from "../ui/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
 import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
-import { buildBotRows, unseenResultOf } from "./sidebar-bot-rows.ts";
+import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { createRowOpener } from "./sidebar-open-row.ts";
 import { buildPlaceRows } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
 import {
   computerKey,
-  type SidebarAgentTarget,
   type SidebarCurrent,
   type SidebarFolds,
   type SidebarRow,
   spaceKey,
 } from "./sidebar-row.ts";
+import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
 import { type RevealedRow, SidebarTreeRow } from "./SidebarTreeRow.tsx";
 import { setSpaceIcon, spaceIcons } from "./space-icons.ts";
 import { SpaceIconPicker } from "./SpaceIconPicker.tsx";
-import { currentTimeMs, resolveComputerUpdate, verificationCodes } from "./spaces-model.ts";
+import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 
 export interface DeskSidebarProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm>;
@@ -66,10 +78,6 @@ function without(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
   return new Set([...keys].filter((other) => other !== key));
 }
 
-function isOffline(place: string, description: string): void {
-  toast({ title: `${place} is offline`, description, tone: "danger" });
-}
-
 /** Minutes are what a row shows, so half of one is soon enough. */
 const CLOCK_MS = 30_000;
 
@@ -79,7 +87,15 @@ const CLOCK_MS = 30_000;
  * lists scroll by themselves.
  */
 export function DeskSidebar(props: DeskSidebarProps) {
-  const actions: SidebarActions = { ...nativeSidebarActions, ...props.actions };
+  const given: SidebarActions = { ...nativeSidebarActions, ...props.actions };
+  const actions: SidebarActions = {
+    ...given,
+    // A new Space would be out of sight under a folded computer.
+    createSpace: (...args) => {
+      given.setComputerOpen(args[0], true);
+      given.createSpace(...args);
+    },
+  };
   // shortcut: folds of groups and the order last until the app quits, store them when people ask for more
   const folds = signal<SidebarFolds>({ unfolded: new Set(), folded: new Set() });
   const sort = signal<SidebarSort>("need");
@@ -108,8 +124,21 @@ export function DeskSidebar(props: DeskSidebarProps) {
     };
   });
 
+  const closing = computed(() => {
+    const { environmentId = "", coreId = "", closingTerminalIds = [] } = props.layout?.() ?? {};
+    return new Set(
+      closingTerminalIds.map((terminalId) =>
+        inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId }),
+      ),
+    );
+  });
   const agents = computed(() =>
-    collectAgents({ spaces: props.spaces(), inbox: props.inbox?.(), bots: props.bots?.() }),
+    collectAgents({
+      spaces: props.spaces(),
+      inbox: props.inbox?.(),
+      bots: props.bots?.(),
+      closing: closing(),
+    }),
   );
   const groups = computed(() =>
     buildAgentGroups(agents(), {
@@ -119,6 +148,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       nowMs: now(),
     }),
   );
+  const selection = createAgentSelection(() => groups().flatMap((group) => group.rows));
   const botRows = computed(() => {
     const bots = props.bots?.();
     return bots ? buildBotRows(bots, current()) : [];
@@ -193,75 +223,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
     return true;
   });
 
-  const openAgent = (row: SidebarRow, { target, request }: SidebarAgentTarget) => {
-    // What waits there cannot be decided from here (SIGO-1216).
-    if (row.off && row.state === "needs") {
-      const computer = props
-        .spaces()
-        .computers.find(({ environmentId }) => environmentId === target.environmentId);
-      isOffline(
-        computer?.name ?? "Its computer",
-        "Answer on that computer, or connect it and try again.",
-      );
-      return;
-    }
-    if (request) menus.context(row);
-    else actions.openTarget(target);
-  };
-
-  const openSpace = (computer: ComputerGroupSliceVm, space: SidebarSpaceSliceVm) => {
-    const update = resolveComputerUpdate(computer);
-    if (update) {
-      toast({
-        title: `Can't open ${space.displayName}`,
-        description: `${update.detail}, then try again.`,
-        tone: "danger",
-      });
-    } else if (!computer.online || !space.online) {
-      const place = (computer.online && space.machineName) || computer.name;
-      isOffline(place, "Check that it is on and connected, then try again.");
-    } else actions.openSpace(space);
-  };
-
-  const open = (row: SidebarRow) => {
-    const { target } = row;
-    switch (target.kind) {
-      case "newBot":
-        newBot();
-        return;
-      case "bot": {
-        const { bot } = target;
-        const result = unseenResultOf(bot, props.inbox?.()?.entries ?? []);
-        if (result) actions.openTarget(result);
-        else actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
-        return;
-      }
-      case "agent":
-        openAgent(row, target.agent);
-        return;
-      case "machine":
-        // Nothing to go to while it cannot be reached, so a click says what can be done.
-        if (target.machine.online) {
-          actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
-        } else menus.context(row);
-        return;
-      case "computer":
-        // Trying again cannot help while this app is the old one, so the row goes to its update.
-        if (resolveComputerUpdate(target.computer)?.side === "app") {
-          actions.openSettings("general");
-          return;
-        }
-        retryUnreachable(target.computer);
-        foldRow(row, row.expanded !== true);
-        return;
-      case "newSpace":
-        actions.createSpace(target.computer.environmentId);
-        return;
-      case "space":
-        openSpace(target.computer, target.space);
-    }
-  };
-
   const menus = createRowMenus({
     actions,
     nowMs: now,
@@ -277,6 +238,29 @@ export function DeskSidebar(props: DeskSidebarProps) {
       reconnecting.set(busy ? new Set([...reconnecting(), key]) : without(reconnecting(), key)),
     skipNativePopup: Boolean(props.skipNativePopup),
   });
+  const openRow = createRowOpener({
+    actions,
+    spaces: props.spaces,
+    inbox: () => props.inbox?.(),
+    onNewBot: newBot,
+    onRetry: retryUnreachable,
+    onFold: foldRow,
+    onMenu: menus.context,
+  });
+  const open = (row: SidebarRow, modifiers?: Modifiers) => {
+    if (selection.press(row, modifiers)) return true;
+    openRow(row);
+    return false;
+  };
+  /** The menu of a row, or of all selected agents when it is one of them. */
+  const menu = (row: SidebarRow, at: Point, view: ViewRef | null) => {
+    if (selection.has(row.key) && selection.rows().length > 1) {
+      menus.several(selection.rows(), at);
+      return;
+    }
+    if (!selection.has(row.key)) selection.clear();
+    menus.context(row, at, view);
+  };
   const pickedIcon = computed(() => {
     const row = placeRows().find((one) => one.key === iconFor()?.key);
     return row?.space?.icon ?? null;
@@ -289,14 +273,20 @@ export function DeskSidebar(props: DeskSidebarProps) {
         <SidebarTreeRow
           row={row}
           renaming={() => renamingKey() === row().key}
+          picked={() =>
+            row().target.kind === "agent" && selection.rows().length > 0
+              ? selection.has(row().key)
+              : null
+          }
           revealed={revealed}
           onOpen={open}
           onFold={foldRow}
           onAdd={menus.add}
+          onDelete={(one) => menus.remove([one])}
           onRetry={({ target }) => {
             if (target.kind === "computer") retryUnreachable(target.computer);
           }}
-          onMenu={menus.context}
+          onMenu={menu}
           onRename={(current, name) => {
             renamingKey.set("");
             menus.rename(current, name);
@@ -371,6 +361,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
               onFold={setFold}
               onGroupMenu={menus.group}
               rows={rows}
+              selection={selection}
+              onDelete={menus.remove}
             />
           ) : null
         }

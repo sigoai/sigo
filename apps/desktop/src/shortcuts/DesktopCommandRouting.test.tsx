@@ -246,7 +246,7 @@ test("the palette says what an unavailable Command needs", () => {
   const [first] = single.panes;
   const [firstTab] = single.tabs;
   if (!first || !firstTab) throw new Error("the fixture has one pane");
-  const split = {
+  const split: LayoutShellSnapshot = {
     ...single,
     closedHistoryLen: 1,
     tabs: [{ ...firstTab, paneCount: 2 }],

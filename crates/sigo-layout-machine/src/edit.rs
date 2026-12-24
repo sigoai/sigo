@@ -756,6 +756,8 @@ pub fn apply_layout_intent(
 
 /// Captures a [`ClosedEntry`] snapshot before closing a pane or tab so Reopen Closed (`DP-060`)
 /// can restore the exact Space/Tab/Pane structure and detect shared terminals.
+///
+/// What nobody named is called as `title_of` says its terminal is.
 #[must_use]
 pub fn capture_closed_entry(
     doc: &Value,
@@ -763,6 +765,7 @@ pub fn capture_closed_entry(
     space_id: &str,
     tab_id: &str,
     pane_id: Option<&str>,
+    title_of: impl Fn(&str) -> Option<String>,
 ) -> Option<ClosedEntry> {
     let spaces = doc.get("spaces")?.as_array()?;
     let (space_index, space) = spaces
@@ -776,23 +779,20 @@ pub fn capture_closed_entry(
         .find(|(_, t)| t.get("id").and_then(Value::as_str) == Some(tab_id))?;
 
     let mut closed_terminals = Vec::new();
-    let label = if let Some(pid) = pane_id {
+    let name = if let Some(pid) = pane_id {
         let pane = find_node_by_id(tab.get("root")?, pid)?;
         collect_terminals_in_value(pane, &mut closed_terminals);
         pane.get("title")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| closed_terminals.first().map(String::as_str))
-            .unwrap_or(pid)
-            .to_owned()
     } else {
         collect_terminals_in_value(tab.get("root")?, &mut closed_terminals);
         tab.get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(tab_id)
-            .to_owned()
     };
+    let label = name
+        .and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| closed_terminals.iter().find_map(|id| title_of(id)))
+        .unwrap_or_else(|| String::from(if pane_id.is_some() { "pane" } else { "tab" }));
 
     // Count all terminal occurrences across the entire document to identify shared terminals.
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();

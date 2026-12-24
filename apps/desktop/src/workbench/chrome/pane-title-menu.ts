@@ -17,7 +17,6 @@ export interface PaneMenuActions {
   readonly resize: () => void;
   readonly stepFontSize: (direction: -1 | 0 | 1) => void;
   readonly close: () => void;
-  readonly end: () => void;
 }
 
 export interface PaneMenuContext {
@@ -211,17 +210,10 @@ export function buildPaneTitleMenu(
     { type: "separator" },
     {
       id: "close-pane",
-      label: "Close and keep running",
+      label: "Close",
       icon: "x",
       shortcut: "mod+w",
       onSelect: actions.close,
-    },
-    {
-      id: "end-terminal",
-      label: "End terminal",
-      icon: "trash-2",
-      destructive: true,
-      onSelect: actions.end,
     },
   ];
 }
