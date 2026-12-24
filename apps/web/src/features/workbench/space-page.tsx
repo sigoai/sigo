@@ -16,6 +16,7 @@ import {
 } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
 import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
@@ -26,7 +27,7 @@ import { mountedTabs } from "./mounted-tabs.ts";
 import { PaneDragGhost } from "./pane-drag-view.tsx";
 import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
 import { TabStage, type PaneActions } from "./tab-stage.tsx";
-import { tabItems } from "./tab-strip-model.ts";
+import { agentGroups, tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
 import { useFocusedPane } from "./use-focused-pane.ts";
@@ -127,7 +128,9 @@ function SpaceTabs({
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [asked, setAsked] = useState<{ place: TabPlace | PanePlace; question: string }>();
-  const tabs = tabItems(space, core.terminals, front);
+  const { view } = useAccountInbox();
+  const agents = agentGroups(view, environmentId, coreId);
+  const tabs = tabItems(space, core.terminals, front, agents);
 
   async function run(edit: () => Promise<unknown>) {
     setFailure(undefined);

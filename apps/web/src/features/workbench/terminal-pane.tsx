@@ -27,6 +27,7 @@ import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
 import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import type { TerminalLook } from "./terminal-surface.ts";
+import { useTerminalLeft } from "./use-terminal-left.ts";
 
 const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: boolean }> = {
   unsupported: {
@@ -184,6 +185,7 @@ function TerminalView({
   const cutOff = useStore(session.store, (state) => state.inputCutOff);
   const search = useStore(session.store, (state) => state.search);
   const section = useRef<HTMLElement>(null);
+  const { left, onFocus, onBlur } = useTerminalLeft();
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -245,6 +247,8 @@ function TerminalView({
               aria-label="Terminal screen"
               // A focusable region scrolls with the keyboard.
               tabIndex={0}
+              onFocus={onFocus}
+              onBlur={onBlur}
               data-slot="terminal-viewport"
               className="min-w-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
             />
@@ -259,6 +263,17 @@ function TerminalView({
               className="pointer-events-none absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-nowrap text-transparent caret-transparent opacity-0 outline-none"
             />
             <ViewportCapsules session={session} />
+            {/* Always there, so that a screen reader hears what appears in it. */}
+            <div
+              role="status"
+              className="pointer-events-none absolute inset-x-3 bottom-3 z-1 flex justify-center"
+            >
+              {left && (
+                <span className="rounded-card border border-line-overlay bg-surface-popover px-4 py-2 text-body font-medium text-fg-on-popover shadow-overlay">
+                  You left the terminal. Press Return to type in it again.
+                </span>
+              )}
+            </div>
             {search && (
               <TerminalSearchBar
                 search={search}

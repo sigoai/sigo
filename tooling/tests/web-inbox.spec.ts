@@ -230,8 +230,11 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await expect(first).toHaveURL(/layoutTab=beta-tab/);
   await expect(row(first, "beta")).toHaveAttribute("aria-current", "page");
   await expect(row(first, "gamma")).not.toHaveAttribute("aria-current", "page");
+  const mark = first.locator('[data-tab-id="gamma-tab"] [data-slot="status-dot"]');
+  await expect(mark).toHaveAttribute("data-tone", "attention");
   expect(await spacePage.evaluate((element) => Reflect.get(element, "__sameSpace"))).toBe(true);
   tell("gamma", "working");
+  await expect(mark).toHaveAttribute("data-tone", "active", { timeout: 20_000 });
   await first.context().close();
   await second.context().close();
 });

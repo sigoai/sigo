@@ -872,14 +872,6 @@
           "state": {
             "platform": "web"
           },
-          "what": "Tabs have no mark for the state of their agent",
-          "reason": "The Inbox of SIGO-1281 brings that state to the browser. The marks come with the second part of SIGO-1280.",
-          "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
           "what": "A button beside + starts an agent, and the menu of a tab has Rename, Move and Close only",
           "reason": "The browser has no New terminal dialog yet, and it keeps the shortcuts for new and closed tabs to itself.",
           "ticket": "SIGO-1280"
@@ -3548,8 +3540,11 @@
         "state": "output"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-splits.spec.ts#leaving a terminal with the keyboard says how to get back, three times",
+      "status": "partial"
     },
     {
       "board": "TerminalSearch",
