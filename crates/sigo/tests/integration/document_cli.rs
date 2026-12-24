@@ -422,12 +422,10 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().unwrap();
         if let Some(data) = stdin_data {
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(data.as_bytes())
-                .unwrap();
+            // A refusal can end the program before it reads its input; the exit code then tells the result.
+            if let Err(error) = child.stdin.take().unwrap().write_all(data.as_bytes()) {
+                assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+            }
         }
         child.wait_with_output().unwrap()
     };
