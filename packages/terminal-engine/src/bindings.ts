@@ -42,5 +42,8 @@ async function start(): Promise<Bindings> {
 export async function preferredBackend(): Promise<"webgpu" | "webgl2" | undefined> {
   // A browser can expose `navigator.gpu` and still have no adapter.
   if ("gpu" in navigator && (await navigator.gpu.requestAdapter())) return "webgpu";
-  return new OffscreenCanvas(1, 1).getContext("webgl2") ? "webgl2" : undefined;
+  const context = new OffscreenCanvas(1, 1).getContext("webgl2");
+  // A browser keeps only a few contexts, and this one is not needed any more.
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return context ? "webgl2" : undefined;
 }

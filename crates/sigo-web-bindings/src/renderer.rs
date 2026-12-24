@@ -14,7 +14,7 @@ use sigo_terminal_renderer::preedit::{PreeditComposition, apply_preedit};
 use sigo_terminal_renderer::scene::{CursorLook, Inputs, Metrics, Scene};
 use sigo_terminal_renderer::shared_atlas::measure_cell_metrics;
 use wasm_bindgen::prelude::*;
-use web_sys::HtmlCanvasElement;
+use web_sys::{HtmlCanvasElement, WebGl2RenderingContext, WebglLoseContext};
 
 use crate::raster::CanvasRasterizer;
 
@@ -75,6 +75,8 @@ fn screen_header(info: &[u32]) -> Option<Screen> {
 /// Draws one terminal pane on one canvas. All sizes are device pixels.
 #[wasm_bindgen]
 pub struct TerminalRenderer {
+    canvas: HtmlCanvasElement,
+    backend: RendererBackend,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     shared: GpuShared,
@@ -99,7 +101,8 @@ impl TerminalRenderer {
     /// Creates a renderer for a canvas whose `width` and `height` are already set. A canvas that
     /// once gave out a WebGPU context never gives out a WebGL2 one, so choose the backend first
     /// (`preferredBackend`). `fontSize` is in CSS pixels; `dpr` is the device pixel ratio. Call
-    /// `free()` when the pane closes.
+    /// `free()` when the pane closes, and hold the renderer until then: garbage collection frees it
+    /// too, and a freed renderer blanks its canvas.
     pub async fn create(
         canvas: HtmlCanvasElement,
         backend: RendererBackend,
@@ -119,7 +122,7 @@ impl TerminalRenderer {
         });
         let (width, height) = (canvas.width().max(1), canvas.height().max(1));
         let surface = instance
-            .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+            .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
             .map_err(fail)?;
         let (adapter, device, queue) = request_device(&instance, Some(&surface))
             .await
@@ -145,6 +148,8 @@ impl TerminalRenderer {
         let (initial, limit) = shared.atlas_sizes();
         let pages = shared.glyph_pages();
         Ok(Self {
+            canvas,
+            backend,
             gpu: GpuRenderer::new(&shared, &pages),
             pages,
             pages_unbound: true,
@@ -300,6 +305,32 @@ impl TerminalRenderer {
         self.shared.queue().submit([encoder.finish()]);
         self.shared.queue().present(frame);
         Ok(true)
+    }
+}
+
+/// Gives the GPU back now. wgpu leaves the device and the context to the garbage collector, and a
+/// page that has 16 live WebGL2 contexts loses the oldest one, which can be a pane still in use.
+impl Drop for TerminalRenderer {
+    fn drop(&mut self) {
+        self.shared.device().destroy();
+        if matches!(self.backend, RendererBackend::WebGl2) {
+            lose_context(&self.canvas);
+        }
+    }
+}
+
+fn lose_context(canvas: &HtmlCanvasElement) {
+    let extension = canvas
+        .get_context("webgl2")
+        .ok()
+        .flatten()
+        .and_then(|context| context.dyn_into::<WebGl2RenderingContext>().ok())
+        .and_then(|context| context.get_extension("WEBGL_lose_context").ok().flatten());
+    if let Some(extension) = extension {
+        // `getExtension` returns a plain object, so there is no class to check.
+        extension
+            .unchecked_into::<WebglLoseContext>()
+            .lose_context();
     }
 }
 

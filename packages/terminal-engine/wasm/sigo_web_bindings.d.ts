@@ -153,7 +153,8 @@ export class TerminalRenderer {
      * Creates a renderer for a canvas whose `width` and `height` are already set. A canvas that
      * once gave out a WebGPU context never gives out a WebGL2 one, so choose the backend first
      * (`preferredBackend`). `fontSize` is in CSS pixels; `dpr` is the device pixel ratio. Call
-     * `free()` when the pane closes.
+     * `free()` when the pane closes, and hold the renderer until then: garbage collection frees it
+     * too, and a freed renderer blanks its canvas.
      */
     static create(canvas: HTMLCanvasElement, backend: RendererBackend, fontFamily: string, fontSize: number, dpr: number): Promise<TerminalRenderer>;
     /**

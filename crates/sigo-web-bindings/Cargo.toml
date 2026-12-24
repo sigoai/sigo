@@ -26,6 +26,8 @@ web-sys = { workspace = true, features = [
   "ImageData",
   "OffscreenCanvas",
   "OffscreenCanvasRenderingContext2d",
+  "WebGl2RenderingContext",
+  "WebglLoseContext",
 ] }
 # Adds the browser backends to the renderer's own `wgpu`; the renderer crate enables only `metal`.
 wgpu = { workspace = true, features = ["webgl", "webgpu"] }
