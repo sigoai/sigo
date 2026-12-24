@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:2a0eb6c5db2bd48c`
+- Source hash: `sha256:2c5cc47df2f83639`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / image / attach / menu / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
+| `state` | enum | question / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / commandsRemote / codexCommands / codexSkills / image / attach / menu / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -31,8 +31,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=menu | ios | partial | 0 |
 | platform=ios, state=offline | ios | partial | 0 |
 | platform=ios, state=notSent / next / home / answeredElsewhere / plan / queued / result / loadingLong / largeText | ios | not-started | 0 |
+| platform=ios, state=commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / commandsRemote / codexCommands / codexSkills | ios | not-started | 0 |
 | platform=android, state=question / longOptions / working / menu / offline | android | not-started | 0 |
 | platform=android, state=result / next / notSent / largeText | android | not-started | 0 |
+| platform=android, state=commands / commandsFilter / commandsFailed / codexSkills | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 
@@ -94,6 +96,22 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=loadingLong | light | `IOSChat/platform-ios__state-loadingLong.light.png` |
 | platform=ios, state=largeText | dark | `IOSChat/platform-ios__state-largeText.dark.png` |
 | platform=ios, state=largeText | light | `IOSChat/platform-ios__state-largeText.light.png` |
+| platform=ios, state=commandsMore | dark | `IOSChat/platform-ios__state-commandsMore.dark.png` |
+| platform=ios, state=commandsMore | light | `IOSChat/platform-ios__state-commandsMore.light.png` |
+| platform=ios, state=commandsFilter | dark | `IOSChat/platform-ios__state-commandsFilter.dark.png` |
+| platform=ios, state=commandsFilter | light | `IOSChat/platform-ios__state-commandsFilter.light.png` |
+| platform=ios, state=commandsLoading | dark | `IOSChat/platform-ios__state-commandsLoading.dark.png` |
+| platform=ios, state=commandsLoading | light | `IOSChat/platform-ios__state-commandsLoading.light.png` |
+| platform=ios, state=commandsNone | dark | `IOSChat/platform-ios__state-commandsNone.dark.png` |
+| platform=ios, state=commandsNone | light | `IOSChat/platform-ios__state-commandsNone.light.png` |
+| platform=ios, state=commandsFailed | dark | `IOSChat/platform-ios__state-commandsFailed.dark.png` |
+| platform=ios, state=commandsFailed | light | `IOSChat/platform-ios__state-commandsFailed.light.png` |
+| platform=ios, state=commandsRemote | dark | `IOSChat/platform-ios__state-commandsRemote.dark.png` |
+| platform=ios, state=commandsRemote | light | `IOSChat/platform-ios__state-commandsRemote.light.png` |
+| platform=ios, state=codexCommands | dark | `IOSChat/platform-ios__state-codexCommands.dark.png` |
+| platform=ios, state=codexCommands | light | `IOSChat/platform-ios__state-codexCommands.light.png` |
+| platform=ios, state=codexSkills | dark | `IOSChat/platform-ios__state-codexSkills.dark.png` |
+| platform=ios, state=codexSkills | light | `IOSChat/platform-ios__state-codexSkills.light.png` |
 | platform=android, state=question | dark | `IOSChat/platform-android__state-question.dark.png` |
 | platform=android, state=question | light | `IOSChat/platform-android__state-question.light.png` |
 | platform=android, state=longOptions | dark | `IOSChat/platform-android__state-longOptions.dark.png` |
@@ -112,6 +130,14 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=android, state=notSent | light | `IOSChat/platform-android__state-notSent.light.png` |
 | platform=android, state=largeText | dark | `IOSChat/platform-android__state-largeText.dark.png` |
 | platform=android, state=largeText | light | `IOSChat/platform-android__state-largeText.light.png` |
+| platform=android, state=commands | dark | `IOSChat/platform-android__state-commands.dark.png` |
+| platform=android, state=commands | light | `IOSChat/platform-android__state-commands.light.png` |
+| platform=android, state=commandsFilter | dark | `IOSChat/platform-android__state-commandsFilter.dark.png` |
+| platform=android, state=commandsFilter | light | `IOSChat/platform-android__state-commandsFilter.light.png` |
+| platform=android, state=commandsFailed | dark | `IOSChat/platform-android__state-commandsFailed.dark.png` |
+| platform=android, state=commandsFailed | light | `IOSChat/platform-android__state-commandsFailed.light.png` |
+| platform=android, state=codexSkills | dark | `IOSChat/platform-android__state-codexSkills.dark.png` |
+| platform=android, state=codexSkills | light | `IOSChat/platform-android__state-codexSkills.light.png` |
 
 ## Shared components
 
@@ -299,6 +325,25 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“option” aria-selected=“false”
         - “{{p.name}}”
         - “{{p.line}}”
+- if `{{cmds}}`
+  - div role=“listbox” aria-label=“{{cmds.label}}”
+    - if `{{cmds.status}}`
+      - if `{{cmds.busy}}`
+        - svg
+      - span role=“status” “{{cmds.status}}”
+      - if `{{cmds.retry}}`
+        - button type=“button” “Try again”
+    - each `{{cmds.groups}}` as `g`
+      - div role=“group” aria-label=“{{g.label}}”
+        - if `{{g.name}}` “{{g.name}}”
+        - each `{{g.items}}` as `c`
+          - div role=“option” aria-label=“{{c.label}}” aria-selected=“false”
+            - “{{c.name}}”
+            - if `{{c.hint}}` “{{c.hint}}”
+            - “{{c.source}}”
+            - if `{{c.terminal}}`
+              - svg role=“img” aria-label=“Opens in Terminal”
+            - “{{c.line}}”
 - if `{{field}}`
   - if `{{attach}}`
     - div role=“menu” aria-label=“Add”
@@ -376,6 +421,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Next step”
 - “Open a pull request”
 - “Explain it to me”
+- “Try again”
+- “Opens in Terminal”
 - “Add”
 - “Photo library”
 - “Take a photo”
@@ -402,8 +449,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Metrics API”
 - “service-api · vps-tokyo”
 - “Claude Code”
-- “Translate every checkout error and check that no language wraps badly”
+- “sigo · gpu-box”
+- “Review MR 769”
 - “edgex-web · MacBook Pro”
+- “Translate every checkout error and check that no language wraps badly”
 - “Wrap up SIGO-13: merge what is left, run check, then tick acceptance.”
 - “SIGO-22 is merged into feat/sigo-13 as”
 - “. Now the reviews and the full check.”
@@ -419,6 +468,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark the Android items as unverified and move on to done?”
 - “Mark as unverified”
 - “Updating the ticket”
+- “Review MR 769 and tell me what blocks the merge.”
+- “Two things block it: the coupon path has no test, and one query runs once for every row.”
 - “Read 9 files, ran 3 commands”
 - “Why is this Mac so slow today?”
 - “The processor is busy, but no app says why. I am looking one level deeper.”
@@ -472,6 +523,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Its agents keep running. Your message stays here until you can send it.”
 - “Wait for Android. I will test it on a Pixel tonight: opening a terminal, turning the screen and typing.”
 - “Use the same words as in @glos”
+- “Compare it with the board, use $de”
 - “Codex”
 - “Antigravity”
 - “Or answer in your own words”
@@ -480,6 +532,53 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Make the list look like these”
 - “Also count failed requests”
 - “Failed”
+- “Ship the current branch to staging, then to production”
+- “Create or edit a design board”
+- “[board]”
+- “Compare the built screen with its board”
+- “Check a change on a phone”
+- “[device]”
+- “Research a question across many sources”
+- “[question]”
+- “Create or update a skill”
+- “Explain it in plain words”
+- “[topic]”
+- “caveman:caveman”
+- “Answer in fewer words, in caveman mode”
+- “[level]”
+- “caveman:caveman-review”
+- “Review a change in one line per finding”
+- “summarize conversation to prevent hitting the context limit”
+- “show git diff (including untracked files)”
+- “choose what model and reasoning effort to use”
+- “start a new chat during a conversation”
+- “choose what Codex is allowed to do”
+- “review my current changes and find issues”
+- “Start a new conversation”
+- “Clear the history but keep a summary”
+- “[instructions]”
+- “Show the cost and time of this session”
+- “Set the AI model for Claude Code”
+- “Go back to an earlier conversation”
+- “Review a pull request”
+- “[pull request]”
+- “Project”
+- “Built-in”
+- “Personal”
+- “System”
+- “Plugin”
+- “Commands”
+- “Plugins”
+- “, opens in Terminal”
+- “Matches”
+- “Commands and skills”
+- “/caveman:caveman”
+- “Loading commands and skills”
+- “No command or skill matches /dpl.”
+- “Commands and skills did not load. Claude Code did not answer in time.”
+- “Commands and skills are not listed on a remote machine yet. You can still type one.”
+- “Skills”
+- “$caveman:caveman”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”
 - “Run the full check”
@@ -488,8 +587,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explore: which screens have no Android test”
 - “Review: read the pairing page again”
 - “Files”
-- “Commands”
 - “GLOSSARY.md”
-- “Review the changes”
-- “Go back to an earlier conversation”
-- “What is new in Claude Code”
