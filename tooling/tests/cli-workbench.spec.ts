@@ -223,10 +223,12 @@ test("compiled Local owner commands work without an Account and route a real Rem
       expect(url.searchParams.get("space")).toBe("chosen");
     }
 
-    // The browser reaches a Computer through an account, and this one has none.
+    // The browser reaches a Computer through an account, and nobody is signed in here.
     const unlinked = runSigoCapture(env, ["open", "--web", "--json"]);
     expect(unlinked.code, unlinked.output).toBe(3);
     expect(JSON.parse(unlinked.stdout)).toMatchObject({ error: { next: "sigo login" } });
+    const signedIn = runSigoCapture({ ...env, SIGO_TOKEN: "a-token" }, ["open", "--web", "--json"]);
+    expect(JSON.parse(signedIn.stdout)).toMatchObject({ error: { next: "sigo computer link" } });
   } finally {
     await cleanUp(
       () => daemon?.stop(),

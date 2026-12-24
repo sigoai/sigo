@@ -8,7 +8,7 @@ use serde::Serialize;
 use sigo_service_client::ServiceOrigin;
 use url::Url;
 
-use crate::account::read_service_origin;
+use crate::account::{has_account_credential, read_service_origin};
 use crate::child_env::{Launch, launch_url};
 use crate::codes::ErrorCode;
 use crate::local_state::{read_active_account_link, read_environment_id_if_exists};
@@ -145,6 +145,7 @@ fn service_of(
     place: &Place,
     state_dir: &Path,
     account_service: Option<&ServiceOrigin>,
+    signed_in: impl FnOnce() -> bool,
 ) -> Result<ServiceOrigin, CliError> {
     let Some(environment_id) = place.environment_id() else {
         return read_service_origin();
@@ -158,11 +159,19 @@ fn service_of(
         account_service.cloned()
     };
     service.ok_or_else(|| {
-        CliError::new(
-            ErrorCode::SignInRequired,
-            "The browser reaches a Computer through your account, and this Computer is not linked to one.",
-            "sigo login",
-        )
+        if this_computer && (account_service.is_some() || signed_in()) {
+            CliError::new(
+                ErrorCode::AccountMismatch,
+                "The browser reaches a Computer through your account, and this Computer is not linked to it.",
+                "sigo computer link",
+            )
+        } else {
+            CliError::new(
+                ErrorCode::SignInRequired,
+                "The browser reaches a Computer through your account. Sign in first.",
+                "sigo login",
+            )
+        }
     })
 }
 
@@ -174,7 +183,9 @@ pub(crate) async fn open_place(
     flags: OpenFlags,
 ) -> Result<Opened, CliError> {
     let web_url = async || {
-        let service = service_of(place, state_dir, account_service)?;
+        let service = service_of(place, state_dir, account_service, || {
+            has_account_credential(state_dir)
+        })?;
         resolve_service_web_origin(&service)
             .await
             .and_then(|web| place.web_url(&web, &service).ok())
@@ -217,7 +228,7 @@ async fn open_with(
                 Launch::Opened => return Ok(Opened::Desktop(desktop_url.to_owned())),
                 Launch::Refused => {}
                 // Desktop may still be starting: opening Web too would leave the person with both.
-                Launch::TimedOut => {
+                Launch::StillRunning => {
                     return Err(CliError::new(
                         ErrorCode::Failed,
                         "Sigo Desktop did not answer in time.",
@@ -239,7 +250,7 @@ async fn open_with(
             err
         }
     })?;
-    if !flags.print && launch(&[&url]).await != Launch::Opened {
+    if !flags.print && launch(&[&url]).await == Launch::Refused {
         return Err(CliError::new(
             ErrorCode::Failed,
             "Could not start a browser.",
@@ -362,9 +373,15 @@ mod tests {
 
     #[tokio::test]
     async fn never_opens_two_clients() {
-        let (opened, launched) = run(true, OPEN, &[Launch::TimedOut]).await;
+        let (opened, launched) = run(true, OPEN, &[Launch::StillRunning]).await;
         assert!(opened.unwrap_err().next.contains("--web"));
         assert_eq!(launched, [DESKTOP]);
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_runs_in_front_of_its_launcher_has_started() {
+        let (opened, _) = run(false, OPEN, &[Launch::StillRunning]).await;
+        assert_eq!(opened.unwrap(), Opened::Web(WEB.to_owned()));
     }
 
     #[tokio::test]
@@ -427,8 +444,14 @@ mod tests {
         let environment_id = crate::local_state::load_or_create_environment_id(&state).unwrap();
         let here = terminal(&environment_id, "t7");
         let account = ServiceOrigin::parse("https://api.other.example").unwrap();
-        let unlinked = service_of(&here, &state, Some(&account)).unwrap_err();
-        assert_eq!(unlinked.code, ErrorCode::SignInRequired);
+        for (account, signed_in, next) in [
+            (Some(&account), true, "sigo computer link"),
+            (None, true, "sigo computer link"),
+            (None, false, "sigo login"),
+        ] {
+            let unlinked = service_of(&here, &state, account, || signed_in).unwrap_err();
+            assert_eq!(unlinked.next, next);
+        }
 
         crate::local_state::save_local_account_link(
             &state,
@@ -438,7 +461,7 @@ mod tests {
         )
         .unwrap();
         let service = |place: &Place, account| {
-            service_of(place, &state, account).map(|service| service.as_str().to_owned())
+            service_of(place, &state, account, || false).map(|service| service.as_str().to_owned())
         };
         assert_eq!(service(&here, None).unwrap(), "https://api.self.example");
         let elsewhere = terminal("another", "t7");

@@ -169,7 +169,7 @@ Every result and Agent stream record is validated against its procedure contract
 
 `workspace view`, `task view`, `document view` and `project view` open only in the browser, with `--web`. For example, use `sigo task view PAY-41 --web` or `sigo document view "Field guide" --web`.
 
-A Web link leads to the Web address of the Service that the Computer is linked to, so it also works with a self-hosted Service. It carries ids and the Service, and no credential. The browser signs in with its own session and reaches the Computer through the Relay, even on the Computer it runs on. A new browser may need [approval](#computers-and-devices) first; after signing in or being approved it shows the linked place. A Computer without an account link has no Web link: run `sigo login` and link it, or install Sigo Desktop.
+A Web link leads to the Web address of the Service that the Computer is linked to, so it also works with a self-hosted Service. It carries ids and the Service, and no credential. The browser signs in with its own session and reaches the Computer through the Relay, even on the Computer it runs on. A new browser may need [approval](#computers-and-devices) first; after signing in or being approved it shows the linked place. A Computer without an account link has no Web link: run `sigo login` if you are signed out, then `sigo computer link`, or install Sigo Desktop.
 
 `sigo open` and `sigo space open` accept `--print` to print the link and open nothing. On macOS that is the Desktop link (`sigo://`), elsewhere the Web link. `--print --web` always prints the Web link. If no browser starts, the command fails and prints the address to open yourself.
 
