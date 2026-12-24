@@ -329,22 +329,18 @@ function RequestOptions({
           onClick={() => pick(option)}
           className={cn(
             "flex w-full cursor-pointer gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg transition-colors hover:bg-fill-hover focus-visible:outline-none",
-            // A described option grows to two lines; its key and pointer stay on the label's line.
-            option.description ? "min-h-8 items-start py-1.5" : "h-8 items-center",
+            // An option shows all its words; its key stays on the first line (rule A2).
+            "min-h-8 items-start py-1.5",
             index === focused && "bg-fill-hover",
           )}
         >
           <span
-            className={cn(
-              KEYCAP,
-              option.description && "mt-px",
-              checked?.includes(option.key) && "bg-accent text-fg-on-accent",
-            )}
+            className={cn(KEYCAP, checked?.includes(option.key) && "bg-accent text-fg-on-accent")}
           >
             {option.key}
           </span>{" "}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate">{option.text}</span>
+            <span className="wrap-anywhere">{option.text}</span>
             {option.description && (
               <span className="text-label text-fg-muted">{option.description}</span>
             )}

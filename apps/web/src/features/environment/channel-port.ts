@@ -75,9 +75,18 @@ export const operationOutput = z.discriminatedUnion("kind", [
 
 /**
  * How much an attachment wants its computer. `current`: a person has it in front, so it may ask for
- * approval. `call`: requests run on it, but nobody asked to open it, so it never asks.
+ * approval. `call`: requests run on it, but nobody asked to open it, so it never asks. `inbox`: it
+ * stays connected in the background for its Inbox, and serves calls once connected; it never asks.
  */
-const demandSchema = z.enum(["current", "call", "recent", "pointer", "focus", "notification"]);
+const demandSchema = z.enum([
+  "current",
+  "call",
+  "inbox",
+  "recent",
+  "pointer",
+  "focus",
+  "notification",
+]);
 export type ChannelDemand = z.infer<typeof demandSchema>;
 
 const id = z.guid();
