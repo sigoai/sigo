@@ -134,7 +134,7 @@ export function useBrowserRightRail(
       filesRailTab.setState({ tab: "changes" });
       setOpen(true);
     },
-    { available: files, unavailableReason: "Open a Space first" },
+    { available: files },
   );
 
   const reportBlocked = useCallback((target: BotRightRailTarget, blocked: boolean) => {

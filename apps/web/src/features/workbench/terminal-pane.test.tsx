@@ -1,6 +1,7 @@
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, test } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   resolveEnvironmentSession,
 } from "../environment/environment-context.ts";
 import { PeekProvider } from "../peek/peek-slot.tsx";
+import { insertInto } from "./terminal-inserts.ts";
 import { TerminalPane, type TerminalPaneSlots } from "./terminal-pane.tsx";
 
 // jsdom has no Worker and no canvas backend, so the terminal stops as in a browser without a GPU.
@@ -57,4 +59,26 @@ test("an overlay covers the body, and the terminal under it stays mounted out of
   rerender(pane({}));
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(input.closest("[inert]")).toBeNull();
+});
+
+function Message() {
+  const [text, setText] = useState("look at");
+  return (
+    <textarea aria-label="Message" value={text} onChange={(event) => setText(event.target.value)} />
+  );
+}
+
+test("a path goes into the message that covers the terminal, and nowhere while that is gone", async () => {
+  const { rerender, unmount } = render(pane({ overlay: <Message /> }));
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  field.setSelectionRange(7, 7);
+  act(() => expect(insertInto(reference, "/repo/a.ts")).toBe(true));
+  expect(field).toHaveValue("look at /repo/a.ts");
+  expect(field).toHaveFocus();
+
+  // The terminal itself is not connected.
+  rerender(pane({}));
+  expect(insertInto(reference, "/repo/a.ts")).toBe(false);
+  unmount();
+  expect(insertInto(reference, "/repo/a.ts")).toBe(false);
 });
