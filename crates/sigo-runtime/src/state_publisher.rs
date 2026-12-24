@@ -105,6 +105,8 @@ impl RuntimeStatePublisher {
     pub(crate) fn publish_now(&self) {
         let now_ms = SystemClock.now().0;
         let previous = self.inner.current.lock_unpoisoned().clone();
+        // Taken before the store is read: a change during the computation must make this file stale.
+        let store_modified = crate::store_modified(&self.inner.state_dir);
         let mut next = self.compute_snapshot(now_ms);
         let mut comparable = next.clone();
         comparable.revision = previous.as_ref().map_or(0, |snapshot| snapshot.revision);
@@ -118,7 +120,7 @@ impl RuntimeStatePublisher {
             .as_ref()
             .map_or(1, |snapshot| snapshot.revision.saturating_add(1));
         next.revision = revision;
-        if let Err(err) = write_runtime_state(&self.inner.state_dir, &next) {
+        if let Err(err) = write_runtime_state(&self.inner.state_dir, &next, store_modified) {
             tracing::warn!(%err, "Failed to persist runtime-state.pb");
         }
         *self.inner.current.lock_unpoisoned() = Some(next.clone());
