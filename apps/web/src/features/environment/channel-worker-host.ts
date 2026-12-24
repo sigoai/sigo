@@ -360,10 +360,8 @@ export function createChannelWorkerHost(
         return;
       }
       if (input.kind === "proto-stream") {
-        if (
-          peer &&
-          servesCalls(owner, bindings, manager.state(owner.binding.key).status === "live")
-        )
+        const { status } = manager.state(owner.binding.key);
+        if (peer && servesCalls(owner, bindings, status === "live"))
           serveProtoStream(manager, owner.binding.key, input, peer, owner.activity.signal);
         else if (peer) refuseProtoStream(peer);
         return;

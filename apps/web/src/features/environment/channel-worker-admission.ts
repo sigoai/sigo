@@ -234,7 +234,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   return async (_id, early, signal) => {
     if (refused) throw new ChannelPendingTrust();
     credential = await read(signal);
-    if (credential.online === false && !enrollment.allowed()) throw new ChannelPendingTrust();
+    // Being offline says nothing about trust: it is tried again, and nobody is asked meanwhile.
+    if (credential.online === false && !enrollment.allowed())
+      throw new Error("The Computer is offline.");
     const certificate = credential.certificate ?? scope.certificate;
     function carrier(active: AbortSignal) {
       const connection = openRelayCarrier(

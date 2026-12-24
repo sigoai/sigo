@@ -161,10 +161,15 @@ function EntryRow({
           className="flex h-7.5 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
         >
           <AgentMark agent={entry.agent} fallback="agent" />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="flex min-w-0 flex-1 items-baseline gap-1">
             {(place || computer) && (
-              <span data-slot="inbox-place" className="max-w-2/5 flex-none truncate">
+              <span data-slot="inbox-place" className="max-w-1/2 flex-none truncate">
                 {place || computer}
+              </span>
+            )}
+            {(place || computer) && (
+              <span aria-hidden="true" className="flex-none text-fg-subtle">
+                ·
               </span>
             )}
             <UnreadTitle
