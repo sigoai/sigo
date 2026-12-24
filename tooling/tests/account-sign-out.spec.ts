@@ -3,7 +3,10 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { DESKTOP_SIGN_IN_REQUESTS_PATH } from "#test-fixtures/accounts-contract";
+
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
@@ -178,7 +181,7 @@ test("an expired session keeps the key, so signing in again needs no new approva
   expect(trustedDevices()).toEqual(before);
 });
 
-test("switching accounts, from a Workspace without access or an invitation, ends trust as signing out does", async ({
+test("switching accounts, from Desktop sign-in, a Workspace without access or an invitation, ends trust as signing out does", async ({
   page,
 }) => {
   const { service, entry } = site!;
@@ -213,7 +216,26 @@ test("switching accounts, from a Workspace without access or an invitation, ends
   noAccess.searchParams.set("workspaces", workspace.id);
   noAccess.searchParams.set("task", "PAY-1");
 
+  const desktopRequest = async (): Promise<string> => {
+    const created = await service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        version: 1,
+        challenge: createDesktopPkce().challenge,
+        computer: "Studio",
+      }),
+    });
+    expect(created.status).toBe(201);
+    return ((await created.json()) as { browserUrl: string }).browserUrl;
+  };
+
   for (const { href, button, after } of [
+    {
+      href: await desktopRequest(),
+      button: "Use another account",
+      after: "Sign in to Sigo Desktop on Studio",
+    },
     { href: noAccess.href, button: "Switch account", after: "Sign in to Sigo" },
     { href: invitation, button: "Use another account", after: "Sign in to join" },
   ]) {
@@ -222,6 +244,7 @@ test("switching accounts, from a Workspace without access or an invitation, ends
     await page.goto(href);
     await page.getByRole("button", { name: button }).click();
     await expect(page.getByRole("heading", { name: after })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: button })).toHaveCount(0, { timeout: 20_000 });
     expect(trustedDevices()).toEqual([]);
     expect(await deviceKeyScopes(page)).toEqual([]);
   }
