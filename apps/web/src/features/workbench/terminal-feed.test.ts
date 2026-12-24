@@ -19,11 +19,13 @@ const reference = {
 };
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-/** A one-line parser: the screen's first cell holds the number of bytes written so far. */
+/** A one-line parser: the screen's first cell holds the number of bytes, and each newline is one line of history. */
 function createTerminal(cols: number, rows: number) {
   let written = 0;
+  let scrollback = 0;
   return {
     write(data: Uint8Array) {
+      scrollback += data.filter((byte) => byte === 10).length;
       written += data.byteLength;
     },
     resize(nextCols: number, nextRows: number) {
@@ -34,6 +36,7 @@ function createTerminal(cols: number, rows: number) {
       const info = new Uint32Array(INFO_WORDS);
       info[INFO.cols] = cols;
       info[INFO.rows] = rows;
+      info[INFO.scrollback] = scrollback;
       const cells = new Uint32Array(cols * rows * CELL_WORDS);
       cells[0] = written;
       return {
@@ -124,6 +127,27 @@ test("the page gets one screen at a time, and the next one holds everything sinc
   expect(screens().map(({ update }) => update.cells[0])).toEqual([2, 6]);
   feed.handle({ kind: "drawn" });
   expect(screens()).toHaveLength(2);
+});
+
+test("output sent again with fewer lines than before says that earlier output is gone", async () => {
+  const { feed, screens, connect } = setup();
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  const stream = connect();
+  await stream.receive(hello);
+  const replay = async (mountId: number, output: string) => {
+    feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+    await stream.receive(
+      { kind: "size", mountId, cols: 3, rows: 1 },
+      { kind: "resume_started", mountId, id: `stream-${mountId}`, offset: 0, snapshot: true },
+      { kind: "output", mountId, data: bytes(output) },
+    );
+    feed.handle({ kind: "drawn" });
+    return screens().at(-1)?.trimmed;
+  };
+  expect(await replay(1, "1\n2\n3\n4")).toBe(false);
+  expect(await replay(2, "3\n4")).toBe(true);
+  // The computer sent everything this time.
+  expect(await replay(3, "1\n2\n3\n4")).toBe(false);
 });
 
 test("a new stream resumes after the last byte parsed, and a snapshot replaces the output", async () => {

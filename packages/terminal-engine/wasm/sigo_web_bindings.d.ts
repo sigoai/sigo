@@ -46,7 +46,7 @@ export type TerminalAction =
 | { readonly kind: "mount"; readonly visible: boolean }
 | { readonly kind: "visibility"; readonly visible: boolean }
 | { readonly kind: "take"; readonly takeId: number; readonly cols: number; readonly rows: number; readonly resume: boolean }
-| { readonly kind: "resize"; readonly epoch: number; readonly cols: number; readonly rows: number }
+| { readonly kind: "resize"; readonly epoch: number; readonly seq: number; readonly cols: number; readonly rows: number }
 | { readonly kind: "cell"; readonly width: number; readonly height: number }
 | { readonly kind: "colors"; readonly foreground: number; readonly background: number; readonly cursor: number }
 | { readonly kind: "input"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
@@ -197,10 +197,10 @@ export class TerminalMachine {
      */
     pointerInput(data: Uint8Array): TerminalAction[];
     /**
-     * The Host daemon sent a size record: the PTY changed size. It never resizes the PTY back by
-     * itself; the next typing or `take` does when another viewer moved it.
+     * The Host daemon sent a moved record: the PTY has a size this pane did not ask for. It never
+     * resizes the PTY back by itself; the next typing or `take` does.
      */
-    ptyResized(cols: number, rows: number): TerminalAction[];
+    ptyMoved(seq: number, cols: number, rows: number): TerminalAction[];
     /**
      * A new records stream replaced the old one. Resumes control only if this pane held it.
      */

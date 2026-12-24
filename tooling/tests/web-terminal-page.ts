@@ -31,3 +31,38 @@ export async function rows(page: Page): Promise<string[]> {
 }
 
 export const screen = async (page: Page) => (await rows(page)).join("\n");
+
+export const observing = (page: Page) => page.getByRole("status").filter({ hasText: "Observing" });
+export const input = (page: Page) => page.getByRole("textbox", { name: "Terminal input" });
+
+export async function takeControl(page: Page) {
+  await viewport(page).click();
+  await expect(observing(page)).toHaveCount(0);
+}
+
+/**
+ * The grid that the page draws, when less than one cell of its pane is left over. The caret's size in
+ * CSS is rounded, so it cannot tell alone how many cells fit.
+ */
+export async function paneGrid(page: Page): Promise<string> {
+  const [pane, cells, caret] = await Promise.all([
+    viewport(page).evaluate(({ clientWidth, clientHeight }) => ({ clientWidth, clientHeight })),
+    canvas(page).evaluate((element: HTMLCanvasElement) => ({
+      width: element.width,
+      height: element.height,
+    })),
+    input(page).evaluate((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    }),
+  ]);
+  const left = [pane.clientWidth - cells.width, pane.clientHeight - cells.height] as const;
+  if (left[0] < 0 || left[1] < 0 || left[0] > caret.width + 1 || left[1] > caret.height + 1)
+    return `the screen leaves ${left.join("x")} px`;
+  return `${Math.round(cells.width / caret.width)}x${Math.round(cells.height / caret.height)}`;
+}
+
+export async function paste(page: Page, text: string) {
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await page.keyboard.press("Meta+V");
+}

@@ -590,7 +590,7 @@ impl TerminalPane {
         if self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
-        let (encoded, snapped, actions) = {
+        let (encoded, snapped) = {
             let mut core = self.lock_core();
             let encoded = {
                 let PaneCore {
@@ -707,7 +707,10 @@ impl TerminalPane {
             data: text.as_bytes().to_vec(),
         });
         // A held pane sends the input at once, after its own size if another viewer moved the PTY.
-        for record in actions.into_iter().filter_map(|a| self.upstream_record(a)) {
+        for record in actions
+            .into_iter()
+            .filter_map(|a| self.upstream_record(&core, a))
+        {
             if tx.send(record).is_err() {
                 return PendingTextSubmission::Disconnected;
             }

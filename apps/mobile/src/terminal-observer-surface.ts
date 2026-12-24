@@ -200,3 +200,11 @@ export const initialViewport = { width: 160, height: 96 };
 export function fitsGrid(current: TerminalGrid | undefined, grid: TerminalGrid) {
   return current?.cols === grid.cols && current.rows === grid.rows;
 }
+
+/** Forgets that something else resized the PTY once the layout has reached that size too. */
+export function adoptMovedPty(connection: Viewer, grid: TerminalGrid): void {
+  const { movedPty } = connection;
+  if (movedPty?.cols !== grid.cols || movedPty.rows !== grid.rows) return;
+  connection.targetGrid = grid;
+  delete connection.movedPty;
+}

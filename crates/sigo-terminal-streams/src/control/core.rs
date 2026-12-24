@@ -550,9 +550,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
         automatic: bool,
     ) -> Result<(), InputRejection> {
         self.holds(id, epoch)?;
-        match &mut self.lease {
-            Some(Lease::Held { writer, .. }) if writer.input(data, automatic) => Ok(()),
-            _ => Err(InputRejection::Unavailable),
+        let written = match &mut self.lease {
+            Some(Lease::Held { writer, .. }) => writer.input(data, automatic),
+            _ => false,
+        };
+        if written {
+            Ok(())
+        } else {
+            Err(InputRejection::Unavailable)
         }
     }
 

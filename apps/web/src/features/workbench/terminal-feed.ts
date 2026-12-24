@@ -102,6 +102,9 @@ export class TerminalFeed {
   #mountId = 0;
   #cursor: TerminalResumeCursor | undefined;
   #hasOutput = false;
+  /** Lines held before the output was sent again; the computer may hold fewer now. */
+  #linesBefore = 0;
+  #lines = 0;
   #window: TerminalWindow | undefined;
   #changed = false;
   #drawing = false;
@@ -248,6 +251,7 @@ export class TerminalFeed {
   /** The computer no longer has the bytes after our cursor and sends the whole output again. */
   #restart(): void {
     this.#uplink.outputReplayed();
+    this.#linesBefore = Math.max(this.#linesBefore, this.#lines);
     this.#terminal.free();
     this.#terminal = this.#options.createTerminal(this.#grid.cols, this.#grid.rows);
     this.#composer.reset();
@@ -269,7 +273,10 @@ export class TerminalFeed {
     if (!this.#window || !this.#changed || !this.#hasOutput || this.#drawing) return;
     this.#changed = false;
     this.#drawing = true;
-    const screen = this.#composer.take(this.#terminal, this.#window);
+    const taken = this.#composer.take(this.#terminal, this.#window);
+    this.#lines = taken.total;
+    if (taken.total >= this.#linesBefore) this.#linesBefore = 0;
+    const screen = this.#linesBefore > 0 ? { ...taken, trimmed: true } : taken;
     const { info, rows, cells, extras } = screen.update;
     this.#options.post({ kind: "screen", screen }, [
       info.buffer,

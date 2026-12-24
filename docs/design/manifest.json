@@ -3429,7 +3429,16 @@
         "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
       },
       "fixture": "e2e:tooling/tests/web-terminal.spec.ts#a burst of output keeps the page responsive and ends on the right lines",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "latest|history|earliest|trimmed"
+          },
+          "what": "A lost connection is told in the title row: `Reconnecting`, `Computer offline` or `Waiting for approval on the computer` with a Retry now button after 3 seconds, `Restoring control` until the computer answers, and `Typed while disconnected, not sent`. The last screen stays visible.",
+          "reason": "The board draws no lost connection. The page tries again by itself with a growing wait, so a full-pane message would hide output that is still correct (ADR-0095, SIGO-1277)."
+        }
+      ]
     },
     {
       "board": "TerminalViewport",

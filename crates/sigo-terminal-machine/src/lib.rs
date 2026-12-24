@@ -335,6 +335,14 @@ impl PendingInput {
     }
 }
 
+/// Whether the pane had its first mount. Before it, attention waits for the mount. After a lost
+/// connection a click only asks the client to connect again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Opening,
+    Opened,
+}
+
 /// Pure sans-IO state machine for one mounted terminal pane.
 ///
 /// Owns the mount state that must survive a replaced records stream (protocol visibility, the
@@ -352,9 +360,7 @@ pub struct TerminalMachine {
     viewers: Vec<ViewerPresence>,
     last_take_outcome: TakeOutcome,
     pty: PtySize,
-    /// The user opened the pane and its first mount did not start yet, so attention waits for it.
-    /// After a lost connection a click only asks the client to connect again.
-    opening: bool,
+    phase: Phase,
     pending_cell: Option<CellSize>,
     pending_inputs: PendingInput,
     pending_replies: VecDeque<Vec<u8>>,
@@ -384,7 +390,7 @@ impl TerminalMachine {
             viewers: Vec::new(),
             last_take_outcome: TakeOutcome::None,
             pty: PtySize::default(),
-            opening: true,
+            phase: Phase::Opening,
             pending_cell: None,
             pending_inputs: PendingInput::default(),
             pending_replies: VecDeque::new(),
@@ -537,7 +543,9 @@ impl TerminalMachine {
                 self.attention_active = active;
             }
             TerminalEvent::TakeRequested => match self.state {
-                ControlState::Unmounted => self.pending_take.attention = self.opening,
+                ControlState::Unmounted => {
+                    self.pending_take.attention = self.phase == Phase::Opening;
+                }
                 // Before the mount is confirmed, the request waits for it.
                 ControlState::Mounting | ControlState::Observing { .. } => {
                     self.pending_take.attention = true;
@@ -803,7 +811,7 @@ impl TerminalMachine {
 
     fn clear_mount(&mut self) {
         self.pty = PtySize::default();
-        self.opening = false;
+        self.phase = Phase::Opened;
         self.pending_inputs = PendingInput::default();
         self.pending_replies.clear();
         self.pending_cell = None;
@@ -2060,7 +2068,6 @@ mod tests {
                 }
                 for action in actions {
                     match action {
-                        TerminalAction::InputRefused => {}
                         TerminalAction::SendTake { take_id, grid, .. } => {
                             prop_assert!(take_id >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
@@ -2083,7 +2090,8 @@ mod tests {
                         TerminalAction::SendMount { .. }
                         | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
-                        | TerminalAction::SendUnmount => {}
+                        | TerminalAction::SendUnmount
+                        | TerminalAction::InputRefused => {}
                     }
                 }
             }

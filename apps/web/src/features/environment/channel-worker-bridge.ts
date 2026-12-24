@@ -65,6 +65,8 @@ export interface WebChannelAttachment {
     seed?: { cursor: TopicCursor; value: unknown },
   ): AsyncIterable<TopicState<unknown>>;
   followInbox(listener: (state: InboxState, access: ChannelState) => void): () => void;
+  /** The channel's state now, and every change until the returned function runs. */
+  followStatus(listener: (state: ChannelState) => void): () => void;
   approvalStatus(): {
     review?: WaitingApproval | undefined;
     refusal?: RemoteRefusal | undefined;
@@ -90,6 +92,7 @@ export function attachWebChannel(
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const inboxListeners = new Set<(state: InboxState, access: ChannelState) => void>();
+  const statusListeners = new Set<(state: ChannelState) => void>();
   const topicListeners = new Map<string, (state: TopicState<unknown>) => void>();
   const gateListeners = new Set<(error: Error) => void>();
   const topicFailures = new Set<(error: Error) => void>();
@@ -194,6 +197,7 @@ export function attachWebChannel(
         channelState = { status, ...(failure && { failure }) };
         updateGate();
         publishInbox();
+        for (const listener of statusListeners) listener(channelState);
         if (failure === "revoked") authority.onRevoked?.();
       } else if (message.kind === "topic-state") {
         const { value, cursor, live, unavailable } = message.state;
@@ -273,6 +277,11 @@ export function attachWebChannel(
       inboxListeners.add(listener);
       listener(inbox, channelState);
       return () => inboxListeners.delete(listener);
+    },
+    followStatus(listener) {
+      statusListeners.add(listener);
+      listener(channelState);
+      return () => statusListeners.delete(listener);
     },
     approvalStatus: () => ({ review, refusal, state: channelState }),
     cancelApproval(callSignal) {

@@ -20,6 +20,7 @@ import type { StreamCloseReason } from "../environment/stream-channel-transports
 import { EarlyInput } from "./early-input.ts";
 import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
+import { JustTyped } from "./just-typed.ts";
 import { runsTerminals } from "./runs-terminals.ts";
 import {
   TerminalInput,
@@ -28,6 +29,7 @@ import {
   type TerminalElements,
 } from "./terminal-input.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
+import { Reconnect, refusedStream } from "./terminal-reconnect.ts";
 import {
   INITIAL,
   unmountProblem,
@@ -47,13 +49,9 @@ export interface TerminalSession {
    */
   readonly setShown: (shown: boolean) => boolean;
   readonly scrollToLatest: () => void;
-  /** Start again after a problem. */
+  /** Start again after a problem. While the page reconnects, try now. */
   readonly retry: () => void;
 }
-
-const RETRY_MS = { first: 100, longest: 1000 };
-/** How long the page says that another device just typed, as Mobile does. */
-const JUST_TYPED_MS = 10_000;
 
 export function createTerminalSession(options: {
   client: Pick<EnvironmentClient, "channel">;
@@ -97,7 +95,7 @@ export function createTerminalSession(options: {
       return view?.setShown(next) ?? false;
     },
     scrollToLatest: () => view?.surface?.scrollToLatest(),
-    retry: start,
+    retry: () => (view?.waiting ? view.tryNow() : start()),
   };
 }
 
@@ -122,13 +120,13 @@ class TerminalConnection {
   #input: TerminalInput | undefined;
   #opened = false;
   readonly #early = new EarlyInput();
-  #retryMs = RETRY_MS.first;
-  #retry: ReturnType<typeof setTimeout> | undefined;
-  /** The stream ended while the page was hidden; showing the page opens a new one. */
-  #waitingForPage = false;
-  /** The last control record of this mount. */
-  #record: ControlRecord | undefined;
-  #justTyped: ReturnType<typeof setTimeout> | undefined;
+  readonly #reconnect = new Reconnect((cause) =>
+    this.#store.setState({ link: { kind: "reconnecting", cause } }),
+  );
+  #unfollow: (() => void) | undefined;
+  /** The take that asks for the control this pane had before the stream was lost. */
+  #resume: number | undefined;
+  readonly #justTyped = new JustTyped((justTyped) => this.#update({ justTyped }));
   /** The program still waits for the end of a paste that was cut off. */
   #openPaste = false;
   /** The machine holds the end of that paste until this page has control. */
@@ -156,8 +154,9 @@ class TerminalConnection {
 
   dispose(): void {
     this.#abort.abort();
-    clearTimeout(this.#retry);
-    clearTimeout(this.#justTyped);
+    this.#reconnect.dispose();
+    this.#unfollow?.();
+    this.#justTyped.dispose();
     this.#input?.dispose();
     this.#input = undefined;
     // The Worker closes itself after it has told the channel, also when its parser did not load.
@@ -234,6 +233,7 @@ class TerminalConnection {
       focused: (focused) => this.surface?.setFocused(focused),
       entered: () => {
         if (!this.#machine) return;
+        if (this.waiting) return this.tryNow();
         this.#closePaste(this.#machine);
         this.#send(this.#machine.take());
       },
@@ -285,14 +285,17 @@ class TerminalConnection {
     if (keys.some((key) => next[key] !== state[key])) this.#store.setState(next);
   }
 
-  #link(kind: "connecting" | "live" | "paused"): void {
+  #link(kind: "lost" | "live" | "paused"): void {
+    const { link } = this.#store.getState();
     if (kind !== "live") {
+      this.#resume = undefined;
       this.#closingPaste = false;
-      // Who types while this page is away is unknown until the next mount says it.
-      this.#record = undefined;
-      this.#update({ controlled: false });
+      this.#justTyped.forget();
+      this.#update({ controlled: false, restoring: false });
     }
-    if (this.#store.getState().link.kind !== kind) this.#store.setState({ link: { kind } });
+    // The first connection, and a loss that is shown already, keep their words.
+    if (kind === "lost" && (link.kind === "connecting" || link.kind === "reconnecting")) return;
+    if (link.kind !== kind) this.#store.setState({ link: { kind } });
   }
 
   #stop(problem: TerminalProblem): void {
@@ -306,13 +309,25 @@ class TerminalConnection {
     try {
       const channel = await this.#client.channel();
       if (signal.aborted) return;
+      this.#unfollow ??= channel.followStatus((state) => this.#reconnect.channel(state));
       const port = channel.openTerminalRecords(MAX_TERMINAL_RECORDS_MESSAGE_BYTES);
       this.#command({ kind: "open", reference: this.#reference, clientInstance: this.#instance }, [
         port,
       ]);
-    } catch {
-      if (!signal.aborted) this.#reconnect("closed");
+    } catch (error) {
+      if (!signal.aborted) this.#lost(refusedStream(error));
     }
+  }
+
+  /** No stream, and no first one on its way: what the user does now must not count later. */
+  get waiting(): boolean {
+    if (this.#reconnect.waiting) return true;
+    const { kind } = this.#store.getState().link;
+    return kind === "lost" || kind === "reconnecting" || kind === "paused";
+  }
+
+  tryNow(): void {
+    this.#reconnect.now();
   }
 
   #receive(event: TerminalWorkerEvent): void {
@@ -330,10 +345,7 @@ class TerminalConnection {
         this.#type(machine, this.#early.take());
         return;
       case "mounted":
-        this.#send(machine.mounted());
-        this.#retryMs = RETRY_MS.first;
-        this.#link("live");
-        return;
+        return this.#mounted(machine);
       case "control":
         return this.#control(machine, event.record);
       case "moved":
@@ -347,7 +359,7 @@ class TerminalConnection {
         return this.#unmounted(machine, event.reason);
       case "closed":
         this.#send(machine.streamReset());
-        return this.#reconnect(event.reason);
+        return this.#lost(event.reason);
       case "screen":
         this.surface?.show(event.screen);
         this.#update({ trimmed: event.screen.trimmed });
@@ -358,8 +370,9 @@ class TerminalConnection {
     if (!this.#bindings) return;
     const bytes = typedBytes(this.#bindings, event);
     if (bytes.byteLength === 0) return;
+    if (this.waiting) return this.#update({ notSent: true });
     this.surface?.scrollToLatest();
-    this.#update({ inputCutOff: false });
+    this.#update({ inputCutOff: false, notSent: false });
     if (this.#opened) this.#type(machine, bytes);
     else this.#early.add(bytes);
   }
@@ -381,13 +394,19 @@ class TerminalConnection {
     this.#send(machine.input(END_OF_PASTE));
   }
 
+  #mounted(machine: TerminalMachine): void {
+    const actions = machine.mounted();
+    const take = actions.find((action) => action.kind === "take");
+    this.#resume = take?.resume ? take.takeId : undefined;
+    this.#send(actions);
+    this.#reconnect.live();
+    this.#update({ restoring: this.#resume !== undefined });
+    this.#link("live");
+  }
+
   #control(machine: TerminalMachine, record: ControlRecord): void {
     const holder = holderName(record);
-    const changedHands =
-      record.owner === "other" &&
-      this.#record !== undefined &&
-      (this.#record.owner !== "other" || this.#record.epoch !== record.epoch);
-    this.#record = record;
+    this.#justTyped.control(record);
     this.#send(
       machine.control(
         record.epoch,
@@ -408,20 +427,8 @@ class TerminalConnection {
     }
     // Without control the machine drops what it held.
     if (kind !== "taking") this.#closingPaste = false;
-    if (changedHands) this.#showJustTyped();
-    else if (record.owner !== "other") this.#hideJustTyped();
-    this.#update({ holder, controlled });
-  }
-
-  #showJustTyped(): void {
-    clearTimeout(this.#justTyped);
-    this.#update({ justTyped: true });
-    this.#justTyped = setTimeout(() => this.#hideJustTyped(), JUST_TYPED_MS);
-  }
-
-  #hideJustTyped(): void {
-    clearTimeout(this.#justTyped);
-    this.#update({ justTyped: false });
+    if (record.takeId === this.#resume) this.#resume = undefined;
+    this.#update({ holder, controlled, restoring: this.#resume !== undefined });
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {
@@ -431,32 +438,27 @@ class TerminalConnection {
     }
     // The terminal service is restarting; the stream itself still works.
     machine.unmounted("service_lost");
-    this.#link("connecting");
-    this.#later(() => this.#send(machine.remount()));
+    this.#link("lost");
+    this.#reconnect.after(() => this.#send(machine.remount()));
   }
 
-  #reconnect(reason: StreamCloseReason): void {
+  #lost(reason: StreamCloseReason): void {
     // Text from before a failure must not reach the program by surprise later.
-    if (this.#early.take().byteLength > 0) this.#update({ inputCutOff: true });
+    if (this.#early.take().byteLength > 0) this.#update({ notSent: true });
     if (reason === "update-required") return this.#stop("update-required");
-    this.#link(reason === "hidden" || document.hidden ? "paused" : "connecting");
+    if (reason === "revoked") return this.#stop("refused");
+    if (reason === "pending-approval") this.#reconnect.because("approval");
+    this.#link(document.hidden ? "paused" : "lost");
+    const next = () => void this.#connect();
     // A page that stays hidden would only be refused again; `visibilitychange` connects it.
-    if (document.hidden) this.#waitingForPage = true;
-    else this.#later(() => void this.#connect());
+    if (document.hidden) this.#reconnect.hold(next);
+    else this.#reconnect.after(next);
   }
 
   #visibilityChanged(): void {
-    const visible = !document.hidden;
     this.#sendVisible();
-    if (!visible || !this.#waitingForPage) return;
-    this.#waitingForPage = false;
-    this.#retryMs = RETRY_MS.first;
-    void this.#connect();
-  }
-
-  #later(run: () => void): void {
-    clearTimeout(this.#retry);
-    this.#retry = setTimeout(run, this.#retryMs);
-    this.#retryMs = Math.min(this.#retryMs * 2, RETRY_MS.longest);
+    if (document.hidden) return;
+    if (this.#store.getState().link.kind === "paused") this.#link("lost");
+    this.#reconnect.now();
   }
 }
