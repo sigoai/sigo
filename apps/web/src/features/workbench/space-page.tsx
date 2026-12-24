@@ -17,6 +17,7 @@ import {
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
+import { PeekHost } from "../peek/peek-host.tsx";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
 import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
@@ -236,30 +237,32 @@ function SpaceTabs({
           {failure}
         </p>
       )}
-      {tabsToMount(document, recent).map((tab) => (
-        <div
-          key={tab.id}
-          role="tabpanel"
-          id={tabPanelDomId(tab.id)}
-          aria-labelledby={tabDomId(tab.id)}
-          hidden={tab.id !== front}
-          className="flex min-h-0 flex-1 [&[hidden]]:hidden"
-        >
-          <TabStage
-            place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
-            root={tab.root}
-            core={core}
-            layout={layout}
-            rules={rules}
-            onePane={onePane}
-            creating={creating}
-            dragging={dragging}
-            actions={paneActions}
-            focused={focused[tab.id]}
-            shown={tab.id === front}
-          />
-        </div>
-      ))}
+      <PeekHost place={JSON.stringify([environmentId, coreId, spaceId, front])}>
+        {tabsToMount(document, recent).map((tab) => (
+          <div
+            key={tab.id}
+            role="tabpanel"
+            id={tabPanelDomId(tab.id)}
+            aria-labelledby={tabDomId(tab.id)}
+            hidden={tab.id !== front}
+            className="flex min-h-0 flex-1 [&[hidden]]:hidden"
+          >
+            <TabStage
+              place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
+              root={tab.root}
+              core={core}
+              layout={layout}
+              rules={rules}
+              onePane={onePane}
+              creating={creating}
+              dragging={dragging}
+              actions={paneActions}
+              focused={focused[tab.id]}
+              shown={tab.id === front}
+            />
+          </div>
+        ))}
+      </PeekHost>
       <PaneDragGhost dragging={dragging} />
       {asked && (
         <CloseDialog
