@@ -18,6 +18,8 @@ export interface PaletteComputerItemVm {
 
 export interface PaletteSpaceItemVm {
   readonly environmentId: string;
+  readonly coreId: string;
+  readonly machineName: string | null;
   readonly computerName: string;
   readonly spaceId: string;
   readonly displayName: string;

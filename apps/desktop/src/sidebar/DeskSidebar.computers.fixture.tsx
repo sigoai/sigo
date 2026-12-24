@@ -29,6 +29,7 @@ const on = (environmentId: string, name: string, isSelf: boolean) => ({
           terminalId: "t1",
           coreId: space.coreId,
           title: `Agent on ${name}`,
+          givenName: null,
           programKey: "claude",
           programName: "Claude",
           paneId: "p1",

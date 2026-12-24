@@ -251,7 +251,7 @@ test("the palette says what an unavailable Command needs", () => {
     closedHistoryLen: 1,
     tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
-    focusDirections: ["right"],
+    focusDirections: ["right" as const],
   };
   const beside = reasons(split);
   expect(beside.get("focus-pane-right")).toBe(null);
