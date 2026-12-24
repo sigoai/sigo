@@ -182,8 +182,13 @@ export function FilesTree({
     else if (key === "Enter" && entry && entry.entry.kind !== "dir") actions.pin(entry.entry.path);
     else if ((key === " " || key === "Enter") && entry) press(entry);
     else if (key === "/") tree.openFilter();
-    else if (key.length === 1 && key !== " ") find(key);
-    else return;
+    else if (key.length === 1 && key !== " ") {
+      find(key);
+      event.preventDefault();
+      return;
+    } else return;
+    // Letters after a move start a new name.
+    typed.current.text = "";
     event.preventDefault();
   }
 
