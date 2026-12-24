@@ -128,3 +128,24 @@ fn xtask_stays_outside_the_dag() {
         .write("tooling/xtask/src/main.rs", "fn main() {}\n");
     assert_eq!(fixture.violations(RULES), Vec::<String>::new());
 }
+
+#[test]
+fn desktop_and_the_host_daemon_must_not_use_the_web_binding_crate() {
+    let fixture = graph(
+        "layers-web-bindings",
+        &[
+            ("sigo-web-bindings", &[]),
+            ("sigo-native", &["sigo-web-bindings"]),
+            ("sigo-daemon", &["sigo-web-bindings"]),
+        ],
+    );
+    let violations = fixture.violations(RULES);
+    assert_eq!(violations.len(), 2, "{violations:?}");
+    for from in ["sigo-native", "sigo-daemon"] {
+        let edge = format!("forbidden crate edge '{from} -> sigo-web-bindings'");
+        assert!(
+            violations.iter().any(|line| line.contains(&edge)),
+            "{violations:?}"
+        );
+    }
+}

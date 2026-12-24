@@ -71,8 +71,11 @@ rules! {
     Manifests => Check::Metadata(rules::manifests::check),
     /// The crate layer DAG and its allowlisted and forbidden edges (ADR-0082 section 1).
     CrateLayers => Check::Metadata(rules::layers::check),
-    /// Machine crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+    /// Machine crates reach no async, I/O or browser crate, directly or transitively (ADR-0087
+    /// section 10, ADR-0098).
     MachineSansIo => Check::Metadata(rules::machine::check),
+    /// Only `sigo-web-bindings` depends on browser crates (ADR-0098).
+    BrowserBindings => Check::Metadata(rules::browser::check),
     /// `nsh.json`, the workspace NSH pins and both locks name one NSH version (ADR-0097 section 2).
     NshVersion => Check::Files(rules::nsh::check),
     /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0097 section 1).

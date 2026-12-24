@@ -387,7 +387,7 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
   });
   expect(rendererAffected).toEqual({
     scope: "partial",
-    crates: ["sigo-native", RENDERER_CRATE],
+    crates: ["sigo-native", RENDERER_CRATE, "sigo-web-bindings"],
     reasons: [`${RENDERER_CRATE}: crates/sigo-terminal-renderer/src/gpu.rs`],
   });
 });

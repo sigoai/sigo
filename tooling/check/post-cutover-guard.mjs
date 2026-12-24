@@ -1,6 +1,5 @@
 // ADR-0087 section 10 post-cutover guard (SIGO-1064).
-// Enforces that retired paths (Electron Desktop, the browser Web workbench feature directories,
-// packages/terminal-view, packages/terminal-renderer, the daemon loopback workbench) stay deleted,
+// Enforces that retired paths (Electron Desktop and its Web feature directories, packages/terminal-view, packages/terminal-renderer, the daemon loopback workbench) stay deleted,
 // and that tracked files carry zero references to them. Every allowlist entry must still cover a
 // real reference, so a stale exemption fails the guard.
 // Runs inside `pnpm check` through `post-cutover-guard.test.mjs` in the tooling Vitest project.
@@ -26,14 +25,10 @@ export const FORBIDDEN_PATHS = [
   ".github/workflows/desktop-package.yml",
   ".github/workflows/desktop-intel-nightly.yml",
   ".github/workflows/terminal-vt-wasm.yml",
-  // Browser Web workbench feature directories retired by ADR-0087 / SIGO-1063.
-  "apps/web/src/features/workbench",
-  "apps/web/src/features/terminals",
+  // Electron and loopback halves of the old Web workbench (SIGO-1063). The workbench itself is back:
+  // it reaches a computer only through the Relay (ADR-0098).
   "apps/web/src/features/desktop",
-  "apps/web/src/features/conversations",
   "apps/web/src/features/host",
-  "apps/web/src/features/files",
-  "apps/web/src/features/inbox",
   // TypeScript Host daemon and Runtime code replaced by the Rust crates (ADR-0072).
   ...["bots", "routines", "model-access", "connectors", "skills"].flatMap((context) => [
     `contexts/${context}/src/application`,

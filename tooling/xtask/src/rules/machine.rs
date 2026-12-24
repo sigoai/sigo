@@ -1,4 +1,4 @@
-//! `sigo-*-machine` crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+//! `sigo-*-machine` crates reach no async, I/O or browser crate, directly or transitively (ADR-0087 section 10).
 //! `no_std` (see `no_std.rs`) keeps std I/O, threads and clocks out of their source.
 
 use std::collections::{HashMap, VecDeque};
@@ -37,6 +37,10 @@ const IO_CRATES: &[&str] = &[
     "herdr-client",
 ];
 
+/// Crates that name browser types (ADR-0098).
+pub(crate) const BROWSER_CRATES: &[&str] =
+    &["js-sys", "wasm-bindgen", "wasm-bindgen-futures", "web-sys"];
+
 pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
     workspace
         .members
@@ -53,7 +57,10 @@ pub(crate) fn is_machine(name: &str) -> bool {
 }
 
 fn is_io(name: &str) -> bool {
-    IO_CRATES.contains(&name) || name == "nsh" || name.starts_with("nsh-")
+    IO_CRATES.contains(&name)
+        || BROWSER_CRATES.contains(&name)
+        || name == "nsh"
+        || name.starts_with("nsh-")
 }
 
 /// Breadth-first over normal and build dependencies; each I/O crate is reported once, by its

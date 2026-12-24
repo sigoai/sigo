@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { assertNoWebWorkbench } from "./check-no-web-workbench.mjs";
 import { runWithCommittedLock } from "./nsh-lock.mjs";
 
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -213,6 +214,7 @@ function bundleWebDistIntoApp(appBundle, env = process.env) {
   rmSync(webDistDest, { recursive: true, force: true });
   mkdirSync(webDistDest, { recursive: true });
   cpSync(webDistSrc, webDistDest, { recursive: true });
+  assertNoWebWorkbench(appBundle);
 
   if (process.platform === "darwin") {
     const sign = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], {
