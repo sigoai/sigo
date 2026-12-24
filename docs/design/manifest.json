@@ -455,8 +455,116 @@
         "textSize": "12|14|18"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "A finished turn has no next steps above the field, and its changes card has no Undo or View changes",
+          "reason": "Opening files and diffs belongs to SIGO-1285, and the agents report no next steps to the browser",
+          "ticket": "SIGO-1282"
+        },
+        {
+          "state": {
+            "state": "result",
+            "textSize": "12|14|18"
+          },
+          "what": "The text has one size",
+          "reason": "Chat follows the type scale of the Web pages; the browser has no Chat text size setting",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "question|terminalOnly"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#answers a permission request and a question with options, once each",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question|terminalOnly"
+          },
+          "what": "The question and its options are rows with keys inside the message box, not buttons above it, and the field takes no answer in other words",
+          "reason": "Web keeps the request card that its other pages and the Gallery already use; Other reply opens the terminal",
+          "ticket": "SIGO-1282"
+        }
+      ]
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "sendFailed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a message that never arrived comes back to the field, and goes out only when sent again",
+      "status": "partial"
+    },
+    {
+      "board": "ChatThread",
+      "state": {
+        "state": "newMessages|older"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#a long conversation scrolls smoothly and keeps the reading position",
+      "status": "partial"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "markdown"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/code/reply-markdown.tsx#ReplyMarkdown"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatToolRow",
+      "state": {
+        "kind": "command",
+        "status": "done",
+        "expanded": "true|false"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-tool-row.tsx#ChatToolRow"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#shows the history, follows the reply, and is complete after a reload",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "image|imageWaiting"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "fixture": "e2e:tooling/tests/web-chat.spec.ts#attaches images up to 8 MiB, and says why one was not attached",
+      "status": "partial"
     },
     {
       "board": "ChatThread",

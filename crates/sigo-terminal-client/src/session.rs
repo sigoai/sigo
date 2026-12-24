@@ -1,4 +1,4 @@
-//! Multiplexed rev-7 `TerminalService/Records` session manager with dual-lane priority support
+//! Multiplexed `TerminalService/Records` session manager with dual-lane priority support
 //! (`Interactive` for focused pane, `Background` for unfocused panes per ADR-0087 Gate 7) and
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
@@ -51,14 +51,14 @@ struct SessionInner {
     shutdown: CancellationToken,
 }
 
-/// Manages mounted [`TerminalPane`] instances over one Environment's rev-7 terminal records streams.
+/// Manages mounted [`TerminalPane`] instances over one Environment's terminal records streams.
 #[derive(Clone)]
 pub struct TerminalSession {
     inner: Arc<SessionInner>,
 }
 
 impl TerminalSession {
-    /// Opens interactive and background rev-7 `TerminalRecords` streams on `env` and waits for
+    /// Opens interactive and background `TerminalRecords` streams on `env` and waits for
     /// `DownstreamRecord::Hello` on both lanes.
     pub async fn connect(env: &EnvironmentClient) -> Result<Self, TerminalClientError> {
         let interactive = env
@@ -124,7 +124,7 @@ impl TerminalSession {
         })
     }
 
-    /// Reopens interactive and background rev-7 `TerminalRecords` streams on `env` after a daemon
+    /// Reopens interactive and background `TerminalRecords` streams on `env` after a daemon
     /// restart or reconnect and seamlessly resumes every mounted [`TerminalPane`] via
     /// `MountMode::Resume(TerminalResumeCursor)` without losing terminal history (DP-023..025).
     pub async fn reconnect_on(&self, env: &EnvironmentClient) -> Result<(), TerminalClientError> {
@@ -154,7 +154,7 @@ impl TerminalSession {
                     .is_some_and(|lane| lane.cancel.is_cancelled()))
     }
 
-    /// Replaces the underlying rev-7 stream lanes in place and re-mounts every surviving pane with
+    /// Replaces the underlying stream lanes in place and re-mounts every surviving pane with
     /// its saved [`sigo_records::records::TerminalResumeCursor`] (S2 fake-port seam).
     pub async fn reattach_streams(
         &self,
@@ -403,7 +403,7 @@ impl TerminalSession {
         self.inner.presence.label_for_panes(pane_ids)
     }
 
-    /// Releases the active rev-7 streams for window close while keeping mounted [`TerminalPane`]
+    /// Releases the active streams for window close while keeping mounted [`TerminalPane`]
     /// state, VT buffers, and resume cursors intact for a later [`Self::reconnect_on`] resume.
     pub fn close_streams(&self) {
         self.inner.streams_open.store(false, Ordering::Release);
@@ -1035,7 +1035,7 @@ mod tests {
         let (up_tx, mut up_rx) = mpsc::unbounded_channel();
         let (down_tx, down_rx) = mpsc::unbounded_channel();
 
-        // Daemon sends Hello first on rev-7 stream.
+        // Daemon sends Hello first on stream.
         down_tx
             .send(
                 encode_downstream(&DownstreamRecord::Hello {
@@ -1105,6 +1105,14 @@ mod tests {
         ));
 
         // Daemon grants Control epoch=5.
+        // A paste too large to wait for control is refused, and the pane reports that once.
+        pane.send_raw_bytes(&vec![
+            b'x';
+            sigo_terminal_machine::MAX_PENDING_INPUT_BYTES + 1
+        ]);
+        assert!(pane.take_input_refusal());
+        assert!(!pane.take_input_refusal());
+
         down_tx
             .send(
                 encode_downstream(&DownstreamRecord::Control {
@@ -1145,6 +1153,26 @@ mod tests {
                 UpstreamRecord::Input { mount_id: 1, epoch: 5, ref data, .. } if data == text.as_bytes()
             ));
         }
+
+        // Another viewer moved the PTY: buffered text puts it back first, like typed keys (ADR-0016).
+        pane.on_pty_resized(sigo_terminal_machine::GridSize::new(71, 21));
+        assert_eq!(
+            pane.submit_pending_text("back", false),
+            crate::PendingTextSubmission::Submitted,
+        );
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Resize {
+                epoch: 5,
+                cols: 90,
+                rows: 28,
+                ..
+            }
+        ));
+        assert!(matches!(
+            read_upstream_record(&mut up_rx, &mut up_dec).await,
+            UpstreamRecord::Input { ref data, .. } if data == b"back"
+        ));
 
         // Encode key 'a' via sigo-vt::KeyEncoder and verify UpstreamRecord::Input.
         let (key, unshifted) = keys::from_w3c_code("KeyA");
@@ -1249,7 +1277,7 @@ mod tests {
             }
         ));
 
-        // Multi-chunk image upload over rev-7 `UpstreamRecord::Image` -> `DownstreamRecord::Paste(Done)`.
+        // Multi-chunk image upload over `UpstreamRecord::Image` -> `DownstreamRecord::Paste(Done)`.
         let image_bytes = vec![0x89_u8; sigo_records::records::TERMINAL_IMAGE_CHUNK_BYTES + 128];
         let paste_pane = Arc::clone(&pane);
         let paste_task = tokio::spawn(async move {

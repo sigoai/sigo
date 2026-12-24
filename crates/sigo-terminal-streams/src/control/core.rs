@@ -13,7 +13,7 @@ use sigo_records::records::{
     TerminalGrid,
 };
 
-use super::{CONTROL_GRACE, ControllerId, Departure, HandedOverControl, LastControl, PtyInstance};
+use super::{CONTROL_GRACE, Client, Departure, HandedOverControl, LastControl, PtyInstance};
 use crate::util::has_display;
 
 /// The live input path behind a control lease: a core control channel's writer.
@@ -28,8 +28,8 @@ pub(crate) trait LeaseIo {
     fn close(self);
 }
 
-/// Identifies one mount in a control group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Identifies one mount in a control group. Later mounts have higher ids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ViewerId(pub(crate) u64);
 
 /// Identifies one take waiting for its core attach.
@@ -40,7 +40,7 @@ pub(crate) struct TakeToken(u64);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Viewer {
     pub(crate) id: ViewerId,
-    pub(crate) controller: ControllerId,
+    pub(crate) client: Client,
     pub(crate) holder: ControlHolder,
     pub(crate) visible: bool,
 }
@@ -105,12 +105,17 @@ impl TakeOutcome {
     }
 }
 
+/// Whether both name one known program. Core may not report the program; that proves nothing.
+fn same_program(held: Option<PtyInstance>, now: Option<PtyInstance>) -> bool {
+    held.is_some() && held == now
+}
+
 enum Lease<Io> {
     /// A connected viewer holds control. `suspended` is a hidden mount's or a background
     /// pre-size lease: it keeps the PTY size but accepts no input.
     Held {
         viewer: ViewerId,
-        controller: ControllerId,
+        client: Client,
         holder: ControlHolder,
         suspended: bool,
         pty: Option<PtyInstance>,
@@ -118,7 +123,7 @@ enum Lease<Io> {
     },
     /// The holder's channel dropped; its writer and PTY size wait for it until `deadline`.
     Graced {
-        controller: ControllerId,
+        client: Client,
         holder: ControlHolder,
         pty: Option<PtyInstance>,
         deadline: Instant,
@@ -126,7 +131,7 @@ enum Lease<Io> {
     },
     /// Control held before a Host daemon restart; the holder reattaches at its own grid.
     Reclaimable {
-        controller: ControllerId,
+        client: Client,
         holder: ControlHolder,
         pty: Option<PtyInstance>,
         deadline: Instant,
@@ -134,11 +139,11 @@ enum Lease<Io> {
 }
 
 impl<Io> Lease<Io> {
-    fn controller(&self) -> &ControllerId {
+    fn client(&self) -> &Client {
         match self {
-            Self::Held { controller, .. }
-            | Self::Graced { controller, .. }
-            | Self::Reclaimable { controller, .. } => controller,
+            Self::Held { client, .. }
+            | Self::Graced { client, .. }
+            | Self::Reclaimable { client, .. } => client,
         }
     }
 
@@ -182,7 +187,7 @@ enum InPlace {
     Conflict,
     ReuseHidden,
     ReuseVisible,
-    /// Moves the writer of the same app instance's earlier connection to the requesting viewer.
+    /// Moves the writer of the same client's earlier connection to the requesting viewer.
     ReclaimOwn,
 }
 
@@ -192,6 +197,9 @@ pub(crate) struct ControlCore<Io> {
     lease: Option<Lease<Io>>,
     last_control: Option<LastControl>,
     viewers: Vec<Viewer>,
+    /// Mounted viewers that held control before. When the same client controls from another mount,
+    /// they see another holder, not an earlier connection of their own to resume from.
+    past_holders: HashSet<ViewerId>,
     pending: HashMap<TakeToken, TakeRequest>,
     next_token: u64,
 }
@@ -204,6 +212,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
             lease: None,
             last_control,
             viewers: Vec::new(),
+            past_holders: HashSet::new(),
             pending: HashMap::new(),
             next_token: 1,
         }
@@ -216,11 +225,11 @@ impl<Io: LeaseIo> ControlCore<Io> {
         now: Instant,
     ) -> Self {
         let mut core = Self::new(Some(LastControl {
-            controller: handed.controller.clone(),
+            client: handed.client.clone(),
             pty,
         }));
         core.lease = Some(Lease::Reclaimable {
-            controller: handed.controller,
+            client: handed.client,
             holder: handed.holder,
             pty,
             deadline: now + CONTROL_GRACE,
@@ -266,15 +275,16 @@ impl<Io: LeaseIo> ControlCore<Io> {
 
     pub(crate) fn leave(&mut self, id: ViewerId, departure: Departure, now: Instant) -> Broadcast {
         self.viewers.retain(|v| v.id != id);
-        let (controller, holder, suspended, pty, io) = match self.lease.take() {
+        self.past_holders.remove(&id);
+        let (client, holder, suspended, pty, io) = match self.lease.take() {
             Some(Lease::Held {
                 viewer,
-                controller,
+                client,
                 holder,
                 suspended,
                 pty,
                 io,
-            }) if viewer == id => (controller, holder, suspended, pty, io),
+            }) if viewer == id => (client, holder, suspended, pty, io),
             other => {
                 self.lease = other;
                 return Broadcast {
@@ -283,9 +293,9 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 };
             }
         };
-        if !suspended && departure == Departure::ChannelClosed && controller.can_return() {
+        if !suspended && departure == Departure::ChannelClosed && client.caller.can_return() {
             self.lease = Some(Lease::Graced {
-                controller,
+                client,
                 holder,
                 pty,
                 deadline: now + CONTROL_GRACE,
@@ -401,13 +411,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 }
                 if visible {
                     self.last_control = Some(LastControl {
-                        controller: viewer.controller.clone(),
+                        client: viewer.client.clone(),
                         pty: request.pty,
                     });
                 }
+                self.past_holders.insert(viewer.id);
                 self.lease = Some(Lease::Held {
                     viewer: viewer.id,
-                    controller: viewer.controller,
+                    client: viewer.client,
                     holder: viewer.holder,
                     suspended: !visible,
                     pty: request.pty,
@@ -543,18 +554,27 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 suspended: true, ..
             })
             | None => ControlOwner::None,
-            Some(Lease::Held { viewer, holder, .. }) => {
+            Some(Lease::Held {
+                viewer,
+                client,
+                holder,
+                ..
+            }) => {
+                let may_resume = |v: &Viewer| {
+                    v.client == *client && *viewer < v.id && !self.past_holders.contains(&v.id)
+                };
                 if *viewer == id {
                     ControlOwner::SelfOwned
+                } else if self.viewer(id).is_some_and(may_resume) {
+                    // The client's earlier connection did not close yet; this one may resume.
+                    ControlOwner::None
                 } else {
                     ControlOwner::Other(holder.clone())
                 }
             }
             Some(lease) => {
                 // A lease waiting for its holder is vacant from that holder's own point of view.
-                let own = self
-                    .viewer(id)
-                    .is_some_and(|v| &v.controller == lease.controller());
+                let own = self.viewer(id).is_some_and(|v| &v.client == lease.client());
                 if own {
                     ControlOwner::None
                 } else {
@@ -567,12 +587,12 @@ impl<Io: LeaseIo> ControlCore<Io> {
     /// Visible viewers other than `id`'s app instance, at most one `Computer`, capped at
     /// [`MAX_RECORD_VIEWERS`].
     pub(crate) fn presence_for(&self, id: ViewerId) -> Vec<ControlHolder> {
-        let own = self.viewer(id).map(|v| &v.controller);
+        let own = self.viewer(id).map(|v| &v.client.caller);
         let mut seen = HashSet::new();
         let mut seen_computer = false;
         let mut out = Vec::new();
         for viewer in &self.viewers {
-            if !viewer.visible || Some(&viewer.controller) == own {
+            if !viewer.visible || Some(&viewer.client.caller) == own {
                 continue;
             }
             if matches!(viewer.holder, ControlHolder::Computer) {
@@ -580,7 +600,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     continue;
                 }
                 seen_computer = true;
-            } else if !seen.insert(&viewer.controller) {
+            } else if !seen.insert(&viewer.client.caller) {
                 continue;
             }
             out.push(viewer.holder.clone());
@@ -625,7 +645,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 suspended: true, ..
             } => None,
             lease => Some(HandedOverControl {
-                controller: lease.controller().clone(),
+                client: lease.client().clone(),
                 holder: lease.holder().clone(),
             }),
         };
@@ -652,7 +672,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         if !viewer.visible {
             return Some(self.plan_hidden(request));
         }
-        let mine = &viewer.controller;
+        let mine = &viewer.client;
         let resume = request.resume;
         let attach = Plan::Attach {
             visible: true,
@@ -670,7 +690,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         let controlled_last = self
             .last_control
             .as_ref()
-            .is_some_and(|last| last.controller == *mine && last.pty == request.pty);
+            .is_some_and(|last| last.client == *mine && same_program(last.pty, request.pty));
         if resume && vacant && !controlled_last {
             return Some(Plan::InPlace(InPlace::Conflict));
         }
@@ -678,10 +698,8 @@ impl<Io: LeaseIo> ControlCore<Io> {
             Some(Lease::Held { viewer, .. }) if *viewer == request.viewer => {
                 Plan::InPlace(InPlace::ReuseVisible)
             }
-            Some(Lease::Graced {
-                controller, pty, ..
-            }) if controller == mine => {
-                if *pty == request.pty {
+            Some(Lease::Graced { client, pty, .. }) if client == mine => {
+                if same_program(*pty, request.pty) {
                     Plan::InPlace(InPlace::ReclaimOwn)
                 } else if resume {
                     Plan::InPlace(InPlace::Conflict)
@@ -689,23 +707,27 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     attach
                 }
             }
-            Some(Lease::Reclaimable {
-                controller, pty, ..
-            }) if controller == mine => {
-                if resume && *pty != request.pty {
+            Some(Lease::Reclaimable { client, pty, .. }) if client == mine => {
+                if resume && !same_program(*pty, request.pty) {
                     Plan::InPlace(InPlace::Conflict)
                 } else {
                     attach
                 }
             }
-            // The device is back before the Host daemon noticed that its old channel closed, so the
-            // lease still names that connection. Nobody else took control.
+            // The client is back before the Host daemon noticed that its old channel closed, so the
+            // lease still names that connection. An older connection whose resume arrives late
+            // never displaces the newer one.
             Some(Lease::Held {
                 suspended: false,
-                controller,
+                viewer,
+                client,
                 pty,
                 ..
-            }) if resume && controller == mine && *pty == request.pty => {
+            }) if resume
+                && client == mine
+                && *viewer < request.viewer
+                && same_program(*pty, request.pty) =>
+            {
                 Plan::InPlace(InPlace::ReclaimOwn)
             }
             Some(Lease::Held {
@@ -771,7 +793,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     self.reclaim(request.viewer);
                 } else if let Some(Lease::Held {
                     suspended,
-                    controller,
+                    client,
                     pty,
                     ..
                 }) = self.lease.as_mut()
@@ -779,7 +801,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     *suspended = false;
                     *pty = request.pty;
                     self.last_control = Some(LastControl {
-                        controller: controller.clone(),
+                        client: client.clone(),
                         pty: request.pty,
                     });
                 }
@@ -800,14 +822,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
     fn reclaim(&mut self, id: ViewerId) {
         if let Some(
             Lease::Graced {
-                controller,
+                client,
                 holder,
                 pty,
                 io,
                 ..
             }
             | Lease::Held {
-                controller,
+                client,
                 holder,
                 pty,
                 io,
@@ -815,9 +837,10 @@ impl<Io: LeaseIo> ControlCore<Io> {
             },
         ) = self.lease.take()
         {
+            self.past_holders.insert(id);
             self.lease = Some(Lease::Held {
                 viewer: id,
-                controller,
+                client,
                 holder,
                 suspended: false,
                 pty,

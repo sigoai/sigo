@@ -6,15 +6,15 @@ use std::time::Duration;
 
 use herdr_client::types::Display as CoreDisplay;
 use sigo_records::records::{
-    ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult, TakeResult,
-    TerminalGrid, TerminalReference,
+    ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult,
+    TakeResult, TerminalGrid, TerminalReference,
 };
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
 use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo, GridFuture};
 use super::super::core::{ControlCore, Viewer, ViewerId};
-use super::super::{CONTROL_GRACE, ControlRegistry, ControllerId, Departure, PtyInstance};
+use super::super::{CONTROL_GRACE, Client, ControlRegistry, ControllerId, Departure, PtyInstance};
 use super::{ActorHooks, ControlTake, TerminalControl, ViewerRuntime};
 use crate::terminal_images::{MountImages, MountLandingCallbacks};
 
@@ -130,23 +130,29 @@ const PTY: PtyInstance = PtyInstance {
     created_ms: 70,
 };
 
-fn phone() -> ControllerId {
-    ControllerId::Device {
-        device_id: "phone".into(),
-        enrollment: 1,
+fn phone() -> Client {
+    Client {
+        caller: ControllerId::Device {
+            device_id: "phone".into(),
+            enrollment: 1,
+        },
+        instance: ClientInstanceId([1; 16]),
     }
 }
 
-fn desktop() -> ControllerId {
-    ControllerId::Local {
-        pid: 100,
-        start_time_us: 1,
+fn desktop() -> Client {
+    Client {
+        caller: ControllerId::Local {
+            pid: 100,
+            start_time_us: 1,
+        },
+        instance: ClientInstanceId([2; 16]),
     }
 }
 
 fn mounting(
     id: u64,
-    controller: ControllerId,
+    client: Client,
     tasks: &TaskTracker,
 ) -> (
     Viewer,
@@ -154,7 +160,7 @@ fn mounting(
     mpsc::UnboundedReceiver<DownstreamRecord>,
 ) {
     let (control_tx, control_rx) = mpsc::unbounded_channel();
-    let holder = match controller {
+    let holder = match client.caller {
         ControllerId::Device { .. } => ControlHolder::Device {
             name: Some("Phone".into()),
         },
@@ -162,7 +168,7 @@ fn mounting(
     };
     let viewer = Viewer {
         id: ViewerId(id),
-        controller,
+        client,
         holder,
         visible: true,
     };
@@ -223,12 +229,8 @@ impl Harness {
         }
     }
 
-    async fn mount(
-        &self,
-        id: u64,
-        controller: ControllerId,
-    ) -> mpsc::UnboundedReceiver<DownstreamRecord> {
-        let (viewer, runtime, control_rx) = mounting(id, controller, &self.tasks);
+    async fn mount(&self, id: u64, client: Client) -> mpsc::UnboundedReceiver<DownstreamRecord> {
+        let (viewer, runtime, control_rx) = mounting(id, client, &self.tasks);
         self.control
             .connect(viewer, runtime)
             .await
@@ -313,6 +315,42 @@ async fn desktop_reconnect_after_grace_returns_the_pty_to_its_size() {
     assert_eq!(h.take(2, true).await, TakeResult::Taken);
     assert_eq!(h.counters.pty(), DESKTOP_GRID);
     assert_eq!(h.counters.inputs.load(Ordering::SeqCst), 0);
+}
+
+/// A phone that changed networks is back while its old channel still looks open to the Host daemon.
+#[tokio::test(start_paused = true)]
+async fn a_returning_client_resumes_while_its_old_connection_is_still_open() {
+    let h = Harness::new();
+    let mut old = h.mount(1, phone()).await;
+    assert_eq!(h.take_at(1, false, PHONE_GRID).await, TakeResult::Taken);
+
+    let (viewer, runtime, mut returned) = mounting(2, phone(), &h.tasks);
+    let first = h
+        .control
+        .connect(viewer, runtime)
+        .await
+        .expect("the group is live");
+    assert!(
+        matches!(
+            first,
+            DownstreamRecord::Control {
+                owner: ControlOwner::None,
+                ..
+            }
+        ),
+        "the client must not read its own old connection as another viewer: {first:?}"
+    );
+    let (result, stated) = h.take_stating(2, true, PHONE_GRID).await;
+    assert_eq!((result, stated), (TakeResult::Taken, Some(PHONE_GRID)));
+    assert!(matches!(last_owner(&mut old), Some(ControlOwner::Other(_))));
+
+    // The Host daemon notices the old channel later; the new one keeps control.
+    h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
+    assert_eq!(last_owner(&mut returned), Some(ControlOwner::SelfOwned));
+    assert_eq!(h.counters.attaches.load(Ordering::SeqCst), 1);
+    assert_eq!(h.counters.resizes.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.inputs.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.pty(), PHONE_GRID);
 }
 
 #[tokio::test(start_paused = true)]
@@ -481,9 +519,9 @@ async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
     let counters = Arc::new(Counters::default());
     let tasks = TaskTracker::new();
     let mut next_viewer = 0;
-    let mut visit = async |registry: &ControlRegistry, controller, resume, grid| {
+    let mut visit = async |registry: &ControlRegistry, client, resume, grid| {
         next_viewer += 1;
-        let (viewer, runtime, _records) = mounting(next_viewer, controller, &tasks);
+        let (viewer, runtime, _records) = mounting(next_viewer, client, &tasks);
         let (control, _) = registry.connect(&reference, viewer, runtime).await;
         let attach = Box::new(FakeAttach(Arc::clone(&counters)));
         let (result, _) = control

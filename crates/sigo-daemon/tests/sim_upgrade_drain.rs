@@ -113,6 +113,7 @@ fn sim_terminal_handoff_file_roundtrip_preserves_ring_and_core_stream_state() {
                 )),
                 device_name: None,
                 holder_is_device: false,
+                client_instance: vec![1; 16],
             }),
         }],
     };

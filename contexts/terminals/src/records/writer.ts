@@ -20,6 +20,7 @@ import {
 } from "./fields.ts";
 import {
   CHANNEL_END_REASONS,
+  clientInstancePattern,
   CONTROL_OWNERS,
   INPUT_REJECTIONS,
   FILE_UPLOAD_STATUSES,
@@ -123,6 +124,9 @@ function writeFields(writer: Writer, record: TerminalRecord) {
     case "mount": {
       const reference = terminalReferenceSchema.safeParse(record.reference);
       if (!reference.success) outOfRange("reference");
+      if (!clientInstancePattern.test(record.clientInstance)) outOfRange("clientInstance");
+      for (let at = 0; at < 32; at += 2)
+        writer.u8(Number.parseInt(record.clientInstance.slice(at, at + 2), 16));
       writer.u8((record.visible ? 1 : 0) | (record.screenOnly ? 2 : 0));
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);

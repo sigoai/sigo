@@ -1,4 +1,4 @@
-import type { ControlRecord, UnmountReason } from "@sigo/terminals/contract";
+import type { UnmountReason } from "@sigo/terminals/contract";
 
 import type { TerminalPosition } from "./terminal-surface.ts";
 
@@ -44,11 +44,4 @@ export const INITIAL: TerminalSessionState = {
 export function unmountProblem(reason: UnmountReason): TerminalProblem {
   if (reason === "terminal_ended") return "ended";
   return reason === "limit" ? "limit" : "unavailable";
-}
-
-export function holderName(record: ControlRecord): string | undefined {
-  if (record.owner !== "other") return undefined;
-  return record.holder.kind === "computer"
-    ? "This computer"
-    : (record.holder.name ?? "Another device");
 }

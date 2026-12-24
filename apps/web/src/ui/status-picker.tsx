@@ -1,6 +1,7 @@
 import type { TaskStatusRow } from "@sigo/tasks/contract";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
+import { isComposingKey } from "./lib/composing-key.ts";
 import { cn } from "./lib/utils.ts";
 import {
   buildStatusPickerModel,
@@ -44,10 +45,6 @@ export interface StatusPickerProps {
   readonly inputRef?: RefObject<HTMLInputElement | null> | undefined;
   readonly dialogLabel?: string | undefined;
   readonly className?: string | undefined;
-}
-
-function isComposingKey(event: KeyboardEvent<HTMLElement>): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229;
 }
 
 export function StatusPicker({

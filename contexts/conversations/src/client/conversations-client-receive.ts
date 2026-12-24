@@ -8,6 +8,7 @@ import {
   type ConversationsResponse,
 } from "../contract.ts";
 import { appendConversationDisplay } from "../offline-display.ts";
+import type { ConversationSends } from "./conversation-sends.ts";
 import {
   FINAL_END_REASONS,
   matches,
@@ -19,7 +20,7 @@ import {
 
 interface ConversationReceiverOptions {
   onEnd: ConversationsStoreOptions["onEnd"];
-  sends: Map<number, (outcome: ConversationSendOutcome) => void>;
+  sends: Pick<ConversationSends, "settle">;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
   answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
   configs: Map<number, (outcome: "set" | ConversationConfigFailure) => void>;
@@ -29,7 +30,32 @@ interface ConversationReceiverOptions {
   disconnect: (reason: ConversationsEndReason | undefined) => void;
   bySubscriptionId: (id: number) => Subscription | undefined;
   setState: (subscription: Subscription, state: ConversationState) => void;
+  requestOlder: (subscription: Subscription) => void;
 }
+
+type OpenState = Extract<ConversationState, { status: "open" }>;
+
+/**
+ * A reopened conversation's latest entries, behind the earlier ones already read when the two overlap. Without an
+ * overlap entries are missing in between, so the latest ones stand alone.
+ */
+function rejoin(
+  previous: ConversationState,
+  conversationId: string,
+  latest: OpenState["entries"],
+  more: boolean | undefined,
+): Pick<OpenState, "entries" | "older"> {
+  const first = latest[0]?.id;
+  const known =
+    previous.status === "open" && previous.conversationId === conversationId ? previous : undefined;
+  const at = known?.entries.findIndex(({ id }) => id === first) ?? -1;
+  if (!known || at <= 0) return { entries: latest, ...(more && { older: "available" }) };
+  return {
+    entries: [...known.entries.slice(0, at), ...latest],
+    ...(known.older && { older: "available" }),
+  };
+}
+
 export function createConversationReceiver(
   options: ConversationReceiverOptions,
 ): (response: ConversationsResponse) => void {
@@ -44,19 +70,20 @@ export function createConversationReceiver(
     disconnect,
     bySubscriptionId,
     setState,
+    requestOlder,
   } = options;
   const receive = (frame: ConversationsResponse): void => {
     if (frame.op === "unsupported") {
       // An older Host daemon without this request: it settles as not available, never retried.
       if (frame.seq === undefined) return;
-      sends.get(frame.seq)?.("unavailable");
+      sends.settle(frame.seq, "unavailable");
       stops.get(frame.seq)?.("unavailable");
       answers.get(frame.seq)?.("unavailable");
       configs.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
       suggestions.get(frame.seq)?.(undefined);
-      for (const pending of [sends, stops, answers, configs, images, commandLists, suggestions])
+      for (const pending of [stops, answers, configs, images, commandLists, suggestions])
         pending.delete(frame.seq);
       return;
     }
@@ -71,8 +98,7 @@ export function createConversationReceiver(
           : frame.reason === "has_draft"
             ? { ok: false, reason: "has_draft", draft: frame.draft ?? "" }
             : frame.reason;
-      sends.get(frame.seq)?.(outcome);
-      sends.delete(frame.seq);
+      sends.settle(frame.seq, outcome);
       return;
     }
     if (frame.op === "stopped" || frame.op === "stop_failed") {
@@ -143,15 +169,17 @@ export function createConversationReceiver(
       }
       if (frame.cursor) subscription.cursor = frame.cursor;
       else delete subscription.cursor;
-      const entries =
+      const read =
         frame.from && previous.status === "open"
-          ? [...previous.entries, ...frame.entries]
-          : frame.entries;
+          ? {
+              entries: [...previous.entries, ...frame.entries],
+              ...(frame.more && { older: "available" as const }),
+            }
+          : rejoin(previous, frame.conversationId, frame.entries, frame.more);
       const opened: ConversationState = {
         status: "open",
         conversationId: frame.conversationId,
-        entries,
-        ...(frame.more && { older: "available" as const }),
+        ...read,
         ...(frame.from &&
           previous.status === "open" &&
           previous.needsTerminal && { needsTerminal: previous.needsTerminal }),
@@ -162,10 +190,13 @@ export function createConversationReceiver(
       const state = subscription.state;
       if (state.status !== "open") return;
       const seen = new Set(state.entries.map(({ id }) => id));
+      const earlier = frame.entries.filter(({ id }) => !seen.has(id));
+      // Host daemon pages back from the latest entries again after a reopen: pages already here are passed over.
+      if (earlier.length === 0 && frame.more) return requestOlder(subscription);
       setState(subscription, {
         status: "open",
         conversationId: state.conversationId,
-        entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
+        entries: [...earlier, ...state.entries],
         ...(frame.more && { older: "available" as const }),
         ...(state.config && { config: state.config }),
         ...(state.needsTerminal && { needsTerminal: state.needsTerminal }),

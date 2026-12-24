@@ -51,7 +51,9 @@ export type TerminalAction =
 | { readonly kind: "colors"; readonly foreground: number; readonly background: number; readonly cursor: number }
 | { readonly kind: "input"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
 | { readonly kind: "reply"; readonly epoch: number; readonly seq: number; readonly data: Uint8Array<ArrayBuffer> }
-| { readonly kind: "unmount" };
+| { readonly kind: "unmount" }
+/** Not a record: tell the user that the input just given was not sent. */
+| { readonly kind: "inputRefused" };
 
 /** What the user can do with the pane now. `holder` is the other device in control, when known. */
 export type ControlState =

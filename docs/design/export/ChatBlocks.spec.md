@@ -22,6 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| block=markdown | web | partial | 0 |
 | block=markdown | desktop | partial | 0 |
 | block=attachments | desktop | partial | 0 |
 | block=notices | desktop | partial | 0 |

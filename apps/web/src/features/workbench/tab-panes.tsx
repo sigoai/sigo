@@ -14,9 +14,9 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "../../ui/index.ts";
+import { AgentTerminalPane } from "../conversations/agent-terminal-pane.tsx";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { CoreLayout } from "./core-layout.ts";
-import { TerminalPane } from "./terminal-pane.tsx";
 
 type Core = TerminalDirectory["cores"][number];
 
@@ -102,7 +102,7 @@ function PaneBody({
   const terminalId = pane.content?.terminal;
   if (terminalId)
     return (
-      <TerminalPane
+      <AgentTerminalPane
         reference={{ environmentId, coreId: core.coreId, terminalId }}
         title={title}
         fresh={fresh}

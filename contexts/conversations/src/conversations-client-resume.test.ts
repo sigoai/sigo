@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { ConversationDisplayCache } from "./client.ts";
+import type { ConversationDisplayCache, ConversationState } from "./client.ts";
 import {
   decodeConversationsRequest,
   decodeConversationsResponse,
   type ConversationEntry,
   type ConversationsResponse,
 } from "./contract.ts";
-import { createJsonConversationsClient as createConversationsClient } from "./conversations-json-client.ts";
+import {
+  createJsonConversationsClient as createConversationsClient,
+  type JsonChannelEvents as ConversationsTransportEvents,
+} from "./conversations-json-client.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
@@ -201,5 +204,66 @@ describe("conversations client resume", () => {
     expect(output()[4]).toMatchObject({ value: { entries: [], count: 2 } });
     expect(JSON.stringify(stored)).not.toContain('"two"');
     expect(decodeConversationsRequest(JSON.stringify(output()[4]))).toBeUndefined();
+  });
+
+  it("keeps what was read on screen through a drop, older pages included", async () => {
+    const all = Array.from({ length: 8 }, (_, index) => userEntry(`u${index}`, `message ${index}`));
+    const channels: ConversationsTransportEvents[] = [];
+    let latest = all.slice(4, 6);
+    // Like Host daemon, which pages back from the latest entries again for each open.
+    let served = 4;
+    const client = createConversationsClient({
+      reconnectBaseDelayMs: 1,
+      connect: (events) => {
+        channels.push(events);
+        queueMicrotask(() => events.open());
+        const reply = (frame: ConversationsResponse) =>
+          queueMicrotask(() => events.message(JSON.stringify(frame)));
+        return {
+          send: (bytes) => {
+            const req = decodeConversationsRequest(bytes);
+            if (req?.op === "open") {
+              served = 4;
+              const { id } = req;
+              reply({ id, op: "opened", conversationId: SESSION, entries: latest, more: true });
+            } else if (req?.op === "older") {
+              served -= 2;
+              const entries = all.slice(served, served + 2);
+              const more = served > 0;
+              reply({ id: req.id, op: "older", seq: req.seq, entries, ...(more && { more }) });
+            }
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const states: ConversationState[] = [];
+    const ids = () => {
+      const state = client.getState(REF);
+      return state.status === "open" ? state.entries.map(({ id }) => id) : state.status;
+    };
+    client.watch(REF, (state) => states.push(state));
+    await vi.waitFor(() => expect(ids()).toEqual(["u4", "u5"]));
+    client.loadOlder(REF);
+    await vi.waitFor(() => expect(ids()).toEqual(["u2", "u3", "u4", "u5"]));
+
+    states.length = 0;
+    latest = all.slice(4, 8);
+    channels[0]?.close();
+    expect(ids()).toEqual(["u2", "u3", "u4", "u5"]);
+    await vi.waitFor(() => expect(ids()).toEqual(["u2", "u3", "u4", "u5", "u6", "u7"]));
+    expect(states.every(({ status }) => status === "open")).toBe(true);
+
+    // The first page asked for now is one already here, so the next one follows by itself.
+    client.loadOlder(REF);
+    await vi.waitFor(() => expect(ids()).toEqual(["u0", "u1", "u2", "u3", "u4", "u5", "u6", "u7"]));
+    expect(client.getState(REF)).not.toHaveProperty("older");
+
+    // Too much happened meanwhile to join the two: the new page replaces what was here.
+    latest = [userEntry("u90", "much later")];
+    channels[1]?.close();
+    await vi.waitFor(() => expect(ids()).toEqual(["u90"]));
+    expect(client.getState(REF)).toMatchObject({ older: "available" });
+    client.dispose();
   });
 });

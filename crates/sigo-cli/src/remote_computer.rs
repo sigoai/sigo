@@ -353,7 +353,7 @@ pub(crate) async fn read_remote_workbench_screen(
 }
 
 /// Opens a remote terminal attach stream bridged through the local Host daemon Unix socket
-/// (`PeerEnvironmentService/AttachTerminal`), returning the raw rev-7 records stream and
+/// (`PeerEnvironmentService/AttachTerminal`), returning the raw records stream and
 /// combined source + target write-gate authorization.
 pub(crate) async fn open_remote_terminal_attach(
     state_dir: &Path,

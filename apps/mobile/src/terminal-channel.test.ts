@@ -130,7 +130,14 @@ describe("openTerminalChannel", () => {
       new AbortController().signal,
     );
     expect(tunnel.sent).toEqual([
-      { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
+      {
+        kind: "mount",
+        mountId: 1,
+        clientInstance: expect.stringMatching(/^[0-9a-f]{32}$/u),
+        visible: true,
+        reference,
+        resume: {},
+      },
     ]);
 
     const output = encodeTerminalRecord({

@@ -3,7 +3,12 @@ import { markPhase } from "@sigo/relay/channel-client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import type { MutableRefObject } from "react";
 
-import { InputRejected, TakeRefused, type ChannelControl } from "./terminal-channel.ts";
+import {
+  InputRejected,
+  TakeRefused,
+  type ChannelControl,
+  type TerminalChannel,
+} from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalHistory } from "./terminal-history.ts";
 import type { TerminalLink } from "./terminal-link.ts";
@@ -21,6 +26,18 @@ import {
   type Viewer,
 } from "./terminal-observer-surface.ts";
 import type { TerminalModes } from "./ui/index.ts";
+
+/** Asks for `grid` as this holder's PTY size. */
+async function resizePty(
+  channel: TerminalChannel,
+  connection: Viewer,
+  epoch: number,
+  grid: TerminalGrid,
+) {
+  connection.pty.expect(grid);
+  await channel.resize(epoch, grid);
+  connection.targetGrid = grid;
+}
 
 export function useTerminalInput(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
@@ -100,6 +117,7 @@ export function useTerminalInput(ctx: {
 
   /** Puts this holder's PTY back at its own size when the Host daemon stated another one. */
   function correctGrid(connection: Viewer) {
+    if (connection.pty.moved) return;
     if (ptyGrid && connection.targetGrid && !fitsGrid(connection.targetGrid, ptyGrid))
       void runCommand({ kind: "resize", ...ptyGrid });
   }
@@ -145,8 +163,10 @@ export function useTerminalInput(ctx: {
     if (event.owner !== "self") {
       delete connection.heldEpoch;
       delete connection.targetGrid;
+      connection.pty.release();
     } else if (event.grid) {
       connection.targetGrid = event.grid;
+      connection.pty.stated();
     }
     syncControl(connection);
     correctGrid(connection);
@@ -238,6 +258,7 @@ export function useTerminalInput(ctx: {
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
+      connection.pty.expect(ptyGrid);
       if (control.grid) connection.targetGrid = control.grid;
       connection.inputHeld = true;
       syncControl(connection);
@@ -286,8 +307,11 @@ export function useTerminalInput(ctx: {
     }
     try {
       // Wait for Host daemon input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
-      if (command.kind === "data") await channel.input(epoch, command.bytes);
-      else await channel.resize(epoch, command);
+      if (command.kind === "data") {
+        // Input is attention: after another viewer moved the PTY, put it back at this device's size first (ADR-0016).
+        if (connection.pty.strayed && ptyGrid) await resizePty(channel, connection, epoch, ptyGrid);
+        await channel.input(epoch, command.bytes);
+      } else await resizePty(channel, connection, epoch, command);
       if (viewer.current !== connection || connection.signal.aborted) return;
       if (command.kind === "data")
         connection.meter?.sent(
@@ -300,7 +324,6 @@ export function useTerminalInput(ctx: {
         // Insert without Enter (decision 0129 section 3): finish the line in the terminal's own line editor.
         if (!submitted?.enter) enterDirectTyping();
       }
-      if (command.kind === "resize") connection.targetGrid = command;
     } catch (error) {
       if (viewer.current !== connection || connection.signal.aborted) return;
       delete connection.heldEpoch;

@@ -1,4 +1,4 @@
-//! Revision 8 binary terminal records channel over raw mux streams.
+//! Binary terminal records channel (`TERMINAL_RECORDS_VERSION`) over raw mux streams.
 
 mod forwarder;
 mod handlers;
@@ -22,8 +22,8 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
 use crate::control::{
-    ControlTake, ControllerId, Departure, HerdrAttach, PtyInstance, TerminalControl, Viewer,
-    ViewerId, ViewerRuntime,
+    Client, ControlTake, ControllerId, Departure, HerdrAttach, PtyInstance, TerminalControl,
+    Viewer, ViewerId, ViewerRuntime,
 };
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
@@ -96,7 +96,7 @@ pub(crate) fn send_record(
 pub struct RecordsCaller {
     /// How other viewers see this caller as a control holder.
     pub holder: ControlHolder,
-    /// The app instance a Control grace waits for; `None` for callers without a stable identity.
+    /// Whose client a Control grace waits for; `None` for callers without a stable identity.
     pub controller: Option<ControllerId>,
     /// Output resume scope for this caller's cursors.
     pub resume_scope: String,
@@ -348,6 +348,7 @@ impl TerminalStreams {
                     }
                     UpstreamRecord::Mount {
                         mount_id,
+                        client: instance,
                         visible,
                         screen_only,
                         reference,
@@ -431,7 +432,10 @@ impl TerminalStreams {
                                 &reference,
                                 Viewer {
                                     id: viewer,
-                                    controller: controller.clone(),
+                                    client: Client {
+                                        caller: controller.clone(),
+                                        instance,
+                                    },
                                     holder: holder.clone(),
                                     visible,
                                 },

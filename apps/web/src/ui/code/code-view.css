@@ -164,6 +164,13 @@
   line-height: 20px;
 }
 
+/* In a reply the block sits on its ground alone: no hairline, and the column sets the gaps (ChatBlocks board). */
+[data-slot="reply-code-block"] > .file-peek-md-pre {
+  margin: 0;
+  box-shadow: none;
+  font-size: 13px;
+}
+
 .file-peek-md-code-block {
   display: block;
   min-width: max-content;

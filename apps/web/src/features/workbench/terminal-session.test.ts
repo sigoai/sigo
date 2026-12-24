@@ -40,6 +40,8 @@ const engine = vi.hoisted(() => ({
   /** Whether the pane is in view, as the machine was told. */
   seen: [] as unknown[][],
   state: "observing",
+  /** The machine has no room for more input before it has control. */
+  full: false,
   surface: undefined as unknown as { measured: (grid: object) => void },
   input: undefined as unknown as TerminalInputOptions,
 }));
@@ -60,7 +62,10 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     control = (...args: unknown[]) => this.#tell("control", args);
     resized = (...args: unknown[]) => this.#tell("resized", args);
     ptyResized = (...args: unknown[]) => this.#tell("ptyResized", args);
-    input = (...args: unknown[]) => this.#tell("input", args);
+    input = (...args: unknown[]) => {
+      this.#tell("input", args);
+      return engine.full ? [{ kind: "inputRefused" }] : [];
+    };
     take = (...args: unknown[]) => this.#tell("take", args);
     get state() {
       return { kind: engine.state };
@@ -258,6 +263,7 @@ beforeEach(() => {
   engine.told = [];
   engine.seen = [];
   engine.state = "observing";
+  engine.full = false;
   InProcessWorker.parser = deferred();
   InProcessWorker.parser.promise.catch(() => {});
   InProcessWorker.all = [];
@@ -377,6 +383,18 @@ test("signing out while the page reconnects leaves nothing behind", async () => 
   await vi.waitFor(() => expect(InProcessWorker.all[0]?.closed).toBe(true));
   expect(openTerminalRecords).not.toHaveBeenCalled();
   expect(engine).toMatchObject({ liveMachines: 0, liveSurfaces: 0 });
+});
+
+test("input that does not fit while control is taken tells the user", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, session } = setup();
+  const stream = await live();
+  const typed = stream.sent.length;
+  engine.full = true;
+  engine.input.typed({ kind: "text", text: "x" } as never);
+  await vi.waitFor(() => expect(session.store.getState().inputCutOff).toBe(true));
+  expect(stream.sent).toHaveLength(typed);
 });
 
 test("a stream refused to a hidden page pauses the pane until the page is shown", async () => {

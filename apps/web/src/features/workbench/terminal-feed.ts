@@ -1,4 +1,3 @@
-import type { TerminalAction } from "@sigo/terminal-engine/bindings";
 import type { VtTerminal } from "@sigo/terminal-engine/parser";
 import {
   decodeDownstreamRecord,
@@ -19,6 +18,7 @@ import { InputUplink } from "./input-uplink.ts";
 import { ScreenComposer } from "./screen-composer.ts";
 import type { TypedInput } from "./terminal-input.ts";
 import type {
+  RecordAction,
   TerminalWindow,
   TerminalWorkerCommand,
   TerminalWorkerEvent,
@@ -44,19 +44,21 @@ interface FeedOptions {
 
 /** The record for one action of the control machine. */
 export function actionRecord(
-  action: TerminalAction,
+  action: RecordAction,
   mount: {
     mountId: number;
     reference: TerminalReference;
+    clientInstance: string;
     cursor?: TerminalResumeCursor | undefined;
   },
 ): UpstreamRecord {
-  const { mountId, reference, cursor } = mount;
+  const { mountId, reference, clientInstance, cursor } = mount;
   switch (action.kind) {
     case "mount":
       return {
         kind: "mount",
         mountId,
+        clientInstance,
         visible: action.visible,
         reference,
         resume: { ...(cursor && { cursor }) },
@@ -96,6 +98,7 @@ export class TerminalFeed {
   #grid = { cols: 80, rows: 24 };
   #transport: StreamTransport | undefined;
   #reference: TerminalReference | undefined;
+  #clientInstance = "";
   #mountId = 0;
   #cursor: TerminalResumeCursor | undefined;
   #hasOutput = false;
@@ -117,7 +120,7 @@ export class TerminalFeed {
   handle(command: TerminalWorkerCommand, port?: MessagePort): void {
     switch (command.kind) {
       case "open":
-        if (port) this.#open(port, command.reference);
+        if (port) this.#open(port, command);
         return;
       case "send":
         this.#uplink.send(command.actions);
@@ -152,9 +155,13 @@ export class TerminalFeed {
     transport?.close();
   }
 
-  #open(port: MessagePort, reference: TerminalReference): void {
+  #open(
+    port: MessagePort,
+    { reference, clientInstance }: Extract<TerminalWorkerCommand, { kind: "open" }>,
+  ): void {
     this.#disconnect();
     this.#reference = reference;
+    this.#clientInstance = clientInstance;
     const reader = new TerminalRecordReader(decodeDownstreamRecord);
     const transport = openChannelPortTransport(port, {
       open() {},
@@ -184,10 +191,15 @@ export class TerminalFeed {
     this.#options.post({ kind: "typed", input, key, modes: this.#terminal.inputModes() });
   }
 
-  #send(action: TerminalAction): void {
+  #send(action: RecordAction): void {
     if (!this.#reference) return;
     if (action.kind === "mount") this.#mountId += 1;
-    const mount = { mountId: this.#mountId, reference: this.#reference, cursor: this.#cursor };
+    const mount = {
+      mountId: this.#mountId,
+      reference: this.#reference,
+      clientInstance: this.#clientInstance,
+      cursor: this.#cursor,
+    };
     this.#transport?.send(encodeTerminalRecord(actionRecord(action, mount)));
   }
 
