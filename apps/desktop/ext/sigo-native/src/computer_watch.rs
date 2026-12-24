@@ -184,17 +184,14 @@ impl ComputerWatch {
     }
 }
 
-/// Resolves when `env` has a connection.
-async fn connected(env: &EnvironmentClient) {
+/// Resolves with the Environment ID of `env` when it has a connection.
+pub(crate) async fn connected(env: &EnvironmentClient) -> String {
     let mut connection = env.subscribe();
-    if connection
-        .wait_for(|snapshot| snapshot.connected)
-        .await
-        .is_err()
-    {
-        // The client was shut down. Its watch is cancelled when the next one arrives.
-        std::future::pending::<()>().await;
+    if let Ok(snapshot) = connection.wait_for(|snapshot| snapshot.connected).await {
+        return snapshot.environment_id.clone();
     }
+    // The client was shut down. Its watch is cancelled when the next one arrives.
+    std::future::pending().await
 }
 
 /// A directory stream that also moves what depends on it: the cores the layout stream covers, and

@@ -1237,7 +1237,6 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         PaneRuntimeInput {
             cols: 120,
             rows: 40,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             viewers: vec![String::from("iPad")],
@@ -1261,6 +1260,10 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
     assert!(term_pane.is_remote_machine);
     assert_eq!(term_pane.machine_name.as_deref(), Some("devbox"));
     assert_eq!(term_pane.file_path, None);
+    assert!(
+        term_pane.visible,
+        "the scene says what shows, not the surface"
+    );
 
     let file_pane = projection.pane_chrome("pane-file");
     assert_eq!(
@@ -1268,12 +1271,12 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         Some("/Users/dev/sigo/README.md")
     );
     assert_eq!(file_pane.title, "README.md");
-    // No terminal runtime reports a file pane, so its visibility comes from the scene.
     assert_eq!(file_pane.core_id, "core-1");
     assert!(file_pane.visible);
     scene.visible_pane_ids.clear();
     projection.set_active_scene("env-1", scene);
     assert!(!projection.pane_chrome("pane-file").visible);
+    assert!(!projection.pane_chrome("pane-term").visible);
 
     // 50ms title coalescing & 16ms frame-coalesced cwd/progress.
     assert!(projection.push_pane_title("pane-term", String::from("t0"), 1000));
@@ -1375,7 +1378,6 @@ fn zero_notifications_on_unrelated_updates() {
         PaneRuntimeInput {
             cols: 90,
             rows: 30,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -1405,7 +1407,6 @@ fn zero_notifications_on_unrelated_updates() {
         PaneRuntimeInput {
             cols: 90,
             rows: 30,
-            visible: true,
             control_state: String::from("Observing"),
             other_holder: String::from("iPhone"),
             ..PaneRuntimeInput::default()
@@ -2009,4 +2010,48 @@ fn mute_stops_pushes_only_and_an_offline_computer_does_not_wait() {
 
     projection.set_computer_offline("env-remote", ComputerOfflineState::default());
     assert_eq!(projection.sidebar_inbox().needs_you_count, 1);
+}
+
+#[tokio::test]
+async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
+    let projection = WorkbenchProjection::new();
+    let online = ComputerMetadataInput {
+        environment_id: String::from("env-self"),
+        name: String::from("Mac"),
+        is_self: true,
+        status: String::from("online"),
+        online: true,
+        service_online: false,
+        last_seen_at_ms: None,
+        latency_ms: None,
+        status_message: String::from("Online"),
+        can_create: true,
+        can_remove: false,
+    };
+    projection.upsert_computer(online);
+    let before = projection.sidebar_spaces();
+
+    // The channel drops twice before the Host daemon answers again.
+    for _ in 0..2 {
+        let mut lost = FakeInboxStream {
+            events: VecDeque::from([Err(EnvironmentClientError::Transport(String::from("gone")))]),
+        };
+        let ended = projection
+            .ingest_inbox_stream("env-self", &mut lost, CancellationToken::new())
+            .await;
+        assert!(ended.is_err());
+        assert_eq!(projection.sidebar_spaces().computers[0].status, "offline");
+    }
+
+    let mut reopened = FakeInboxStream {
+        events: VecDeque::from([Ok(Some(InboxStreamEvent::Snapshot {
+            cursor: None,
+            snapshot: Box::default(),
+        }))]),
+    };
+    projection
+        .ingest_inbox_stream("env-self", &mut reopened, CancellationToken::new())
+        .await
+        .expect("the reopened stream ends cleanly");
+    assert_eq!(projection.sidebar_spaces().computers, before.computers);
 }
