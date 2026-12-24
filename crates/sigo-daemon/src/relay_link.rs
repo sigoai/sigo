@@ -311,6 +311,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
 ///   state unlinked if the Service removed this link.
 /// - Publishes/rotates the signed channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
 /// - Reports the origin of this Environment once (`PUT /v1/account/environments/:id/origin`).
+/// - Follows the name that the Service lists this Computer under (`GET /v1/account/environments/:id/name`).
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
@@ -368,6 +369,15 @@ async fn run_linked_relay_loop(
         snapshot.clone(),
         Arc::clone(&signer),
         client.clone(),
+        link_token.clone(),
+    ));
+
+    link_tracker.spawn(follow_listed_name(
+        rpc_state.state_dir.clone(),
+        snapshot.clone(),
+        Arc::clone(&signer),
+        client.clone(),
+        rpc_state.relay_state.link_generation(),
         link_token.clone(),
     ));
 
@@ -596,6 +606,45 @@ pub(crate) async fn report_origin(
             biased;
             () = link_token.cancelled() => return,
             () = tokio::time::sleep(retry) => {}
+        }
+    }
+}
+
+/// Keeps the name that the Service lists this Computer under, so that approvals and the local
+/// catalog use the one that every client shows. The user can rename it from any device, so it is
+/// read again every few minutes, and at once after a change made through this daemon.
+pub(crate) async fn follow_listed_name(
+    state_dir: PathBuf,
+    snapshot: LinkedEnvironmentSnapshot,
+    identity: Arc<EnvironmentSigner>,
+    client: ServiceClient,
+    mut link_generation: watch::Receiver<u64>,
+    link_token: CancellationToken,
+) {
+    let store = EnvironmentStore::new(state_dir);
+    let mut known: Option<String> = None;
+    loop {
+        let read = tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            res = client.read_environment_name(&identity, &snapshot.environment_id) => res,
+        };
+        match read {
+            Ok(name) if known.as_ref() != Some(&name) => {
+                match store.save_listed_name(&snapshot.service_origin, &snapshot.account_id, &name)
+                {
+                    Ok(()) => known = Some(name),
+                    Err(err) => tracing::debug!(error = %err, "computer name was not saved"),
+                }
+            }
+            Ok(_) => {}
+            Err(err) => tracing::debug!(error = %err, "computer name will be read again"),
+        }
+        tokio::select! {
+            biased;
+            () = link_token.cancelled() => return,
+            Ok(()) = link_generation.changed() => {}
+            () = tokio::time::sleep(LINK_POLL_INTERVAL) => {}
         }
     }
 }

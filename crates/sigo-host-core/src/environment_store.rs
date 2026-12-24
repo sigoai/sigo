@@ -85,6 +85,18 @@ CREATE TABLE IF NOT EXISTS host_key_fallback (
 );
 ",
     },
+    Migration {
+        version: 3,
+        name: "listed_name",
+        sql: "
+CREATE TABLE IF NOT EXISTS listed_name (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    service TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    name TEXT NOT NULL
+);
+",
+    },
 ];
 
 /// Canonical `sigo-store` migration plan for `environment.sqlite` (ADR-0082).
@@ -620,6 +632,48 @@ impl EnvironmentStore {
         Ok(())
     }
 
+    /// The name that every client shows for this Computer: the one that the Service lists it under
+    /// in the linked Account, else the default name.
+    pub fn computer_name(&self) -> String {
+        self.read_listed_name()
+            .ok()
+            .flatten()
+            .unwrap_or_else(resolve_environment_name)
+    }
+
+    fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        let Some(conn) = self.open_ro()? else {
+            return Ok(None);
+        };
+        if !table_exists(&conn, "listed_name") || !table_exists(&conn, "account_link") {
+            return Ok(None);
+        }
+        match conn.query_row(
+            "SELECT listed_name.name FROM listed_name JOIN account_link USING (singleton, service, account_id)
+             WHERE singleton = 1 AND unlinked_at IS NULL",
+            [],
+            |row| row.get(0),
+        ) {
+            Ok(name) => Ok(Some(name)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Records the name that the Service lists this Computer under in one Account.
+    pub fn save_listed_name(
+        &self,
+        service: &str,
+        account_id: &str,
+        name: &str,
+    ) -> Result<(), EnvironmentStoreError> {
+        self.open_rw()?.execute(
+            "INSERT OR REPLACE INTO listed_name (singleton, service, account_id, name) VALUES (1, ?1, ?2, ?3)",
+            params![service, account_id, name],
+        )?;
+        Ok(())
+    }
+
     /// Marks the active `account_link` row as unlinked using CAS semantics on
     /// `(service, account_id, linked_at)`. Returns `true` if a row was updated.
     pub fn mark_account_link_unlinked_cas(
@@ -819,22 +873,37 @@ pub(crate) fn computer_name_override() -> Option<String> {
     Some(trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect())
 }
 
-/// Resolves this Computer's display name: valid `SIGO_COMPUTER_NAME` override, else normalized hostname.
+/// Resolves the default name that this Computer reports when it links: a valid
+/// `SIGO_COMPUTER_NAME` override, else the name in the macOS System Settings, else the hostname.
+/// To show this Computer, use [`EnvironmentStore::computer_name`].
 pub fn resolve_environment_name() -> String {
     if let Some(name) = computer_name_override() {
         return name;
     }
-    let raw_host = read_hostname();
-    normalize_environment_name(raw_host.trim())
+    #[cfg(unix)]
+    if let Some(name) = sigo_platform::host::computer_name() {
+        return normalize_environment_name(&name);
+    }
+    name_from_hostname(&read_hostname())
+}
+
+/// Bonjour adds `.local` to the hostname; it is not part of the name.
+fn name_from_hostname(hostname: &str) -> String {
+    let hostname = hostname.trim();
+    normalize_environment_name(hostname.strip_suffix(".local").unwrap_or(hostname))
 }
 
 /// Normalizes a Computer display name to the 64-character ceiling with `"Sigo"` fallback.
 pub fn normalize_environment_name(raw: &str) -> String {
-    let truncated: String = raw.chars().take(COMPUTER_NAME_MAX_LEN).collect();
-    if truncated.is_empty() {
-        "Sigo".to_owned()
-    } else {
-        truncated
+    let printable: String = raw.chars().filter(|ch| !ch.is_control()).collect();
+    let truncated: String = printable
+        .trim()
+        .chars()
+        .take(COMPUTER_NAME_MAX_LEN)
+        .collect();
+    match truncated.trim_end() {
+        "" => "Sigo".to_owned(),
+        name => name.to_owned(),
     }
 }
 
@@ -976,5 +1045,23 @@ fn same_file_snapshot(a: &Metadata, b: &Metadata) -> bool {
     #[cfg(not(unix))]
     {
         a.len() == b.len() && a.modified().ok() == b.modified().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_name_has_no_local_suffix_and_stays_whole() {
+        assert_eq!(name_from_hostname("Adas-MacBook.local\n"), "Adas-MacBook");
+        assert_eq!(name_from_hostname("vps-tokyo"), "vps-tokyo");
+        assert_eq!(name_from_hostname("db.example.com"), "db.example.com");
+        assert_eq!(name_from_hostname(".local"), "Sigo");
+        assert_eq!(
+            normalize_environment_name(&"\u{1f600}".repeat(70)),
+            "\u{1f600}".repeat(64)
+        );
+        assert_eq!(normalize_environment_name(" Ada\u{1b}[31m "), "Ada[31m");
     }
 }

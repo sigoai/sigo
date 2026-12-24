@@ -52,6 +52,9 @@ vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => mocks.connection,
 }));
 vi.mock("./use-computers.ts", () => ({ useComputers: () => mocks.computers }));
+vi.mock("./use-computer-removal.ts", () => ({
+  useComputerRemoval: () => ({ removing: false, ask: undefined }),
+}));
 vi.mock("./use-computer.ts", () => ({
   useApprovalRequests: () => ({ approvals: [], readAt: 1 }),
   useComputerAccess: () => ({

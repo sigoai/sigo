@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "68d0f9a4-1866-4670-a049-feca1356aad9",
+  "id": "c7a90a1c-ade9-4e3a-9121-635d47515c35",
   "prevId": "aeb24884-826d-46e5-b734-6c3b3887d16d",
   "tables": {
     "explainer_report_limits": {
@@ -259,6 +259,20 @@
         },
         "name": {
           "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "default_name": {
+          "name": "default_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_name": {
+          "name": "user_name",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1164,14 +1178,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "development": {
-          "name": "development",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         }
       },
       "indexes": {
@@ -1275,14 +1281,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "development": {
-          "name": "development",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         }
       },
       "indexes": {

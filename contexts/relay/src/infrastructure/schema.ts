@@ -1,3 +1,4 @@
+import { sql, type SQL } from "drizzle-orm";
 import {
   index,
   integer,
@@ -84,6 +85,52 @@ export const environmentLinks: SQLiteTableWithColumns<{
     name: SQLiteColumn<
       {
         name: "name";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
+    defaultName: SQLiteColumn<
+      {
+        name: "default_name";
+        tableName: "environment_links";
+        dataType: "string";
+        columnType: "SQLiteText";
+        data: string;
+        driverParam: string;
+        notNull: false;
+        hasDefault: false;
+        isPrimaryKey: false;
+        isAutoincrement: false;
+        hasRuntimeDefault: false;
+        enumValues: [string, ...string[]];
+        baseColumn: never;
+        identity: undefined;
+        generated: undefined;
+      },
+      {},
+      {
+        length: number | undefined;
+      }
+    >;
+    userName: SQLiteColumn<
+      {
+        name: "user_name";
         tableName: "environment_links";
         dataType: "string";
         columnType: "SQLiteText";
@@ -262,8 +309,12 @@ export const environmentLinks: SQLiteTableWithColumns<{
     // Add foreign key once the accounts context lands; store account identifier text for now.
     accountId: text("account_id").notNull(),
     publicKey: text("public_key").notNull(),
-    // Name shown in "My computers", reported on environment registration (hostname); older rows may be null.
+    // Name shown in "My computers", unique in the account and including its number (environment-names.ts); older rows may be null.
     name: text("name"),
+    // What the daemon reported last; null in a row from before the names were separate.
+    defaultName: text("default_name"),
+    // What the user chose, without a number; null while the computer keeps its default name.
+    userName: text("user_name"),
     linkedAt: integer("linked_at", { mode: "timestamp_ms" }).notNull(),
     generation: text("generation"),
     unlinking: integer("unlinking", { mode: "boolean" }).notNull().default(false),
@@ -275,3 +326,6 @@ export const environmentLinks: SQLiteTableWithColumns<{
   },
   (table) => [index("environment_links_account_id_idx").on(table.accountId)],
 );
+
+// Rows created before generation was introduced use the original persisted link timestamp.
+export const linkGeneration: SQL<string> = sql<string>`coalesce(${environmentLinks.generation}, 'legacy-' || ${environmentLinks.linkedAt})`;

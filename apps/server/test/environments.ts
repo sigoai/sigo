@@ -73,7 +73,31 @@ export function signAs(environment: TestEnvironment, message: string) {
   }).toString("base64url");
 }
 
-/** Report an origin the way an upgraded Host daemon does: signed with the environment key, without an Account credential. */
+/** Send a request the way a Host daemon does: signed with the environment key, without an Account credential. */
+export function signedRequest(
+  service: TestService,
+  signer: TestEnvironment,
+  method: "GET" | "PUT",
+  path: string,
+  body = "",
+) {
+  const timestamp = Date.now();
+  const digest = createHash("sha256").update(body).digest("base64url");
+  const signature = signAs(
+    signer,
+    `Sigo environment request v1\0${method}\0${path}\0${timestamp}\0${digest}`,
+  );
+  return service.fetch(path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Sigo-Environment ${timestamp}.${signature}`,
+    },
+    ...(body && { body }),
+  });
+}
+
+/** Report an origin the way an upgraded Host daemon does. */
 export function reportOrigin(
   service: TestService,
   environment: TestEnvironment,
@@ -81,22 +105,13 @@ export function reportOrigin(
   origin: unknown = environment.origin,
   signer: TestEnvironment = environment,
 ) {
-  const path = `/v1/account/environments/${environment.id}/origin`;
-  const body = JSON.stringify({ accountId, origin });
-  const timestamp = Date.now();
-  const digest = createHash("sha256").update(body).digest("base64url");
-  const signature = signAs(
+  return signedRequest(
+    service,
     signer,
-    `Sigo environment request v1\0PUT\0${path}\0${timestamp}\0${digest}`,
+    "PUT",
+    `/v1/account/environments/${environment.id}/origin`,
+    JSON.stringify({ accountId, origin }),
   );
-  return service.fetch(path, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Sigo-Environment ${timestamp}.${signature}`,
-    },
-    body,
-  });
 }
 
 /** Register an EnvironmentLink using an account session (Host daemon's POST); returns status code and response body. */

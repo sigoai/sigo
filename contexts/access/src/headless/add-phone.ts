@@ -48,6 +48,16 @@ interface IssuedCredentials {
   readonly login: string;
 }
 
+/** The name as the QR code takes it: at most 64 UTF-16 units, no invisible characters, and no half of an emoji. */
+function computerLabel(name: string): string {
+  let label = "";
+  for (const character of name.replaceAll(/[\p{Cc}\p{Cf}]/gu, "")) {
+    if (label.length + character.length > 64) break;
+    label += character;
+  }
+  return label.trim() || "Sigo";
+}
+
 async function cancel(port: AddPhonePort, code?: string, login?: string): Promise<void> {
   await Promise.allSettled([
     code && Promise.resolve().then(() => port.cancelCode(code)),
@@ -95,7 +105,7 @@ export function createAddPhoneAttemptStore(): ManagedStore<AddPhoneAttemptState>
             login: handoff.token,
             account: handoff.account.slice(0, 64),
             ...(handoff.provider && { provider: handoff.provider }),
-            computer: (self?.name || addDevice.environmentName).slice(0, 64) || "Sigo",
+            computer: computerLabel(self?.name || addDevice.environmentName),
             ...(listed && listed.length > 0 && { computers: listed.length }),
           });
           const link = addDeviceLink(code);

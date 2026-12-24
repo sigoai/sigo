@@ -226,7 +226,14 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         })
     );
 
-    // A linked daemon reports its origin with the identity key alone.
+    // A linked daemon reads its name and reports its origin with the identity key alone.
+    assert_eq!(
+        client
+            .read_environment_name(&signer, &env_id)
+            .await
+            .unwrap(),
+        "Rust Contract Host"
+    );
     let development = ReportedEnvironmentOrigin::Development {
         host_key: "d".repeat(43),
         label: "终端".to_owned(),
