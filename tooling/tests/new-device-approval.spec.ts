@@ -177,7 +177,7 @@ test("a waiting device learns only the protocol, and the computer's details afte
       ).raw;
 
     const before = await hello();
-    expect(before.protocolVersion).toBe(1);
+    expect(before.protocolVersion).toBe(environmentHello("0.0.0").protocolVersion[0]);
     expect(before.appVersion).not.toBe("");
     expect(before.daemon).toBeUndefined();
     expect(before.degraded).toEqual([]);
