@@ -397,7 +397,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
 
     const page = await fixture.openMember();
     const openPalette = () => {
-      const trigger = page.getByRole("button", { name: "Jump to terminal or Space" });
+      const trigger = page.getByRole("button", { name: "Search", exact: true });
       return trigger.click();
     };
     const base = new URL(page.url());

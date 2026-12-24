@@ -12,6 +12,7 @@ import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixtu
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runSigo } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { openSettings, signOutFromSidebar } from "./web-shell-page.ts";
 
 // Signing out ends this browser's trust (ADR-0098, SIGO-1272): each reachable computer drops the
 // device, the browser deletes its keys, and an unreachable computer is named instead of blocking.
@@ -108,10 +109,7 @@ test("signing out from Settings revokes this browser and deletes its key; signin
   expect(before).toHaveLength(1);
   expect(await deviceKeyScopes(page)).toHaveLength(1);
 
-  await page
-    .getByLabel("Footer")
-    .getByRole("link", { name: /^Settings/ })
-    .click();
+  await openSettings(page);
   await page.locator('[data-slot="settings-account-card"]').click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({
@@ -142,7 +140,7 @@ test("signing out from the account page finishes while a computer is offline and
   await linked!.hostDaemon.stop();
 
   await page.goto(site.entry);
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({
     timeout: 20_000,
   });

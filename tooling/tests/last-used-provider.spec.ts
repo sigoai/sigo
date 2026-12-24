@@ -12,6 +12,7 @@ import {
   startLocalService,
   type AccountSite,
 } from "./account-fixture.ts";
+import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
 
 // Last used OAuth provider hint on `/login` (WebPair `lastUsed` axis, SIGO-551):
 // stored strictly in browser localStorage per service origin, works for Web and Desktop-initiated sign-in,
@@ -47,7 +48,7 @@ test("sign-in page marks the last used provider per service across sign-out", as
   await githubButton.click();
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   await expect(githubButton).toContainText("Last used");
   await expect(googleButton).not.toContainText("Last used");
@@ -146,6 +147,6 @@ test("sign-in page renders and completes sign-in when browser storage throws", a
 
   await githubButton.click();
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-  await expect(page.getByRole("banner")).toContainText("Ada Lovelace");
+  await expect(sidebarOf(page)).toContainText("Ada Lovelace");
   expect(pageErrors).toEqual([]);
 });

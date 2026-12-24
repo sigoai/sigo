@@ -87,6 +87,22 @@ export async function readWebSnapshot(scope: OfflineSnapshotScope, topic: string
   });
 }
 
+/** Computers whose live state this account has read here; revoking one or signing out erases it. */
+export async function webSnapshotEnvironments(origin: string, accountId: string) {
+  return snapshotTransaction("readonly", async (store) => {
+    const rows = z.array(z.unknown()).parse(await result(store.index("origin").getAll(origin)));
+    return rows.flatMap((row) => {
+      const parsed = rowSchema.safeParse(row);
+      return parsed.success &&
+        parsed.data.accountId === accountId &&
+        parsed.data.topic === "environment" &&
+        Date.now() - parsed.data.savedAt < offlineSnapshotTtl
+        ? [parsed.data.environmentId]
+        : [];
+    });
+  });
+}
+
 export async function writeWebSnapshot(
   scope: OfflineSnapshotScope,
   topic: string,

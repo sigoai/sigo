@@ -5,11 +5,12 @@ import { Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
 import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
-import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
+import { LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
+import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -119,7 +120,7 @@ function EnvironmentList({ service }: { service: URL }) {
   }, refresh);
   return (
     <>
-      <p className="m-0 -mt-3 text-body-sm text-fg-muted">
+      <p className={cn("m-0 text-body-sm text-fg-muted", desktopHost && "-mt-3")}>
         {list.length} / {quota} computers · phones and browsers don't use up a slot
       </p>
       {list.length >= quota && (
@@ -160,23 +161,36 @@ function EnvironmentList({ service }: { service: URL }) {
   );
 }
 
-export function MyComputersPage({
-  service,
-  name,
-  image,
-}: {
-  service: URL;
-  name: string;
-  image?: string | null | undefined;
-}) {
+/** Place of the Inbox on the first-use page; the list itself comes with SIGO-1281. */
+function HomeInbox() {
+  const waiting = useAccountWorkspaceInbox(true).items.length;
+  return (
+    <section aria-labelledby="home-inbox" data-slot="home-inbox" className="flex flex-col gap-1.5">
+      <h2 id="home-inbox" className="m-0 text-title font-semibold text-fg">
+        Inbox
+      </h2>
+      <p className="m-0 text-body text-fg-muted">
+        {waiting === 0
+          ? "Nothing needs you right now."
+          : `${waiting} ${waiting === 1 ? "item needs" : "items need"} you. Open the Inbox in the sidebar.`}
+      </p>
+    </section>
+  );
+}
+
+export function MyComputersPage({ service, name }: { service: URL; name: string }) {
   const desktopHost = useDesktopHost();
   const environments = useSuspenseQuery({
     ...accountEnvironmentsQuery(service, desktopHost),
     refetchOnMount: "always",
   });
   return (
-    <div className="min-h-dvh bg-surface-ground font-sans text-body text-fg antialiased [&>header]:border-b-0">
-      {!desktopHost && <AccountHeader service={service} name={name} image={image} />}
+    <div
+      className={cn(
+        "bg-surface-ground font-sans text-body text-fg antialiased",
+        desktopHost ? "min-h-dvh" : "min-h-full",
+      )}
+    >
       <main data-layout="environments" className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-65 flex-1 flex-col gap-1.5">
@@ -188,6 +202,7 @@ export function MyComputersPage({
           </div>
           {desktopHost && <ExplainerEntry />}
         </div>
+        {!desktopHost && <HomeInbox />}
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On

@@ -31,6 +31,7 @@ import {
 } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+import { openSettings, sidebarOf } from "./web-shell-page.ts";
 
 // Sign-in page "Official / Custom server" switch: a local Worker acts as the self-hosted Service and a fake acts as GitHub without real OAuth.
 
@@ -389,10 +390,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
   await waitForConnectedComputer(page);
   const headers = await accountHeaders(page, install.origin);
   const state = await deploymentState(install.origin, headers);
-  await page
-    .getByLabel("Footer")
-    .getByRole("link", { name: /^Settings/ })
-    .click();
+  await openSettings(page);
   await page.locator('[data-slot="settings-account-card"]').click();
   const toggle = page.getByRole("switch", { name: "Ask before a new device connects" });
   await toggle.click();
@@ -438,7 +436,9 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     expect(rowsBefore).toMatchObject({ accounts: 1, identities: 1, links: 1 });
     expect(rowsBefore.sessions).toBeGreaterThanOrEqual(2);
 
+    // The address alone returns to the computer that was open last.
     await page.goto(install.entry);
+    await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
     await page.getByRole("button", { name: "Delete account…" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
     await expect(dialog).toContainText("1 computer will be unlinked");

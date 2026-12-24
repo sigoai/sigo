@@ -12,6 +12,7 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import { useBotRoutines } from "../routines/routines-api.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useReportBotRightRailBlocked } from "../shell/right-rail-context.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
 import { BOT_SESSION_CARD } from "./bot-chat-cards.tsx";
@@ -191,6 +192,11 @@ export function BotChatView({
       });
     },
   });
+
+  let target: "there" | "gone" | undefined;
+  if (!isLoading && failure?.kind === "not_found") target = "gone";
+  else if (!isLoading && !failure && bot) target = "there";
+  useRestoredFallback(target);
 
   if (isLoading || failure || !bot) {
     return (

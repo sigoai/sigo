@@ -69,9 +69,9 @@ WEB=$(sed -n 's/^READY .* web=\([^ ]*\) .*/\1/p' "$ROOT/site.log")
 Open `$WEB` in your browser (or `ego-browser` task space):
 
 1. Click `Continue with GitHub` (the stub authorizes immediately) and return to `/?service=...`, where `My computers` lists this computer as online.
-2. Click the computer and confirm the URL becomes `/computers/<environmentId>?service=...` and the `Computer connected` overview renders with its `Terminals` list and `Open in Desktop` link. Start a terminal in the isolated core first (`hc run --bg --no-parent --no-notify --name demo <command>` after sourcing `env.sh`).
+2. Click the computer and confirm the URL becomes `/computers/<environmentId>?service=...`, the sidebar lists its Spaces under it, and the page shows its `Terminals` list. Start a terminal in the isolated core first (`hc run --bg --no-parent --no-notify --name demo <command>` after sourcing `env.sh`).
    Click it: the page says `Observing`, shows the existing history, and follows new output. Click the screen and type: `Observing` goes away and the program gets the keys. To see the bytes, run `python3 -c 'import os, tty; tty.setraw(0); [os.write(1, (b.hex(" ") + "\r\n").encode()) for b in iter(lambda: os.read(0, 4096), b"")]'` as the terminal's command.
-3. Reload and confirm the page restores from the stored session without signing in again.
+3. Reload and confirm the page restores from the stored session without signing in again. Open the bare `$WEB` address in a new tab and confirm it returns to the last place.
 4. Save screenshot `01-my-computers.png`.
 
 ## 3. Changed Surfaces
