@@ -2134,8 +2134,7 @@ mod tests {
                         TerminalAction::SendMount { .. }
                         | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
-                        | TerminalAction::SendUnmount
-                        | TerminalAction::InputRefused => {}
+                        | TerminalAction::SendUnmount => {}
                     }
                 }
             }

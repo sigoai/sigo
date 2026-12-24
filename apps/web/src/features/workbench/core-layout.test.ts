@@ -7,7 +7,7 @@ import type { LayoutEdit, LayoutSnapshot, VersionedLayout } from "@sigo/layout/c
 import { loadBindings, type Bindings } from "@sigo/terminal-engine/bindings";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
-import { CoreLayout } from "./core-layout.ts";
+import { CoreLayout, PaneMoveIncomplete } from "./core-layout.ts";
 
 // The real scene from the wasm engine, and a computer that keeps the layout in memory.
 vi.mock("@sigo/layout/client", async (original) => ({
@@ -79,6 +79,9 @@ class Computer {
           .filter(({ tabs }) => tabs.length > 0);
         return { snapshot: this.write(left), obsolete: false };
       }
+      // The target went away on another device.
+      case "split-pane":
+        return { snapshot: this.layout, obsolete: true };
       case "restore-closed": {
         const { closedSpace, tabIndex } = intent;
         const there = spaces.find(({ id }) => id === closedSpace.id);
@@ -238,4 +241,35 @@ test("an edit of another device meanwhile is kept, and an older layout changes n
   expect(tabIds()).toEqual(["b", "desktop"]);
   expect(layout.knew("desktop")).toBe(true);
   expect(layout.knew("never")).toBe(false);
+});
+
+const pair = (id: string, ...terminals: string[]) => ({
+  id,
+  root: {
+    id: `${id}-split`,
+    type: "row",
+    children: terminals.map((terminal) => ({
+      id: `${id}-${terminal}`,
+      type: "block",
+      content: { terminal },
+    })),
+  },
+});
+
+test("a pane stays in its tab when the tab it goes to is gone", async () => {
+  const { computer, layout } = open(space("s", pair("a", "t1", "t2"), tab("b", "t3")));
+  const before = computer.layout;
+  const place = { spaceId: "s", tabId: "a", paneId: "a-t2" };
+  expect(await layout.movePaneOut(place, "b")).toBeUndefined();
+  expect(await layout.movePaneOut(place, "never")).toBeUndefined();
+  expect(computer.layout).toEqual(before);
+});
+
+test("a pane that could not close at its old place shows at both, and the page says so", async () => {
+  const { layout, tabIds } = open(space("s", pair("a", "t1", "t2")));
+  const place = { spaceId: "s", tabId: "a", paneId: "a-t2" };
+  // This computer does not take the second step.
+  await expect(layout.movePaneOut(place)).rejects.toBeInstanceOf(PaneMoveIncomplete);
+  expect(tabIds()).toHaveLength(2);
+  expect(layout.store.getState().fronts["s"]).toBe(tabIds()?.[1]);
 });

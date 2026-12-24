@@ -27,6 +27,7 @@ function TerminalChatView({
   reference,
   chat,
   reported,
+  shown,
   focused,
   notice,
   onNotice,
@@ -35,6 +36,8 @@ function TerminalChatView({
   readonly reference: TerminalReference;
   readonly chat: TerminalChat;
   readonly reported: InboxEntry | null | undefined;
+  /** False behind the tab in front: Chat keeps its place, and asks the computer nothing. */
+  readonly shown: boolean;
   /** The user asked for Chat just now, so typing goes to its message field (rule A16). */
   readonly focused: boolean;
   readonly notice: ChatNotice | undefined;
@@ -55,8 +58,8 @@ function TerminalChatView({
     chat.agent.answer,
     (outcome) => onNotice(outcome === "sent" ? undefined : answerNotice(outcome)),
   );
-  const activity = useChatActivity(reported ?? undefined, entries ?? [], true);
-  const usage = useChatUsage(client, reference.coreId, reported?.agent, true);
+  const activity = useChatActivity(reported ?? undefined, entries ?? [], shown);
+  const usage = useChatUsage(client, reference.coreId, reported?.agent, shown);
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <ChatBody
@@ -144,6 +147,7 @@ export function AgentTerminalPane({
             reference={reference}
             chat={chat}
             reported={reported}
+            shown={slots.shown ?? true}
             focused={switched}
             notice={notice}
             onNotice={draftSlot.notify}

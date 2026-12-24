@@ -11,6 +11,7 @@ export type {
   LeaseOwner,
   PaneDrop,
   PaneDropTarget,
+  PaneMove,
   PhysicalKey,
   PointerRules,
   RendererBackend,

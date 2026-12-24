@@ -155,6 +155,14 @@ export interface RestoreClosed {
     readonly sharedTerminals: string[];
 }
 
+/** The edits that move a pane, to apply in order, and where it is afterwards. */
+export interface PaneMove {
+    readonly tabId: string;
+    readonly paneId: string;
+    /** Layout intents. */
+    readonly intents: readonly unknown[];
+}
+
 
 
 /**
@@ -234,6 +242,11 @@ export class LayoutScene {
      */
     lastClosed(): ClosedPlace | undefined;
     constructor();
+    /**
+     * The edits that move a pane into another tab of its Space, or into a new one without
+     * `targetTabId`. Undefined when it cannot leave its tab. `id` is a new UUID.
+     */
+    planPaneMove(id: string, spaceId: string, tabId: string, paneId: string, targetTabId?: string | null): PaneMove | undefined;
     /**
      * The core answered the restore of `lastClosed()`; the next one can be restored.
      */

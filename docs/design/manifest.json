@@ -864,16 +864,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "Panes and tabs cannot be dragged, and there are no right-rail tools",
-          "reason": "Panes split, resize and close. Dragging is the next part of SIGO-1280.",
-          "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "Tabs have no mark for the state of their agent",
-          "reason": "The Inbox of SIGO-1281 brings that state to the browser. The marks come with the second part of SIGO-1280.",
+          "what": "There are no right-rail tools, and a dropped pane is at its new place at once instead of moving there",
+          "reason": "docs/client-capabilities.md plans the rail for the Web. Without the move, a drop resizes each program once.",
           "ticket": "SIGO-1280"
         },
         {
@@ -3557,8 +3549,11 @@
         "state": "output"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
+      },
+      "fixture": "e2e:tooling/tests/web-splits.spec.ts#leaving a terminal with the keyboard says how to get back, three times",
+      "status": "partial"
     },
     {
       "board": "TerminalSearch",

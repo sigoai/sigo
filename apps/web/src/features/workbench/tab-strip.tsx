@@ -1,6 +1,7 @@
 import type { AgentPreset } from "@sigo/layout/contract";
+import { useStore } from "@sigo/state/react";
 import { ChevronDown, Plus, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
   AgentMark,
@@ -17,10 +18,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  StatusDot,
+  statusLabel,
 } from "../../ui/index.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { AgentMenu } from "./agent-menu.tsx";
+import type { PaneDragging } from "./pane-drag.ts";
 import { splitTabs, TAB_MAX_WIDTH, TAB_MIN_WIDTH, type TabItem } from "./tab-strip-model.ts";
+import { useTabDrag, type TabDrop } from "./use-tab-drag.ts";
 
 export interface TabStripActions {
   readonly select: (tabId: string) => void;
@@ -55,11 +60,29 @@ function RenameField({ name, onDone }: { name: string; onDone: (name?: string) =
   );
 }
 
+/** Where a dragged tab, or the new tab of a dragged pane, goes. */
+function DropLine({ side }: { side: TabDrop["side"] }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="tab-drop-line"
+      className={cn(
+        "pointer-events-none absolute inset-y-0 z-1 w-0.5 rounded-capsule bg-accent",
+        side === "before" ? "-left-0.5" : "-right-0.5",
+      )}
+    />
+  );
+}
+
 function StripTab({
   tab,
   index,
   count,
   crowded,
+  dragged,
+  drop,
+  takesPane,
+  onPress,
   actions,
 }: {
   tab: TabItem;
@@ -67,11 +90,18 @@ function StripTab({
   index: number;
   count: number;
   crowded: boolean;
+  /** This tab is on its way to another place. */
+  dragged: boolean;
+  /** The side where a dragged tab goes. */
+  drop: TabDrop["side"] | undefined;
+  /** A dragged pane goes into this tab. */
+  takesPane: boolean;
+  onPress: (event: PointerEvent<HTMLElement>) => void;
   actions: TabStripActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const { tabId, title, front } = tab;
+  const { tabId, title, front, mark } = tab;
   const move = (label: string, to: number) => (
     <ContextMenuItem disabled={to === index} onSelect={() => actions.move(tabId, to)}>
       {label}
@@ -88,8 +118,13 @@ function StripTab({
         <div
           role="presentation"
           data-slot="layout-tab"
-          className="group relative min-w-0 shrink"
+          data-tab-id={tabId}
+          className={cn("group relative min-w-0 shrink touch-none", dragged && "opacity-55")}
           style={{ maxWidth: TAB_MAX_WIDTH, minWidth: crowded || renaming ? TAB_MIN_WIDTH : 0 }}
+          onPointerDown={(event) => {
+            const onName = event.target instanceof Element && event.target.closest('[role="tab"]');
+            if (event.button === 0 && onName && !renaming) onPress(event);
+          }}
           onAuxClick={({ button: pressed }) => pressed === 1 && actions.close(tabId)}
           onDoubleClick={() => setRenaming(true)}
         >
@@ -112,10 +147,26 @@ function StripTab({
               front
                 ? "border-line bg-surface-pane text-fg"
                 : "border-transparent bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
+              takesPane && "border-accent bg-accent-dim text-fg",
             )}
           >
             <AgentMark agent={tab.agent} fallback="shell" size="sm" />
             <span className={cn("min-w-0 truncate", renaming && "opacity-0")}>{title}</span>
+            {mark && !renaming && (
+              <>
+                <span className="sr-only">, {statusLabel(mark).toLowerCase()}</span>
+                {/* Behind, it has the place of the close button, so a tab is as wide as in front. */}
+                <StatusDot
+                  status={mark}
+                  spin
+                  className={cn(
+                    front
+                      ? "ms-auto"
+                      : "absolute top-1 right-1.25 group-focus-within:opacity-0 group-hover:opacity-0",
+                  )}
+                />
+              </>
+            )}
           </button>
           {!renaming && (
             <button
@@ -132,6 +183,7 @@ function StripTab({
               <X aria-hidden="true" className="size-3" />
             </button>
           )}
+          {drop && <DropLine side={drop} />}
           {renaming && <RenameField name={tab.name ?? title} onDone={renamed} />}
         </div>
       </ContextMenuTrigger>
@@ -189,16 +241,24 @@ export function TabStrip({
   tabs,
   creating,
   coreId,
+  dragging,
   actions,
 }: {
   spaceName: string;
   tabs: readonly TabItem[];
   creating: boolean;
   coreId: string;
+  /** A pane may go into another tab, or into a new one. */
+  dragging: PaneDragging;
   actions: TabStripActions;
 }) {
   const { ref, width } = useWidth();
   const { shown, hidden } = splitTabs(tabs, width);
+  const { dragged, drop, press } = useTabDrag(tabs, actions.move);
+  const paneTarget = useStore(dragging.store, ({ drag }) => {
+    if (drag?.target?.kind === "tab") return drag.target.tabId;
+    return drag?.target?.kind === "new-tab" ? null : undefined;
+  });
   return (
     <div
       data-slot="tab-strip"
@@ -209,7 +269,7 @@ export function TabStrip({
           role="tablist"
           aria-label={`Tabs of ${spaceName}`}
           onKeyDown={moveFocus}
-          className="flex min-w-0 shrink items-center gap-0.5"
+          className="relative flex min-w-0 shrink items-center gap-0.5"
         >
           {shown.map((tab) => (
             <StripTab
@@ -218,9 +278,14 @@ export function TabStrip({
               index={tabs.indexOf(tab)}
               count={tabs.length}
               crowded={tabs.length > 3}
+              dragged={tab.tabId === dragged}
+              drop={tab.tabId === drop?.tabId ? drop.side : undefined}
+              takesPane={tab.tabId === paneTarget}
+              onPress={(event) => press(event, tab.tabId)}
               actions={actions}
             />
           ))}
+          {paneTarget === null && <DropLine side="after" />}
         </div>
         {hidden.length > 0 && (
           <DropdownMenu>

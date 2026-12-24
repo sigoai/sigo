@@ -443,12 +443,15 @@
   background: var(--accent-dim);
   box-shadow: inset 0 0 0 1.5px var(--accent);
   border-radius: var(--radius-row);
+  transition-property: left, top, width, height;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-standard);
 }
 .pane-drop-zone[data-outer] {
   border-radius: 0;
 }
 .pane-drag-ghost {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   z-index: 6;
@@ -469,6 +472,8 @@
   color: var(--fg);
   pointer-events: none;
   user-select: none;
+  /* Reduce Motion gives every property a short transition, which each move would start again. */
+  transition: none;
 }
 /* Card appearance (surface, shadow, header, focus state) is provided by PaneCard; the terminal fills the card body with no height cap. */
 .layout-pane {
