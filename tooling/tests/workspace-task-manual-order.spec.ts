@@ -11,7 +11,6 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { recordSwipe } from "./swipe-recorder.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
 
 async function orderingMenu(page: Page) {
@@ -251,7 +250,6 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
         const swipe = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
         // A finger that rests 250 ms picks the card up, and a machine that draws slowly can rest that
         // long. Page timers stand still during the swipe, then run: the card must stay down.
-        const recording = await recordSwipe(page, scroller);
         await page.clock.install();
         await page.clock.pauseAt(Date.now() + 1_000);
         // Not Input.synthesizeScrollGesture: on the Linux runner the page got no touchmove from it.
@@ -262,13 +260,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
             touchPoints: [{ x, y: swipe.y }],
           });
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        try {
-          await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
-        } catch (error) {
-          await recording.attach(test.info(), swipe);
-          throw error;
-        }
-        await recording.stop();
+        await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
         await page.clock.runFor(300);
         await page.clock.resume();
         await expect(page.locator("[data-dnd-overlay] article")).toHaveCount(0);
