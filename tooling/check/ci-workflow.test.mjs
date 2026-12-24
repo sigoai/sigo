@@ -177,6 +177,27 @@ test("the wasm build sees every variable that setup-sccache configures for sccac
   assert.deepEqual(hidden, []);
 });
 
+test("the wasm build is cached by every crate that it compiles", () => {
+  const turbo = readFileSync(
+    new URL("../../packages/terminal-engine/turbo.json", import.meta.url),
+    "utf8",
+  );
+  const crates = new Set(["sigo-web-bindings"]);
+  for (const crate of crates) {
+    const manifest = readFileSync(
+      new URL(`../../crates/${crate}/Cargo.toml`, import.meta.url),
+      "utf8",
+    );
+    for (const section of manifest.split(/^(?=\[)/m)) {
+      if (!/^\[(?:.+\.)?(?:build-)?dependencies\]/.test(section)) continue;
+      for (const [, name] of section.matchAll(/^(sigo-[a-z-]+)\b/gm)) crates.add(name);
+    }
+  }
+  assert.ok(crates.size > 1);
+  const missing = [...crates].filter((crate) => !turbo.includes(`$TURBO_ROOT$/crates/${crate}/**`));
+  assert.deepEqual(missing, [], "a change in these crates would restore an old engine");
+});
+
 test("the Web unit shards build the terminal engine that their tests load", () => {
   const job = workflow.match(/^ {2}test-web:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   const engine = job.indexOf("- run: pnpm build:wasm\n");

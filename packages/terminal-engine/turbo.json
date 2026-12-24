@@ -13,6 +13,7 @@
         "$TURBO_ROOT$/rust-toolchain.toml",
         "$TURBO_ROOT$/.cargo/**",
         "$TURBO_ROOT$/crates/sigo-web-bindings/**",
+        "$TURBO_ROOT$/crates/sigo-layout-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-input/**",
         "$TURBO_ROOT$/crates/sigo-terminal-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-renderer/**",
