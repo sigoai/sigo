@@ -150,11 +150,15 @@ export function createConversationsStore(
     }
     for (const subscription of subscriptions.values()) {
       delete subscription.opening;
+      const { state } = subscription;
       // What was read stays on screen; the reopened conversation joins it or replaces it.
-      if (subscription.state.status === "open") {
-        if (subscription.state.older === "loading")
-          setState(subscription, { ...subscription.state, older: "available" });
-      } else setState(subscription, { status: "loading" });
+      if (state.status !== "open") setState(subscription, { status: "loading" });
+      else if (!state.offline)
+        setState(subscription, {
+          ...state,
+          ...(state.older && { older: "available" }),
+          offline: true,
+        });
     }
     if (subscriptions.size > 0) scheduleReconnect();
   };
@@ -209,9 +213,25 @@ export function createConversationsStore(
     requestOlder,
   });
 
-  /** The subscription while a channel can carry its requests; between connections nothing is sent. */
-  const reachable = (reference: TerminalReference): Subscription | undefined =>
-    channel && subscriptions.get(conversationKey(reference));
+  /** The subscription while a channel can carry its requests; nothing is sent until it opened again after a drop. */
+  const reachable = (reference: TerminalReference): Subscription | undefined => {
+    const subscription = subscriptions.get(conversationKey(reference));
+    const offline = subscription?.state.status === "open" && subscription.state.offline;
+    return channel && !offline ? subscription : undefined;
+  };
+
+  /** Ends a subscription nobody watches, but not while a message of it waits for the agent's turn to end. */
+  const closeLater = (subscription: Subscription): void => {
+    const key = conversationKey(subscription.reference);
+    subscription.closeTimer = setTimeout(() => {
+      delete subscription.closeTimer;
+      if (subscription.listeners.size > 0 || subscriptions.get(key) !== subscription) return;
+      if (sends.waits(subscription)) return closeLater(subscription);
+      subscriptions.delete(key);
+      sends.abandon(subscription);
+      if (subscription.state.status !== "closed") sendFrame({ id: subscription.id, op: "close" });
+    }, closeDelayMs);
+  };
 
   return {
     watch(reference, listener, display) {
@@ -243,13 +263,7 @@ export function createConversationsStore(
         if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
         // Switching tabs or views unmounts the pane; coming back within the delay reuses the open conversation
         // instead of loading the transcript again. Host daemon keeps tailing it until then.
-        joined.closeTimer = setTimeout(() => {
-          delete joined.closeTimer;
-          if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
-          subscriptions.delete(key);
-          sends.abandon(joined);
-          if (joined.state.status !== "closed") sendFrame({ id: joined.id, op: "close" });
-        }, closeDelayMs);
+        closeLater(joined);
       };
     },
     getState: (reference) => subscriptions.get(conversationKey(reference))?.state ?? LOADING,
@@ -266,7 +280,7 @@ export function createConversationsStore(
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
       const seq = nextSeq++;
-      const outcome = sends.add(seq, subscription, text);
+      const outcome = sends.add(seq, subscription, text, sendOptions?.onUnanswered);
       sendFrame({
         id: subscription.id,
         op: "send",
@@ -275,6 +289,10 @@ export function createConversationsStore(
         ...(sendOptions?.replaceDraft && { replaceDraft: true }),
       });
       return outcome;
+    },
+    agentWorking(reference, working) {
+      const key = conversationKey(reference);
+      sends.setWorking(channel && subscriptions.get(key), key, working ?? false);
     },
     stop(reference) {
       const subscription = reachable(reference);
@@ -352,7 +370,10 @@ export function createConversationsStore(
       const { id } = subscription;
       const seq = nextSeq++;
       const outcome = new Promise<{ path: string } | ConversationImageFailure>((resolve) =>
-        images.set(seq, resolve),
+        images.set(seq, (saved) => {
+          if (typeof saved !== "string") sends.imageSaved(saved.path);
+          resolve(saved);
+        }),
       );
       signal?.addEventListener(
         "abort",
