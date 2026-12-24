@@ -15,7 +15,7 @@ const COLORS = {
 } as const;
 
 /**
- * The light of the front tab (`TabLight.dc.html`, decision 0188): dots in the colors of the mark
+ * The light of the front tab (`TabLight.dc.html`, decision 0189): dots in the colors of the mark
  * between the tab and its card, no wider than the tab. They stand still; when another tab comes to
  * the front the light moves there. One for each strip.
  */

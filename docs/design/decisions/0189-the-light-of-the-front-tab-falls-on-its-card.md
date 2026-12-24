@@ -1,11 +1,11 @@
 ---
-id: 0188
+id: 0189
 title: "The light of the front tab falls on its card, in the colors of the mark"
 group: Main window (decided 2026-12-24)
 date: 2026-12-24
 ---
 
-# 0188 The light of the front tab falls on its card, in the colors of the mark
+# 0189 The light of the front tab falls on its card, in the colors of the mark
 
 > 2026-12-24. The owner found the tabs better than before but not right yet, above all beside the front tab, and asked for versions that show the brand. Four were drawn next to the one in use; the owner chose this one to try.
 

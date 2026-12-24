@@ -146,7 +146,7 @@ body{margin:0}
           <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
             <div role="presentation" style="{{t.wrapStyle}}">
               <sc-if value="{{t.on}}" hint-placeholder-val="{{ true }}">
-                <!-- The light of the front tab falls on its card (decision 0188), only in the 9px between the two -->
+                <!-- The light of the front tab falls on its card (decision 0189), only in the 9px between the two -->
                 <span aria-hidden="true" style="position: absolute; top: 26px; left: 7px; right: 7px; height: 9px; pointer-events: none"><dc-import name="TabLight" theme="{{theme}}" count="{{t.lightDots}}" hint-size="140px,9px"></dc-import></span>
               </sc-if>
               <button type="button" role="tab" class="shell-tab" aria-selected="{{t.selected}}" title="{{t.tip}}" style="{{t.style}}">

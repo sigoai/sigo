@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- The light of the front tab (decision 0188): two rows of dots in the 9px between the tab and its card, in the colors of the mark. It is as wide as the tab less 7px at each side, so it never reaches the tab beside it. It stands still; when another tab comes to the front it moves there in 240ms, at once with reduced motion -->
+<!-- The light of the front tab (decision 0189): two rows of dots in the 9px between the tab and its card, in the colors of the mark. It is as wide as the tab less 7px at each side, so it never reaches the tab beside it. It stands still; when another tab comes to the front it moves there in 240ms, at once with reduced motion -->
 <span class="{{themeClass}}" aria-hidden="true" style="display: block; width: 100%; height: 9px; pointer-events: none">
   <svg width="100%" height="9" style="display: block; overflow: visible"><sc-for list="{{dots}}" as="p" hint-placeholder-count="60"><circle cx="{{p.x}}" cy="{{p.y}}" r="{{p.r}}" fill="{{p.c}}"></circle></sc-for></svg>
 </span>
