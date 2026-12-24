@@ -17,6 +17,8 @@ export interface TerminalSession {
    * takes it back when it is shown, and then this returns true.
    */
   readonly setShown: (shown: boolean) => boolean;
+  /** While held, a new size of the pane waits: the program gets only the last one. */
+  readonly setHeld: (held: boolean) => void;
   readonly scrollToLatest: () => void;
   /** Start again after a problem. While the page reconnects, try now. */
   readonly retry: () => void;
@@ -63,6 +65,7 @@ export function createTerminalSession(options: {
       shown = next;
       return view?.setShown(next) ?? false;
     },
+    setHeld: (held) => view?.grid.hold(held),
     scrollToLatest: () => view?.surface?.scrollToLatest(),
     retry: () => (view?.waiting ? view.tryNow() : start()),
   };

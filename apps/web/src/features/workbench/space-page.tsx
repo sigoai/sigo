@@ -1,6 +1,7 @@
 import type { LayoutSnapshot, LayoutSpace, VersionedLayout } from "@sigo/layout/contract";
 import { nodeTerminals } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
+import type { SplitRules } from "@sigo/terminal-engine/bindings";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -15,12 +16,14 @@ import {
 } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
+import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
 import { askBeforeClosing } from "./close-question.ts";
-import type { CoreLayout, TabPlace } from "./core-layout.ts";
+import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
 import { layoutFailure } from "./layout-failure.ts";
 import { mountedTabs } from "./mounted-tabs.ts";
-import { TabPanes } from "./tab-panes.tsx";
+import { TabStage, type PaneActions } from "./tab-stage.tsx";
 import { tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
@@ -75,6 +78,9 @@ function useRecentTabs(front: string | undefined): readonly string[] {
   return next;
 }
 
+const spaceOf = (document: LayoutSnapshot, tabId: string): string =>
+  document.spaces.find(({ tabs }) => tabs.some(({ id }) => id === tabId))?.id ?? "";
+
 /** The tabs to keep on the page, also of other Spaces of the core, in an order that never changes. */
 function tabsToMount(document: LayoutSnapshot, recent: readonly string[]) {
   const tabs = new Map(document.spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, tab])));
@@ -90,12 +96,14 @@ function tabsToMount(document: LayoutSnapshot, recent: readonly string[]) {
 
 function SpaceTabs({
   layout,
+  rules,
   core,
   name,
   document,
   space,
 }: {
   layout: CoreLayout;
+  rules: SplitRules;
   core: Core;
   name: string;
   document: LayoutSnapshot;
@@ -113,9 +121,10 @@ function SpaceTabs({
   const recent = useRecentTabs(front);
   const focused = useStore(layout.store, (state) => state.focused);
   const tabGone = useLocation({ select: ({ state }) => state.tabGone === true });
+  const onePane = useViewportWidth() < ONE_PANE_BELOW_PX;
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const [asked, setAsked] = useState<{ place: TabPlace; question: string }>();
+  const [asked, setAsked] = useState<{ place: TabPlace | PanePlace; question: string }>();
   const tabs = tabItems(space, core.terminals, front);
 
   async function run(edit: () => Promise<unknown>) {
@@ -129,15 +138,37 @@ function SpaceTabs({
   const show = (tabId: string) =>
     navigate(computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }));
 
-  function close(place: TabPlace) {
+  function close(place: TabPlace | PanePlace) {
     const terminals = Object.fromEntries(
       core.terminals.map(({ terminalId }) => [
         terminalId,
         tabLabel({ panes: [terminalId] }, core.terminals),
       ]),
     );
-    return run(() => layout.closeTab(place, { space: name, terminals }));
+    return run(() => layout.close(place, { space: name, terminals }));
   }
+
+  function askToClose(place: TabPlace | PanePlace) {
+    const agents = layout
+      .endedByClosing(place)
+      .filter((id) =>
+        core.terminals.some(({ terminalId, program }) => terminalId === id && program?.agent),
+      );
+    void askBeforeClosing(client.rpc, coreId, agents).then((question) =>
+      question ? setAsked({ place, question }) : close(place),
+    );
+  }
+
+  const paneActions: PaneActions = {
+    split: (place, direction, terminal) => {
+      setCreating(true);
+      void run(() => layout.splitPane(place, direction, terminal)).finally(() =>
+        setCreating(false),
+      );
+    },
+    close: askToClose,
+    resize: (place, sizes) => run(() => layout.resizeSplit(place, sizes)),
+  };
 
   const actions: TabStripActions = {
     select: (tabId) => void show(tabId),
@@ -149,17 +180,7 @@ function SpaceTabs({
         await show(tabId);
       }).finally(() => setCreating(false));
     },
-    close: (tabId) => {
-      const place = { spaceId, tabId };
-      const agents = layout
-        .endedByClosing(place)
-        .filter((id) =>
-          core.terminals.some(({ terminalId, program }) => terminalId === id && program?.agent),
-        );
-      void askBeforeClosing(client.rpc, coreId, agents).then((question) =>
-        question ? setAsked({ place, question }) : close(place),
-      );
-    },
+    close: (tabId) => askToClose({ spaceId, tabId }),
     rename: (tabId, next) => void run(() => layout.renameTab({ spaceId, tabId }, next)),
     move: (tabId, index) => void run(() => layout.moveTab({ spaceId, tabId }, index)),
   };
@@ -197,10 +218,15 @@ function SpaceTabs({
           hidden={tab.id !== front}
           className="flex min-h-0 flex-1 [&[hidden]]:hidden"
         >
-          <TabPanes
+          <TabStage
+            place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
             root={tab.root}
             core={core}
             layout={layout}
+            rules={rules}
+            onePane={onePane}
+            creating={creating}
+            actions={paneActions}
             focused={focused[tab.id]}
             shown={tab.id === front}
           />
@@ -208,6 +234,7 @@ function SpaceTabs({
       ))}
       {asked && (
         <CloseDialog
+          what={"paneId" in asked.place ? "pane" : "tab"}
           question={asked.question}
           onAnswer={(yes) => {
             setAsked(undefined);
@@ -221,8 +248,9 @@ function SpaceTabs({
 
 function SpaceOfLayout({
   layout,
+  rules,
   ...props
-}: Omit<SpacePageProps, "watched"> & { layout: CoreLayout }) {
+}: Omit<SpacePageProps, "watched"> & { layout: CoreLayout; rules: SplitRules }) {
   const document = useStore(layout.store, (state) => state.layout.value);
   const space = document?.spaces.find(({ id }) => id === props.spaceId);
   // It closed a moment ago: the page around says so as soon as the computer does.
@@ -230,6 +258,7 @@ function SpaceOfLayout({
   return (
     <SpaceTabs
       layout={layout}
+      rules={rules}
       core={props.core}
       name={props.name}
       document={document}
@@ -241,8 +270,8 @@ function SpaceOfLayout({
 /** A Space with its tabs. The computer page loads the workbench through this module. */
 export default function SpacePage({ watched, ...props }: SpacePageProps) {
   const { client } = useEnvironmentContext();
-  const { layout, failed, retry } = useCoreLayout(client, props.core.coreId, watched);
-  if (layout) return <SpaceOfLayout layout={layout} {...props} />;
+  const { layout, rules, failed, retry } = useCoreLayout(client, props.core.coreId, watched);
+  if (layout && rules) return <SpaceOfLayout layout={layout} rules={rules} {...props} />;
   if (!failed) return null;
   return (
     <Empty role="alert">

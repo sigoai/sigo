@@ -12,9 +12,11 @@ import {
 
 /** Asks once before a close that ends an agent at work (decision 0184). */
 export function CloseDialog({
+  what,
   question,
   onAnswer,
 }: {
+  what: "pane" | "tab";
   question: string;
   onAnswer: (close: boolean) => void;
 }) {
@@ -23,7 +25,7 @@ export function CloseDialog({
       <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
           <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
-            Close this tab?
+            Close this {what}?
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
             {question}
@@ -37,7 +39,7 @@ export function CloseDialog({
             className="font-semibold"
             onClick={() => onAnswer(true)}
           >
-            Close tab
+            Close {what}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

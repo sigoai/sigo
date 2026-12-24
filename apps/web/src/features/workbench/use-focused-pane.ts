@@ -5,7 +5,7 @@ import { useEffect } from "react";
 
 import { readFocusedPane } from "../environment/terminal-place.ts";
 import type { CoreLayout } from "./core-layout.ts";
-import { paneNodes } from "./tab-panes.tsx";
+import { paneNodes } from "./tab-stage.tsx";
 
 /**
  * Keeps the focused pane of the tab in front and the history entry the same: a pane that the entry
