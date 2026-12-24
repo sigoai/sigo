@@ -515,6 +515,7 @@ impl InboxSeenPort for ConversationsPort {
             reference.terminal_id.as_str(),
             turn,
             blocked_at,
+            "",
             to_handler_holder(holder),
             input,
         );

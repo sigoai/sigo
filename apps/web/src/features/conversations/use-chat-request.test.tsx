@@ -72,7 +72,13 @@ describe("useChatRequest", () => {
 
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(replyProtoInbox).toHaveBeenCalledOnce());
-    expect(replyProtoInbox).toHaveBeenCalledWith(client.rpc, request, { kind: "key", key: "esc" });
+    expect(replyProtoInbox).toHaveBeenCalledWith(
+      client.rpc,
+      request,
+      { kind: "key", key: "esc" },
+      undefined,
+      undefined,
+    );
 
     await act(async () => hook.rerender({ current: entry("in_progress") }));
     expect(hook.result.current.request).toBeUndefined();
@@ -380,5 +386,25 @@ describe("useChatRequest", () => {
     await waitFor(() => expect(onOutcome).toHaveBeenCalledWith("unknown"));
     expect(replyProtoInbox).toHaveBeenCalledOnce();
     expect(hook.result.current.request).toBeDefined();
+  });
+
+  test("a second question of the same request is answered as its own, not as the first one", async () => {
+    vi.mocked(replyProtoInbox).mockResolvedValue({ status: "sent", agent: null });
+    const options = [{ key: "1" as const, text: "Allow" }];
+    const first = permissionEntries(options);
+    const second = [...first, ...first.map((item) => ({ ...item, id: "p2" }))];
+    const hook = renderHook(
+      ({ asked }: { asked: ConversationEntry[] }) =>
+        useChatRequest(client, entry("needs_you"), attention, true, asked),
+      { initialProps: { asked: first } },
+    );
+    await act(async () => hook.result.current.onKey("1"));
+    hook.rerender({ asked: second });
+    expect(hook.result.current.request).toMatchObject({ options });
+    await act(async () => hook.result.current.onKey("1"));
+    const named = vi.mocked(replyProtoInbox).mock.calls.map((call) => call[4]);
+    expect(named).toHaveLength(2);
+    expect(named[0]).toContain("p1");
+    expect(named[1]).toContain("p2");
   });
 });

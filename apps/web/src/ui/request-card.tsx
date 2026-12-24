@@ -87,8 +87,8 @@ const KEYCAP =
 
 /**
  * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
- * its text field, which draws the frame. Options are rows with their key in a soft keycap; the first holds keyboard
- * focus (marked by fill-hover, decision 0148), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
+ * its text field, which draws the frame. Options are rows with their key in a soft keycap; arrows move the focus onto
+ * them and 1-9 pick. Never infers or highlights a recommended option (rule A5).
  */
 function RequestCard({
   waitedSince,
@@ -157,7 +157,7 @@ function RequestCard({
           </div>
         </>
       ) : options ? (
-        <RequestOptions options={options} onKey={onKey} onTerminal={onTerminal} />
+        <RequestOptions question={question} options={options} onKey={onKey} onTerminal={onTerminal} />
       ) : (
         <>
           <TerminalTail lines={tail} />
@@ -235,6 +235,7 @@ function QuestionSteps({
       <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg">{current.question}</p>
       <RequestOptions
         key={step}
+        question={current.question}
         options={current.options}
         checked={multiple ? chosen : undefined}
         onKey={choose}
@@ -267,17 +268,23 @@ function QuestionSteps({
   );
 }
 
+/** A key pressed this soon was meant for what was here before (rule A6). */
+const KEYS_WAIT_MS = 600;
+
 /**
- * The options as rows (decisions 0117, 0148). The focused one is marked with fill-hover; it starts on the first, and
- * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
- * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
+ * The options as rows (decisions 0117, 0148). None stands out until the keyboard is on it, marked with fill-hover (A5).
+ * The group, never an option, takes the keyboard when the request arrives while the keyboard is already in this thread
+ * (A16), so a pane in the background never takes focus. Arrows move onto the options, 1-9 pick the one with that key,
+ * and Enter picks one only after the arrows moved to it (A6).
  */
 function RequestOptions({
+  question,
   options,
   checked,
   onKey,
   onTerminal,
 }: {
+  question: string;
   options: readonly RequestOption[];
   /** A multiple choice's picked keys: its rows are checkboxes, and picking one toggles it. */
   checked?: readonly string[] | undefined;
@@ -285,21 +292,36 @@ function RequestOptions({
   onTerminal: () => void;
 }) {
   const pick = (option: RequestOption) => (option.opensTerminal ? onTerminal() : onKey(option.key));
-  const [focused, setFocused] = useState(0);
+  const [entry, setEntry] = useState(0);
+  const arrowed = useRef(false);
+  const shownAt = useRef(Number.POSITIVE_INFINITY);
+  const asked = JSON.stringify([question, options]);
   const group = useRef<HTMLDivElement>(null);
   const rows = () => [...(group.current?.querySelectorAll("button") ?? [])];
   useEffect(() => {
     const thread = group.current?.closest("[data-slot=chat-thread]");
-    if (thread?.contains(document.activeElement)) rows()[0]?.focus();
+    if (thread?.contains(document.activeElement)) group.current?.focus();
   }, []);
+  useEffect(() => {
+    // Other options are another question, even in the same card.
+    shownAt.current = performance.now();
+    arrowed.current = false;
+  }, [asked]);
 
   function onKeyDown(event: React.KeyboardEvent) {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step) {
       event.preventDefault();
-      rows()[(focused + step + options.length) % options.length]?.focus();
+      arrowed.current = true;
+      const all = rows();
+      const from = all.findIndex((row) => row === document.activeElement);
+      // From the group itself, down goes to the first and up to the last.
+      const to = from < 0 ? (step > 0 ? 0 : all.length - 1) : from + step + all.length;
+      all[to % all.length]?.focus();
       return;
     }
+    if (event.key === "Enter" && !arrowed.current) return event.preventDefault();
+    if (event.repeat || performance.now() - shownAt.current < KEYS_WAIT_MS) return;
     // By key, not position: an option can be answered by `esc` instead of its number (Codex, decision 0131).
     const picked = /^[1-9]$/.test(event.key)
       ? options.find((option) => option.key === event.key)
@@ -314,8 +336,9 @@ function RequestOptions({
       ref={group}
       role="group"
       aria-label="Options"
+      tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="flex flex-col gap-0.5"
+      className="flex flex-col gap-0.5 rounded-row outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
     >
       {options.map((option, index) => (
         <button
@@ -326,14 +349,13 @@ function RequestOptions({
               role: "checkbox",
               "aria-checked": checked.includes(option.key),
             })}
-          tabIndex={index === focused ? 0 : -1}
-          onFocus={() => setFocused(index)}
+          tabIndex={index === entry ? 0 : -1}
+          onFocus={() => setEntry(index)}
           onClick={() => pick(option)}
           className={cn(
-            "flex w-full cursor-pointer gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg transition-colors hover:bg-fill-hover focus-visible:outline-none",
+            "flex w-full cursor-pointer gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg transition-colors hover:bg-fill-hover focus:bg-fill-hover focus-visible:outline-none",
             // An option shows all its words; its key stays on the first line (rule A2).
             "min-h-8 items-start py-1.5",
-            index === focused && "bg-fill-hover",
           )}
         >
           <span

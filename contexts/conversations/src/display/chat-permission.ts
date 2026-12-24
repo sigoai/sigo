@@ -11,6 +11,8 @@ export interface ChatPermission {
   readonly options: readonly ChatPromptOption[];
   /** The tool it asks about, opened to the change an edit would make. */
   readonly tool?: ChatTool | undefined;
+  /** The conversation entry that asks; absent when the request comes from a screen. */
+  readonly source?: string | undefined;
 }
 
 /** Structured permission prompt shape shared by Chat and Inbox request cards (ADR-0086, SIGO-1036). */
@@ -85,8 +87,13 @@ export function chatPermission(
   );
   if (call?.kind !== "tool_call") {
     if (asked.files)
-      return { question: asked.question, options, tool: filesTool(asked.id, asked.files) };
-    return permissionPromptCard(asked.id, asked);
+      return {
+        question: asked.question,
+        options,
+        tool: filesTool(asked.id, asked.files),
+        source: asked.id,
+      };
+    return { ...permissionPromptCard(asked.id, asked), source: asked.id };
   }
   // The change is shown as if made: the row's diff body, without a status (the card is the status) or a way to open
   // the file, which does not have the change yet.
@@ -112,6 +119,7 @@ export function chatPermission(
       label: callVerb(call, "asked") ?? row.label,
       ...(body && { block: body, defaultExpanded: true }),
     },
+    source: asked.id,
   };
 }
 
@@ -167,17 +175,22 @@ function filesTool(
   };
 }
 
-/**
- * The question Claude Code's question tool waits on (decision 0119 §6): its newest call that has no result yet.
- * Undefined once it is answered, or when the conversation has not caught up with it.
- */
-export function chatQuestion(entries: readonly ConversationEntry[]): ConversationAsk | undefined {
+/** The newest call of a question tool that has no result yet. */
+function openQuestion(entries: readonly ConversationEntry[]) {
   const asked = entries.findLast((entry) => entry.kind === "tool_call" && entry.ask !== undefined);
   if (asked?.kind !== "tool_call" || !asked.ask) return undefined;
   const answered = entries.some(
     (entry) => entry.kind === "tool_result" && entry.toolUseId === asked.toolUseId,
   );
-  return answered ? undefined : asked.ask;
+  return answered ? undefined : { ask: asked.ask, source: asked.id };
+}
+
+/**
+ * The question Claude Code's question tool waits on (decision 0119 §6): its newest call that has no result yet.
+ * Undefined once it is answered, or when the conversation has not caught up with it.
+ */
+export function chatQuestion(entries: readonly ConversationEntry[]): ConversationAsk | undefined {
+  return openQuestion(entries)?.ask;
 }
 
 /**
@@ -250,6 +263,26 @@ export interface ChatPrompt {
    * checks it is still open, instead of through Quick reply, which needs an Inbox request.
    */
   readonly asked?: string | undefined;
+  /** The conversation entry that asks; absent when the request comes from a screen or only from Inbox. */
+  readonly source?: string | undefined;
+}
+
+/**
+ * Tells one question from another, so that an answer never reaches a question that was not on screen: an agent can ask
+ * again within one blocked state, which Inbox reports as one request. Made from content only, so every device names the
+ * same question alike. Undefined while the card knows no more than Inbox's own words.
+ */
+export function promptIdentity(prompt: ChatPrompt): string | undefined {
+  if (!prompt.options && !prompt.questions && !prompt.inTerminal) return undefined;
+  const lines = prompt.tool?.block?.lines.map(({ parts }) =>
+    parts.map(({ text }) => text).join(""),
+  );
+  return JSON.stringify([
+    prompt.source ?? lines ?? null,
+    prompt.question,
+    prompt.options ?? null,
+    prompt.questions ?? null,
+  ]);
 }
 
 /**
@@ -272,8 +305,8 @@ export function chatPrompt(
   if (inbox.permission) {
     return permissionPromptCard(`inbox-permission-${inbox.blockedAt ?? 0}`, inbox.permission);
   }
-  const ask = entries && chatQuestion(entries);
-  return ask ? questionPrompt(ask) : { question: said };
+  const open = entries && openQuestion(entries);
+  return open ? { ...questionPrompt(open.ask), source: open.source } : { question: said };
 }
 
 function questionPrompt(ask: ConversationAsk): ChatPrompt {

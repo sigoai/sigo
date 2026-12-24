@@ -220,6 +220,10 @@ message PreviewInboxResponse {
 message ReplyInboxRequest {
   AgentRequest request = 1;
   InboxQuickReplyInput input = 2;
+  // Tells the question that the client showed from any other one; opaque to the computer. An agent can ask
+  // again without working in between, so two questions can share one request, and the first answer to each
+  // one wins. Empty when the client does not know the question.
+  string question = 3;
 }
 
 message ReplyInboxResponse {

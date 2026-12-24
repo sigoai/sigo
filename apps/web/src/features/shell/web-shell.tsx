@@ -164,7 +164,6 @@ function ShellFrame({
     service,
     computers,
     trusted,
-    visited,
     answering: known ? environmentId : undefined,
   });
 

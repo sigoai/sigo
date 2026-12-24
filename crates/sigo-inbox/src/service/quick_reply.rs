@@ -369,6 +369,7 @@ impl InboxService {
                 request.reference.address.as_ref(),
                 request.turn,
                 request.blocked_at,
+                &req.question,
             )
         {
             return Ok(ReplyInboxResponse {
@@ -566,6 +567,7 @@ impl InboxService {
                     request.reference.address.as_ref(),
                     request.turn,
                     request.blocked_at,
+                    &req.question,
                     holder,
                     recorded_input,
                 );

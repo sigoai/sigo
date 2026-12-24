@@ -88,6 +88,7 @@ type Json = Readonly<Record<string, unknown>>;
 
 export interface WebChatAgent {
   readonly address: string;
+  readonly session: string;
   /** Every message its input received, in order. */
   messages(): string[];
   /** Every key that answered a request. */
@@ -148,8 +149,8 @@ export function startWebChatCore(root: string, hc: string) {
 
   return {
     socketPath: env.HC_SOCKET,
-    /** Starts an agent whose conversation begins with `history`. */
-    agent(history: readonly Json[]): WebChatAgent {
+    /** Starts an agent whose conversation begins with `history`, with these extra arguments for `hc run`. */
+    agent(history: readonly Json[], ...runArgs: string[]): WebChatAgent {
       started += 1;
       const session = `00000000-0000-4000-8000-${String(started).padStart(12, "0")}`;
       const base = join(root, "agents", session);
@@ -167,6 +168,7 @@ export function startWebChatCore(root: string, hc: string) {
           "--no-notify",
           "--name",
           `agent-${started}`,
+          ...runArgs,
           "python3",
           "-u",
           join(root, "agents", "agent.py"),
@@ -185,6 +187,7 @@ export function startWebChatCore(root: string, hc: string) {
         appendFileSync(`${base}.control`, `${JSON.stringify(value)}\n`);
       return {
         address,
+        session,
         messages: () => lines("messages"),
         answers: () => lines("answers"),
         append: (...records) => order({ append: records }),

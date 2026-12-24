@@ -52,7 +52,18 @@ const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
 struct AnsweredRequestRecord {
     turn: u64,
     blocked_at: u64,
+    /// Which question was answered, as the client names it; empty when it did not.
+    question: String,
     handler: InboxHandlerRecord,
+}
+
+impl AnsweredRequestRecord {
+    /// Two named questions of one blocked request are told apart; an unnamed one may be either.
+    fn answers(&self, turn: u64, blocked_at: u64, question: &str) -> bool {
+        self.turn == turn
+            && self.blocked_at == blocked_at
+            && (self.question.is_empty() || question.is_empty() || self.question == question)
+    }
 }
 
 fn screen_permission_to_inbox_prompt(
@@ -723,6 +734,7 @@ impl InboxService {
         address: &str,
         turn: u64,
         blocked_at: u64,
+        question: &str,
         holder: HandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
@@ -742,6 +754,7 @@ impl InboxService {
             AnsweredRequestRecord {
                 turn,
                 blocked_at,
+                question: question.to_owned(),
                 handler: InboxHandlerRecord {
                     holder,
                     at: self.config.now_ms(),
@@ -757,12 +770,13 @@ impl InboxService {
         address: &str,
         turn: u64,
         blocked_at: u64,
+        question: &str,
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
-            .filter(|rec| rec.turn == turn && rec.blocked_at == blocked_at)
+            .filter(|rec| rec.answers(turn, blocked_at, question))
             .map(|rec| handler_to_proto(&rec.handler))
     }
 
@@ -822,6 +836,26 @@ mod tests {
             },
             permission: None,
         }
+    }
+
+    #[test]
+    fn an_answer_covers_the_question_it_named() {
+        let answered = |question: &str| AnsweredRequestRecord {
+            turn: 1,
+            blocked_at: 2,
+            question: question.to_owned(),
+            handler: InboxHandlerRecord {
+                holder: HandlerHolder::Computer,
+                at: 3,
+                input: None,
+            },
+        };
+        assert!(answered("a").answers(1, 2, "a"));
+        assert!(!answered("a").answers(1, 2, "b"));
+        assert!(!answered("a").answers(2, 2, "a"));
+        // A client that does not name the question cannot answer the same request twice.
+        assert!(answered("a").answers(1, 2, ""));
+        assert!(answered("").answers(1, 2, "b"));
     }
 
     #[test]
