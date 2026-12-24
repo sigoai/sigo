@@ -128,3 +128,14 @@ export async function expectCopied(copy: () => Promise<unknown>, text: string) {
     setPasteboard(before);
   }
 }
+
+/**
+ * Runs `Copy terminal ID` and expects `terminalId` on the clipboard. An automation app writes
+ * terminal text to a clipboard of its own, not to the one of the Mac.
+ */
+export async function expectTerminalIdCopied(client: NativeDesktopClient, terminalId: string) {
+  await client.layoutDispatchIntent({ type: "copyTerminalId" });
+  expect(await client.call("test.clipboard.get")).toMatchObject({
+    current: { kind: "text", text: terminalId },
+  });
+}

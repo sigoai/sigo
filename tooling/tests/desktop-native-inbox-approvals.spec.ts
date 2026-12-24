@@ -196,12 +196,15 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     expect(policy()).toBe("trust");
     expect((await sidebar()).needsYouCount).toBe(0);
 
-    const declined = await ask("decline-me", "on");
+    // Only `off` asks a person: `on` makes the computer stricter. So it is on again first.
+    expect(runSigoCapture(env, ["device", "approval", "on", "--yes", "--json"]).code).toBe(0);
+    expect(policy()).toBe("approve");
+    const declined = await ask("decline-me", "off");
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
     await openAsker(declined);
     await clickView(client, "pane-approval-decline-peek");
     await expect.poll(() => stateOf(declined), { timeout: 25_000 }).toBe("declined");
-    expect(policy()).toBe("trust");
+    expect(policy()).toBe("approve");
     expect((await sidebar()).needsYouCount).toBe(0);
   });
 });

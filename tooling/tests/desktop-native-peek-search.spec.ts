@@ -92,8 +92,8 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
         .toEqual({ firstResponderPaneId: holder });
     };
     const search = (paneId: string) => ux.search({ paneId, action: "get" });
-    const searchBar = () =>
-      client.call("test.window.elementLabel", { testId: `terminal-search-${PEEK}` });
+    const searchBar = (paneId = PEEK) =>
+      client.call("test.window.elementLabel", { testId: `terminal-search-${paneId}` });
     const peek = async () => (await client.layoutSnapshot()).peek;
     const peekKeys = async () => (await probeExtra(0))?.keys;
     const openPeek = async () => {
@@ -174,6 +174,8 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
     await expect.poll(async () => (await peek()).open).toBe(false);
     await press(KEY.find, MAIN);
     await expect.poll(async () => (await search(MAIN)).open).toBe(true);
+    // The field takes the keyboard when it is drawn, so an earlier click would lose it again.
+    await expect.poll(() => searchBar(MAIN)).toEqual({ label: "Find in terminal" });
     await client.call("test.window.clickTerminal", { paneId: MAIN });
     await press(KEY.escape, MAIN);
     await expect.poll(async () => (await search(MAIN)).open).toBe(false);

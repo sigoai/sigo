@@ -94,6 +94,10 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
     const visibleIds = async () =>
       z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
 
+    /** The room of the terminals, which a hidden sidebar leaves to them. */
+    const stageWidth = async () => (await client.layoutSnapshot()).stagePanes?.[0]?.width ?? 0;
+    let withSidebar = 0;
+
     await test.step("choose the frame: Files open, the Computer folded, the sidebar hidden", async () => {
       await clickView(client, spaceRow("sp-b"));
       await expect.poll(async () => (await client.layoutSnapshot()).activeSpaceId).toBe("sp-b");
@@ -102,6 +106,8 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
 
       await clickView(client, computerRow);
       await expect.poll(visibleIds).not.toContain(spaceRow("sp-b"));
+      withSidebar = await stageWidth();
+      expect(withSidebar).toBeGreaterThan(0);
       await clickView(client, "workbench-sidebar-toggle");
       await expect
         .poll(async () => await client.sidebarChrome())
@@ -123,7 +129,7 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
         .poll(async () => (await client.layoutSnapshot()).coreId, { timeout: 20_000 })
         .toBe(machineCore);
       expect(await client.sidebarChrome()).toEqual(chosen);
-      expect(await visibleIds()).not.toContain("workbench-sidebar");
+      await expect.poll(stageWidth).toBeGreaterThan(withSidebar);
     });
 
     await test.step("a restart keeps the frame and lists the files of the current Space", async () => {
@@ -134,7 +140,7 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
         .poll(async () => (await client.layoutSnapshot()).coreId, { timeout: 20_000 })
         .toBe(frontCore);
       await expectViewVisible(client, "desk-files-rail");
-      expect(await visibleIds()).not.toContain("workbench-sidebar");
+      await expect.poll(stageWidth).toBeGreaterThan(withSidebar);
 
       const { activeSpaceId } = await client.layoutSnapshot();
       const [folder, file] =

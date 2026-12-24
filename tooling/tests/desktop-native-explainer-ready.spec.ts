@@ -47,7 +47,8 @@ import os, pathlib, select, subprocess, sys, tty
 root = pathlib.Path(sys.argv[1])
 sigo = sys.argv[2]
 tty.setraw(0)
-os.write(1, b"PUBLISHER_READY\\r\\n")
+# Only a terminal that reports an agent is named as the publisher.
+os.write(1, b"\\x1b]7501;state=working\\x1b\\\\PUBLISHER_READY\\r\\n")
 size, done = None, 0
 while True:
     now = tuple(os.get_terminal_size(0))

@@ -161,9 +161,10 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     });
     const { client } = session;
     const comp = computerClient(client);
-    await expect
-      .poll(async () => (await client.paneGridText("pane-0")).text, { timeout: 25_000 })
-      .toContain("KEYS[]");
+    // The pane mounts after the app is up; until then reading it is an error.
+    await expect(async () => {
+      expect((await client.paneGridText("pane-0")).text).toContain("KEYS[]");
+    }).toPass({ timeout: 25_000 });
 
     // Nothing but the stopped core drives the phase: no seam event, sync, or state query.
     await cores.pop()!.stop();

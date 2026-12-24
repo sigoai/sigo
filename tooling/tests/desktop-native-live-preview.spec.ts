@@ -137,11 +137,10 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
     };
     const openPreview = async () => {
       let point: z.infer<typeof pointSchema> = null;
-      await expect
-        .poll(
-          async () => {
-            point = pointSchema.parse(
-              await client.webviewEval(`(() => {
+      // The web surface mounts after the click; until then evaluating in it is an error.
+      await expect(async () => {
+        point = pointSchema.parse(
+          await client.webviewEval(`(() => {
                 const button = [...document.querySelectorAll("button")]
                   .find((each) => each.textContent?.trim() === "Open preview" && !each.disabled);
                 if (!button) return null;
@@ -149,16 +148,15 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
                 const box = button.getBoundingClientRect();
                 return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
               })()`),
-            );
-            return point;
-          },
-          { message: "the delivery offers Open preview", timeout: 25_000 },
-        )
-        .not.toBeNull();
+        );
+        expect(point, "the delivery offers Open preview").not.toBeNull();
+      }).toPass({ timeout: 25_000 });
       expect(await client.call("test.window.clickWebPage", point ?? {})).toEqual({ clicked: true });
     };
 
     await client.clearExternalUrls();
+    // The sign-in went to the browser; from here on nothing does.
+    const { lastExternalUrl } = await client.snapshot();
     await clickView(client, `sidebar-row-bot:${bot.id}`);
     expect(await previews()).toEqual([]);
     await openPreview();
@@ -188,7 +186,7 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
     // The link stays with the window that uses it.
     const shell = JSON.stringify(await client.snapshot());
     const shown = JSON.stringify(await client.call("livePreview.snapshot"));
-    expect((await client.snapshot()).lastExternalUrl).toBe("");
+    expect((await client.snapshot()).lastExternalUrl).toBe(lastExternalUrl);
     expect(await client.externalUrls()).toEqual([]);
     for (const text of [shell, shown, logs()]) {
       expect(text).not.toContain("preview/redeem");

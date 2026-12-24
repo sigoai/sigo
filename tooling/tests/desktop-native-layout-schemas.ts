@@ -72,7 +72,6 @@ export const worktreeEntrySchema = z.object({
 
 export const worktreePickerSchema = z.object({
   open: z.boolean(),
-  loading: z.boolean(),
   query: z.string(),
   error: z.string(),
   sourceCommonDir: z.string(),

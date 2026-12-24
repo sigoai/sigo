@@ -7,7 +7,7 @@ import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.t
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { computerClient } from "./desktop-native-computer-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { expectCopied } from "./desktop-native-ui.ts";
+import { expectTerminalIdCopied } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop workbench layout, tabs, splits, focus, Peek, pane chrome, and live resize
@@ -160,8 +160,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     expect(initialProbePid).toBeGreaterThan(0);
 
     // DP-049: Copy focused pane terminal ID places exact ID on clipboard without writing to PTY.
-    const copyId = () => session!.client.layoutDispatchIntent({ type: "copyTerminalId" });
-    await expectCopied(copyId, "t7");
+    await expectTerminalIdCopied(session.client, "t7");
     expect((await core.probe()).keys).toBe("");
 
     // DP-050: macOS full screen aligns sidebar toggle cleanly with Search.
@@ -838,8 +837,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       expect((await core.probeExtra!(0)).keys).toBe("");
 
       // DP-049: Copy terminal ID while Peek is open copies Peek's terminal ID.
-      const copyId = () => session!.client.layoutDispatchIntent({ type: "copyTerminalId" });
-      await expectCopied(copyId, peekAddr!);
+      await expectTerminalIdCopied(session.client, peekAddr!);
 
       // Wait for first frame in Peek, verify grid renders cleanly.
       await expect

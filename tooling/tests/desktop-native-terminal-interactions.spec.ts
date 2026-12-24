@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -285,7 +286,7 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
       .poll(async () => peekSchema.parse(await client.call("files.snapshot")).peek, {
         timeout: 10_000,
       })
-      .toEqual({ resolvedPath: localArtifact, canOpenExternally: true });
+      .toEqual({ resolvedPath: realpathSync(localArtifact), canOpenExternally: true });
     await ux.filePeek("close");
 
     // NT-07 clear: alt-screen switch clears Kitty placements cleanly.
