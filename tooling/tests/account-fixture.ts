@@ -111,16 +111,18 @@ export interface AccountSite {
   dispose(): Promise<void>;
 }
 
-export function startAccountWebHost() {
+/** Serves a Web build. With `https` it has a certificate of its own, which the browser must be told to accept. */
+export function startAccountWebHost({ build = "dist", https = false } = {}) {
   const host = new Miniflare({
     modules: true,
     script: "export default { fetch(request, env) { return env.ASSETS.fetch(request); } };",
     assets: {
-      directory: fileURLToPath(new URL("../../apps/web/dist", import.meta.url)),
+      directory: fileURLToPath(new URL(`../../apps/web/${build}`, import.meta.url)),
       binding: "ASSETS",
       assetConfig: webAssetConfig(),
     },
     host: "127.0.0.1",
+    https,
   });
   const lifetime = new AbortController();
   return {
