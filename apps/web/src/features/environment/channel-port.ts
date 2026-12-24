@@ -51,13 +51,22 @@ const grantKey = deviceKeySchema;
 const transferredBytes = z.custom<ArrayBuffer>(
   (value) => Object.prototype.toString.call(value) === "[object ArrayBuffer]",
 );
+/** This moment on the clock that the page and its Workers share; each has its own time origin. */
+export const epochNow = (): number => performance.timeOrigin + performance.now();
+
 export const operationInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["pull", "cancel"]) }),
   z.object({ kind: z.literal("send"), bytes: transferredBytes }),
 ]);
 export const operationOutput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("open") }),
-  z.object({ kind: z.literal("data"), bytes: transferredBytes }),
+  z.object({
+    kind: z.literal("data"),
+    bytes: transferredBytes,
+    /** When it left the channel, and when the last message before it was sent, by `epochNow`. */
+    arrivedAt: z.number().optional(),
+    sentAt: z.number().optional(),
+  }),
   z.object({ kind: z.literal("end") }),
   z.object({
     kind: z.literal("error"),

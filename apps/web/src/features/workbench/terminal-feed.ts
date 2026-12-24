@@ -13,6 +13,7 @@ import {
 
 import {
   openChannelPortTransport,
+  type MessageTimes,
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
 import { InputUplink } from "./input-uplink.ts";
@@ -137,6 +138,8 @@ export class TerminalFeed {
   #numbered = "";
   #numbering = 0;
   #output = 0;
+  /** Of the first output that the page has not got yet. */
+  #times: MessageTimes | undefined;
   readonly #clipboard = new ProgramClipboard();
   readonly #uplink: InputUplink;
 
@@ -213,8 +216,10 @@ export class TerminalFeed {
     const reader = new TerminalRecordReader(decodeDownstreamRecord);
     const transport = openChannelPortTransport(port, {
       open() {},
-      message: (bytes) => {
+      message: (bytes, times) => {
         if (this.#transport !== transport) return;
+        const { arrivedAt, sentAt } = times;
+        const output = this.#output;
         try {
           for (const record of reader.push(bytes)) this.#receive(record);
         } catch {
@@ -222,6 +227,7 @@ export class TerminalFeed {
           transport.close();
           return;
         }
+        if (this.#output !== output) this.#times ??= { arrivedAt, sentAt };
         this.#show();
       },
       close: (reason) => {
@@ -387,7 +393,9 @@ export class TerminalFeed {
       numbering: this.#numbering,
       output: this.#output,
       images: this.#images.take(this.#terminal, composed),
+      times: this.#times,
     };
+    this.#times = undefined;
     this.#options.post({ kind: "screen", screen }, [
       info.buffer,
       rows.buffer,

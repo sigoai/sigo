@@ -25,6 +25,7 @@ import { followImageDrop } from "./image-drop.ts";
 import { ImageUploads } from "./image-uploads.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import { JustTyped } from "./just-typed.ts";
+import { KeyTrace } from "./key-trace.ts";
 import { runsTerminals } from "./runs-terminals.ts";
 import type { TerminalConnectionOptions } from "./terminal-connection-options.ts";
 import {
@@ -59,6 +60,7 @@ export class TerminalConnection {
   readonly #take: boolean;
   readonly #files: () => TerminalFiles | undefined;
   readonly #abort = new AbortController();
+  readonly #trace: KeyTrace;
   #shown: boolean;
   /** It had control when it was hidden. */
   #resumes = false;
@@ -90,6 +92,7 @@ export class TerminalConnection {
     this.#shown = options.shown;
     this.#take = options.take;
     this.#files = options.files;
+    this.#trace = new KeyTrace(options.elements.input, this.#abort.signal);
     void this.#start(options.look);
   }
 
@@ -242,6 +245,7 @@ export class TerminalConnection {
   }
 
   #command(command: TerminalWorkerCommand, transfer: Transferable[] = []): void {
+    this.#trace.command(command);
     this.#worker?.postMessage(command, { transfer });
   }
 
@@ -303,9 +307,7 @@ export class TerminalConnection {
     return kind === "lost" || kind === "reconnecting" || kind === "paused";
   }
 
-  tryNow(): void {
-    this.#reconnect.now();
-  }
+  readonly tryNow = (): void => this.#reconnect.now();
 
   #receive(event: TerminalWorkerEvent): void {
     if (this.#abort.signal.aborted) return;
@@ -344,6 +346,7 @@ export class TerminalConnection {
         this.#send(machine.streamReset());
         return this.#lost(event.reason);
       case "screen":
+        this.#trace.screen(event.screen);
         this.#interaction?.screen(event.screen);
         this.surface?.show(event.screen);
         this.#update({ trimmed: event.screen.trimmed });
