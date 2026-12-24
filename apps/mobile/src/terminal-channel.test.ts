@@ -85,7 +85,11 @@ function environment(...tunnels: FakeTunnel[]) {
   return connection;
 }
 
-const hello: DownstreamRecord = { kind: "hello", version: TERMINAL_RECORDS_VERSION, maxRecordBytes: 65600 };
+const hello: DownstreamRecord = {
+  kind: "hello",
+  version: TERMINAL_RECORDS_VERSION,
+  maxRecordBytes: 65600,
+};
 const control = (
   owner: "none" | "self",
   epoch: number,
@@ -125,7 +129,9 @@ describe("openTerminalChannel", () => {
       true,
       new AbortController().signal,
     );
-    expect(tunnel.sent).toEqual([{ kind: "mount", mountId: 1, visible: true, reference, resume: {} }]);
+    expect(tunnel.sent).toEqual([
+      { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
+    ]);
 
     const output = encodeTerminalRecord({
       kind: "output",

@@ -102,7 +102,15 @@ function readControl(mountId: number, reader: Reader): ControlRecord {
   const count = reader.u8();
   if (count > MAX_RECORD_VIEWERS) outOfRange("viewers");
   const viewers = Array.from({ length: count }, () => reader.holder());
-  const base = { kind: "control", mountId, epoch, takeId, take, ...(grid && { grid }), viewers } as const;
+  const base = {
+    kind: "control",
+    mountId,
+    epoch,
+    takeId,
+    take,
+    ...(grid && { grid }),
+    viewers,
+  } as const;
   if (holder) return { ...base, owner: "other", holder };
   if (owner === "other") return outOfRange("holder");
   return { ...base, owner };

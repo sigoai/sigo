@@ -9,11 +9,11 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon_
 #[tokio::main]
 async fn main() {
     let version = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION").unwrap();
-    // This build speaks 1, so 0 is an older computer and 2 is a newer one.
+    // This build speaks 2, so 1 is an older computer and 3 is a newer one.
     let (protocol_versions, app_version): (&'static [u32], _) = match version.as_str() {
-        "0" => (&[0], "0.0.1"),
-        "2" => (&[2], "99.0.0"),
-        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 0 or 2, not {other}"),
+        "1" => (&[1], "0.0.1"),
+        "3" => (&[3], "99.0.0"),
+        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 1 or 3, not {other}"),
     };
     let state = PathBuf::from(std::env::var_os("SIGO_STATE_DIR").unwrap());
     let socket = PathBuf::from(std::env::var_os("HC_SOCKET").unwrap());

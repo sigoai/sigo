@@ -392,7 +392,7 @@ impl TerminalMachine {
         format_viewers_label(&self.viewers)
     }
 
-    /// Answer to the most recent `Take` on this mount, or `None` before the first answer.
+    /// Answer to this pane's most recent `Take`, kept across remounts; `None` before the first one.
     #[must_use]
     pub const fn last_take_outcome(&self) -> TakeOutcome {
         self.last_take_outcome
@@ -678,7 +678,6 @@ impl TerminalMachine {
             TakeIntent::Resume { cell } => self.cell.filter(|c| Some(*c) != cell),
             TakeIntent::Observe | TakeIntent::Attention => self.cell,
         };
-        self.last_take_outcome = TakeOutcome::None;
         self.state = ControlState::Mounting;
         actions.push(TerminalAction::SendMount {
             visible: self.visible,

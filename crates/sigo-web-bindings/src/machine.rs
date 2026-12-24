@@ -269,7 +269,7 @@ impl TerminalMachine {
             TakeOutcome::Unavailable => engine::TakeOutcome::Unavailable,
             TakeOutcome::__Invalid => return Err(JsError::new("unknown take outcome")),
         };
-        let grid = (cols > 0 && rows > 0).then(|| engine::GridSize::new(cols, rows));
+        let grid = (cols > 0 && rows > 0).then(|| GridSize::new(cols, rows));
         let owner = match owner {
             LeaseOwner::None => engine::LeaseOwner::None,
             LeaseOwner::Mine => engine::LeaseOwner::SelfOwned,

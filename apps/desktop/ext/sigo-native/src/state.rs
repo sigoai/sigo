@@ -457,8 +457,8 @@ pub struct PaneMetricsSnapshot {
     pub visible: bool,
     pub focused: bool,
     pub control_state: String,
-    /// Host daemon's answer to the last control take on this mount: `none`, `taken`, `conflict` or
-    /// `unavailable`.
+    /// Host daemon's answer to the pane's last control take, kept across remounts: `none`, `taken`,
+    /// `conflict` or `unavailable`.
     pub last_take: String,
     pub render_count: u64,
     pub render_thread_alive: bool,

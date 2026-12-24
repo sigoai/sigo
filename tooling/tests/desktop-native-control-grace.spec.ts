@@ -98,7 +98,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     return panes.find(({ paneId }) => paneId === PANE);
   };
 
-  /** The Host daemon's answer to the take this pane sent on its current mount. */
+  /** The Host daemon's answer to the pane's last take; a remount alone does not change it. */
   const lastTake = async () => (await app!.client.paneMetrics(PANE)).lastTake;
 
   async function dropDesktopChannel(durationMs: number, whileAway?: () => Promise<void>) {
@@ -189,21 +189,23 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await daemon.stop();
     await delay(PAST_GRACE_MS);
     // Nobody controls the terminal now, so the core gave the PTY another size.
-    expect((await core!.probe()).grid).not.toEqual(before!.grid);
+    const away = (await core!.probe()).grid;
+    expect(away).not.toEqual(before!.grid);
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
 
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 30_000 })
       .toBe("Controlled");
-    expect(await lastTake()).toBe("taken");
-    // Sizes only, for the same reason as the past-grace reconnect above.
+    // Sizes only, for the same reason as the past-grace reconnect above: the workbench can come back
+    // blank, and its hidden pane then has another height than before the stop.
     const [after] = await waitForStablePaneGrids(
       app.client,
       [{ paneId: PANE, probe: core!.probe }],
       { rendered: false },
     );
-    expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid, keys: before!.keys });
+    expect(after!.grid).not.toEqual(away);
+    expect(after).toMatchObject({ pid: before!.pid, keys: before!.keys });
   });
 
   test("a phone that takes control while Desktop is away keeps it and its size", async () => {
@@ -225,6 +227,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
         await expect
           .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
           .toBe("Controlled");
+        expect(await lastTake()).toBe("taken");
 
         let held: { epoch: number; winches: number } | undefined;
         await dropDesktopChannel(durationMs, async () => {
@@ -242,7 +245,8 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
           };
         });
 
-        // The answer belongs to the mount Desktop made after it came back: its resume was refused.
+        // The last answer was `taken` before the drop, so this one is for the resume Desktop sent after
+        // it came back, and it was refused.
         await expect.poll(lastTake, { timeout: 20_000 }).toBe("conflict");
         await expect
           .poll(paneControl, { timeout: 5_000 })
