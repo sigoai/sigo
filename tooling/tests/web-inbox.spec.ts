@@ -223,9 +223,9 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   // Another row of the same Space changes the tab: the page, and what it is connected to, stay.
   const spacePage = first.locator('[data-slot="space-page"]');
   await spacePage.evaluate((element) => Reflect.set(element, "__sameSpace", true));
-  await row(first, "alpha").click();
-  await expect(first).toHaveURL(/layoutTab=alpha-tab/);
-  await expect(row(first, "alpha")).toHaveAttribute("aria-current", "page");
+  await row(first, "beta").click();
+  await expect(first).toHaveURL(/layoutTab=beta-tab/);
+  await expect(row(first, "beta")).toHaveAttribute("aria-current", "page");
   await expect(row(first, "gamma")).not.toHaveAttribute("aria-current", "page");
   expect(await spacePage.evaluate((element) => Reflect.get(element, "__sameSpace"))).toBe(true);
   tell("gamma", "working");

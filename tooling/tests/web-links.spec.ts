@@ -208,7 +208,8 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-right");
 
   // The terminal that the person chooses here is the one that a refresh and the back button show.
-  await page.getByRole("button", { name: "left", exact: true }).click();
+  // The title row names the other pane after its program.
+  await page.getByRole("button", { name: "sleep", exact: true }).click();
   await expect.poll(() => screen(page)).toContain("THIS-IS-left");
   await page.reload();
   await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-left");
