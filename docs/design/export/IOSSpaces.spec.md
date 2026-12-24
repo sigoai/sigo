@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / offlineMenu / remove / removeFailed | ios | not-started | 0 |
-| platform=android, state=open / offlineMenu / remove / removeFailed | android | not-started | 0 |
+| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long | ios | not-started | 0 |
+| platform=ios, state=offlineMenu / remove / removeFailed | ios | partial | 2 |
+| platform=android, state=open | android | not-started | 0 |
+| platform=android, state=offlineMenu / remove / removeFailed | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 
