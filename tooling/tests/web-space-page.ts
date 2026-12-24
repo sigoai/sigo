@@ -65,8 +65,12 @@ export function startLoggedProgram(
   };
 }
 
-export async function openComputerPage(browser: Browser, linked: LinkedEnvironment): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+export async function openComputerPage(
+  browser: Browser,
+  linked: LinkedEnvironment,
+  userAgent?: string,
+): Promise<Page> {
+  const page = await (await browser.newContext({ ...(userAgent && { userAgent }) })).newPage();
   await linked.signIn(page);
   await page.goto(linked.remoteHref);
   return page;

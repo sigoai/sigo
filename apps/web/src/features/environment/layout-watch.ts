@@ -1,6 +1,12 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import { queryKeys } from "@sigo/state/react";
-import { skipToken, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  skipToken,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
@@ -32,13 +38,26 @@ function coreKeyOf(coreIds: readonly string[]): string {
   return [...new Set(coreIds)].sort().join("\0");
 }
 
+function savedSpaces(client: EnvironmentClient, coreKey: string) {
+  return webOfflineSnapshot(client.access, `layout:${coreKey}`, MAX_SNAPSHOT_BYTES);
+}
+
+/** The Spaces that this browser saw last, from its own storage. */
+export async function readSavedSpaces(
+  client: EnvironmentClient,
+  coreIds: readonly string[],
+): Promise<SeenSpaces | undefined> {
+  const saved = await savedSpaces(client, coreKeyOf(coreIds))?.read();
+  return seenSpacesSchema.safeParse(saved?.value).data;
+}
+
 async function follow(
   client: EnvironmentClient,
   coreKey: string,
   signal: AbortSignal,
   publish: (followed: FollowedLayouts) => void,
 ): Promise<void> {
-  const snapshot = webOfflineSnapshot(client.access, `layout:${coreKey}`, MAX_SNAPSHOT_BYTES);
+  const snapshot = savedSpaces(client, coreKey);
   const cached = seenSpacesSchema.safeParse((await snapshot?.read())?.value);
   signal.throwIfAborted();
   if (cached.success) publish({ spaces: cached.data });
@@ -106,13 +125,18 @@ export function readFollowedLayout(
     .find((layout) => layout !== undefined);
 }
 
+/** What a page follows of these cores. It follows nothing itself. */
+export function computerLayoutsQuery(client: EnvironmentClient, coreIds: readonly string[]) {
+  return queryOptions<FollowedLayouts>({
+    queryKey: layoutsKey(client, coreKeyOf(coreIds)),
+    queryFn: skipToken,
+  });
+}
+
 /** The Spaces of these cores: live, or the last ones this browser saw; undefined before the first. */
 export function useComputerLayouts(
   client: EnvironmentClient,
   coreIds: readonly string[],
 ): FollowedLayouts | undefined {
-  return useQuery<FollowedLayouts>({
-    queryKey: layoutsKey(client, coreKeyOf(coreIds)),
-    queryFn: skipToken,
-  }).data;
+  return useQuery(computerLayoutsQuery(client, coreIds)).data;
 }

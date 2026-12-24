@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
+import { useShortcut } from "../keyboard/shortcuts.ts";
 
 /** What was just closed or opened again (MainUndoClose board, decision 0184). */
 export interface ShownCloseNotice {
@@ -42,6 +43,9 @@ export function CloseNotice() {
     const { spaceId, tabId } = place;
     await navigate(computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }));
   }
+  useShortcut("reopen-closed", () => notice && void undo(notice), {
+    available: notice?.undo !== undefined,
+  });
   return (
     // Always there, so that a screen reader hears what appears in it.
     <div role="status" className="fixed right-4 bottom-4 z-(--z-overlay)">

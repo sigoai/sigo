@@ -34,6 +34,16 @@ test("lists known overrides per browser without guessing for unknown browsers", 
     ),
   ).toBe("add to Reading List");
   expect(webShortcutImpacts({ ...base, browser: "other" }, true)).toEqual([]);
+  expect(
+    webShortcutImpacts(
+      { host: "web", platform: "windows", apple: false, browser: "chromium" },
+      false,
+    ).map(({ chord, browserAction }) => [chord, browserAction]),
+  ).toEqual([
+    ["Ctrl+Shift+O", "browser Bookmark Manager"],
+    ["Ctrl+Shift+E", "sidebar search in Edge"],
+    ["Ctrl+Shift+K", "duplicate tab in Edge"],
+  ]);
 });
 
 test("移动 Apple 身份和伪装 Mac 的触屏设备不推断桌面浏览器行为", () => {

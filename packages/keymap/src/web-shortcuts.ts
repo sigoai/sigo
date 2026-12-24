@@ -1,4 +1,4 @@
-import type { ShortcutId } from "./index.ts";
+import { isShortcutId, type ShortcutId } from "./desktop-defaults.ts";
 import {
   desktopLayoutCharacter,
   macosMetaAltLetter,
@@ -44,7 +44,25 @@ export function webKeyboardHost(userAgent: string): WebKeyboardHost {
   return { browser, platform };
 }
 
-const webChords = {
+const webChords: Readonly<Partial<Record<ShortcutId, readonly [mac: string, other: string]>>> = {
+  // Browsers keep Command+T, Command+W, Command+digit and their Ctrl forms for their own tabs, and
+  // Option+Command+W closes every window on macOS, so tabs and panes have keys of their own here.
+  "new-tab": ["Meta+Alt+KeyT", "Ctrl+Shift+KeyH"],
+  "close-pane": ["Meta+Alt+KeyX", "Ctrl+Shift+Backspace"],
+  "select-tab-1": ["Meta+Alt+Digit1", "Ctrl+Shift+Digit1"],
+  "select-tab-2": ["Meta+Alt+Digit2", "Ctrl+Shift+Digit2"],
+  "select-tab-3": ["Meta+Alt+Digit3", "Ctrl+Shift+Digit3"],
+  "select-tab-4": ["Meta+Alt+Digit4", "Ctrl+Shift+Digit4"],
+  "select-tab-5": ["Meta+Alt+Digit5", "Ctrl+Shift+Digit5"],
+  "select-tab-6": ["Meta+Alt+Digit6", "Ctrl+Shift+Digit6"],
+  "select-tab-7": ["Meta+Alt+Digit7", "Ctrl+Shift+Digit7"],
+  "select-tab-8": ["Meta+Alt+Digit8", "Ctrl+Shift+Digit8"],
+  "select-last-tab": ["Meta+Alt+Digit9", "Ctrl+Shift+Digit9"],
+  // Option+Command+arrow changes the browser tab or its focus.
+  "focus-pane-left": ["Meta+Ctrl+ArrowLeft", "Ctrl+Shift+ArrowLeft"],
+  "focus-pane-right": ["Meta+Ctrl+ArrowRight", "Ctrl+Shift+ArrowRight"],
+  "focus-pane-up": ["Meta+Ctrl+ArrowUp", "Ctrl+Shift+ArrowUp"],
+  "focus-pane-down": ["Meta+Ctrl+ArrowDown", "Ctrl+Shift+ArrowDown"],
   "split-right": ["Meta+KeyD", "Ctrl+Shift+KeyO"],
   "split-down": ["Meta+Shift+KeyD", "Ctrl+Shift+KeyE"],
   "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
@@ -60,7 +78,12 @@ const webChords = {
   "reopen-closed": ["", "Ctrl+Shift+KeyZ"],
   // Root search (ADR-0065). Firefox keeps Ctrl+Shift+K for its Web Console, so it gets no default there.
   "command-palette": ["Meta+KeyK", "Ctrl+Shift+KeyK"],
-} as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
+};
+
+const webDefaultIds = Object.keys(webChords).filter(isShortcutId);
+
+/** The same place on every layout: the digit row, which Option and Shift turn into symbols, and keys without a character. */
+const POSITION_KEY = /^(?:Digit[1-9]|Arrow(?:Left|Right|Up|Down)|Backspace)$/;
 
 // These macOS browsers use Command+Period to stop loading the page.
 function reservesMacPeriod(browser: WebKeyboardHost["browser"] | undefined): boolean {
@@ -74,22 +97,9 @@ export function webShortcutChord(
 ): string | undefined {
   if (id === "command-palette" && !apple && browser === "firefox") return undefined;
   if (id === "copy-terminal-id" && apple && reservesMacPeriod(browser)) return undefined;
-  if (
-    id === "command-palette" ||
-    id === "copy-terminal-id" ||
-    id === "split-right" ||
-    id === "split-down" ||
-    id === "toggle-pane-zoom" ||
-    id === "toggle-right-panel" ||
-    id === "toggle-files" ||
-    id === "toggle-scratch" ||
-    id === "open-scratch-as-pane" ||
-    id === "next-attention" ||
-    id === "open-ready-explainer" ||
-    id === "terminal-search" ||
-    id === "reopen-closed"
-  )
-    return webChords[id][apple ? 0 : 1] || undefined;
+  // Firefox opens its history with this key.
+  if (id === "new-tab" && !apple && browser === "firefox") return undefined;
+  return webChords[id]?.[apple ? 0 : 1] || undefined;
 }
 
 /** The Web default Command for a press; `browser` drops defaults that browser keeps (Firefox's Ctrl+Shift+K). */
@@ -108,6 +118,16 @@ export function matchWebShortcut(
     (mapped === undefined || mapped === "`")
   )
     return apple ? undefined : "toggle-scratch";
+  if (POSITION_KEY.test(event.code)) {
+    const chord = [
+      ...(event.metaKey ? ["Meta"] : []),
+      ...(event.ctrlKey ? ["Ctrl"] : []),
+      ...(event.altKey ? ["Alt"] : []),
+      ...(event.shiftKey ? ["Shift"] : []),
+      event.code,
+    ].join("+");
+    return webDefaultIds.find((id) => webShortcutChord(id, apple, browser) === chord);
+  }
   if (event.metaKey !== apple || event.ctrlKey === apple) return undefined;
   if (
     !event.altKey &&
@@ -149,20 +169,7 @@ export function matchWebShortcut(
     ...(event.shiftKey ? ["Shift"] : []),
     `Key${character.toUpperCase()}`,
   ].join("+");
-  return (
-    [
-      "split-right",
-      "split-down",
-      "reopen-closed",
-      "toggle-right-panel",
-      "toggle-files",
-      "toggle-scratch",
-      "next-attention",
-      "open-ready-explainer",
-      "terminal-search",
-      "command-palette",
-    ] as const
-  ).find((id) => webShortcutChord(id, apple, browser) === chord);
+  return webDefaultIds.find((id) => webShortcutChord(id, apple, browser) === chord);
 }
 
 /** When the browser receives these chords, the page neither intercepts them nor forwards them to the PTY. */

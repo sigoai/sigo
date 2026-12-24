@@ -36,6 +36,8 @@ export interface TabPlace {
   readonly tabId: string;
 }
 
+export type PaneDirection = "left" | "right" | "up" | "down";
+
 export interface PanePlace extends TabPlace {
   readonly paneId: string;
 }
@@ -121,6 +123,10 @@ export class CoreLayout {
   readonly focusPane = (paneId: string): void => {
     if (this.#scene.focusPane(paneId)) this.#publish();
   };
+
+  /** The nearest pane on that side of the focused one, in the tab in front. */
+  readonly paneToward = (direction: PaneDirection): string | undefined =>
+    this.#scene.paneToward(direction);
 
   /** True once for the pane of a terminal that the person created on this page. */
   readonly takeFresh = (paneId: string): boolean => this.#fresh.delete(paneId);

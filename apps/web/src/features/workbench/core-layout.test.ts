@@ -273,3 +273,16 @@ test("a pane that could not close at its old place shows at both, and the page s
   expect(tabIds()).toHaveLength(2);
   expect(layout.store.getState().fronts["s"]).toBe(tabIds()?.[1]);
 });
+
+test("finds the pane on each side of the focused one, and none past the edge", () => {
+  const leaf = (id: string) => ({ id, type: "block" as const, content: { terminal: `t-${id}` } });
+  const right = { id: "column", type: "column" as const, children: [leaf("top"), leaf("bottom")] };
+  const root = { id: "row", type: "row" as const, children: [leaf("left"), right] };
+  const { layout } = open(space("s1", { id: "a", root }));
+  layout.showTab({ spaceId: "s1", tabId: "a" });
+  layout.focusPane("top");
+  expect(layout.paneToward("left")).toBe("left");
+  expect(layout.paneToward("down")).toBe("bottom");
+  expect(layout.paneToward("right")).toBeUndefined();
+  expect(layout.paneToward("up")).toBeUndefined();
+});

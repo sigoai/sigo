@@ -29,6 +29,8 @@ import { layoutFailure } from "./layout-failure.ts";
 import { mountedTabs } from "./mounted-tabs.ts";
 import { PaneDragGhost } from "./pane-drag-view.tsx";
 import { PaneDragging, type PaneDragTarget } from "./pane-drag.ts";
+import { typeWhenIdle } from "./pane-keyboard.ts";
+import { SpaceShortcuts } from "./space-shortcuts.tsx";
 import { paneNodes, TabStage, type PaneActions } from "./tab-stage.tsx";
 import { agentGroups, tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
@@ -166,6 +168,11 @@ function SpaceTabs({
     );
     return run(() => layout.close(place, { space: name, terminals }));
   }
+  /** What had the keyboard is gone, so the pane that shows now takes it. */
+  function typeOn() {
+    const tabId = layout.store.getState().fronts[spaceId];
+    if (tabId) typeWhenIdle(tabId);
+  }
 
   function askToClose(place: TabPlace | PanePlace) {
     const agents = layout
@@ -174,7 +181,7 @@ function SpaceTabs({
         core.terminals.some(({ terminalId, program }) => terminalId === id && program?.agent),
       );
     void askBeforeClosing(client.rpc, coreId, agents).then((question) =>
-      question ? setAsked({ place, question }) : close(place),
+      question ? setAsked({ place, question }) : close(place).then(typeOn),
     );
   }
 
@@ -232,6 +239,18 @@ function SpaceTabs({
       className="flex min-h-0 min-w-0 flex-1 flex-col pe-2 pb-2 in-data-[sidebar=folded]:ps-2 in-data-[sidebar=over]:ps-2"
     >
       <h1 className="sr-only">{name}</h1>
+      <SpaceShortcuts
+        layout={layout}
+        space={space}
+        front={front}
+        focused={front && focused[front]}
+        busy={creating}
+        canSplit={!onePane}
+        onShow={show}
+        onNewTab={() => actions.create("shell")}
+        onCloseTab={actions.close}
+        panes={paneActions}
+      />
       <TabStrip
         spaceName={name}
         tabs={tabs}
@@ -285,7 +304,7 @@ function SpaceTabs({
           question={asked.question}
           onAnswer={(yes) => {
             setAsked(undefined);
-            if (yes) void close(asked.place);
+            if (yes) void close(asked.place).then(typeOn);
           }}
         />
       )}
