@@ -60,6 +60,7 @@ export const paneMetricsSchema = z.object({
   visible: z.boolean(),
   focused: z.boolean(),
   controlState: z.string(),
+  lastTake: z.enum(["none", "taken", "conflict", "unavailable"]),
   renderCount: z.number(),
   renderThreadAlive: z.boolean(),
   lastPresentUs: z.number(),

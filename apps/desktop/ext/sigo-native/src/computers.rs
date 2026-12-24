@@ -86,7 +86,8 @@ pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
     pub is_self: bool,
-    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` |
+    /// `"update_required"` | `"connecting"`.
     pub status: String,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
@@ -1704,6 +1705,7 @@ impl ComputersManager {
             visible: vm.visible,
             focused: vm.focused,
             control_state: vm.control_state.to_owned(),
+            last_take: crate::state::last_take_label(&pane),
             render_count: 0,
             render_thread_alive: false,
             last_present_us: 0,
@@ -2164,6 +2166,16 @@ fn apply_connection_snapshot(
         "Waiting for approval on this computer".clone_into(&mut entry.status_message);
         entry.verification_code.clone_from(verification_code);
         entry.pending_expires_at_ms = *expires_at_ms;
+    } else if let RelayAccessInfo::UpdateRequired { update_desktop } = snap.relay_access {
+        "update_required".clone_into(&mut entry.status);
+        let message = if update_desktop {
+            "Update Sigo to reach it"
+        } else {
+            "Run sigo update there"
+        };
+        message.clone_into(&mut entry.status_message);
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
     } else if snap.relay_access == RelayAccessInfo::Offline || !entry.service_online {
         "offline".clone_into(&mut entry.status);
         "Computer offline".clone_into(&mut entry.status_message);

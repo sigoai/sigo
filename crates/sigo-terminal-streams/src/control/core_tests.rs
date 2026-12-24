@@ -43,10 +43,6 @@ impl Ios {
         self.0.borrow().resizes.len()
     }
 
-    fn resizes(&self) -> Vec<TerminalGrid> {
-        self.0.borrow().resizes.iter().map(|(_, g)| *g).collect()
-    }
-
     fn input_count(&self) -> usize {
         self.0.borrow().inputs.len()
     }
@@ -128,7 +124,6 @@ fn take(id: u64, resume: bool, pty: Option<PtyInstance>) -> TakeRequest {
         grid: GRID,
         resume,
         pty,
-        current_grid: Some(GRID),
         display: CoreDisplay::default(),
     }
 }
@@ -189,10 +184,7 @@ fn resume_after_grace_expiry_attaches_at_the_holders_grid() {
 
     // Releasing the lease let the PTY fall back to a size nobody on this device asked for.
     core.connect(viewer(2, 0, true));
-    let request = TakeRequest {
-        current_grid: Some(SMALL),
-        ..take(2, true, Some(PTY))
-    };
+    let request = take(2, true, Some(PTY));
     let TakeStep::Attach { grid, token } = core.begin_take(request) else {
         panic!("an expired lease needs a fresh attach");
     };
@@ -206,21 +198,31 @@ fn resume_after_grace_expiry_attaches_at_the_holders_grid() {
 }
 
 #[test]
-fn resume_inside_grace_corrects_a_pty_that_is_not_at_the_holders_grid() {
+fn a_granted_take_settles_on_the_lease_that_is_left_when_core_answers() {
     let ios = Ios::new();
     let mut core = ControlCore::new();
     core.connect(viewer(1, 0, true));
+    core.connect(viewer(2, 1, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
-    core.leave(ViewerId(1), Departure::ChannelClosed, Instant::now());
+    assert_eq!(
+        core.settle_take(ViewerId(1), Some(SMALL)).result,
+        TakeResult::Taken
+    );
 
-    // The holder's last resize was lost with its channel.
-    core.connect(viewer(2, 0, true));
-    let request = TakeRequest {
-        current_grid: Some(SMALL),
-        ..take(2, true, Some(PTY))
-    };
-    assert_eq!(run_take(&mut core, &ios, request), TakeResult::Taken);
-    assert_eq!(ios.resizes(), vec![GRID]);
+    run_take(&mut core, &ios, take(2, false, Some(PTY)));
+    assert_eq!(
+        core.settle_take(ViewerId(1), Some(GRID)).result,
+        TakeResult::Conflict,
+        "another viewer took control before core answered"
+    );
+    assert_eq!(lease_viewer(&core), Some(ViewerId(2)));
+
+    // A terminal that does not answer cannot be controlled.
+    let outcome = core.settle_take(ViewerId(2), None);
+    assert_eq!(outcome.result, TakeResult::Unavailable);
+    assert!(outcome.broadcast.is_some());
+    assert_eq!(lease_viewer(&core), None);
+    assert!(ios.open_ids().is_empty());
 }
 
 #[test]
@@ -306,10 +308,7 @@ fn restart_reclaim_attaches_at_the_holders_grid_for_the_same_program_only() {
     };
     let mut core = ControlCore::<FakeIo>::handed_over(handed.clone(), Some(PTY), now);
     core.connect(viewer(1, 0, true));
-    let request = TakeRequest {
-        current_grid: Some(SMALL),
-        ..take(1, true, Some(PTY))
-    };
+    let request = take(1, true, Some(PTY));
     match core.begin_take(request) {
         TakeStep::Attach { grid, token } => {
             assert_eq!(
@@ -487,7 +486,7 @@ proptest! {
             let inputs = ios.input_count();
             let holder_before = active_holder(&core);
             let mut resume_step = false;
-            match op.clone() {
+            match op {
                 Op::Connect { id, n, visible } => {
                     core.connect(viewer(id, n, visible));
                 }
@@ -551,11 +550,9 @@ proptest! {
                 None => {}
             }
 
-            // A resume whose PTY is known to be at its grid never resizes; one that waited for an
-            // attach may confirm its grid once. It never writes or displaces an active holder.
+            // A resume never resizes a lease, writes, or displaces an active holder.
             if resume_step {
-                let allowed = usize::from(matches!(op, Op::Finish { .. }));
-                prop_assert!(ios.resize_count() - resizes <= allowed);
+                prop_assert_eq!(ios.resize_count(), resizes);
                 prop_assert_eq!(ios.input_count(), inputs);
                 if let Some((viewer, controller)) = holder_before
                     && core.viewers.iter().any(|v| v.id == viewer)

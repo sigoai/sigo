@@ -1,4 +1,4 @@
-//! Binary terminal records wire format (revision 8, ADR-0028).
+//! Binary terminal records wire format (revision 9, ADR-0028).
 //!
 //! Record wire layout: `[length: u32 LE][type: u8][fields...]`, where `length = 1 + fields.len()`.
 //! All integers are little-endian. Strings (`str16`) are `[byte_len: u16 LE][utf8...]`.
@@ -9,17 +9,10 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Current terminal record-set revision announced in downstream `hello`.
-pub const TERMINAL_RECORDS_VERSION: u16 = 8;
-/// First revision whose Host daemon keeps a holder's control through a Control grace and accepts
-/// its guarded `take { resume: true }`. `Taken` means the PTY is at the take's grid (ADR-0095).
-pub const TERMINAL_RECORDS_CONTROL_GRACE_VERSION: u16 = 8;
-pub const TERMINAL_RECORDS_COLORS_VERSION: u16 = 7;
-pub const TERMINAL_RECORDS_INITIAL_GRID_VERSION: u16 = 6;
-pub const TERMINAL_RECORDS_RESUME_VERSION: u16 = 5;
-pub const TERMINAL_RECORDS_FILE_VERSION: u16 = 4;
-pub const TERMINAL_RECORDS_TRACE_VERSION: u16 = 3;
-pub const TERMINAL_RECORDS_REPLY_VERSION: u16 = 2;
+/// Terminal record-set revision announced in downstream `hello`. Peers must match it exactly.
+/// Changing it also raises `SUPPORTED_PROTOCOL_VERSIONS` in `sigo-protocol`, so a mismatched peer
+/// stops at the Environment hello with its update action (ADR-0095).
+pub const TERMINAL_RECORDS_VERSION: u16 = 9;
 
 pub const MAX_TERMINAL_OUTPUT_CHUNK_BYTES: usize = 64 * 1024;
 pub const MAX_TERMINAL_INPUT_CHUNK_BYTES: usize = 64 * 1024;
@@ -488,6 +481,9 @@ pub enum DownstreamRecord {
         epoch: u32,
         take_id: u32,
         take: TakeResult,
+        /// The PTY's actual grid as core confirmed it. Always present on `Taken`; an unsolicited
+        /// record carries it when the holder's PTY moved without the holder asking (ADR-0095).
+        grid: Option<TerminalGrid>,
         owner: ControlOwner,
         viewers: Vec<ControlHolder>,
     },
@@ -534,6 +530,20 @@ fn check_grid(cols: u16, rows: u16) -> Result<(), TerminalRecordError> {
         return Err(TerminalRecordError::out_of_range("grid"));
     }
     Ok(())
+}
+
+/// A granted take always states the PTY's grid; a refused one never does.
+fn check_control_grid(take: TakeResult, stated: bool) -> Result<(), TerminalRecordError> {
+    let valid = match take {
+        TakeResult::Taken => stated,
+        TakeResult::Conflict | TakeResult::Unavailable => !stated,
+        TakeResult::None => true,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(TerminalRecordError::out_of_range("grid"))
+    }
 }
 
 fn check_cell(width: u16, height: u16) -> Result<(), TerminalRecordError> {
@@ -1024,6 +1034,7 @@ pub fn encode_downstream_into(
                 epoch,
                 take_id,
                 take,
+                grid,
                 owner,
                 viewers,
             } => {
@@ -1032,6 +1043,10 @@ pub fn encode_downstream_into(
                 if (*take_id == 0) != (*take == TakeResult::None) {
                     return Err(TerminalRecordError::out_of_range("take result"));
                 }
+                check_control_grid(*take, grid.is_some())?;
+                if let Some(grid) = grid {
+                    check_grid(grid.cols, grid.rows)?;
+                }
                 if viewers.len() > MAX_RECORD_VIEWERS {
                     return Err(TerminalRecordError::out_of_range("viewers"));
                 }
@@ -1039,6 +1054,11 @@ pub fn encode_downstream_into(
                 w.u32(*epoch);
                 w.u32(*take_id);
                 w.u8(take.code());
+                w.u8(u8::from(grid.is_some()));
+                if let Some(grid) = grid {
+                    w.u16(grid.cols);
+                    w.u16(grid.rows);
+                }
                 match owner {
                     ControlOwner::None => w.u8(0),
                     ControlOwner::SelfOwned => w.u8(1),
@@ -1557,6 +1577,12 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                     if (take_id == 0) != (take == TakeResult::None) {
                         return Err(TerminalRecordError::out_of_range("take result"));
                     }
+                    let grid = match r.u8()? {
+                        0 => None,
+                        1 => Some(r.grid()?),
+                        _ => return Err(TerminalRecordError::out_of_range("grid")),
+                    };
+                    check_control_grid(take, grid.is_some())?;
                     let owner = match r.u8()? {
                         0 => ControlOwner::None,
                         1 => ControlOwner::SelfOwned,
@@ -1576,6 +1602,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                         epoch,
                         take_id,
                         take,
+                        grid,
                         owner,
                         viewers,
                     }

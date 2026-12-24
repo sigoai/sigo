@@ -231,7 +231,7 @@ impl TerminalStreams {
             interactive_yield_until_ms: Arc::new(AtomicU64::new(0)),
         };
 
-        // Send initial `0x41 hello` (revision 8, maxRecordBytes = 65600).
+        // Send initial `0x41 hello` (revision 9, maxRecordBytes = 65600).
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
@@ -640,17 +640,13 @@ impl TerminalStreams {
                             }
                             continue;
                         }
-                        let (closed, pty, current_grid) = {
+                        let (closed, pty) = {
                             let g = m.stream.state.lock_unpoisoned();
                             (
                                 g.closed,
                                 g.pty_pid.map(|pid| PtyInstance {
                                     pid,
                                     created_ms: g.pty_created_ms,
-                                }),
-                                (g.cols > 0 && g.rows > 0).then_some(TerminalGrid {
-                                    cols: g.cols,
-                                    rows: g.rows,
                                 }),
                             )
                         };
@@ -669,7 +665,6 @@ impl TerminalStreams {
                                     grid: TerminalGrid { cols, rows },
                                     resume,
                                     pty,
-                                    current_grid,
                                     display: m.display.clone(),
                                     attach: Box::new(HerdrAttach {
                                         streams: self.clone(),

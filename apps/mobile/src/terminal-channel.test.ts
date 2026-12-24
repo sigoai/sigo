@@ -1,6 +1,7 @@
 import {
   decodeTerminalRecords,
   encodeTerminalRecord,
+  TERMINAL_RECORDS_VERSION,
   type DownstreamRecord,
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
@@ -84,7 +85,7 @@ function environment(...tunnels: FakeTunnel[]) {
   return connection;
 }
 
-const hello: DownstreamRecord = { kind: "hello", version: 1, maxRecordBytes: 65600 };
+const hello: DownstreamRecord = { kind: "hello", version: TERMINAL_RECORDS_VERSION, maxRecordBytes: 65600 };
 const control = (
   owner: "none" | "self",
   epoch: number,
@@ -96,11 +97,25 @@ const control = (
   epoch,
   takeId,
   take,
+  ...(take === "taken" && { grid: { cols: 40, rows: 12 } }),
   owner,
   viewers: [],
 });
 
 describe("openTerminalChannel", () => {
+  it.each([
+    [TERMINAL_RECORDS_VERSION - 1, "update_daemon"],
+    [TERMINAL_RECORDS_VERSION + 1, "update_client"],
+  ] as const)("refuses records revision %i with %s", async (version, action) => {
+    const tunnel = new FakeTunnel();
+    tunnel.push({ kind: "hello", version, maxRecordBytes: 65600 });
+    await expect(
+      openTerminalChannel(environment(tunnel), reference, true, new AbortController().signal),
+    ).rejects.toMatchObject({ action });
+    expect(tunnel.sent).toEqual([]);
+    expect(tunnel.closed).toBe(true);
+  });
+
   it("requests retained history and delivers control, size, and raw output in order", async () => {
     const tunnel = new FakeTunnel();
     tunnel.push(hello);
@@ -110,7 +125,7 @@ describe("openTerminalChannel", () => {
       true,
       new AbortController().signal,
     );
-    expect(tunnel.sent).toEqual([{ kind: "mount", mountId: 1, visible: true, reference }]);
+    expect(tunnel.sent).toEqual([{ kind: "mount", mountId: 1, visible: true, reference, resume: {} }]);
 
     const output = encodeTerminalRecord({
       kind: "output",
@@ -166,7 +181,12 @@ describe("openTerminalChannel", () => {
       }),
     );
     tunnel.push(control("none", 1), control("self", 2, 1, "taken"));
-    await expect(taken).resolves.toEqual({ owner: "self", epoch: 2, viewers: [] });
+    await expect(taken).resolves.toEqual({
+      owner: "self",
+      epoch: 2,
+      grid: { cols: 40, rows: 12 },
+      viewers: [],
+    });
 
     const refused = channel.take({ cols: 40, rows: 12 });
     await vi.waitFor(() => expect(tunnel.sent.at(-1)).toMatchObject({ takeId: 2 }));

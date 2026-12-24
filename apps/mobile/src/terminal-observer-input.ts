@@ -11,6 +11,7 @@ import { encodeTerminalMessage } from "./terminal-message-encoder.ts";
 import { meterClock } from "./terminal-metrics.ts";
 import { createKeyQueue } from "./terminal-observer-key-queue.ts";
 import {
+  fitsGrid,
   sameHolder,
   writable,
   type ChannelCommand,
@@ -97,6 +98,12 @@ export function useTerminalInput(ctx: {
       });
   }
 
+  /** Puts this holder's PTY back at its own size when the Host daemon stated another one. */
+  function correctGrid(connection: Viewer) {
+    if (ptyGrid && connection.targetGrid && !fitsGrid(connection.targetGrid, ptyGrid))
+      void runCommand({ kind: "resize", ...ptyGrid });
+  }
+
   function receiveControl(connection: Viewer, event: ChannelControl) {
     // Ignore late control events from a superseded or aborted observing attempt (SIGO-257).
     if (viewer.current !== connection || connection.signal.aborted) return;
@@ -132,8 +139,11 @@ export function useTerminalInput(ctx: {
     if (event.owner !== "self") {
       delete connection.heldEpoch;
       delete connection.targetGrid;
+    } else if (event.grid) {
+      connection.targetGrid = event.grid;
     }
     syncControl(connection);
+    correctGrid(connection);
     if (connection.firstFrameReceived && !inputBlocked) {
       continueReply(connection);
     }
@@ -222,7 +232,7 @@ export function useTerminalInput(ctx: {
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
-      connection.targetGrid = ptyGrid;
+      if (control.grid) connection.targetGrid = control.grid;
       connection.inputHeld = true;
       syncControl(connection);
       return true;
@@ -329,6 +339,8 @@ export function useTerminalInput(ctx: {
       delete connection.pending;
       if (viewer.current === connection && !connection.signal.aborted) {
         if (!fromKeys) setOperation(undefined);
+        // A correction that arrived while this command was in flight waited for it.
+        correctGrid(connection);
         // Continue sending keys pressed mid-flight (taking control first if needed), then flush any queued draft.
         keyQueue.continueKeys(connection);
         continueReply(connection);

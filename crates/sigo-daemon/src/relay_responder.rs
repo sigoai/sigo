@@ -971,7 +971,7 @@ mod tests {
             .unary(
                 environment_service::methods::HELLO,
                 &HelloRequest {
-                    protocol_versions: vec![1],
+                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     app_version: "0.1.0".to_owned(),
                     features: vec!["diagnostics".to_owned()],
                 },
@@ -979,7 +979,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(
+            hello.protocol_version,
+            sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+        );
 
         // 3. Privileged RPC (`Status`) is rejected for untrusted device.
         let status_err = rpc

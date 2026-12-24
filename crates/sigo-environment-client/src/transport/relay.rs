@@ -1169,13 +1169,13 @@ mod tests {
             _request: HelloRequest,
         ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
             std::future::ready(Ok(HelloResponse {
-                protocol_version: 1,
+                protocol_version: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0],
                 app_version: "0.1.0".to_owned(),
                 features: vec!["diagnostics".to_owned()],
                 daemon: Some(DaemonDescriptor {
                     environment_id: self.env_id.clone(),
                     app_version: "0.1.0".to_owned(),
-                    protocol_versions: vec![1],
+                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     features: vec![],
                     pid: 4242,
                     started_at_ms: 1_000,

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use sigo_records::records::{
     ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalImageType, TerminalResumeCursor, UnmountReason,
-    UpstreamRecord,
+    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
+    UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
@@ -24,7 +24,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::control::{
-    PaneControlSnapshot, map_control_owner, map_take_result, project_control_snapshot,
+    PaneControlSnapshot, map_control_owner, map_take_result, map_unmount_reason,
+    project_control_snapshot,
 };
 use crate::file_drop::{
     DEFAULT_FILE_UPLOAD_CHUNK_BYTES, build_file_upload_records, shell_escape_posix_path,
@@ -1760,6 +1761,7 @@ impl TerminalPane {
         epoch: u32,
         take_id: u32,
         take: TakeResult,
+        grid: Option<TerminalGrid>,
         owner: ControlOwner,
         viewers: &[ControlHolder],
     ) {
@@ -1775,6 +1777,7 @@ impl TerminalPane {
                 epoch,
                 take_id,
                 take: take_outcome,
+                grid: grid.map(|grid| GridSize::new(grid.cols, grid.rows)),
                 owner: lease_owner,
             });
             let _ = core.machine.transition(TerminalEvent::ViewersUpdated {
@@ -1825,7 +1828,9 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let mut core = self.lock_core();
         core.unmounted_reason = Some(reason);
-        let _ = core.machine.transition(TerminalEvent::Unmounted);
+        let _ = core.machine.transition(TerminalEvent::Unmounted {
+            cause: map_unmount_reason(reason),
+        });
         self.publish_view_model_locked(&core);
     }
 

@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sigo_environment_machine::{ConnectionAction, ConnectionEvent, ConnectionState};
+use sigo_types::error::codes;
 use tokio_util::sync::CancellationToken;
 
 use super::{EnvironmentClient, RelayStateDetail};
@@ -214,6 +215,13 @@ impl EnvironmentClient {
                     update_desktop: *update_desktop,
                     daemon_version: daemon_version.clone(),
                 });
+            }
+            EnvironmentClientError::Domain { code, .. }
+                if code == codes::UPDATE_CLIENT || code == codes::UPDATE_DAEMON =>
+            {
+                detail.access = RelayAccessInfo::UpdateRequired {
+                    update_desktop: code == codes::UPDATE_CLIENT,
+                };
             }
             EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
                 detail.access = if matches!(self.inner.target, TransportTarget::Relay(_)) {

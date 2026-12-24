@@ -8,6 +8,7 @@ import {
   INPUT_REJECTIONS,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   PASTE_RESULTS,
+  statesControlGrid,
   TAKE_RESULTS,
   UNMOUNT_REASONS,
   type ControlRecord,
@@ -92,12 +93,16 @@ function readControl(mountId: number, reader: Reader): ControlRecord {
   const takeId = reader.u32();
   const take = reader.code(TAKE_RESULTS, "take result", 0);
   if ((takeId === 0) !== (take === "none")) outOfRange("take result");
+  const stated = reader.u8();
+  if (stated > 1) outOfRange("grid");
+  const grid = stated ? reader.grid() : undefined;
+  if (!statesControlGrid(take, grid !== undefined)) outOfRange("grid");
   const owner = reader.code(CONTROL_OWNERS, "owner", 0);
   const holder = owner === "other" ? reader.holder() : undefined;
   const count = reader.u8();
   if (count > MAX_RECORD_VIEWERS) outOfRange("viewers");
   const viewers = Array.from({ length: count }, () => reader.holder());
-  const base = { kind: "control", mountId, epoch, takeId, take, viewers } as const;
+  const base = { kind: "control", mountId, epoch, takeId, take, ...(grid && { grid }), viewers } as const;
   if (holder) return { ...base, owner: "other", holder };
   if (owner === "other") return outOfRange("holder");
   return { ...base, owner };

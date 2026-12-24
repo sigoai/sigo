@@ -9,7 +9,7 @@ use sigo_environment_client::{
     BackoffConfig, BoxFuture, CorePowerEvent, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
     EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
-    TerminalStreamPriority, TransportTarget,
+    RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget,
 };
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;
@@ -28,12 +28,15 @@ impl RecordsStreamPort for NoopRecordsStream {
     fn close(&self) {}
 }
 
+/// Builds the error a refused hello answers with; `EnvironmentClientError` is not `Clone`.
+type HelloRefusal = Arc<dyn Fn() -> EnvironmentClientError + Send + Sync>;
+
 struct FakeConnInner {
     pid: u64,
     closed_tx: watch::Sender<bool>,
     close_count: AtomicU64,
     rpc_gate: Option<Arc<watch::Receiver<bool>>>,
-    mismatch: Option<(bool, Option<String>)>,
+    mismatch: Option<HelloRefusal>,
 }
 
 #[derive(Clone)]
@@ -63,11 +66,8 @@ impl EnvironmentConnectionPort for FakeConn {
         let mismatch = self.inner.mismatch.clone();
         let pid = self.inner.pid;
         Box::pin(async move {
-            if let Some((update_desktop, daemon_version)) = mismatch {
-                return Err(EnvironmentClientError::LocalProtocolMismatch {
-                    update_desktop,
-                    daemon_version,
-                });
+            if let Some(mismatch) = mismatch {
+                return Err(mismatch());
             }
             Ok(HelloInfo {
                 protocol_version: 1,
@@ -213,7 +213,7 @@ struct FakeConnector {
     rpc_gate: Mutex<Option<Arc<watch::Receiver<bool>>>>,
     connections: Mutex<Vec<FakeConn>>,
     hanging: bool,
-    mismatch: Option<(bool, Option<String>)>,
+    mismatch: Option<HelloRefusal>,
 }
 
 impl FakeConnector {
@@ -247,7 +247,23 @@ impl FakeConnector {
     }
 
     fn with_mismatch(mut self, update_desktop: bool, version: &str) -> Self {
-        self.mismatch = Some((update_desktop, Some(version.to_owned())));
+        let version = version.to_owned();
+        self.mismatch = Some(Arc::new(move || {
+            EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop,
+                daemon_version: Some(version.clone()),
+            }
+        }));
+        self
+    }
+
+    /// Refuses the hello with a domain code, as a Host daemon behind the Relay does.
+    fn refusing_hello(mut self, code: &str) -> Self {
+        let code = code.to_owned();
+        self.mismatch = Some(Arc::new(move || EnvironmentClientError::Domain {
+            code: code.clone(),
+            message: String::from("refused"),
+        }));
         self
     }
 
@@ -561,4 +577,38 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(connector.connect_calls(), 1);
     client.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_remote_computer_on_another_protocol_version_asks_for_an_update() {
+    for (code, update_desktop) in [("update_client", true), ("update_daemon", false)] {
+        let connector = Arc::new(FakeConnector::new().refusing_hello(code));
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UnixMs(5_000_000)));
+        let client = EnvironmentClient::start_with_ports(
+            TransportTarget::Relay(Box::new(RelayTarget {
+                environment_id: String::from("env-remote"),
+                environment_name: String::from("Studio"),
+                relay_origin: sigo_service_client::ServiceOrigin::parse(
+                    "https://relay.example.test",
+                )
+                .unwrap(),
+                public_key: String::new(),
+                channel_key_certificate: None,
+            })),
+            connector,
+            clock,
+            options(500),
+        );
+        assert!(
+            client
+                .wait_connected(Duration::from_millis(300))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            client.snapshot().relay_access,
+            RelayAccessInfo::UpdateRequired { update_desktop }
+        );
+        client.shutdown().await;
+    }
 }

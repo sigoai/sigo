@@ -94,7 +94,7 @@ mod tests {
     };
     use sigo_records::records::{
         ControlHolder, ControlOwner, DownstreamRecord, MountMode, RecordDecoder,
-        TERMINAL_RECORDS_VERSION, TakeResult, TerminalResumeCursor, UpstreamRecord,
+        TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalResumeCursor, UpstreamRecord,
         encode_downstream,
     };
     use tokio::sync::{Mutex as AsyncMutex, mpsc};
@@ -265,6 +265,7 @@ mod tests {
                     epoch: 1,
                     take_id: 1,
                     take: TakeResult::Taken,
+                    grid: Some(TerminalGrid { cols: 80, rows: 24 }),
                     owner: ControlOwner::SelfOwned,
                     viewers: vec![],
                 })
@@ -466,6 +467,10 @@ mod tests {
                 epoch: 2,
                 take_id: 1,
                 take: TakeResult::Taken,
+                grid: Some(TerminalGrid {
+                    cols: 100,
+                    rows: 30,
+                }),
                 owner: ControlOwner::SelfOwned,
                 viewers: vec![],
             },
@@ -500,6 +505,7 @@ mod tests {
                 epoch: 2,
                 take_id: 0,
                 take: TakeResult::None,
+                grid: None,
                 owner: ControlOwner::None,
                 viewers: vec![],
             },
@@ -537,6 +543,10 @@ mod tests {
                 epoch: 3,
                 take_id,
                 take: TakeResult::Taken,
+                grid: Some(TerminalGrid {
+                    cols: 100,
+                    rows: 30,
+                }),
                 owner: ControlOwner::SelfOwned,
                 viewers: vec![],
             },
@@ -579,6 +589,7 @@ mod tests {
                 epoch: 4,
                 take_id,
                 take: TakeResult::Conflict,
+                grid: None,
                 owner: ControlOwner::Other(ControlHolder::Device {
                     name: Some(String::from("iPhone")),
                 }),

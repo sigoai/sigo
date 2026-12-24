@@ -1,4 +1,4 @@
-//! Property tests for the revision 8 terminal record codec (ADR-0085 section 2, P0 item 1).
+//! Property tests for the revision 9 terminal record codec (ADR-0085 section 2, P0 item 1).
 
 use std::fmt::Debug;
 
@@ -296,16 +296,15 @@ fn upstream() -> impl Strategy<Value = UpstreamRecord> {
 }
 
 fn control() -> impl Strategy<Value = DownstreamRecord> {
+    let grid = || (dimension(), dimension()).prop_map(|(cols, rows)| TerminalGrid { cols, rows });
     let take = prop_oneof![
-        Just((0, TakeResult::None)),
+        proptest::option::of(grid()).prop_map(|grid| (0, TakeResult::None, grid)),
+        (id(), grid()).prop_map(|(take_id, grid)| (take_id, TakeResult::Taken, Some(grid))),
         (
             id(),
-            select(vec![
-                TakeResult::Taken,
-                TakeResult::Conflict,
-                TakeResult::Unavailable,
-            ])
-        ),
+            select(vec![TakeResult::Conflict, TakeResult::Unavailable])
+        )
+            .prop_map(|(take_id, take)| (take_id, take, None)),
     ];
     let owner = prop_oneof![
         Just(ControlOwner::None),
@@ -317,11 +316,12 @@ fn control() -> impl Strategy<Value = DownstreamRecord> {
         1 => holder().prop_map(|holder| vec![holder; MAX_RECORD_VIEWERS]),
     ];
     (id(), id(), take, owner, viewers).prop_map(
-        |(mount_id, epoch, (take_id, take), owner, viewers)| DownstreamRecord::Control {
+        |(mount_id, epoch, (take_id, take, grid), owner, viewers)| DownstreamRecord::Control {
             mount_id,
             epoch,
             take_id,
             take,
+            grid,
             owner,
             viewers,
         },
@@ -465,9 +465,27 @@ fn invalid_downstream() -> impl Strategy<Value = DownstreamRecord> {
                 epoch: 1,
                 take_id: 0,
                 take: TakeResult::None,
+                grid: None,
                 owner: ControlOwner::None,
                 viewers,
             }
+        }),
+        // A granted take without a grid, a refused take with one, and an empty grid.
+        select(vec![
+            (TakeResult::Taken, None),
+            (TakeResult::Conflict, Some((80, 24))),
+            (TakeResult::Unavailable, Some((80, 24))),
+            (TakeResult::Taken, Some((0, 24))),
+            (TakeResult::Taken, Some((80, 0))),
+        ])
+        .prop_map(|(take, grid)| DownstreamRecord::Control {
+            mount_id: 1,
+            epoch: 1,
+            take_id: 1,
+            take,
+            grid: grid.map(|(cols, rows)| TerminalGrid { cols, rows }),
+            owner: ControlOwner::SelfOwned,
+            viewers: Vec::new(),
         }),
         bad_time.prop_map(|written_at| DownstreamRecord::InputReceipt {
             mount_id: 1,

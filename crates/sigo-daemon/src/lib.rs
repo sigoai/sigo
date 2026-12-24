@@ -60,6 +60,14 @@ pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 
 #[cfg(test)]
 mod tests {
+    /// Older peers stop at the Environment hello, with their update action, instead of misreading
+    /// terminal records (ADR-0095). Raise both numbers together.
+    #[test]
+    fn terminal_records_revision_moves_with_the_environment_protocol() {
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [2]);
+        assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 9);
+    }
+
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -137,7 +145,10 @@ mod tests {
             .unwrap();
         let elapsed = started.elapsed();
 
-        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(
+            hello.protocol_version,
+            sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+        );
         assert_eq!(hello.app_version, "0.1.0");
         assert_eq!(hello.features, vec!["diagnostics".to_owned()]);
         assert_eq!(
@@ -324,7 +335,7 @@ mod tests {
             .unary(
                 environment_service::methods::HELLO,
                 &HelloRequest {
-                    protocol_versions: vec![1],
+                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     app_version: "0.1.0".to_owned(),
                     features: vec![],
                 },
@@ -332,7 +343,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(
+            hello.protocol_version,
+            sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+        );
 
         let status_err = client
             .unary::<StatusRequest, sigo_protocol::environment::v1::StatusResponse>(

@@ -11,6 +11,7 @@ const control = (epoch: number, takeId = 0, take: ControlRecord["take"] = "none"
         epoch,
         takeId,
         take,
+        ...(take === "taken" && { grid: { cols: 80, rows: 24 } }),
         owner: take === "taken" ? "self" : "none",
         viewers: [],
       }

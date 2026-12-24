@@ -232,7 +232,7 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
         .unary(
             environment_service::methods::HELLO,
             &HelloRequest {
-                protocol_versions: vec![1],
+                protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                 app_version: "0.1.0".to_owned(),
                 features: vec![],
             },
@@ -240,7 +240,10 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
         )
         .await
         .expect("session B must continue serving RPCs while session A is cancelled");
-    assert_eq!(hello.protocol_version, 1);
+    assert_eq!(
+        hello.protocol_version,
+        sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+    );
 
     // Cancelling the parent subsystem token ends session B cleanly with zero lingering tasks.
     subsystem_token.cancel();

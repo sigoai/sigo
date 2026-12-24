@@ -28,6 +28,7 @@ import {
   connectProtoLocalDaemon,
   createProtoBackendRegistry,
   createUnixSocketCarrier,
+  DEFAULT_PROTO_PROTOCOL_VERSIONS,
   isProtoTestBackend,
   ProtoBackendNotImplementedError,
   resolveTestDaemonProtocol,
@@ -148,7 +149,7 @@ describe("unix socket carrier and local proto daemon client", () => {
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
             features: ["terminal-records-v7"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
@@ -161,7 +162,7 @@ describe("unix socket carrier and local proto daemon client", () => {
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
             features: ["terminal-records-v7"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
@@ -178,7 +179,7 @@ describe("unix socket carrier and local proto daemon client", () => {
           daemon: {
             environmentId: "local-test-env",
             appVersion: "0.0.0-rust-test",
-            protocolVersions: [1],
+            protocolVersions: [...DEFAULT_PROTO_PROTOCOL_VERSIONS],
             features: ["terminal-records-v7"],
             pid: process.pid,
             startedAtMs: 1_700_000_000_000,
@@ -244,6 +245,7 @@ describe("unix socket carrier and local proto daemon client", () => {
                             epoch: 1,
                             takeId: record.takeId,
                             take: "taken",
+                            grid: { cols: record.cols, rows: record.rows },
                             owner: "self",
                             viewers: [],
                           },
@@ -267,7 +269,7 @@ describe("unix socket carrier and local proto daemon client", () => {
     const client = await connectProtoLocalDaemon(stateDir);
     try {
       const hello = await client.hello();
-      expect(hello.protocolVersion).toBe(1);
+      expect(hello.protocolVersion).toBe(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]);
       expect(hello.daemon?.environmentId).toBe("local-test-env");
 
       const status = await client.status();

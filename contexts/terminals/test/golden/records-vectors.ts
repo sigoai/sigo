@@ -191,8 +191,22 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       epoch: 2,
       takeId: 9,
       take: "taken",
+      grid: { cols: 120, rows: 40 },
       owner: "self",
       viewers: [{ kind: "device", name: "Ada 的 iPhone" }, { kind: "computer" }],
+    },
+  ],
+  [
+    "control-self-moved-pty",
+    {
+      kind: "control",
+      mountId: 4,
+      epoch: 2,
+      takeId: 0,
+      take: "none",
+      grid: { cols: 200, rows: 120 },
+      owner: "self",
+      viewers: [],
     },
   ],
   [
@@ -292,6 +306,16 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
     name: "zero-grid",
     direction: "down",
     bytes: "0900000045040000000000 3200".replaceAll(" ", ""),
+  },
+  {
+    name: "taken-without-grid",
+    direction: "down",
+    bytes: "11000000 46 04000000 02000000 09000000 01 00 01 00".replaceAll(" ", ""),
+  },
+  {
+    name: "refused-take-with-grid",
+    direction: "down",
+    bytes: "15000000 46 04000000 02000000 09000000 02 01 7800 2800 00 00".replaceAll(" ", ""),
   },
   { name: "visibility-not-boolean", direction: "up", bytes: "06000000030700000002" },
 ];

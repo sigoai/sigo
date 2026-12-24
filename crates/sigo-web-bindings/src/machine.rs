@@ -38,6 +38,15 @@ pub enum TakeOutcome {
     Unavailable = "unavailable",
 }
 
+/// Why the Host daemon ended a mount: `service_lost` for the wire's `core_unavailable` reason,
+/// `ended` for every other one.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum UnmountCause {
+    ServiceLost = "service_lost",
+    Ended = "ended",
+}
+
 /// Who holds control, as reported in a control record.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
@@ -167,8 +176,13 @@ impl TerminalMachine {
 
     /// The Host daemon ended the mount.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
-    pub fn unmounted(&mut self) -> Vec<JsValue> {
-        self.run(TerminalEvent::Unmounted)
+    pub fn unmounted(&mut self, cause: UnmountCause) -> Result<Vec<JsValue>, JsError> {
+        let cause = match cause {
+            UnmountCause::ServiceLost => engine::UnmountCause::ServiceLost,
+            UnmountCause::Ended => engine::UnmountCause::Ended,
+            UnmountCause::__Invalid => return Err(JsError::new("unknown unmount cause")),
+        };
+        Ok(self.run(TerminalEvent::Unmounted { cause }))
     }
 
     /// The user left the terminal.
@@ -235,13 +249,16 @@ impl TerminalMachine {
         })
     }
 
-    /// The Host daemon sent a control record. `holder` names the other device for owner `other`.
+    /// The Host daemon sent a control record. `cols` and `rows` are the PTY's grid when the record
+    /// states it (0 otherwise). `holder` names the other device for owner `other`.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
     pub fn control(
         &mut self,
         epoch: u32,
         #[wasm_bindgen(js_name = takeId)] take_id: u32,
         take: TakeOutcome,
+        cols: u16,
+        rows: u16,
         owner: LeaseOwner,
         holder: Option<String>,
     ) -> Result<Vec<JsValue>, JsError> {
@@ -252,6 +269,7 @@ impl TerminalMachine {
             TakeOutcome::Unavailable => engine::TakeOutcome::Unavailable,
             TakeOutcome::__Invalid => return Err(JsError::new("unknown take outcome")),
         };
+        let grid = (cols > 0 && rows > 0).then(|| engine::GridSize::new(cols, rows));
         let owner = match owner {
             LeaseOwner::None => engine::LeaseOwner::None,
             LeaseOwner::Mine => engine::LeaseOwner::SelfOwned,
@@ -262,6 +280,7 @@ impl TerminalMachine {
             epoch,
             take_id,
             take,
+            grid,
             owner,
         }))
     }

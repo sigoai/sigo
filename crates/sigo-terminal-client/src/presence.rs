@@ -210,6 +210,7 @@ mod tests {
                     epoch: 3,
                     take_id: 0,
                     take: TakeResult::None,
+                    grid: None,
                     owner: ControlOwner::Other(ControlHolder::Device {
                         name: Some(String::from("Ada's iPhone")),
                     }),

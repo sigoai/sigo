@@ -8,7 +8,7 @@ use std::time::Duration;
 use sigo_environment_client::{BoxFuture, EnvironmentClientError, RecordsStreamPort};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, FileUploadStatus, RecordDecoder, TERMINAL_RECORDS_VERSION,
-    TakeResult, TerminalImageType, UpstreamRecord, encode_downstream,
+    TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord, encode_downstream,
 };
 use sigo_terminal_client::{
     KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
@@ -102,6 +102,7 @@ async fn setup_controlled_pane(
                 epoch: 7,
                 take_id: 1,
                 take: TakeResult::Taken,
+                grid: Some(TerminalGrid { cols, rows }),
                 owner: ControlOwner::SelfOwned,
                 viewers: vec![],
             })
@@ -467,6 +468,7 @@ async fn lose_control_to_phone(down_tx: &mpsc::UnboundedSender<Vec<u8>>, pane: &
                 epoch: 8,
                 take_id: 0,
                 take: TakeResult::None,
+                grid: None,
                 owner: ControlOwner::Other(sigo_records::records::ControlHolder::Device {
                     name: Some(String::from("iPhone")),
                 }),
@@ -517,6 +519,7 @@ async fn wheel_after_a_press_that_takes_control_follows_the_press() {
                 epoch: 9,
                 take_id,
                 take: TakeResult::Taken,
+                grid: Some(TerminalGrid { cols: 80, rows: 24 }),
                 owner: ControlOwner::SelfOwned,
                 viewers: vec![],
             })

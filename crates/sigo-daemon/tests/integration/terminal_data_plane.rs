@@ -13,7 +13,7 @@ use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, InputReceiptResult,
     InputRejection, MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
-    TerminalImageType, TerminalReference, UpstreamRecord, encode_upstream,
+    TerminalGrid, TerminalImageType, TerminalReference, UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::net::UnixStream;
@@ -342,6 +342,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
                 DownstreamRecord::Control {
                     epoch: ep,
                     take: TakeResult::Taken,
+                    grid: Some(TerminalGrid { cols: 80, rows: 24 }),
                     owner: ControlOwner::SelfOwned,
                     ..
                 } => {
@@ -581,6 +582,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     match presize_ctrl {
         DownstreamRecord::Control {
             take: TakeResult::Taken,
+            grid: Some(TerminalGrid { cols: 90, rows: 30 }),
             owner: ControlOwner::None,
             epoch,
             ..
@@ -645,6 +647,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         DownstreamRecord::Control {
             epoch,
             take: TakeResult::Taken,
+            grid: Some(TerminalGrid { cols: 92, rows: 31 }),
             owner: ControlOwner::SelfOwned,
             ..
         } => epoch,
@@ -859,6 +862,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             DownstreamRecord::Control {
                 take_id: 1,
                 take: TakeResult::Taken,
+                grid: Some(TerminalGrid { cols: 80, rows: 24 }),
                 owner: ControlOwner::SelfOwned,
                 ..
             }

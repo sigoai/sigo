@@ -77,6 +77,13 @@ export function resolveComputerStatusInfo(
     };
   }
 
+  if (status === "update_required") {
+    return {
+      label: computer.statusMessage,
+      offlineVisual: true,
+    };
+  }
+
   if (status === "pending_approval") {
     const formattedCode = formatApprovalCode(options?.verificationCode);
     const label = formattedCode

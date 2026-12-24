@@ -12,7 +12,7 @@ use sigo_records::records::{
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
-use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo};
+use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo, GridFuture};
 use super::super::core::{ControlCore, Viewer, ViewerId};
 use super::super::{CONTROL_GRACE, ControllerId, Departure, PtyInstance};
 use super::{ControlTake, TerminalControl, ViewerRuntime};
@@ -85,6 +85,11 @@ impl DynLeaseIo for FakeIo {
     }
 
     fn apply_display(&mut self, _display: &CoreDisplay) {}
+
+    fn actual_grid(&self) -> GridFuture {
+        let counters = Arc::clone(&self.0);
+        Box::pin(async move { Some(counters.pty()) })
+    }
 
     fn close(self: Box<Self>) {
         if self.0.open.fetch_sub(1, Ordering::SeqCst) == 1 {
@@ -192,7 +197,18 @@ impl Harness {
     }
 
     async fn take_at(&self, id: u64, resume: bool, grid: TerminalGrid) -> TakeResult {
-        self.control
+        self.take_stating(id, resume, grid).await.0
+    }
+
+    /// Takes control and returns the grid the reply states with the result.
+    async fn take_stating(
+        &self,
+        id: u64,
+        resume: bool,
+        grid: TerminalGrid,
+    ) -> (TakeResult, Option<TerminalGrid>) {
+        let (result, record) = self
+            .control
             .take(ControlTake {
                 viewer: ViewerId(id),
                 mount_id: u32::try_from(id).unwrap_or(0),
@@ -200,12 +216,14 @@ impl Harness {
                 grid,
                 resume,
                 pty: Some(PTY),
-                current_grid: Some(self.counters.pty()),
                 display: CoreDisplay::default(),
                 attach: Box::new(FakeAttach(Arc::clone(&self.counters))),
             })
-            .await
-            .0
+            .await;
+        let DownstreamRecord::Control { grid, .. } = record else {
+            panic!("a take is answered by a control record");
+        };
+        (result, grid)
     }
 }
 
@@ -320,4 +338,80 @@ async fn an_unreturned_holder_retires_the_group_after_its_grace() {
     tokio::task::yield_now().await;
     assert!(h.idle.load(Ordering::SeqCst));
     assert_eq!(h.counters.open.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resume_states_the_grid_core_has_now() {
+    let h = Harness::new();
+    let _first = h.mount(1, desktop()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
+
+    // The core resized the PTY, and the daemon's stream has not reported it yet.
+    *h.counters.pty.lock().unwrap() = PHONE_GRID;
+    let _second = h.mount(2, desktop()).await;
+    let (result, stated) = h.take_stating(2, true, DESKTOP_GRID).await;
+    assert_eq!(result, TakeResult::Taken);
+    assert_eq!(stated, Some(PHONE_GRID), "the holder corrects from this");
+    assert_eq!(h.counters.resizes.load(Ordering::SeqCst), 0);
+}
+
+/// An attach that reaches core only once `open` is notified.
+struct LateAttach(Arc<Counters>, Arc<tokio::sync::Notify>);
+
+impl AttachTerminal for LateAttach {
+    fn attach(self: Box<Self>, grid: TerminalGrid, display: CoreDisplay) -> AttachFuture {
+        Box::pin(async move {
+            self.1.notified().await;
+            Box::new(FakeAttach(self.0)).attach(grid, display).await
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
+    let h = Harness::new();
+    let mut phone_rx = h.mount(2, phone()).await;
+    let _desktop = h.mount(1, desktop()).await;
+    let open = Arc::new(tokio::sync::Notify::new());
+    let late = h.control.take(ControlTake {
+        viewer: ViewerId(1),
+        mount_id: 1,
+        take_id: 1,
+        grid: DESKTOP_GRID,
+        resume: true,
+        pty: Some(PTY),
+        display: CoreDisplay::default(),
+        attach: Box::new(LateAttach(Arc::clone(&h.counters), Arc::clone(&open))),
+    });
+    let race = async {
+        assert_eq!(h.take_at(2, false, PHONE_GRID).await, TakeResult::Taken);
+        let _ = last_owner(&mut phone_rx);
+        open.notify_one();
+    };
+    let ((late, _), ()) = tokio::join!(late, race);
+    assert_eq!(late, TakeResult::Conflict);
+    assert_eq!(
+        h.counters.pty(),
+        DESKTOP_GRID,
+        "the refused attach moved it"
+    );
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let mut stated = None;
+    while let Ok(record) = phone_rx.try_recv() {
+        if let DownstreamRecord::Control {
+            grid: Some(grid),
+            owner: ControlOwner::SelfOwned,
+            take: TakeResult::None,
+            ..
+        } = record
+        {
+            stated = Some(grid);
+        }
+    }
+    assert_eq!(
+        stated,
+        Some(h.counters.pty()),
+        "the holder must learn where its PTY is"
+    );
 }

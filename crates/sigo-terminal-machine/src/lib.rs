@@ -103,6 +103,16 @@ pub enum TakeOutcome {
     Unavailable,
 }
 
+/// Why the Host daemon ended a mount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnmountCause {
+    /// The Host daemon stopped serving the terminal, as in a restart. The pane resumes control once
+    /// it is served again (ADR-0095).
+    ServiceLost,
+    /// The terminal ended or this mount was closed on purpose: nothing is left to resume.
+    Ended,
+}
+
 /// Canonical user-observable control state of a mounted terminal pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlState {
@@ -212,12 +222,15 @@ pub enum TerminalEvent {
         epoch: u32,
         take_id: u32,
         take: TakeOutcome,
+        /// The PTY's actual grid, when the Host daemon states it: with every granted take, and
+        /// when this holder's PTY moved without it asking (ADR-0095).
+        grid: Option<GridSize>,
         owner: LeaseOwner,
     },
     /// Host daemon updated the list of other viewers observing this terminal (DP-075).
     ViewersUpdated { viewers: Vec<ViewerPresence> },
     /// Host daemon unmounted this pane.
-    Unmounted,
+    Unmounted { cause: UnmountCause },
     /// Underlying records stream disconnected or reset.
     StreamReset,
     /// Caller requested unmount.
@@ -233,8 +246,8 @@ pub enum TerminalAction {
     SendMount { visible: bool },
     /// Send `UpstreamRecord::Visibility`.
     SendVisibility { visible: bool },
-    /// Send `UpstreamRecord::Take`. The Host daemon answers `Taken` only once the PTY is at `grid`;
-    /// a resume take never preempts and leaves a PTY already at `grid` untouched (ADR-0095).
+    /// Send `UpstreamRecord::Take`. The Host daemon answers `Taken` with the PTY's actual grid; a
+    /// resume take never preempts and leaves a PTY it still holds untouched (ADR-0095).
     SendTake {
         take_id: u32,
         grid: GridSize,
@@ -262,7 +275,8 @@ enum TakeIntent {
     /// User attention (opening the pane, typing, Take control) waits for the mount or a measured
     /// grid.
     Attention,
-    /// This pane held control when its records stream ended; the PTY had `cell` metrics.
+    /// This pane held control when its records stream ended or it was hidden; the PTY had `cell`
+    /// metrics. Waits until the pane is visible, and ends once another viewer takes control.
     Resume { cell: Option<CellSize> },
 }
 
@@ -378,7 +392,7 @@ impl TerminalMachine {
         format_viewers_label(&self.viewers)
     }
 
-    /// Most recent `Take` outcome reported by the Host daemon.
+    /// Answer to the most recent `Take` on this mount, or `None` before the first answer.
     #[must_use]
     pub const fn last_take_outcome(&self) -> TakeOutcome {
         self.last_take_outcome
@@ -451,6 +465,8 @@ impl TerminalMachine {
                     if !matches!(self.state, ControlState::Unmounted) {
                         actions.push(TerminalAction::SendVisibility { visible });
                     }
+                    // A holder that waited hidden resumes.
+                    self.claim(&mut actions);
                 }
             }
             TerminalEvent::FocusChanged { focused } => {
@@ -560,6 +576,7 @@ impl TerminalMachine {
                 epoch,
                 take_id,
                 take,
+                grid: stated_grid,
                 owner,
             } => {
                 if matches!(self.state, ControlState::Unmounted) {
@@ -574,18 +591,15 @@ impl TerminalMachine {
                 {
                     return actions;
                 }
-                self.last_take_outcome = take;
+                if take != TakeOutcome::None {
+                    self.last_take_outcome = take;
+                }
                 match owner {
                     LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
-                        let took_at = match self.state {
-                            ControlState::Taking { grid, .. } => Some(grid),
-                            _ => None,
-                        };
                         self.state = ControlState::Controlled { epoch };
-                        // `Taken` confirms the PTY is at `took_at`; follow the viewport only if it
-                        // moved since the take was sent.
-                        if let (Some(took_at), Some(grid)) = (took_at, self.grid)
-                            && grid != took_at
+                        // The PTY follows this pane's viewport while it holds control.
+                        if let (Some(stated), Some(grid)) = (stated_grid, self.grid)
+                            && grid != stated
                         {
                             actions.push(TerminalAction::SendResize { epoch, grid });
                         }
@@ -603,6 +617,10 @@ impl TerminalMachine {
                         // Control lost or conflict: drop unconfirmed queued input to avoid silent replay.
                         self.pending_inputs.clear();
                         self.pending_replies.clear();
+                        // Another viewer's size stays, even after it leaves (ADR-0016).
+                        if matches!(self.intent, TakeIntent::Resume { .. }) {
+                            self.intent = TakeIntent::Observe;
+                        }
                         self.state = ControlState::Observing {
                             other_holder: holder,
                         };
@@ -610,7 +628,12 @@ impl TerminalMachine {
                     LeaseOwner::None | LeaseOwner::SelfOwned => {
                         self.pending_inputs.clear();
                         self.pending_replies.clear();
+                        // Nobody took over: the Host daemon suspended this hidden pane's lease.
+                        if self.is_controlled() {
+                            self.intent = TakeIntent::Resume { cell: self.cell };
+                        }
                         self.state = ControlState::Observing { other_holder: None };
+                        self.claim(&mut actions);
                     }
                 }
             }
@@ -627,11 +650,13 @@ impl TerminalMachine {
                     self.viewers = deduped;
                 }
             }
-            TerminalEvent::Unmounted => {
-                // The Host daemon ended this mount on purpose; its control did not wait for us.
-                self.intent = TakeIntent::Observe;
-                self.clear_mount();
-            }
+            TerminalEvent::Unmounted { cause } => match cause {
+                UnmountCause::ServiceLost => self.end_stream(),
+                UnmountCause::Ended => {
+                    self.intent = TakeIntent::Observe;
+                    self.clear_mount();
+                }
+            },
             TerminalEvent::StreamReset => self.end_stream(),
             TerminalEvent::UnmountRequested | TerminalEvent::LeaveView => {
                 if !matches!(self.state, ControlState::Unmounted) {
@@ -689,7 +714,7 @@ impl TerminalMachine {
     }
 
     /// Acts on the take intent while Observing. Attention needs a measured grid; a resume needs the
-    /// pane visible, because a hidden mount never resumes (ADR-0095).
+    /// pane visible, because a hidden mount never takes control (ADR-0095).
     fn claim(&mut self, actions: &mut Vec<TerminalAction>) {
         if !matches!(self.state, ControlState::Observing { .. }) {
             return;
@@ -697,10 +722,10 @@ impl TerminalMachine {
         match self.intent {
             TakeIntent::Observe => {}
             TakeIntent::Resume { .. } => {
-                self.intent = TakeIntent::Observe;
                 if let Some(grid) = self.grid
                     && self.visible
                 {
+                    self.intent = TakeIntent::Observe;
                     self.emit_take(grid, true, actions);
                 }
             }
@@ -828,6 +853,7 @@ mod tests {
             epoch: 7,
             take_id: 1,
             take: TakeOutcome::Taken,
+            grid: Some(GridSize::new(100, 32)),
             owner: LeaseOwner::SelfOwned,
         });
         assert_eq!(
@@ -906,6 +932,7 @@ mod tests {
             epoch: 3,
             take_id: 1,
             take: TakeOutcome::Taken,
+            grid: None,
             owner: LeaseOwner::SelfOwned,
         });
         assert_eq!(
@@ -1019,6 +1046,7 @@ mod tests {
                 epoch: 0,
                 take_id: 0,
                 take: TakeOutcome::None,
+                grid: None,
                 owner: LeaseOwner::None,
             }),
             Vec::<TerminalAction>::new()
@@ -1036,6 +1064,7 @@ mod tests {
                 epoch: 1,
                 take_id: 1,
                 take: TakeOutcome::Taken,
+                grid: Some(grid),
                 owner: LeaseOwner::SelfOwned,
             }),
             vec![TerminalAction::SendInput {
@@ -1064,6 +1093,7 @@ mod tests {
             epoch: 2,
             take_id: 1,
             take: TakeOutcome::Conflict,
+            grid: None,
             owner: LeaseOwner::Other {
                 holder: Some(String::from("iPhone")),
             },
@@ -1081,6 +1111,7 @@ mod tests {
             epoch: 3,
             take_id: 2,
             take: TakeOutcome::Taken,
+            grid: None,
             owner: LeaseOwner::SelfOwned,
         });
         assert!(
@@ -1104,6 +1135,7 @@ mod tests {
             epoch: 4,
             take_id: 1,
             take: TakeOutcome::Taken,
+            grid: None,
             owner: LeaseOwner::SelfOwned,
         });
         let payload = vec![b'x'; MAX_INPUT_CHUNK_BYTES + 17];
@@ -1136,6 +1168,7 @@ mod tests {
             epoch: 2,
             take_id: 1,
             take: TakeOutcome::Taken,
+            grid: Some(GridSize::new(100, 30)),
             owner: LeaseOwner::SelfOwned,
         });
         assert!(machine.is_controlled());
@@ -1164,6 +1197,7 @@ mod tests {
                 epoch: 2,
                 take_id: 0,
                 take: TakeOutcome::None,
+                grid: None,
                 owner: LeaseOwner::None,
             }),
             Vec::<TerminalAction>::new()
@@ -1174,6 +1208,7 @@ mod tests {
                     epoch: 3,
                     take_id: 2,
                     take: TakeOutcome::Taken,
+                    grid: Some(GridSize::new(100, 30)),
                     owner: LeaseOwner::SelfOwned,
                 })
                 .is_empty(),
@@ -1204,9 +1239,13 @@ mod tests {
                 epoch: 3,
                 take_id: 2,
                 take: TakeOutcome::Taken,
+                grid: Some(GridSize::new(100, 30)),
                 owner: LeaseOwner::SelfOwned,
             }),
-            Vec::<TerminalAction>::new()
+            vec![TerminalAction::SendResize {
+                epoch: 3,
+                grid: GridSize::new(120, 40),
+            }]
         );
     }
 
@@ -1234,26 +1273,6 @@ mod tests {
     }
 
     #[test]
-    fn hidden_holder_remounts_hidden_and_never_resumes() {
-        let mut machine = controlling_machine();
-        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
-        assert_eq!(
-            machine.transition(TerminalEvent::Remount),
-            vec![TerminalAction::SendMount { visible: false }]
-        );
-        assert_eq!(
-            machine.transition(TerminalEvent::MountedAck),
-            Vec::<TerminalAction>::new()
-        );
-        // Becoming visible later is passive: it does not take control either.
-        assert_eq!(
-            machine.transition(TerminalEvent::VisibilityChanged { visible: true }),
-            vec![TerminalAction::SendVisibility { visible: true }]
-        );
-        assert!(machine.is_observing());
-    }
-
-    #[test]
     fn another_device_that_took_control_keeps_it_after_a_resume_conflict() {
         let mut machine = controlling_machine();
         let _ = machine.transition(TerminalEvent::Remount);
@@ -1263,6 +1282,7 @@ mod tests {
                 epoch: 4,
                 take_id: 2,
                 take: TakeOutcome::Conflict,
+                grid: None,
                 owner: LeaseOwner::Other {
                     holder: Some(String::from("iPhone")),
                 },
@@ -1311,12 +1331,124 @@ mod tests {
     #[test]
     fn daemon_unmount_forgets_held_control() {
         let mut machine = controlling_machine();
-        let _ = machine.transition(TerminalEvent::Unmounted);
+        let _ = machine.transition(TerminalEvent::Unmounted {
+            cause: UnmountCause::Ended,
+        });
         let _ = machine.transition(TerminalEvent::Remount);
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
             Vec::<TerminalAction>::new()
         );
+    }
+
+    #[test]
+    fn hidden_remount_resumes_once_visible() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new(),
+            "a hidden mount never takes control"
+        );
+        let actions = machine.transition(TerminalEvent::VisibilityChanged { visible: true });
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [
+                    TerminalAction::SendVisibility { visible: true },
+                    TerminalAction::SendTake { resume: true, .. }
+                ]
+            ),
+            "{actions:?}"
+        );
+    }
+
+    #[test]
+    fn a_pane_hidden_before_its_stream_ended_resumes_once_visible() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
+        // The Host daemon suspends a hidden holder's lease and reports nobody in control.
+        let _ = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 9,
+            take_id: 0,
+            take: TakeOutcome::None,
+            grid: None,
+            owner: LeaseOwner::None,
+        });
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let actions = machine.transition(TerminalEvent::VisibilityChanged { visible: true });
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, TerminalAction::SendTake { resume: true, .. })),
+            "{actions:?}"
+        );
+    }
+
+    #[test]
+    fn a_hidden_holder_drops_its_claim_once_another_viewer_took_control() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        for owner in [
+            LeaseOwner::Other {
+                holder: Some(String::from("iPhone")),
+            },
+            LeaseOwner::None,
+        ] {
+            let _ = machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 9,
+                take_id: 0,
+                take: TakeOutcome::None,
+                grid: None,
+                owner,
+            });
+        }
+        assert_eq!(
+            machine.transition(TerminalEvent::VisibilityChanged { visible: true }),
+            vec![TerminalAction::SendVisibility { visible: true }]
+        );
+        assert!(machine.is_observing());
+    }
+
+    #[test]
+    fn a_stopped_daemon_keeps_the_claim_on_control() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::Unmounted {
+            cause: UnmountCause::ServiceLost,
+        });
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(matches!(
+            machine.transition(TerminalEvent::MountedAck).as_slice(),
+            [TerminalAction::SendTake { resume: true, .. }]
+        ));
+    }
+
+    #[test]
+    fn a_holder_corrects_the_pty_from_every_stated_grid() {
+        let mut machine = controlling_machine();
+        let grid = machine.grid().expect("measured");
+        let stated = |grid| TerminalEvent::ControlUpdate {
+            epoch: 9,
+            take_id: 0,
+            take: TakeOutcome::None,
+            grid,
+            owner: LeaseOwner::SelfOwned,
+        };
+        assert_eq!(
+            machine.transition(stated(Some(GridSize::new(200, 120)))),
+            vec![TerminalAction::SendResize { epoch: 9, grid }]
+        );
+        for unchanged in [Some(grid), None] {
+            assert_eq!(
+                machine.transition(stated(unchanged)),
+                Vec::<TerminalAction>::new()
+            );
+        }
     }
 
     fn arb_terminal_event() -> impl Strategy<Value = TerminalEvent> {
@@ -1362,27 +1494,30 @@ mod tests {
                     height: 32,
                 }),
             }),
-            (0_u32..50, 0_u8..4, 0_u8..3).prop_map(|(epoch, take_idx, owner_idx)| {
-                let take = match take_idx {
-                    0 => TakeOutcome::None,
-                    1 => TakeOutcome::Taken,
-                    2 => TakeOutcome::Conflict,
-                    _ => TakeOutcome::Unavailable,
-                };
-                let owner = match owner_idx {
-                    0 => LeaseOwner::None,
-                    1 => LeaseOwner::SelfOwned,
-                    _ => LeaseOwner::Other {
-                        holder: Some(String::from("peer")),
-                    },
-                };
-                TerminalEvent::ControlUpdate {
-                    epoch,
-                    take_id: 1,
-                    take,
-                    owner,
+            (0_u32..50, 0_u8..4, 0_u8..3, 1_u16..300, 1_u16..100).prop_map(
+                |(epoch, take_idx, owner_idx, cols, rows)| {
+                    let take = match take_idx {
+                        0 => TakeOutcome::None,
+                        1 => TakeOutcome::Taken,
+                        2 => TakeOutcome::Conflict,
+                        _ => TakeOutcome::Unavailable,
+                    };
+                    let owner = match owner_idx {
+                        0 => LeaseOwner::None,
+                        1 => LeaseOwner::SelfOwned,
+                        _ => LeaseOwner::Other {
+                            holder: Some(String::from("peer")),
+                        },
+                    };
+                    TerminalEvent::ControlUpdate {
+                        epoch,
+                        take_id: 1,
+                        take,
+                        grid: (take == TakeOutcome::Taken).then_some(GridSize { cols, rows }),
+                        owner,
+                    }
                 }
-            }),
+            ),
             (0_u32..=0x00ff_ffff).prop_map(|background| TerminalEvent::DefaultColorsChanged {
                 colors: DefaultColors {
                     foreground: 0,
@@ -1390,7 +1525,8 @@ mod tests {
                     cursor: 0,
                 },
             }),
-            Just(TerminalEvent::Unmounted),
+            prop_oneof![Just(UnmountCause::ServiceLost), Just(UnmountCause::Ended)]
+                .prop_map(|cause| TerminalEvent::Unmounted { cause }),
             Just(TerminalEvent::StreamReset),
             Just(TerminalEvent::UnmountRequested),
             Just(TerminalEvent::LeaveView),
@@ -1533,12 +1669,14 @@ mod tests {
                             epoch: daemon_epoch,
                             take_id: 1,
                             take: TakeOutcome::Taken,
+                            grid: None,
                             owner: LeaseOwner::SelfOwned,
                         });
                         let _ = client_b.transition(TerminalEvent::ControlUpdate {
                             epoch: daemon_epoch,
                             take_id: 0,
                             take: TakeOutcome::None,
+                            grid: None,
                             owner: LeaseOwner::Other {
                                 holder: Some(String::from("This computer")),
                             },
@@ -1553,12 +1691,14 @@ mod tests {
                             epoch: daemon_epoch,
                             take_id: 1,
                             take: TakeOutcome::Taken,
+                            grid: None,
                             owner: LeaseOwner::SelfOwned,
                         });
                         let _ = client_a.transition(TerminalEvent::ControlUpdate {
                             epoch: daemon_epoch,
                             take_id: 0,
                             take: TakeOutcome::None,
+                            grid: None,
                             owner: LeaseOwner::Other {
                                 holder: Some(String::from("iPhone")),
                             },
@@ -1574,6 +1714,7 @@ mod tests {
                                 epoch: daemon_epoch,
                                 take_id: 1,
                                 take: TakeOutcome::Conflict,
+                                grid: None,
                                 owner: LeaseOwner::Other {
                                     holder: Some(String::from("iPhone")),
                                 },
@@ -1590,6 +1731,7 @@ mod tests {
                                 epoch: daemon_epoch,
                                 take_id: 0,
                                 take: TakeOutcome::None,
+                                grid: None,
                                 owner: LeaseOwner::None,
                             });
                         }

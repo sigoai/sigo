@@ -606,7 +606,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         address: term_addr,
     };
 
-    // Open a live revision 8 terminal records stream and mount the terminal.
+    // Open a live revision 9 terminal records stream and mount the terminal.
     let records_stream = client
         .open_terminal_records_stream()
         .expect("open terminal records stream");

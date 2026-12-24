@@ -1,7 +1,7 @@
 //! Single-owner actor that drives one terminal's [`ControlCore`].
 //!
 //! The actor applies commands in arrival order, runs core attaches concurrently and feeds their
-//! results back as events, wakes at the next Control grace deadline, delivers `control` records to
+//! results back as events, asks core for the PTY's grid before it answers a granted take, wakes at the next Control grace deadline, delivers `control` records to
 //! every mount, and exits (removing itself from the registry) once the group is idle.
 
 use std::collections::HashMap;
@@ -17,7 +17,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::task::TaskTracker;
 
 use super::attach::{AttachTerminal, BoxLeaseIo};
-use super::core::{Broadcast, ControlCore, TakeRequest, TakeStep, TakeToken, Viewer, ViewerId};
+use super::core::{
+    Broadcast, ControlCore, TakeOutcome, TakeRequest, TakeStep, TakeToken, Viewer, ViewerId,
+};
 use super::{Departure, HandedOverControl, PtyInstance};
 use crate::terminal_images::MountImages;
 
@@ -37,7 +39,6 @@ pub(crate) struct ControlTake {
     pub(crate) grid: TerminalGrid,
     pub(crate) resume: bool,
     pub(crate) pty: Option<PtyInstance>,
-    pub(crate) current_grid: Option<TerminalGrid>,
     pub(crate) display: CoreDisplay,
     pub(crate) attach: Box<dyn AttachTerminal>,
 }
@@ -117,14 +118,17 @@ impl TerminalControl {
     ) -> Self {
         let (tx, rx) = mpsc::channel(64);
         let (attach_tx, attach_rx) = mpsc::unbounded_channel();
+        let (grid_tx, grid_rx) = mpsc::unbounded_channel();
         let actor = ControlActor {
             core,
             runtimes: HashMap::new(),
             takes: HashMap::new(),
             attach_tx,
+            grid_tx,
+            grid_reads: 0,
             tasks: tasks.clone(),
         };
-        tasks.spawn(actor.run(rx, attach_rx, on_idle));
+        tasks.spawn(actor.run(rx, attach_rx, grid_rx, on_idle));
         Self { tx }
     }
 
@@ -309,6 +313,7 @@ fn unavailable_record(mount_id: u32, take_id: u32, take: TakeResult) -> Downstre
         epoch: 0,
         take_id,
         take,
+        grid: None,
         owner: ControlOwner::None,
         viewers: Vec::new(),
     }
@@ -320,11 +325,28 @@ struct PendingTake {
     reply: oneshot::Sender<(TakeResult, DownstreamRecord)>,
 }
 
+/// What the PTY's grid is read for.
+enum GridRead {
+    /// Answers a granted take.
+    Take(PendingTake),
+    /// Tells the holder where its PTY is after another viewer's attach disturbed it.
+    Correction,
+}
+
+/// The PTY's grid as core reported it, for the viewer that held the lease when it was read.
+struct GridReport {
+    viewer: ViewerId,
+    read: GridRead,
+    grid: Option<TerminalGrid>,
+}
+
 struct ControlActor {
     core: ControlCore<BoxLeaseIo>,
     runtimes: HashMap<ViewerId, ViewerRuntime>,
     takes: HashMap<TakeToken, (ViewerId, PendingTake)>,
     attach_tx: mpsc::UnboundedSender<(TakeToken, Option<BoxLeaseIo>)>,
+    grid_tx: mpsc::UnboundedSender<GridReport>,
+    grid_reads: usize,
     tasks: TaskTracker,
 }
 
@@ -338,6 +360,7 @@ impl ControlActor {
         mut self,
         mut rx: mpsc::Receiver<Command>,
         mut attach_rx: mpsc::UnboundedReceiver<(TakeToken, Option<BoxLeaseIo>)>,
+        mut grid_rx: mpsc::UnboundedReceiver<GridReport>,
         on_idle: Box<dyn FnOnce() + Send>,
     ) {
         loop {
@@ -345,6 +368,7 @@ impl ControlActor {
             tokio::select! {
                 biased;
                 Some((token, io)) = attach_rx.recv() => self.finish_take(token, io),
+                Some(report) = grid_rx.recv() => self.finish_grid_read(report),
                 command = rx.recv() => {
                     let Some(command) = command else { break };
                     if !self.handle(command) {
@@ -357,7 +381,7 @@ impl ControlActor {
                     }
                 }
             }
-            if self.core.is_idle() && self.takes.is_empty() {
+            if self.core.is_idle() && self.takes.is_empty() && self.grid_reads == 0 {
                 on_idle();
                 break;
             }
@@ -377,7 +401,11 @@ impl ControlActor {
                 let mount_id = runtime.mount_id;
                 self.runtimes.insert(id, runtime);
                 let broadcast = self.core.connect(viewer);
-                let _ = reply.send(self.core.control_record(id, mount_id, 0, TakeResult::None));
+                let _ =
+                    reply.send(
+                        self.core
+                            .control_record(id, mount_id, 0, TakeResult::None, None),
+                    );
                 self.broadcast(broadcast);
             }
             Command::Leave {
@@ -406,7 +434,10 @@ impl ControlActor {
                 take,
                 reply,
             } => {
-                let _ = reply.send(self.core.control_record(viewer, mount_id, take_id, take));
+                let _ = reply.send(
+                    self.core
+                        .control_record(viewer, mount_id, take_id, take, None),
+                );
             }
             Command::ApplyDisplay {
                 viewer,
@@ -468,7 +499,6 @@ impl ControlActor {
             grid,
             resume,
             pty,
-            current_grid,
             display,
             attach,
         } = take;
@@ -477,7 +507,6 @@ impl ControlActor {
             grid,
             resume,
             pty,
-            current_grid,
             display: display.clone(),
         });
         let pending = PendingTake {
@@ -486,12 +515,7 @@ impl ControlActor {
             reply,
         };
         match step {
-            TakeStep::Done(outcome) => {
-                self.reply_take(viewer, pending, outcome.result);
-                if let Some(broadcast) = outcome.broadcast {
-                    self.broadcast(broadcast);
-                }
-            }
+            TakeStep::Done(outcome) => self.answer_take(viewer, pending, outcome),
             TakeStep::Attach { token, grid } => {
                 self.takes.insert(token, (viewer, pending));
                 let attach_tx = self.attach_tx.clone();
@@ -508,18 +532,82 @@ impl ControlActor {
 
     fn finish_take(&mut self, token: TakeToken, io: Option<BoxLeaseIo>) {
         let outcome = self.core.finish_take(token, io);
-        if let Some((viewer, pending)) = self.takes.remove(&token) {
-            self.reply_take(viewer, pending, outcome.result);
+        let Some((viewer, pending)) = self.takes.remove(&token) else {
+            return;
+        };
+        let disturbed = outcome.disturbed;
+        self.answer_take(viewer, pending, outcome);
+        if disturbed && let Some(holder) = self.core.active_viewer() {
+            self.read_grid(holder, GridRead::Correction);
+        }
+    }
+
+    /// Answers a refused take at once, and a granted one after core confirmed the PTY's grid.
+    fn answer_take(&mut self, viewer: ViewerId, pending: PendingTake, outcome: TakeOutcome) {
+        if outcome.result == TakeResult::Taken {
+            self.read_grid(viewer, GridRead::Take(pending));
+        } else {
+            self.reply_take(viewer, pending, outcome.result, None);
         }
         if let Some(broadcast) = outcome.broadcast {
             self.broadcast(broadcast);
         }
     }
 
-    fn reply_take(&self, viewer: ViewerId, pending: PendingTake, result: TakeResult) {
-        let record = self
-            .core
-            .control_record(viewer, pending.mount_id, pending.take_id, result);
+    /// Reads the PTY's grid through the lease, behind every attach, resize, and close already sent.
+    fn read_grid(&mut self, viewer: ViewerId, read: GridRead) {
+        let grid = self.core.lease_io().map(|io| io.actual_grid());
+        let grid_tx = self.grid_tx.clone();
+        self.grid_reads += 1;
+        self.tasks.spawn(async move {
+            let grid = match grid {
+                Some(grid) => grid.await,
+                None => None,
+            };
+            let _ = grid_tx.send(GridReport { viewer, read, grid });
+        });
+    }
+
+    fn finish_grid_read(&mut self, report: GridReport) {
+        self.grid_reads -= 1;
+        let GridReport { viewer, read, grid } = report;
+        match read {
+            GridRead::Take(pending) => {
+                let outcome = self.core.settle_take(viewer, grid);
+                let stated = grid.filter(|_| outcome.result == TakeResult::Taken);
+                self.reply_take(viewer, pending, outcome.result, stated);
+                if let Some(broadcast) = outcome.broadcast {
+                    self.broadcast(broadcast);
+                }
+            }
+            GridRead::Correction => {
+                if grid.is_some()
+                    && self.core.active_viewer() == Some(viewer)
+                    && let Some(runtime) = self.runtimes.get(&viewer)
+                {
+                    let record = self.core.control_record(
+                        viewer,
+                        runtime.mount_id,
+                        0,
+                        TakeResult::None,
+                        grid,
+                    );
+                    let _ = runtime.control_tx.send(record);
+                }
+            }
+        }
+    }
+
+    fn reply_take(
+        &self,
+        viewer: ViewerId,
+        pending: PendingTake,
+        result: TakeResult,
+        grid: Option<TerminalGrid>,
+    ) {
+        let record =
+            self.core
+                .control_record(viewer, pending.mount_id, pending.take_id, result, grid);
         let _ = pending.reply.send((result, record));
     }
 
@@ -534,9 +622,9 @@ impl ControlActor {
             if broadcast.exclude == Some(viewer.id) {
                 continue;
             }
-            let record = self
-                .core
-                .control_record(viewer.id, runtime.mount_id, 0, TakeResult::None);
+            let record =
+                self.core
+                    .control_record(viewer.id, runtime.mount_id, 0, TakeResult::None, None);
             let _ = runtime.control_tx.send(record);
         }
     }

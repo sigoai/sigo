@@ -1,9 +1,10 @@
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { MountUplink } from "@sigo/terminals/client";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
   TerminalRecordReader,
-  TERMINAL_RECORDS_RESUME_VERSION,
+  TERMINAL_RECORDS_VERSION,
   type ChannelEndReason,
   type ControlHolder,
   type ControlRecord,
@@ -34,6 +35,8 @@ export interface ChannelControl {
   owner: "none" | "self" | "other";
   holder?: ControlHolder;
   epoch: number;
+  /** The PTY's actual grid: always on a granted take, and when this holder's PTY moved without it asking (ADR-0095). */
+  grid?: TerminalGrid;
   viewers: ControlHolder[];
 }
 
@@ -114,9 +117,10 @@ function deferred<T>(): Deferred<T> {
 
 function controlOf(record: ControlRecord): ChannelControl {
   const { epoch, viewers } = record;
+  const state = { epoch, viewers, ...(record.grid && { grid: record.grid }) };
   return record.owner === "other"
-    ? { owner: "other", holder: record.holder, epoch, viewers }
-    : { owner: record.owner, epoch, viewers };
+    ? { owner: "other", holder: record.holder, ...state }
+    : { owner: record.owner, ...state };
 }
 
 function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>["reason"]) {
@@ -207,12 +211,17 @@ export async function openTerminalChannel(
   try {
     const hello = await nextRecord();
     if (hello?.kind !== "hello") throw new ChannelClosed();
+    // The Environment hello stops a mismatched computer first; this keeps a stray one from being misread.
+    if (hello.version !== TERMINAL_RECORDS_VERSION)
+      throw new EnvironmentUpdateRequired(
+        hello.version < TERMINAL_RECORDS_VERSION ? "update_daemon" : "update_client",
+      );
     await send({
       kind: "mount",
       mountId: MOUNT_ID,
       visible,
       reference,
-      ...(hello.version >= TERMINAL_RECORDS_RESUME_VERSION && { resume: cursor ? { cursor } : {} }),
+      resume: cursor ? { cursor } : {},
     });
   } catch (error) {
     close();

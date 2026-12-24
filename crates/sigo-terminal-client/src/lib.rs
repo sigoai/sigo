@@ -38,8 +38,8 @@ pub use sigo_records::records::{
 };
 pub use sigo_terminal_machine::{
     DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry,
-    HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner, TakePolicy,
-    ViewerPresence,
+    HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner, TakeOutcome,
+    TakePolicy, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

@@ -49,6 +49,8 @@ export function computerState(computer: ComputerEntrySnapshot, nowMs: number): s
     case "pending_approval":
     case "refused":
       return "";
+    case "update_required":
+      return computer.statusMessage;
     case "connecting":
       return "Connecting…";
     default: {

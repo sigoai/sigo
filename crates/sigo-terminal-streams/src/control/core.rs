@@ -51,12 +51,10 @@ pub(crate) struct TakeRequest {
     pub(crate) viewer: ViewerId,
     /// The viewer's measured grid.
     pub(crate) grid: TerminalGrid,
-    /// A reconnect take: never preempts, and resizes only a PTY that is not at `grid`.
+    /// A reconnect take: never preempts, and never resizes a PTY its lease still holds.
     pub(crate) resume: bool,
     /// The program currently running in the terminal.
     pub(crate) pty: Option<PtyInstance>,
-    /// The PTY's actual grid, or `None` when unknown.
-    pub(crate) current_grid: Option<TerminalGrid>,
     pub(crate) display: CoreDisplay,
 }
 
@@ -81,8 +79,12 @@ pub(crate) enum TakeStep {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TakeOutcome {
+    /// `Taken` is provisional until [`ControlCore::settle_take`] sees the PTY's actual grid.
     pub(crate) result: TakeResult,
     pub(crate) broadcast: Option<Broadcast>,
+    /// A core attach reached the PTY without becoming the lease, so the PTY may have left the
+    /// holder's grid.
+    pub(crate) disturbed: bool,
 }
 
 impl TakeOutcome {
@@ -90,6 +92,14 @@ impl TakeOutcome {
         Self {
             result,
             broadcast: None,
+            disturbed: false,
+        }
+    }
+
+    const fn disturbing(self) -> Self {
+        Self {
+            disturbed: true,
+            ..self
         }
     }
 }
@@ -347,30 +357,29 @@ impl<Io: LeaseIo> ControlCore<Io> {
     /// Completes a take after its core attach; `io` is `None` when the attach failed. The take is
     /// planned again against the current state, because anything may have happened meanwhile.
     pub(crate) fn finish_take(&mut self, token: TakeToken, io: Option<Io>) -> TakeOutcome {
-        let Some(mut request) = self.pending.remove(&token) else {
+        let Some(request) = self.pending.remove(&token) else {
             if let Some(io) = io {
                 io.close();
             }
-            return TakeOutcome::quiet(TakeResult::Unavailable);
+            return TakeOutcome::quiet(TakeResult::Unavailable).disturbing();
         };
+        // An attach that failed here may still have reached core.
         let Some(mut io) = io else {
-            return TakeOutcome::quiet(TakeResult::Unavailable);
+            return TakeOutcome::quiet(TakeResult::Unavailable).disturbing();
         };
-        // The PTY may have been resized while the attach was in flight.
-        request.current_grid = None;
         match self.plan(&request) {
             None => {
                 io.close();
-                TakeOutcome::quiet(TakeResult::Unavailable)
+                TakeOutcome::quiet(TakeResult::Unavailable).disturbing()
             }
             Some(Plan::InPlace(InPlace::Conflict)) => {
                 io.close();
-                TakeOutcome::quiet(TakeResult::Conflict)
+                TakeOutcome::quiet(TakeResult::Conflict).disturbing()
             }
             Some(Plan::Attach { visible, .. }) => {
                 let Some(viewer) = self.viewer(request.viewer).cloned() else {
                     io.close();
-                    return TakeOutcome::quiet(TakeResult::Unavailable);
+                    return TakeOutcome::quiet(TakeResult::Unavailable).disturbing();
                 };
                 if let Some(old) = self.lease.take().and_then(Lease::into_io) {
                     old.close();
@@ -396,12 +405,56 @@ impl<Io: LeaseIo> ControlCore<Io> {
                         exclude: Some(request.viewer),
                         cancel_files: true,
                     }),
+                    disturbed: false,
                 }
             }
             Some(Plan::InPlace(plan)) => {
                 io.close();
                 self.apply_in_place(&request, plan)
             }
+        }
+    }
+
+    /// Answers a take that [`TakeResult::Taken`] provisionally, now that core reported the PTY's
+    /// grid after everything sent before it. `None` means the terminal did not answer.
+    pub(crate) fn settle_take(&mut self, id: ViewerId, grid: Option<TerminalGrid>) -> TakeOutcome {
+        let suspended = match &self.lease {
+            Some(Lease::Held {
+                viewer, suspended, ..
+            }) if *viewer == id => *suspended,
+            _ => return TakeOutcome::quiet(TakeResult::Conflict),
+        };
+        if grid.is_some() {
+            return TakeOutcome::quiet(TakeResult::Taken);
+        }
+        self.fail_lease(!suspended);
+        TakeOutcome {
+            result: TakeResult::Unavailable,
+            broadcast: Some(Broadcast {
+                exclude: Some(id),
+                cancel_files: !suspended,
+            }),
+            disturbed: false,
+        }
+    }
+
+    /// The viewer that holds active control.
+    pub(crate) fn active_viewer(&self) -> Option<ViewerId> {
+        match &self.lease {
+            Some(Lease::Held {
+                viewer,
+                suspended: false,
+                ..
+            }) => Some(*viewer),
+            _ => None,
+        }
+    }
+
+    /// The writer of a connected holder's lease.
+    pub(crate) fn lease_io(&self) -> Option<&Io> {
+        match &self.lease {
+            Some(Lease::Held { io, .. }) => Some(io),
+            _ => None,
         }
     }
 
@@ -526,12 +579,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
         mount_id: u32,
         take_id: u32,
         take: TakeResult,
+        grid: Option<TerminalGrid>,
     ) -> DownstreamRecord {
         DownstreamRecord::Control {
             mount_id,
             epoch: self.epoch,
             take_id,
             take,
+            grid,
             owner: self.owner_for(id),
             viewers: self.presence_for(id),
         }
@@ -656,9 +711,8 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 TakeOutcome::quiet(TakeResult::Taken)
             }
             InPlace::ReuseVisible | InPlace::ReclaimGraced => {
-                // `Taken` tells the viewer that the PTY is at its grid.
-                let resize = !request.resume || request.current_grid != Some(request.grid);
-                if resize && !self.resize_lease(request.grid) {
+                // A resuming holder compares the confirmed grid with its own and resizes itself.
+                if !request.resume && !self.resize_lease(request.grid) {
                     self.fail_lease(true);
                     return TakeOutcome {
                         result: TakeResult::Unavailable,
@@ -666,6 +720,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                             exclude: Some(request.viewer),
                             cancel_files: true,
                         }),
+                        disturbed: false,
                     };
                 }
                 if matches!(plan, InPlace::ReclaimGraced) {
@@ -681,6 +736,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                         exclude: Some(request.viewer),
                         cancel_files: true,
                     }),
+                    disturbed: false,
                 }
             }
         }

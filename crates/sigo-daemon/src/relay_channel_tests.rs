@@ -328,7 +328,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unary(
                 environment_service::methods::HELLO,
                 &HelloRequest {
-                    protocol_versions: vec![1],
+                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     app_version: "0.1.0".to_owned(),
                     features: vec!["diagnostics".to_owned()],
                 },
@@ -336,7 +336,10 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             )
             .await
             .unwrap();
-        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(
+            hello.protocol_version,
+            sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+        );
 
         // Privileged RPC rejected for untrusted device
         let status_err = rpc

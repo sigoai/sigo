@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import { layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
+import { DEFAULT_PROTO_PROTOCOL_VERSIONS } from "./proto-backend/index.ts";
 
 // Native NSH Desktop tracer-bullet & parity E2E suite (SIGO-1049, ADR-0087).
 // Covers DP-018, DP-026, DP-027, DP-028, DP-031 plus SIGO-1049 rendering/thread invariants against
@@ -316,7 +317,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     const hello = await session.client.daemonHello();
     const status = await session.client.daemonStatus();
     const diagnostics = await session.client.daemonDiagnostics();
-    expect(hello.protocolVersion).toBe(1);
+    expect(hello.protocolVersion).toBe(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]);
     expect(hello.daemon?.pid).toBe(firstPid);
     expect(status.daemon?.pid).toBe(firstPid);
     expect(status.linkState).toBe("not_linked");
@@ -383,7 +384,7 @@ test.describe("native NSH desktop local terminal tracer bullet @desktop-native",
     expect(sockInfo.isFallback).toBe(true);
     const hello = await session.client.daemonHello();
     const status = await session.client.daemonStatus();
-    expect(hello.protocolVersion).toBe(1);
+    expect(hello.protocolVersion).toBe(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]);
     expect(hello.daemon?.pid).toBe(pid);
     expect(status.daemon?.pid).toBe(pid);
   });

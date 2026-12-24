@@ -40,7 +40,7 @@ import type { TerminalReference } from "../reference.ts";
 //   0x43 unmounted   mountId u32, reason u8
 //   0x44 output      mountId u32, raw core bytes (1..64 KiB)
 //   0x45 size        mountId u32, cols u16, rows u16 -- PTY dimensions
-//   0x46 control     mountId u32, epoch u32 (server-assigned monotonically per mount), takeId u32 (0 = not a take reply), take u8,
+//   0x46 control     mountId u32, epoch u32 (server-assigned monotonically per mount), takeId u32 (0 = not a take reply), take u8, stated u8, [cols u16, rows u16 when stated],
 //                    owner u8, [holder when owner=other], viewers u8 + holder * n
 //                    holder = kind u8 (1 computer, 2 device) [device: name u16 byte length, 0xffff for null, + UTF-8]
 //   0x47 paste       mountId u32, pasteId u32, result u8 (1 written, 2 not written, 3 unsupported, 4 invalid format, 5 upload or disk write failed,
@@ -55,9 +55,9 @@ import type { TerminalReference } from "../reference.ts";
 //   0x4b file_uploaded mountId u32, pasteId u32, result u8, [received u32 when progress or path str16 when done].
 
 /**
- * Record-set revision Host daemon announces in `hello` (SIGO-353). Revisions only add record types; framing never changes within a subprotocol.
- * A client sends records introduced by revision N only after `hello.version >= N`, and Host daemon accepts every revision up to its own,
- * so old clients on a new Host daemon and new clients on an old Host daemon both keep the channel (an unknown type still closes it).
+ * Record-set revision Host daemon announces in `hello` (SIGO-353). Both peers must speak exactly this revision.
+ * Changing it also raises the Environment protocol version, so a mismatched peer stops at the Environment hello with its
+ * update action; a client that still meets another revision here reports the same (ADR-0095).
  * - 1: initial set (0x01-0x09 up, 0x41-0x49 down).
  * - 2: upstream `cell` (0x0a) and `reply` (0x0b).
  * - 3: opt-in local input timing (0x0c upstream, 0x4a downstream).
@@ -67,21 +67,13 @@ import type { TerminalReference } from "../reference.ts";
  * - 7: upstream `colors` (0x11).
  * - 8: no new records; control survives a reconnect. The Host daemon keeps a holder's control through a Control grace
  *   and a guarded `take { resume: true }` reclaims it (ADR-0095).
- *   `taken` means the PTY is at the take's cols x rows; a guarded take resizes only when it is not already there.
+ * - 9: `control` states the PTY's actual grid: always when it answers a granted take, and in an unsolicited record when the
+ *   holder's PTY moved. A guarded take no longer resizes; the holder compares the stated grid with its own.
  */
-export const TERMINAL_RECORDS_VERSION = 8;
-/** First revision whose Host daemon keeps control through a Control grace (ADR-0095). */
-export const TERMINAL_RECORDS_CONTROL_GRACE_VERSION = 8;
-export const TERMINAL_RECORDS_COLORS_VERSION = 7;
-export const TERMINAL_RECORDS_INITIAL_GRID_VERSION = 6;
-export const TERMINAL_RECORDS_RESUME_VERSION = 5;
-export const TERMINAL_RECORDS_FILE_VERSION = 4;
-export const TERMINAL_RECORDS_TRACE_VERSION = 3;
-/** First revision that accepts upstream `cell` and `reply` records (SIGO-353). */
-export const TERMINAL_RECORDS_REPLY_VERSION = 2;
+export const TERMINAL_RECORDS_VERSION = 9;
 /**
  * WebSocket subprotocol: names the framing (length-prefixed records), not the record set. The handshake fails (426) on a framing mismatch;
- * additive record types are negotiated in-band through `hello.version` instead, so this string stays `.v1`.
+ * the record set has its own revision in `hello.version`, so this string stays `.v1`.
  */
 export const TERMINAL_RECORDS_PROTOCOL = "sigo.terminal-records.v1";
 /** Data channel on Host daemon's local listener (WebSocket upgrade). */
@@ -141,6 +133,11 @@ export type ChannelEndReason = (typeof CHANNEL_END_REASONS)[number];
 
 export const TAKE_RESULTS = ["none", "taken", "conflict", "unavailable"] as const;
 export type TakeResult = (typeof TAKE_RESULTS)[number];
+
+/** A granted take always states the PTY's grid and a refused one never does; an unsolicited record may. */
+export function statesControlGrid(take: TakeResult, stated: boolean): boolean {
+  return take === "none" || (take === "taken") === stated;
+}
 
 export const CONTROL_OWNERS = ["none", "self", "other"] as const;
 export type ControlOwner = (typeof CONTROL_OWNERS)[number];
@@ -228,12 +225,12 @@ export type UpstreamRecord =
     }
   | { kind: "paste_cancel"; mountId: number; pasteId: number }
   | { kind: "budget"; bytesPerSecond: number }
-  /** Revision 2: cell size in device pixels for core's pixel-size answers (FACTS); sent only after `hello.version >= 2`. */
+  /** Revision 2: cell size in device pixels for core's pixel-size answers (FACTS). */
   | { kind: "cell"; mountId: number; width: number; height: number }
-  /** Revision 7: default colors (0xRRGGBB) for core's color answers (FACTS); sent only after `hello.version >= 7`. */
+  /** Revision 7: default colors (0xRRGGBB) for core's color answers (FACTS). */
   | { kind: "colors"; mountId: number; fg: number; bg: number; cursor: number }
   /**
-   * Revision 2: the local VT's answer to a program query (kitty graphics only), sent only while holding input control and after `hello.version >= 2`.
+   * Revision 2: the local VT's answer to a program query (kitty graphics only), sent only while holding input control.
    * Shares the input sequence space and receives an `input_receipt`; a rejected reply is dropped, never replayed after a retake.
    */
   | { kind: "reply"; mountId: number; epoch: number; seq: number; data: Uint8Array };
@@ -244,6 +241,8 @@ export type ControlRecord = {
   epoch: number;
   takeId: number;
   take: TakeResult;
+  /** The PTY's actual grid as core confirmed it: always present on `taken`, never on a refused take. */
+  grid?: { cols: number; rows: number };
   viewers: ControlHolder[];
 } & ({ owner: "none" | "self" } | { owner: "other"; holder: ControlHolder });
 

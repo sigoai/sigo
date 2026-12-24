@@ -1,8 +1,10 @@
 //! Control-lease, Take control, and Observing projection helpers for `sigo-terminal-client`
 //! (ADR-0016, ADR-0073, ADR-0087, SIGO-1056).
 
-use sigo_records::records::{ControlHolder, ControlOwner, TakeResult};
-use sigo_terminal_machine::{LeaseOwner, ObservingBanner, TakeOutcome, TerminalMachine};
+use sigo_records::records::{ControlHolder, ControlOwner, TakeResult, UnmountReason};
+use sigo_terminal_machine::{
+    LeaseOwner, ObservingBanner, TakeOutcome, TerminalMachine, UnmountCause,
+};
 
 /// Pure domain snapshot of a pane's control lease and `Observing` banner state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,20 @@ pub const fn map_take_result(result: TakeResult) -> TakeOutcome {
         TakeResult::Taken => TakeOutcome::Taken,
         TakeResult::Conflict => TakeOutcome::Conflict,
         TakeResult::Unavailable => TakeOutcome::Unavailable,
+    }
+}
+
+/// Maps wire `UnmountReason` to the sans-IO `UnmountCause`: a stopping Host daemon or core reports
+/// `CoreUnavailable`, and its viewers mount again once the terminal is served.
+#[must_use]
+pub const fn map_unmount_reason(reason: UnmountReason) -> UnmountCause {
+    match reason {
+        UnmountReason::CoreUnavailable => UnmountCause::ServiceLost,
+        UnmountReason::Unmounted
+        | UnmountReason::TerminalUnavailable
+        | UnmountReason::TerminalEnded
+        | UnmountReason::Denied
+        | UnmountReason::Limit => UnmountCause::Ended,
     }
 }
 
@@ -81,6 +97,7 @@ mod tests {
             epoch: 2,
             take_id: 0,
             take: map_take_result(TakeResult::None),
+            grid: None,
             owner: map_control_owner(ControlOwner::Other(ControlHolder::Device {
                 name: Some(String::from("Ada's iPhone")),
             })),
@@ -112,6 +129,7 @@ mod tests {
             epoch: 9,
             take_id: 1,
             take: map_take_result(TakeResult::Taken),
+            grid: Some(GridSize::new(100, 30)),
             owner: map_control_owner(ControlOwner::SelfOwned),
         });
 

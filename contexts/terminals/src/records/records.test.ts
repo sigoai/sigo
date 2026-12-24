@@ -8,8 +8,6 @@ import {
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_RECORD_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
-  TERMINAL_RECORDS_COLORS_VERSION,
-  TERMINAL_RECORDS_REPLY_VERSION,
   TERMINAL_RECORDS_VERSION,
   TerminalRecordError,
   TerminalRecordReader,
@@ -112,6 +110,7 @@ const downstream: DownstreamRecord[] = [
     epoch: 2,
     takeId: 9,
     take: "taken",
+    grid: { cols: 120, rows: 40 },
     owner: "self",
     viewers: [{ kind: "device", name: "Ada 的 iPhone" }, { kind: "computer" }],
   },
@@ -260,8 +259,6 @@ describe("往返编解码", () => {
         }),
       ),
     ).toBe(wire("11000000 11 02000000 efeded00 231d1d00 ffffff00"));
-    expect(TERMINAL_RECORDS_COLORS_VERSION).toBe(7);
-    expect(TERMINAL_RECORDS_VERSION).toBeGreaterThanOrEqual(TERMINAL_RECORDS_COLORS_VERSION);
   });
 
   test("流式读取：记录被拆在任意位置也能拼回", () => {
@@ -275,17 +272,28 @@ describe("往返编解码", () => {
   });
 });
 
-describe("record-set revisions (SIGO-353)", () => {
-  test("revision 2 only adds upstream types: every revision-1 record keeps its bytes", () => {
-    expect(TERMINAL_RECORDS_VERSION).toBeGreaterThanOrEqual(TERMINAL_RECORDS_REPLY_VERSION);
-    expect(TERMINAL_RECORDS_REPLY_VERSION).toBe(2);
-    // A revision-1 client reads the revision-2 hello: the decoder accepts any version >= 1 and old clients ignore the value.
-    const hello = encodeTerminalRecord({
-      kind: "hello",
-      version: TERMINAL_RECORDS_REPLY_VERSION,
-      maxRecordBytes: MAX_TERMINAL_RECORD_BYTES,
-    });
-    expect(hex(hello)).toBe(wire("07000000 41 0200 40000100"));
+describe("control grid (ADR-0095)", () => {
+  const control = { kind: "control", mountId: 4, epoch: 2, owner: "self", viewers: [] } as const;
+  const grid = { cols: 120, rows: 40 };
+
+  test("states the PTY's grid on a granted take and on a correction", () => {
+    expect(hex(encodeTerminalRecord({ ...control, takeId: 9, take: "taken", grid }))).toBe(
+      wire("15000000 46 04000000 02000000 09000000 01 01 7800 2800 01 00"),
+    );
+    expect(hex(encodeTerminalRecord({ ...control, takeId: 0, take: "none", grid }))).toBe(
+      wire("15000000 46 04000000 02000000 00000000 00 01 7800 2800 01 00"),
+    );
+  });
+
+  test("refuses a granted take without a grid and a refused take with one", () => {
+    expect(failure(() => encodeTerminalRecord({ ...control, takeId: 9, take: "taken" }))).toBe(
+      "out_of_range",
+    );
+    expect(
+      failure(() => encodeTerminalRecord({ ...control, takeId: 9, take: "conflict", grid })),
+    ).toBe("out_of_range");
+    const bare = bytes("11000000 46 04000000 02000000 09000000 01 00 01 00");
+    expect(failure(() => decodeTerminalRecords(bare, "down"))).toBe("out_of_range");
   });
 });
 

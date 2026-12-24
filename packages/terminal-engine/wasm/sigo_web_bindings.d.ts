@@ -15,6 +15,12 @@ export type RendererBackend = "webgpu" | "webgl2";
  */
 
 export type TakeOutcome = "none" | "taken" | "conflict" | "unavailable";
+/**
+ * Why the Host daemon ended a mount: `service_lost` for the wire's `core_unavailable` reason,
+ * `ended` for every other one.
+ */
+
+export type UnmountCause = "service_lost" | "ended";
 
 /** A record to send upstream. `epoch`, `seq` and `takeId` come only from the machine. */
 export type TerminalAction =
@@ -46,9 +52,10 @@ export class TerminalMachine {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * The Host daemon sent a control record. `holder` names the other device for owner `other`.
+     * The Host daemon sent a control record. `cols` and `rows` are the PTY's grid when the record
+     * states it (0 otherwise). `holder` names the other device for owner `other`.
      */
-    control(epoch: number, takeId: number, take: TakeOutcome, owner: LeaseOwner, holder?: string | null): TerminalAction[];
+    control(epoch: number, takeId: number, take: TakeOutcome, cols: number, rows: number, owner: LeaseOwner, holder?: string | null): TerminalAction[];
     /**
      * The user typed or pasted. Takes control when Observing.
      */
@@ -102,7 +109,7 @@ export class TerminalMachine {
     /**
      * The Host daemon ended the mount.
      */
-    unmounted(): TerminalAction[];
+    unmounted(cause: UnmountCause): TerminalAction[];
     readonly state: ControlState;
 }
 

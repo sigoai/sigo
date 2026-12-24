@@ -98,9 +98,14 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     return panes.find(({ paneId }) => paneId === PANE);
   };
 
-  async function dropDesktopChannel(durationMs: number) {
+  /** The Host daemon's answer to the take this pane sent on its current mount. */
+  const lastTake = async () => (await app!.client.paneMetrics(PANE)).lastTake;
+
+  async function dropDesktopChannel(durationMs: number, whileAway?: () => Promise<void>) {
     gate!.disconnect();
-    await delay(durationMs);
+    const until = Date.now() + durationMs;
+    await whileAway?.();
+    await delay(Math.max(0, until - Date.now()));
     expect(gate!.connections()).toBe(0);
     gate!.reconnect();
     await expect.poll(() => gate!.connections(), { timeout: 20_000 }).toBeGreaterThan(0);
@@ -161,38 +166,92 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     await expect.poll(async () => (await core!.probe()).keys, { timeout: 10_000 }).toBe(hex("AB"));
   });
 
-  test("a phone that holds control keeps it and its size across a Desktop reconnect", async () => {
-    const linked = await setupLinkedDesktopWithPhone(root, coreSocket, startGatedDesktop);
-    site = linked.site;
-    const { target, phone, session } = linked;
+  test("the Host daemon stops for longer than the grace, and Desktop takes control again at the pane's size", async () => {
+    const env = {
+      PATH: process.env.PATH ?? "",
+      HOME: root,
+      XDG_RUNTIME_DIR: root,
+      HC_SOCKET: coreSocket,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_PORT: "0",
+    };
+    mkdirSync(env.SIGO_STATE_DIR, { mode: 0o700 });
+    daemon = runHostDaemon(env, 20_000);
+    await daemon.origin;
+    app = await launchNativeDesktop(root, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
       .toBe("Controlled");
+    const [before] = await waitForStablePaneGrids(app.client, [
+      { paneId: PANE, probe: core!.probe },
+    ]);
 
+    await daemon.stop();
+    await delay(PAST_GRACE_MS);
+    // Nobody controls the terminal now, so the core gave the PTY another size.
+    expect((await core!.probe()).grid).not.toEqual(before!.grid);
+    daemon = runHostDaemon(env, 20_000);
+    await daemon.origin;
+
+    await expect
+      .poll(async () => (await paneControl())?.controlState, { timeout: 30_000 })
+      .toBe("Controlled");
+    expect(await lastTake()).toBe("taken");
+    // Sizes only, for the same reason as the past-grace reconnect above.
+    const [after] = await waitForStablePaneGrids(
+      app.client,
+      [{ paneId: PANE, probe: core!.probe }],
+      { rendered: false },
+    );
+    expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid, keys: before!.keys });
+  });
+
+  test("a phone that takes control while Desktop is away keeps it and its size", async () => {
+    const linked = await setupLinkedDesktopWithPhone(root, coreSocket, startGatedDesktop);
+    site = linked.site;
+    const { target, phone, session } = linked;
     const coreId = await probeCore(target, phone, session);
     const phoneMount = await openPhoneMount(target, phone, session, coreId);
     try {
-      phoneMount.records.send({ kind: "take", mountId: 1, takeId: 1, cols: 72, rows: 22 });
-      await expect.poll(() => phoneMount.state.control?.owner, { timeout: 10_000 }).toBe("self");
-      await expect
-        .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
-        .toEqual([72, 22]);
-      await expect
-        .poll(async () => (await paneControl())?.otherHolder, { timeout: 10_000 })
-        .toBe("Ada's iPhone");
-      const before = await core!.probe();
-      const { epoch } = phoneMount.state.control!;
-
+      let keys = "";
+      let takeId = 0;
       for (const durationMs of [INSIDE_GRACE_MS, PAST_GRACE_MS]) {
-        await dropDesktopChannel(durationMs);
+        // Only a holder resumes, so Desktop holds control when its channel drops.
+        await app!.client.dispatchIntent({ type: "sendPaneInput", paneId: PANE, text: "D" });
+        keys += "D";
         await expect
-          .poll(paneControl, { timeout: 20_000 })
+          .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
+          .toBe(hex(keys));
+        await expect
+          .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
+          .toBe("Controlled");
+
+        let held: { epoch: number; winches: number } | undefined;
+        await dropDesktopChannel(durationMs, async () => {
+          takeId += 1;
+          phoneMount.records.send({ kind: "take", mountId: 1, takeId, cols: 72, rows: 22 });
+          await expect
+            .poll(() => phoneMount.state.control, { timeout: 10_000 })
+            .toMatchObject({ takeId, take: "taken", owner: "self", grid: { cols: 72, rows: 22 } });
+          await expect
+            .poll(async () => (await core!.probe()).grid, { timeout: 10_000 })
+            .toEqual([72, 22]);
+          held = {
+            epoch: phoneMount.state.control!.epoch,
+            winches: (await core!.probe()).winches!,
+          };
+        });
+
+        // The answer belongs to the mount Desktop made after it came back: its resume was refused.
+        await expect.poll(lastTake, { timeout: 20_000 }).toBe("conflict");
+        await expect
+          .poll(paneControl, { timeout: 5_000 })
           .toMatchObject({ controlState: "Observing", otherHolder: "Ada's iPhone" });
         await delay(1_000);
-        expect(phoneMount.state.control).toMatchObject({ owner: "self", epoch });
+        expect(phoneMount.state.control).toMatchObject({ owner: "self", epoch: held!.epoch });
         const after = await core!.probe();
-        expect(after).toMatchObject({ grid: [72, 22], keys: before.keys });
-        expect(after.winches).toBe(before.winches);
+        expect(after).toMatchObject({ grid: [72, 22], keys: hex(keys) });
+        expect(after.winches).toBe(held!.winches);
       }
     } finally {
       phoneMount.close();

@@ -28,6 +28,7 @@ import {
   MAX_TERMINAL_RECORD_BYTES,
   MAX_TERMINAL_REPLY_BYTES,
   PASTE_RESULTS,
+  statesControlGrid,
   TAKE_RESULTS,
   TerminalRecordError,
   UNMOUNT_REASONS,
@@ -264,10 +265,17 @@ function writeControl(writer: Writer, record: ControlRecord) {
   checkId(record.takeId, "takeId", 0);
   const take = codeOf(TAKE_RESULTS, record.take, "take result");
   if ((record.takeId === 0) !== (take === 0)) outOfRange("take result");
+  if (!statesControlGrid(record.take, record.grid !== undefined)) outOfRange("grid");
   if (record.viewers.length > MAX_RECORD_VIEWERS) outOfRange("viewers");
   writer.u32(record.epoch);
   writer.u32(record.takeId);
   writer.u8(take);
+  writer.u8(record.grid ? 1 : 0);
+  if (record.grid) {
+    checkGrid(record.grid.cols, record.grid.rows);
+    writer.u16(record.grid.cols);
+    writer.u16(record.grid.rows);
+  }
   writer.u8(codeOf(CONTROL_OWNERS, record.owner, "owner"));
   if (record.owner === "other") writer.holder(record.holder);
   writer.u8(record.viewers.length);

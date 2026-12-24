@@ -37,13 +37,13 @@ describe("proto-hello adapter", () => {
   it("negotiates compatible hello over local mux and preserves degraded capabilities", async () => {
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleUnary(EnvironmentService.method.hello, () => ({
-        protocolVersion: 1,
+        protocolVersion: 2,
         appVersion: "2.0.0",
         features: [],
         daemon: {
           environmentId: "env-local",
           appVersion: "2.0.0",
-          protocolVersions: [1],
+          protocolVersions: [2],
           features: [],
           pid: 777,
           startedAtMs: 1_790_000_000_000,
@@ -66,7 +66,7 @@ describe("proto-hello adapter", () => {
       environmentHello("1.5.0"),
       AbortSignal.timeout(5_000),
     );
-    expect(result.protocol).toEqual({ kind: "compatible", protocolVersion: 1, features: [] });
+    expect(result.protocol).toEqual({ kind: "compatible", protocolVersion: 2, features: [] });
     expect(result.raw.daemon?.pid).toBe(777);
     expect(result.raw.degraded[0]?.code).toBe(DegradedCapabilityCode.CORE_UNAVAILABLE);
 

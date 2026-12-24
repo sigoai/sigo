@@ -265,6 +265,11 @@ pub enum RelayAccessInfo {
     Revoked,
     /// The remote computer is offline (`Computer offline`).
     Offline,
+    /// This app and the remote computer speak different protocol versions.
+    UpdateRequired {
+        /// This app is the older side.
+        update_desktop: bool,
+    },
 }
 
 impl Default for EnvironmentConnectionSnapshot {

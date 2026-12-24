@@ -212,6 +212,10 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
                 epoch: u32::try_from(v["epoch"].as_u64().unwrap()).unwrap(),
                 take_id: u32::try_from(v["takeId"].as_u64().unwrap()).unwrap(),
                 take: serde_json::from_value::<TakeResult>(v["take"].clone()).unwrap(),
+                grid: v.get("grid").map(|grid| TerminalGrid {
+                    cols: u16::try_from(grid["cols"].as_u64().unwrap()).unwrap(),
+                    rows: u16::try_from(grid["rows"].as_u64().unwrap()).unwrap(),
+                }),
                 owner,
                 viewers,
             }

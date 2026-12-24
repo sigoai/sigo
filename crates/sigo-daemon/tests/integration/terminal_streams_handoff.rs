@@ -10,7 +10,7 @@ use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder, TakeResult,
-    TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
+    TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
 use sigo_terminal_streams::{
     HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
@@ -235,7 +235,10 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         .hello("0.0.0-test", Vec::new(), Duration::from_secs(2))
         .await
         .expect("hello over swapped symlink");
-    assert_eq!(hello.protocol_version, 1);
+    assert_eq!(
+        hello.protocol_version,
+        sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+    );
     let catalog = client
         .get_workbench_catalog(Duration::from_secs(2))
         .await
@@ -374,6 +377,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
                 DownstreamRecord::Control {
                     epoch: ep,
                     take: TakeResult::Taken,
+                    grid: Some(TerminalGrid { cols: 80, rows: 24 }),
                     owner: ControlOwner::SelfOwned,
                     ..
                 } => {
