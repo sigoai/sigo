@@ -3,7 +3,7 @@
 # Brand · TabLight light of the front tab (TabLight)
 
 - Source: [TabLight.dc.html](../TabLight.dc.html)
-- Source hash: `sha256:42220271d944d436`
+- Source hash: `sha256:c18ff8939cb61c9e`
 - Page title: Brand · Light of the front tab
 - Group: Brand
 - Preview size: 140 × 9
