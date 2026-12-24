@@ -9,7 +9,7 @@ pub use sigo_host_core::{
     EnvironmentStoreError as LocalStateError,
     normalize_environment_name as normalize_computer_name,
 };
-use sigo_host_core::{EnvironmentStore, LinkEnd};
+use sigo_host_core::{EndedLink, EnvironmentStore};
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
 use sigo_types::id::AccountId;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
@@ -81,15 +81,13 @@ pub fn save_local_account_link(
 pub fn mark_local_account_link_ended(
     state_dir: &Path,
     link: &LocalAccountLink,
-    end: LinkEnd,
-    ended_at_ms: i64,
+    ended: EndedLink,
 ) -> Result<(), LocalStateError> {
     let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
         &link.service,
         &link.account_id,
         link.linked_at,
-        end,
-        ended_at_ms,
+        ended,
     )?;
     Ok(())
 }

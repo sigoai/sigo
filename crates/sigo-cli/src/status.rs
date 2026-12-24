@@ -3,13 +3,12 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{LinkEnd, LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_host_core::{EndedLink, LinkEnd, LocalClientError, LocalDaemonClient, now_ms_u64};
 use sigo_inbox::read_local_agents_cache;
 use sigo_inbox::{InboxGroup, entry_from_proto};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};
-use sigo_types::time::{Clock, SystemClock};
 
 use crate::agent::sanitize_display;
 use crate::codes::{ErrorCode, ExitCode};
@@ -181,7 +180,7 @@ fn check_live_link(state_dir: &std::path::Path) -> LinkState {
     let Some(link) = read_local_account_link(state_dir) else {
         return LinkState::NotLinked;
     };
-    if link.unlinked_at.is_some() {
+    if link.ended.is_some() {
         return LinkState::Ended(link);
     }
     let Some(environment_id) = read_environment_id_if_exists(state_dir) else {
@@ -211,17 +210,17 @@ fn check_live_link(state_dir: &std::path::Path) -> LinkState {
     match status {
         Some(res) if res.linked => LinkState::Linked(link),
         Some(res) => {
-            let now = SystemClock.now().0;
-            let end = if res.superseded {
+            let reason = if res.superseded {
                 LinkEnd::Superseded
             } else {
                 LinkEnd::Unlinked
             };
-            let _ = mark_local_account_link_ended(state_dir, &link, end, now);
-            let mut updated = link;
-            updated.unlinked_at = Some(now);
-            updated.superseded = res.superseded;
-            LinkState::Ended(updated)
+            let ended = EndedLink::now(reason);
+            let _ = mark_local_account_link_ended(state_dir, &link, ended);
+            LinkState::Ended(LocalAccountLink {
+                ended: Some(ended),
+                ..link
+            })
         }
         None => LinkState::Unknown(link),
     }
@@ -381,11 +380,11 @@ pub fn run_overview(output: &mut OutputWriter<'_>) {
     let local_link = read_local_account_link(&state_dir);
     let (link_kind, service, account_line, link_time) = match local_link.as_ref() {
         None => ("not_linked", None, NOT_LINKED_TEXT.to_owned(), None),
-        Some(link) if link.unlinked_at.is_some() => (
+        Some(link) if link.ended.is_some() => (
             link.state(),
             Some(link.service.as_str()),
             format_account_line(link.state(), Some(&link.service), 0),
-            link.unlinked_at.and_then(|ts| u64::try_from(ts).ok()),
+            link.ended.and_then(|ended| u64::try_from(ended.at).ok()),
         ),
         Some(link) => (
             "linked",

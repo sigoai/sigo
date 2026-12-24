@@ -43,7 +43,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
         let snapshot = crate::relay_link::read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()?;
-        if snapshot.unlinked_at.is_some() {
+        if snapshot.ended.is_some() {
             return None;
         }
         Some(EnvironmentLink {

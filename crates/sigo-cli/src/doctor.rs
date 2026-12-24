@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_host_core::{
-    LocalClientError, LocalDaemonClient, ServiceState, SocketPermissionError, StartupHealth,
-    daemon_registration, degraded_code_str, inspect_native_socket, query_service_status,
-    query_systemd_linger, read_startup_health,
+    LinkEnd, LocalClientError, LocalDaemonClient, ServiceState, SocketPermissionError,
+    StartupHealth, daemon_registration, degraded_code_str, inspect_native_socket,
+    query_service_status, query_systemd_linger, read_startup_health,
 };
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
@@ -927,10 +927,10 @@ fn check_link(
             retry_link,
         );
     };
-    if saved.superseded {
-        return superseded_link();
-    }
-    if saved.unlinked_at.is_some() {
+    if let Some(ended) = saved.ended {
+        if ended.reason == LinkEnd::Superseded {
+            return superseded_link();
+        }
         return DoctorCheck::fail(
             "link",
             "unlinked",

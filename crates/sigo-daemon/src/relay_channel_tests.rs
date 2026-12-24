@@ -456,7 +456,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     }
     let snap = read_environment_snapshot(&state_dir).unwrap().unwrap();
     assert!(
-        snap.unlinked_at.is_some(),
+        snap.ended.is_some(),
         "local account_link should be marked unlinked"
     );
 

@@ -28,7 +28,7 @@ pub use environment_origin::{
     resolve_environment_origin_on,
 };
 pub use environment_store::{
-    AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN,
+    AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink,
     EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkEnd,
     LinkedEnvironmentSigner, StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity,
     normalize_environment_name,

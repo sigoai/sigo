@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sigo_host_core::{
-    EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient, default_environment_name,
-    resolve_environment_origin,
+    EndedLink, EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient,
+    default_environment_name, resolve_environment_origin,
 };
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
@@ -1600,7 +1600,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
 
     let state_dir = cli_state_dir();
     let link = read_local_account_link(&state_dir);
-    let Some(link) = link.filter(|l| l.unlinked_at.is_none()) else {
+    let Some(link) = link.filter(|l| l.ended.is_none()) else {
         output.result(
             &UnlinkRecord {
                 record_type: "unlink",
@@ -1671,12 +1671,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 "sigo unlink",
             ));
         }
-        let _ = mark_local_account_link_ended(
-            &state_dir,
-            &link,
-            LinkEnd::Unlinked,
-            SystemClock.now().0,
-        );
+        let _ = mark_local_account_link_ended(&state_dir, &link, EndedLink::now(LinkEnd::Unlinked));
         notify_daemon_refresh_link_best_effort(&state_dir).await;
         output.result(
             &UnlinkRecord {
@@ -1745,8 +1740,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                     let _ = mark_local_account_link_ended(
                         &state_dir,
                         &current,
-                        LinkEnd::Unlinked,
-                        SystemClock.now().0,
+                        EndedLink::now(LinkEnd::Unlinked),
                     );
                     Ok(LocalUnlinkStep::Unlinked)
                 }

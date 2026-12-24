@@ -92,7 +92,7 @@ impl ConversationsPort {
         let Some(link) = read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()
-            .filter(|link| link.unlinked_at.is_none())
+            .filter(|link| link.ended.is_none())
         else {
             return NativeCallerInput {
                 is_native_unix,

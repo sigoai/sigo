@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_host_core::{
-    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EnvironmentStore, EnvironmentStoreError, LinkEnd,
+    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink, EnvironmentStore,
+    EnvironmentStoreError, LinkEnd,
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
@@ -107,7 +108,7 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     assert_eq!(link.service, "https://api.sigo.test");
     assert_eq!(link.account_id, "acct-1");
     assert_eq!(link.account_name.as_deref(), Some("Ada Lovelace"));
-    assert!(link.unlinked_at.is_none());
+    assert!(link.ended.is_none());
 
     let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
     assert_eq!(fast.service, link.service);
@@ -133,8 +134,10 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at - 1,
-                LinkEnd::Unlinked,
-                link.linked_at + 100,
+                EndedLink {
+                    at: link.linked_at + 100,
+                    reason: LinkEnd::Unlinked,
+                },
             )
             .unwrap()
     );
@@ -144,21 +147,16 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
                 "https://api.sigo.test",
                 "acct-1",
                 link.linked_at,
-                LinkEnd::Unlinked,
-                link.linked_at + 100,
+                EndedLink {
+                    at: link.linked_at + 100,
+                    reason: LinkEnd::Unlinked,
+                },
             )
             .unwrap()
     );
     assert!(store.read_active_account_link().unwrap().is_none());
     assert!(store.read_linked_signer().unwrap().is_none());
-    assert!(
-        store
-            .read_account_link()
-            .unwrap()
-            .unwrap()
-            .unlinked_at
-            .is_some()
-    );
+    assert!(store.read_account_link().unwrap().unwrap().ended.is_some());
 
     // Re-linking advances linked_at monotonically and clears unlinked_at.
     store
@@ -167,7 +165,7 @@ fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
     let relinked = store.read_active_account_link().unwrap().unwrap();
     assert_eq!(relinked.account_id, "acct-2");
     assert!(relinked.linked_at > link.linked_at);
-    assert!(relinked.unlinked_at.is_none());
+    assert!(relinked.ended.is_none());
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -261,11 +259,11 @@ fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again() {
         let row = store.read_account_link().unwrap().unwrap();
         let snapshot = store.read_link_snapshot().unwrap().unwrap();
         let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
-        assert_eq!(row.state(), snapshot.state());
+        assert_eq!(row.ended, snapshot.ended);
         assert_eq!(row, fast);
         row.state()
     };
-    let link = |end| {
+    let link = |reason| {
         store
             .save_account_link("https://api.sigo.test", "acct-1", None)
             .unwrap();
@@ -273,7 +271,12 @@ fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again() {
         let at = store.read_account_link().unwrap().unwrap().linked_at;
         assert!(
             store
-                .mark_account_link_ended_cas("https://api.sigo.test", "acct-1", at, end, at + 1)
+                .mark_account_link_ended_cas(
+                    "https://api.sigo.test",
+                    "acct-1",
+                    at,
+                    EndedLink { at: at + 1, reason }
+                )
                 .unwrap()
         );
         assert!(store.read_active_account_link().unwrap().is_none());

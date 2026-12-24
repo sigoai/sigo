@@ -168,12 +168,34 @@ pub enum LinkEnd {
     Superseded,
 }
 
-/// State of the `account_link` row as `StatusResponse.link_state` and the CLI report it.
-const fn link_state(ended_at: Option<i64>, superseded: bool) -> &'static str {
-    match (ended_at, superseded) {
-        (None, _) => "linked",
-        (Some(_), true) => "superseded",
-        (Some(_), false) => "unlinked",
+/// The end of an account link of this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndedLink {
+    pub at: i64,
+    pub reason: LinkEnd,
+}
+
+impl EndedLink {
+    pub fn now(reason: LinkEnd) -> Self {
+        Self {
+            at: SystemClock.now().0,
+            reason,
+        }
+    }
+
+    /// State of an `account_link` row as `StatusResponse.link_state` and the CLI report it.
+    pub const fn link_state(ended: Option<Self>) -> &'static str {
+        match ended {
+            None => "linked",
+            Some(Self {
+                reason: LinkEnd::Superseded,
+                ..
+            }) => "superseded",
+            Some(Self {
+                reason: LinkEnd::Unlinked,
+                ..
+            }) => "unlinked",
+        }
     }
 }
 
@@ -183,26 +205,30 @@ pub struct AccountLinkRecord {
     pub service: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
+    pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
-    /// Whether the link ended because another Environment replaced it.
-    pub superseded: bool,
 }
 
 impl AccountLinkRecord {
     pub const fn state(&self) -> &'static str {
-        link_state(self.unlinked_at, self.superseded)
+        EndedLink::link_state(self.ended)
     }
 
     /// Reads the columns of [`account_link_columns`].
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let reason = if row.get(5)? {
+            LinkEnd::Superseded
+        } else {
+            LinkEnd::Unlinked
+        };
         Ok(Self {
             service: row.get(0)?,
             account_id: row.get(1)?,
             linked_at: row.get(2)?,
-            unlinked_at: row.get(3)?,
+            ended: row
+                .get::<_, Option<i64>>(3)?
+                .map(|at| EndedLink { at, reason }),
             account_name: row.get::<_, Option<String>>(4)?.filter(|s| !s.is_empty()),
-            superseded: row.get(5)?,
         })
     }
 }
@@ -244,16 +270,9 @@ pub struct EnvironmentLinkSnapshot {
     pub service_origin: String,
     pub account_id: String,
     pub linked_at: i64,
-    pub unlinked_at: Option<i64>,
+    pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
-    pub superseded: bool,
     pub identity_pkcs8: Option<SecretBytes>,
-}
-
-impl EnvironmentLinkSnapshot {
-    pub const fn state(&self) -> &'static str {
-        link_state(self.unlinked_at, self.superseded)
-    }
 }
 
 /// Active linked environment identity ready to sign outbound Service/Relay requests.
@@ -603,7 +622,7 @@ impl EnvironmentStore {
     ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
         Ok(self
             .read_account_link()?
-            .filter(|link| link.unlinked_at.is_none()))
+            .filter(|link| link.ended.is_none()))
     }
 
     /// Zero-timeout immutable/WAL-aware snapshot read of `account_link` for CLI completion fast
@@ -726,8 +745,7 @@ impl EnvironmentStore {
         service: &str,
         account_id: &str,
         linked_at: i64,
-        end: LinkEnd,
-        ended_at_ms: i64,
+        ended: EndedLink,
     ) -> Result<bool, EnvironmentStoreError> {
         if !self.db_path().exists() {
             return Ok(false);
@@ -737,11 +755,11 @@ impl EnvironmentStore {
             "UPDATE account_link SET unlinked_at = ?1, superseded = ?5
              WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
             params![
-                ended_at_ms,
+                ended.at,
                 service,
                 account_id,
                 linked_at,
-                end == LinkEnd::Superseded
+                ended.reason == LinkEnd::Superseded
             ],
         )?;
         Ok(updated > 0)
@@ -787,9 +805,8 @@ impl EnvironmentStore {
             service_origin: link.service,
             account_id: link.account_id,
             linked_at: link.linked_at,
-            unlinked_at: link.unlinked_at,
+            ended: link.ended,
             account_name: link.account_name,
-            superseded: link.superseded,
             identity_pkcs8,
         }))
     }
@@ -802,7 +819,7 @@ impl EnvironmentStore {
         let Some(snapshot) = self.read_link_snapshot()? else {
             return Ok(None);
         };
-        if snapshot.unlinked_at.is_some() {
+        if snapshot.ended.is_some() {
             return Ok(None);
         }
         let Some(pkcs8) = snapshot.identity_pkcs8 else {
