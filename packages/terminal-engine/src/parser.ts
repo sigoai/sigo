@@ -11,6 +11,7 @@ import {
 import { droppedRows } from "./dropped-rows.ts";
 import { KeyEncoder, type InputModes, type KeyPress } from "./key-encoder.ts";
 import { MouseEncoder, type MouseReport } from "./mouse-encoder.ts";
+import { decodeEvents } from "./vt-events.ts";
 import type {
   ScreenUpdate,
   SearchMatch,
@@ -68,8 +69,6 @@ export const IMAGE_MAX_BYTES: number = 16 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 const NO_PLACEMENTS = new Uint32Array(0);
-const decoder = new TextDecoder();
-const CLIPBOARD_TARGETS = ["standard", "selection", "primary"] as const;
 
 /** One wasm instance. Memory only grows; `memoryBytes` lets callers recreate on limit. */
 export class VtRuntime {
@@ -328,25 +327,8 @@ export class VtTerminal {
       length,
     ).slice();
     this.#x.sigo_vt_events_clear(handle);
-    const view = new DataView(bytes.buffer);
-    const events: VtEvent[] = [];
-    for (let at = 0; at + 6 <= length;) {
-      const kind = bytes[at];
-      const sub = bytes[at + 1] ?? 0;
-      const size = view.getUint32(at + 2, true);
-      const payload = bytes.subarray(at + 6, at + 6 + size);
-      at += 6 + size;
-      if (kind === 1) events.push({ kind: "bell" });
-      else if (kind === 2) {
-        this.#title = decoder.decode(payload);
-        events.push({ kind: "title", title: this.#title });
-      } else if (kind === 3)
-        events.push({
-          kind: "clipboard",
-          target: CLIPBOARD_TARGETS[sub] ?? "standard",
-          text: decoder.decode(payload),
-        });
-    }
+    const events = decodeEvents(bytes);
+    this.#title = events.findLast((event) => event.kind === "title")?.title ?? this.#title;
     return events;
   }
 
