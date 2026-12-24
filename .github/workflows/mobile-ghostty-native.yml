@@ -11,6 +11,7 @@ on:
       - "tooling/ghostty/ghostty.json"
       - "tooling/ghostty/patches/**"
       - "tooling/ghostty/toolchain.ts"
+      - "tooling/ghostty/pinned-archive.ts"
       - ".github/workflows/mobile-ghostty-native.yml"
 
 permissions:

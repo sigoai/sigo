@@ -71,6 +71,7 @@
     "dev:core": "node tooling/dev/src/core-cli.ts",
     "start": "cargo run --locked -p sigo --",
     "db:check": "pnpm --filter @sigo/server db:check",
+    "build:wasm": "turbo run build:wasm",
     "build:cli": "cargo build --release --locked -p sigo",
     "build:e2e": "pnpm build:test && pnpm build:cli"
   },

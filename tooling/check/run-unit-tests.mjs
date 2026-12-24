@@ -182,9 +182,10 @@ const laneByTask = new Map([
   ["@sigo/turbo-cache#test", "integration"],
   ["//#test:artifacts", "integration"],
   ["@sigo/secure-channel#test", "browser"],
+  ["@sigo/terminal-engine#test", "integration"],
 ]);
 
-const ordinaryForbiddenDependencies = new Set();
+const ordinaryForbiddenDependencies = new Set(["@sigo/terminal-engine#build:wasm"]);
 
 function unitLane(task) {
   return laneByTask.get(task.taskId) ?? "ordinary";

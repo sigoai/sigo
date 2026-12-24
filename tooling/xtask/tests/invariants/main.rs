@@ -1,6 +1,7 @@
 //! `cargo xtask` rules against fixture workspaces and the repository (ADR-0097 section 4).
 
 mod arithmetic;
+mod browser;
 mod clippy_config;
 mod facade;
 mod layers;

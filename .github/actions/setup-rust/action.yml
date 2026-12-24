@@ -1,6 +1,6 @@
 name: Set up Rust toolchain
 description: >-
-  Install the toolchain, profile, and components pinned in rust-toolchain.toml, the only place that
+  Install the toolchain, profile, components and targets pinned in rust-toolchain.toml, the only place that
   names them. Jobs that need another target run `rustup target add` afterwards.
 inputs:
   checkout:
@@ -23,7 +23,7 @@ runs:
       run: |
         set -euo pipefail
         export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-        # Without arguments rustup reads channel, profile, and components from rust-toolchain.toml.
+        # Without arguments rustup reads channel, profile, components and targets from rust-toolchain.toml.
         rustup toolchain install
         # Make it the default too, so cargo run outside the checkout uses the same toolchain.
         toolchain=$(rustup show active-toolchain)

@@ -115,6 +115,13 @@ impl DeviceGlyphPool {
     }
 
     /// Acquire (or create) the shared glyph atlas, GPU pages, and font stack for `key`.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::arc_with_non_send_sync,
+            reason = "wgpu handles are not Send in the browser, where there is one thread"
+        )
+    )]
     pub fn acquire(&self, key: GlyphAtlasKey) -> Arc<Mutex<SharedGlyphEntry>> {
         let mut map = self
             .entries

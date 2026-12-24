@@ -1,0 +1,33 @@
+{
+  "name": "@sigo/terminal-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web terminal engine: Ghostty's parser and the Rust renderer and control machine, as wasm loaded on demand (ADR-0098).",
+  "type": "module",
+  "exports": {
+    "./bindings": {
+      "@sigo/source": "./src/bindings.ts",
+      "types": "./src/bindings.ts",
+      "import": "./dist/bindings.js"
+    },
+    "./parser": {
+      "@sigo/source": "./src/parser.ts",
+      "types": "./src/parser.ts",
+      "import": "./dist/parser.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "build:static": "node ../../tooling/check/build-static-exports.mjs",
+    "build:wasm": "node scripts/build-wasm.ts",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/terminal-vt": "workspace:*"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*",
+    "@types/node": "^26.0.0"
+  }
+}
