@@ -5,6 +5,8 @@ import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import type { EnvironmentClient } from "../../environment/environment-api.ts";
+import { useEnvironmentTopology } from "../../environment/environment-projection.ts";
+import { isComputerLive } from "../../environment/use-computer-places.ts";
 import { useShortcut } from "../../keyboard/shortcuts.ts";
 import { focusedRoot } from "../focused-root.ts";
 import { focusFrontPane } from "../front-pane-focus.ts";
@@ -82,8 +84,26 @@ export function useScratch(
     };
   }, [open]);
 
+  // Another device can make it a pane, and then the computer no longer lists it as Scratch.
+  const placed = useStore(
+    scratch.store,
+    ({ session }) =>
+      session?.reference.coreId === core.coreId &&
+      core.terminals.some(
+        (each) =>
+          each.terminalId === session.reference.terminalId &&
+          each.state === "live" &&
+          !each.scratch,
+      ),
+  );
+  useEffect(() => {
+    if (placed) scratch.placed();
+  }, [placed, scratch]);
+
+  const live = isComputerLive(useEnvironmentTopology(client, false, true));
   // The computer reads the folder of a terminal on its own disk (`summon_scratch` in sigo-workbench).
-  const unavailable = core.machine ? "Scratch does not work on remote machines yet" : undefined;
+  const remote = core.machine && "Not on remote machines";
+  const unavailable = remote ?? (live ? undefined : "Computer offline");
   const { hide } = scratch;
   function toggle() {
     if (open) return hide();
@@ -92,7 +112,7 @@ export function useScratch(
     scratch.open(root);
   }
   useShortcut("toggle-scratch", toggle, {
-    available: unavailable === undefined,
+    available: open || unavailable === undefined,
     ...(unavailable && { unavailableReason: unavailable }),
   });
   return { scratch, open, toggle, hide, unavailable, sheet };

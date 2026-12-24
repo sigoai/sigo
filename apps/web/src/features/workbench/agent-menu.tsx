@@ -102,7 +102,7 @@ export function AgentMenu({
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          disabled={scratch.unavailable !== undefined}
+          disabled={!scratch.open && scratch.unavailable !== undefined}
           title={scratch.unavailable}
           // After the menu is gone, which would take the keyboard from the sheet.
           onSelect={() => (chosen.current = true)}
@@ -110,9 +110,7 @@ export function AgentMenu({
           <SquareTerminal aria-hidden="true" className="size-4" />
           <span className="flex-1">{scratch.open ? "Hide Scratch" : "Scratch terminal"}</span>
           {scratch.busy || scratch.unavailable ? (
-            <span className="text-label">
-              {scratch.busy ? "Running" : "Not on remote machines"}
-            </span>
+            <span className="text-label">{scratch.unavailable ?? "Running"}</span>
           ) : (
             scratchKey && <DropdownMenuShortcut>{scratchKey}</DropdownMenuShortcut>
           )}

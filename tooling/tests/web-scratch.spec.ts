@@ -158,6 +158,31 @@ test("two browsers get the same Scratch for one folder", async ({ browser }) => 
   await expect(sheet(two)).toHaveCount(0);
 });
 
+test("a Scratch that another browser made a pane is no longer the Scratch here", async ({
+  browser,
+}) => {
+  const program = startProgram();
+  await writeSpaces(core.socketPath, [space("work", program.address)]);
+  const [one, two] = [await openSpace(browser), await openSpace(browser)];
+  await takePane(one);
+  await openScratch(one);
+  const shell = read(await shellOf(one));
+  await terminal(panes(two).first()).click();
+  await openScratch(two);
+  await sheet(two)
+    .getByRole("button", { name: /^Open as pane/ })
+    .click();
+  await expect(panes(two)).toHaveCount(2);
+
+  await expect(sheet(one)).toHaveCount(0);
+  await expect(panes(one)).toHaveCount(2);
+  await terminal(panes(one).first()).click();
+  await openScratch(one);
+  expect(read(await shellOf(one))).not.toBe(shell);
+  await one.keyboard.type("exit\n");
+  await expect(sheet(one)).toHaveCount(0);
+});
+
 test("Scratch is in no list until it opens as a pane", async ({ browser }) => {
   const [first, second] = [startProgram(), startProgram()];
   await writeSpaces(core.socketPath, [splitSpace("work", first.address, second.address)]);
