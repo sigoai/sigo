@@ -40,6 +40,11 @@ Manifest records (`docs/design/manifest.json`):
 | files=clean / nogit, titlebar=mac, width=wide | desktop | partial | 0 |
 | files=ready, titlebar=mac, width=narrow | desktop | not-started | 0 |
 | files=error, titlebar=mac | desktop | partial | 0 |
+| files=ready / loading, titlebar=mac | web | partial | 0 |
+| files=filter, titlebar=mac | web | partial | 0 |
+| files=changed, titlebar=mac | web | partial | 0 |
+| files=clean / nogit, titlebar=mac, width=wide | web | partial | 0 |
+| files=menu, titlebar=mac | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 

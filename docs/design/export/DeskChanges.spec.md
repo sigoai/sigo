@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | changes=ready / file / selection / live / deleted / noPreview / many / loading / failed / offline / clean, width=wide | desktop | partial | 0 |
 | changes=ready, width=narrow | desktop | partial | 0 |
+| changes=ready / live, width=wide | web | partial | 0 |
+| changes=ready, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskChanges` into `docs/design/export/DeskChanges/`, 2×, not committed):
 
