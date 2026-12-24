@@ -264,8 +264,25 @@ impl InboxController {
         }
     }
 
-    /// Marks a Bot task read on the Computer that owns the Bot: the only Bot write the native shell
-    /// makes. The Bots stream then updates the Inbox.
+    /// Deletes a Bot on the Computer that owns it and closes its page. The Bots stream then takes
+    /// its row out of the sidebar.
+    pub async fn delete_bot_async(
+        &self,
+        environment_id: &str,
+        bot_id: &str,
+    ) -> Result<(), ShellError> {
+        let computer = self.inner.layout.reachable_computer(environment_id).await?;
+        computer
+            .env
+            .delete_bot(bot_id)
+            .await
+            .map_err(|error| ShellError::from_environment(&computer.name, error))?;
+        self.inner.web_surface.close_tab(&format!("bot:{bot_id}"));
+        Ok(())
+    }
+
+    /// Marks a Bot task read on the Computer that owns the Bot. The Bots stream then updates the
+    /// Inbox.
     async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
         let (environment, _) = self
             .inner
@@ -783,6 +800,38 @@ mod tests {
         let web = inbox.inner.web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
         assert_eq!(web.active_route, "/?bot=iris&env=env");
+    }
+
+    #[test]
+    fn a_bot_is_deleted_on_its_computer_and_then_its_page_closes() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let (inbox, _) = offline_inbox(&runtime);
+        let page = || inbox.inner.web_surface.snapshot().active_tab_id;
+        runtime.handle().block_on(async {
+            let local = FakeHost::connect("env-local").await;
+            let remote = FakeHost::connect("env-remote").await;
+            inbox.inner.workbench.bind_environment(local.client);
+            let computers = &inbox.inner.computers;
+            inbox.inner.layout.attach_computers(computers.clone());
+            inbox.open_bot_async("env-remote", "iris").await;
+
+            // Not reached yet, so the Bot is still there and so is its page.
+            assert!(inbox.delete_bot_async("env-remote", "iris").await.is_err());
+            assert_eq!(page(), "bot:iris");
+
+            computers.add_remote_for_test(
+                "env-remote",
+                crate::computers::ComputerStatus::Online,
+                Some(remote.client),
+            );
+            inbox
+                .delete_bot_async("env-remote", "iris")
+                .await
+                .expect("deleted");
+            assert_eq!(remote.host.row_calls(), ["delete bot iris"]);
+            assert_eq!(local.host.row_calls().len(), 0);
+        });
+        assert_eq!(page(), "");
     }
 
     /// The same terminal ID, finished and unread, on this computer and on another one.

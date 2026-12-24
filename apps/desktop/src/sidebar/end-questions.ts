@@ -31,6 +31,18 @@ export function deleteQuestion(
   };
 }
 
+/** What a Bot works on is in worktrees of its own, which go with it. */
+export function deleteBotQuestion(name: string, run: () => Promise<void>): Question {
+  return {
+    title: `Delete ${name}?`,
+    description:
+      "Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.",
+    action: "Delete Bot",
+    busy: "Deleting…",
+    onConfirm: run,
+  };
+}
+
 const agentCount = (count: number) => `${count} ${count === 1 ? "agent" : "agents"}`;
 
 /** Asks before a close that would end an agent at work (decision 0184). */

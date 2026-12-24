@@ -56,6 +56,31 @@ test("Show hidden Bots brings every Bot back, also when all of them are hidden",
   for (const bot of bots) expect(app.shows(bot)).toBe(true);
 });
 
+test("a Bot is deleted after one question, which stays when it did not work", async () => {
+  const app = await openSidebar();
+  const iris = "id:sidebar-row-bot:bot-iris";
+  await chooseFromMenu(app, iris, "Delete…");
+  await app.waitFor("Delete Iris?");
+  await app.press("id:question-cancel");
+  await app.waitUntil(() => !app.shows("id:question"));
+  expect(app.shows(iris)).toBe(true);
+
+  await chooseFromMenu(app, iris, "Delete…");
+  await app.press("id:question-confirm");
+  await app.waitFor("The computer did not answer. Try again.");
+  expect(app.shows(iris)).toBe(true);
+  await app.press("id:question-confirm");
+  await app.waitUntil(() => !app.shows("id:question"));
+  expect(app.shows(iris)).toBe(false);
+});
+
+test("a Bot whose computer is offline cannot be deleted, and its menu says why", async () => {
+  const app = await openSidebar();
+  await app.rightClick("id:sidebar-row-bot:bot-pr");
+  const last = app.menu()?.at(-1);
+  expect([last?.label, last?.disabled]).toEqual(["Delete… (offline)", true]);
+});
+
 test("the row of a Computer says which side needs an update, and tries again", async () => {
   const app = await openSidebar();
   const row = (status: string) => `id:sidebar-row-computer:${status}`;

@@ -2630,6 +2630,16 @@ impl SigoInbox {
             .await?
     }
 
+    /// Deletes a Bot with what it runs, and closes its page.
+    pub async fn delete_bot(environment_id: String, bot_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.delete_bot_async(&environment_id, &bot_id).await })
+            .await?
+    }
+
     /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
     /// `unmute`, `pin`, `unpin`).
     pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
