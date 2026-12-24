@@ -1,5 +1,11 @@
 import { COMPUTER_BROWSER_ROUTE, TERMINAL_BROWSER_ROUTE } from "@sigo/environment/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import { z } from "zod";
+
+const placeId = z.string().min(1).max(256).optional().catch(undefined);
+
+/** The Space that a computer page shows (`?core=&space=`); without it the page shows the whole computer. */
+export const spaceSearchSchema = z.object({ core: placeId, space: placeId });
 
 /** Route link for a computer (`/computers/$environmentId`). */
 export function computerLink(

@@ -25,6 +25,7 @@ import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { useRestoredFallback } from "../shell/restore-location.ts";
 import {
   readCachedWorkspaces,
   writeCachedWorkspaces,
@@ -164,6 +165,8 @@ function SignedInWorkspacesView({
       void eraseWorkspaceTaskStorage(api.origin, tracked.id);
     }
   }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
+
+  useRestoredFallback(isForeignLink || detailNotFound || trackedVanished);
 
   const {
     foreignTaskKey,

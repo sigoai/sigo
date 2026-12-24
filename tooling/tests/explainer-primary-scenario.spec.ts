@@ -481,7 +481,7 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     ).toBeVisible({ timeout: 15_000 });
     await listSearch.fill("");
 
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("combobox").fill("idempotency");
     const paletteHit = palette.getByRole("option", { name: new RegExp(TITLE) });
