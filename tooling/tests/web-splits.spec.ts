@@ -328,7 +328,7 @@ test("leaving a terminal with the keyboard says how to get back, three times", a
       await recordDesignShot(page, {
         board: "TerminalKeyboardAccess",
         state: { state: "output" },
-        theme: "dark",
+        theme: "light",
       });
     await page.keyboard.press("Enter");
     await expect(input(only)).toBeFocused();
