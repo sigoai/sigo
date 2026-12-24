@@ -1,0 +1,52 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import {
+  EnvironmentContext,
+  resolveEnvironmentSession,
+} from "../environment/environment-context.ts";
+import { TerminalPane, type TerminalPaneSlots } from "./terminal-pane.tsx";
+
+// jsdom has no Worker and no canvas backend, so the terminal stops as in a browser without a GPU.
+
+const environmentId = "computer-1";
+const reference = { environmentId, coreId: "core-1", terminalId: "t1" };
+
+afterEach(cleanup);
+
+function pane(slots: TerminalPaneSlots) {
+  const session = resolveEnvironmentSession({
+    service: new URL("https://service.example"),
+    environmentId,
+  });
+  return (
+    <EnvironmentContext value={session}>
+      <TerminalPane reference={reference} title="zsh" {...slots} />
+    </EnvironmentContext>
+  );
+}
+
+test("actions sit in the title row of the terminal", async () => {
+  render(pane({ actions: <button type="button">Chat</button> }));
+  const row = screen.getByRole("heading", { name: "zsh" }).parentElement;
+  if (!row) throw new Error("The title has a row.");
+  expect(within(row).getByRole("button", { name: "Chat" })).toBeVisible();
+  expect(await screen.findByRole("alert")).toBeVisible();
+});
+
+test("an overlay covers the body, and the terminal under it stays mounted out of reach", async () => {
+  const { rerender } = render(pane({}));
+  await screen.findByRole("alert");
+  const input = screen.getByLabelText("Terminal input");
+  expect(input.closest("[inert]")).toBeNull();
+
+  rerender(pane({ overlay: <p>Conversation</p> }));
+  expect(screen.getByText("Conversation").closest("[inert]")).toBeNull();
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(input.closest("[inert]")).not.toBeNull();
+  expect(screen.getByRole("heading", { name: "zsh" }).closest("[inert]")).toBeNull();
+
+  rerender(pane({}));
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(input.closest("[inert]")).toBeNull();
+});
