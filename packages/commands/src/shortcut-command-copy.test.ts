@@ -35,4 +35,17 @@ describe("shortcut command presentation copy", () => {
     expect(sidebarCommandTitle(false)).toBe("Collapse sidebar");
     expect(sidebarCommandTitle(true)).toBe("Expand sidebar");
   });
+
+  test("changes and Scratch have commands of their own", () => {
+    expect(SHORTCUT_COMMAND_COPY["show-changes"]).toEqual([
+      "Show changes",
+      "Current Space",
+      "Requires a folder with changes to show",
+    ]);
+    expect(SHORTCUT_COMMAND_COPY["open-scratch-as-pane"]).toEqual([
+      "Open Scratch as pane",
+      "Current Space",
+      "Requires an open Scratch",
+    ]);
+  });
 });
