@@ -1989,7 +1989,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "devices|revoked|linkComputer|development"
+        "view": "devices|revoked|linkComputer|development|updateBy|listedTwice|notInAccount"
       },
       "platform": "desktop",
       "target": {
@@ -2077,7 +2077,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
-        "view": "development"
+        "view": "development|updateBy"
       },
       "platform": "web",
       "target": {
@@ -2102,7 +2102,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "offline|linkTyped|linkWrong|updateBy|listedTwice|notInAccount"
+        "view": "offline|linkTyped|linkWrong"
       },
       "platform": "desktop",
       "target": {},
@@ -2115,14 +2115,17 @@
         "replace": "none|ask|replacing|failed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/settings/DevicesSettingsPage.tsx#DevicesSettingsPage"
+      },
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskDevices.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
       "state": {
         "platform": "web",
-        "view": "devices|offline|linkTyped|linkWrong|updateBy"
+        "view": "devices|offline|linkTyped|linkWrong"
       },
       "platform": "web",
       "target": {},

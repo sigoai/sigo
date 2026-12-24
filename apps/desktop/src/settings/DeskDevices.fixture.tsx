@@ -7,7 +7,10 @@ import {
   createDevicesFixture,
   type DevicesFixtureOptions,
   makeDevelopmentComputersFixture,
+  makeListedTwiceFixture,
+  makeNotInAccountFixture,
   makeOtherComputersFixture,
+  makeUpdateByFixture,
 } from "./owner-devices-fixture-data.ts";
 import { readFixtureBoot, SettingsFixtureFrame } from "./settings-fixture-frame.tsx";
 
@@ -19,16 +22,27 @@ export const FIXTURE_STATES = [
   { platform: "desktop", view: "devices", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "devices", requireApproval: "true", removal: "none" },
   { platform: "desktop", view: "development", requireApproval: "false", removal: "none" },
+  { platform: "desktop", view: "updateBy", requireApproval: "false", removal: "none" },
+  { platform: "desktop", view: "listedTwice", requireApproval: "false", removal: "none" },
+  { platform: "desktop", view: "notInAccount", requireApproval: "false", removal: "none" },
 ] as const;
 
+const REPLACEMENTS = ["failed", "changed", "full", "replacing"] as const;
 const REMOVALS = ["failed", "linkChanged", "pending", "removing"] as const;
 
 const { state, theme } = await readFixtureBoot();
 const removal = REMOVALS.find((name) => name === state["removal"]);
+const replace = REPLACEMENTS.find((name) => name === state["replace"]);
 const options: DevicesFixtureOptions = {
   approval: state["requireApproval"] === "true",
   unreachable: state["unreachable"] === "true",
   ...(removal !== undefined && { removal }),
+  ...(replace !== undefined && { replace }),
+  ...(state["view"] === "updateBy" && { computers: makeUpdateByFixture() }),
+  ...(state["view"] === "listedTwice" && { computers: makeListedTwiceFixture() }),
+  ...(state["view"] === "notInAccount" && {
+    computers: makeNotInAccountFixture(state["other"] === "gone"),
+  }),
   ...(state["view"] === "development" && { computers: makeDevelopmentComputersFixture() }),
   ...(state["computers"] === "other" && { computers: makeOtherComputersFixture() }),
 };

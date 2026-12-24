@@ -59,6 +59,8 @@ interface AccountEnvironmentOptions {
   /** Whether the Service itself runs this Environment for the Account, whatever its daemon reports. */
   isCloud: (environmentId: string, accountId: string) => Promise<boolean>;
   quota: number;
+  /** Day by which a computer without an origin must be updated; undefined while there is none. */
+  updateBy: string | undefined;
 }
 
 /** Only the Service assigns `cloud`; any other Environment is what it reported. */
@@ -160,7 +162,7 @@ export async function handleAccountEnvironments(
   db: RelayDatabase,
   options: AccountEnvironmentOptions,
 ): Promise<Response> {
-  const { relay, isCloud, quota } = options;
+  const { relay, isCloud, quota, updateBy } = options;
   const { pathname } = new URL(request.url);
   const id = readAccountEnvironmentPath(pathname);
   const rotationFor = readAccountEnvironmentChannelKeyPath(pathname);
@@ -254,6 +256,11 @@ export async function handleAccountEnvironments(
     const statusById = new Map(
       activeIds.map((environmentId, index) => [environmentId, statuses[index]]),
     );
+    const outdated = new Set<string>();
+    if (updateBy)
+      for (const { environmentId, origin } of rows)
+        // Nobody can update a cloud computer by hand, so it never has a day.
+        if (!origin && !(await isCloud(environmentId, accountId))) outdated.add(environmentId);
     const body: AccountEnvironments = {
       quota,
       environments: rows.map((row) => {
@@ -275,6 +282,7 @@ export async function handleAccountEnvironments(
         if (row.origin) environment.origin = row.origin;
         const duplicateOf = findDuplicateOf(row, rows);
         if (duplicateOf) environment.duplicateOf = duplicateOf;
+        if (updateBy && outdated.has(row.environmentId)) environment.updateBy = updateBy;
         if (certificate?.success) environment.channelKeyCertificate = certificate.data;
         return environment;
       }),

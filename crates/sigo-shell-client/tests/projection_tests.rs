@@ -145,6 +145,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         generation: None,
         origin: None,
         duplicate_of: None,
+        update_by: None,
         channel_key_certificate: None,
     };
     projection.upsert_computer(ComputerMetadataInput::from_account_environment(

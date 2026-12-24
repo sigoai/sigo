@@ -2,7 +2,7 @@
 //! restart handoff, Environment mutation, and link refresh.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -322,6 +322,12 @@ impl EnvironmentStream {
     }
 }
 
+/// Whether the user has to take the place of this computer back (ADR-0100).
+fn is_superseded(state_dir: &Path) -> bool {
+    read_environment_snapshot(state_dir)
+        .is_ok_and(|link| link.is_some_and(|link| link.state == "superseded"))
+}
+
 fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
     match resp.event.as_ref()? {
         stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
@@ -390,6 +396,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                                 revision: last_revision,
                                 generation: last_generation,
                                 at_ms: SystemClock.now().0,
+                                superseded: is_superseded(&self.state.state_dir),
                             },
                         )),
                     };

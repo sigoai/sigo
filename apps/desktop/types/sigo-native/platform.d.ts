@@ -255,6 +255,28 @@ export interface ComputerEntrySnapshot {
   readonly canRemove: boolean;
   readonly spaces: readonly ComputerSpaceSnapshot[];
   readonly terminalCount: number;
+  /** The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it. */
+  readonly updateBy?: string | null;
+}
+
+/** Another Sigo on this computer has, or shares, its place in the account (ADR-0100). */
+export interface ComputerConflictSnapshot {
+  readonly kind: "listedTwice" | "notInAccount";
+  /** Empty when the other Sigo left the account in the meantime, like its generation. */
+  readonly otherName: string;
+  readonly otherGeneration: string;
+  readonly otherOnline: boolean;
+  /** This computer was in the account until the other one took its place. */
+  readonly replaced: boolean;
+  /** Signing in on this computer found it. */
+  readonly atSignIn: boolean;
+}
+
+export interface TakePlaceResult {
+  /** `changed`: another link has the place now, and it is named here. `full`: the account has no room. */
+  readonly outcome: "done" | "changed" | "full" | "failed";
+  readonly otherName: string;
+  readonly otherGeneration: string;
 }
 
 export interface ComputersSnapshot {
@@ -276,6 +298,7 @@ export interface ComputersSnapshot {
   /** Development instances that a release build lists in Settings > Devices and nowhere else. */
   readonly settingsOnly: readonly ComputerEntrySnapshot[];
   readonly inbox: readonly ComputerInboxEntrySnapshot[];
+  readonly conflict?: ComputerConflictSnapshot | null;
   readonly revision: number;
 }
 
@@ -283,6 +306,8 @@ export interface SigoComputersModule {
   snapshot(): Promise<Accessor<ComputersSnapshot>>;
   refresh(): Promise<ComputersSnapshot>;
   retryComputer(environmentId: string): Promise<ComputersSnapshot>;
+  /** `replaces` is the generation that the person agreed to replace, or empty when the place is free. */
+  takeAccountPlace(replaces: string): Promise<TakePlaceResult>;
   requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
   cancelRemoveComputer(): Promise<ComputersSnapshot>;
   confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;

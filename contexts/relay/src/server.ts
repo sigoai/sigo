@@ -29,4 +29,5 @@ export {
   verifyEnvironmentLinkProof,
   verifyEnvironmentRequest,
 } from "./infrastructure/link-proof.ts";
+export { readComputerUpdateBy } from "./infrastructure/computer-update-by.ts";
 export { readEnvironmentQuota } from "./infrastructure/quota.ts";
