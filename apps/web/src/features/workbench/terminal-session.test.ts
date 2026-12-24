@@ -534,26 +534,6 @@ test("a click and typing reach the machine; sizes and control reach it in order"
   ]);
 });
 
-test("text goes to the program at once, but never ahead of what was typed before it", async () => {
-  engine.bindings.resolve();
-  InProcessWorker.parser.resolve();
-  const { live } = setup();
-  await live();
-  const typed = () => engine.told.filter(([event]) => event === "input").map(([, bytes]) => bytes);
-  const bytes = (text: string) => new TextEncoder().encode(text);
-  engine.input.typed({ kind: "text", text: "a" });
-  expect(typed()).toEqual([bytes("a")]);
-
-  engine.input.typed({ kind: "paste", text: "b" });
-  engine.input.typed({ kind: "text", text: "c" });
-  expect(typed(), "the Worker has not answered the paste").toHaveLength(1);
-  await vi.waitFor(() => expect(typed()).toHaveLength(3));
-  expect(typed()).toEqual([bytes("a"), bytes("b"), bytes("c")]);
-
-  engine.input.typed({ kind: "text", text: "d" });
-  expect(typed()).toHaveLength(4);
-});
-
 test("another device that takes over is named, for 10 s as the one that just typed", async () => {
   engine.bindings.resolve();
   InProcessWorker.parser.resolve();

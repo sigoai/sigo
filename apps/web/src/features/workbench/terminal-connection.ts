@@ -28,7 +28,12 @@ import { JustTyped } from "./just-typed.ts";
 import { KeyTrace } from "./key-trace.ts";
 import { runsTerminals } from "./runs-terminals.ts";
 import type { TerminalConnectionOptions } from "./terminal-connection-options.ts";
-import { TerminalInput, type KeyPolicy, type TerminalElements } from "./terminal-input.ts";
+import {
+  TerminalInput,
+  typedBytes,
+  type KeyPolicy,
+  type TerminalElements,
+} from "./terminal-input.ts";
 import { TerminalInteraction } from "./terminal-interaction.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
 import { Reconnect, refusedStream } from "./terminal-reconnect.ts";
@@ -39,7 +44,6 @@ import {
 } from "./terminal-session-state.ts";
 import { TerminalSurface, type TerminalGrid, type TerminalLook } from "./terminal-surface.ts";
 import { startTerminalWorker } from "./terminal-worker-client.ts";
-import { TypingOrder } from "./typing-order.ts";
 
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
 export class TerminalConnection {
@@ -62,9 +66,9 @@ export class TerminalConnection {
   #resumes = false;
   #worker: Worker | undefined;
   #machine: TerminalMachine | undefined;
+  #bindings: Bindings | undefined;
   #input: TerminalInput | undefined;
   #interaction: TerminalInteraction | undefined;
-  #typing: TypingOrder | undefined;
   #opened = false;
   readonly #early = new EarlyInput();
   readonly #reconnect = new Reconnect((cause) =>
@@ -132,10 +136,10 @@ export class TerminalConnection {
       failed: () => this.#stop("engine"),
     });
     document.addEventListener("visibilitychange", () => this.#visibilityChanged(), { signal });
-    let bindings: Bindings;
     try {
-      bindings = await loadBindings();
+      const bindings = await loadBindings();
       if (signal.aborted) return;
+      this.#bindings = bindings;
       this.#machine = new bindings.TerminalMachine();
       // Before the browser is asked for a GPU: the person may be typing already.
       this.#startInput(bindings);
@@ -146,13 +150,14 @@ export class TerminalConnection {
     const backend = await preferredBackend().catch(() => undefined);
     if (signal.aborted) return;
     if (!backend) return this.#stop("unsupported");
-    this.#startSurface(bindings, backend, look);
+    this.#startSurface(backend, look);
     void this.#connect();
   }
 
-  #startSurface(bindings: Bindings, backend: RendererBackend, look: TerminalLook): void {
+  #startSurface(backend: RendererBackend, look: TerminalLook): void {
+    const bindings = this.#bindings;
     const machine = this.#machine;
-    if (!machine) return;
+    if (!bindings || !machine) return;
     const surface = new TerminalSurface(this.#elements.host, {
       backend,
       look,
@@ -189,17 +194,11 @@ export class TerminalConnection {
   }
 
   #startInput(rules: Bindings): void {
-    this.#typing = new TypingOrder({
-      rules,
-      trace: this.#trace,
-      ask: (command) => this.#command(command),
-      typed: (bytes) => this.#typed(bytes),
-    });
     this.#input = new TerminalInput({
       ...this.#elements,
       rules,
       policy: this.#keys,
-      typed: (typed) => this.#typing?.enter(typed),
+      typed: (typed) => this.#command({ kind: "type", input: typed }),
       copy: () => this.#interaction?.copy(),
       files: (files) => this.images?.add(files, "clipboard"),
       composing: (preedit) => {
@@ -238,7 +237,7 @@ export class TerminalConnection {
   };
 
   insert(text: string): void {
-    this.#typing?.enter({ kind: "paste", text });
+    this.#command({ kind: "type", input: { kind: "paste", text } });
   }
 
   #resized({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
@@ -331,7 +330,7 @@ export class TerminalConnection {
       case "moved":
         return this.#send(machine.ptyMoved(event.seq, event.cols, event.rows));
       case "typed":
-        return this.#typing?.answered(event);
+        return this.#typed(machine, event);
       case "input-lost":
         this.#openPaste = event.openPaste;
         return this.#update({ inputCutOff: true });
@@ -357,9 +356,10 @@ export class TerminalConnection {
     }
   }
 
-  #typed(bytes: Uint8Array): void {
-    const machine = this.#machine;
-    if (!machine || bytes.byteLength === 0) return;
+  #typed(machine: TerminalMachine, event: Extract<TerminalWorkerEvent, { kind: "typed" }>): void {
+    if (!this.#bindings) return;
+    const bytes = typedBytes(this.#bindings, event);
+    if (bytes.byteLength === 0) return;
     if (this.waiting) return this.#update({ notSent: true });
     this.surface?.scrollToLatest();
     this.#interaction?.typed();
