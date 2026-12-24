@@ -151,7 +151,7 @@ fn is_graced(core: &ControlCore<FakeIo>) -> bool {
 fn reconnect_inside_grace_resumes_without_resize_or_input() {
     let ios = Ios::new();
     let now = Instant::now();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     assert_eq!(
         run_take(&mut core, &ios, take(1, false, Some(PTY))),
@@ -176,7 +176,7 @@ fn reconnect_inside_grace_resumes_without_resize_or_input() {
 fn resume_after_grace_expiry_attaches_at_the_holders_grid() {
     let ios = Ios::new();
     let now = Instant::now();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
     core.leave(ViewerId(1), Departure::ChannelClosed, now);
@@ -200,7 +200,7 @@ fn resume_after_grace_expiry_attaches_at_the_holders_grid() {
 #[test]
 fn a_granted_take_settles_on_the_lease_that_is_left_when_core_answers() {
     let ios = Ios::new();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     core.connect(viewer(2, 1, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
@@ -229,7 +229,7 @@ fn a_granted_take_settles_on_the_lease_that_is_left_when_core_answers() {
 fn another_device_taking_during_grace_wins_and_the_holder_stays_observing() {
     let ios = Ios::new();
     let now = Instant::now();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     core.connect(viewer(2, 1, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
@@ -259,7 +259,7 @@ fn another_device_taking_during_grace_wins_and_the_holder_stays_observing() {
 fn grace_expiry_releases_like_a_departure() {
     let ios = Ios::new();
     let now = Instant::now();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 2, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
     let epoch = core.epoch();
@@ -289,7 +289,7 @@ fn unmount_revocation_and_anonymous_callers_release_at_once() {
         (Departure::ChannelClosed, 3),
     ] {
         let ios = Ios::new();
-        let mut core = ControlCore::new();
+        let mut core = ControlCore::new(None);
         core.connect(viewer(1, n, true));
         run_take(&mut core, &ios, take(1, false, Some(PTY)));
         core.leave(ViewerId(1), departure, Instant::now());
@@ -323,14 +323,10 @@ fn restart_reclaim_attaches_at_the_holders_grid_for_the_same_program_only() {
         TakeStep::Done(outcome) => panic!("expected an attach, got {outcome:?}"),
     }
 
-    let other_program = PtyInstance {
-        pid: 8,
-        created_ms: 80,
-    };
     let mut core = ControlCore::<FakeIo>::handed_over(handed, Some(PTY), now);
     core.connect(viewer(1, 0, true));
     assert_eq!(
-        run_take(&mut core, &ios, take(1, true, Some(other_program))),
+        run_take(&mut core, &ios, take(1, true, Some(OTHER_PROGRAM))),
         TakeResult::Conflict
     );
 }
@@ -338,9 +334,14 @@ fn restart_reclaim_attaches_at_the_holders_grid_for_the_same_program_only() {
 #[test]
 fn a_resume_never_preempts_a_take_that_landed_during_its_attach() {
     let ios = Ios::new();
-    let mut core = ControlCore::new();
-    core.connect(viewer(1, 0, true));
+    let now = Instant::now();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(3, 0, true));
     core.connect(viewer(2, 1, true));
+    run_take(&mut core, &ios, take(3, false, Some(PTY)));
+    core.leave(ViewerId(3), Departure::ChannelClosed, now);
+    core.tick(now + CONTROL_GRACE);
+    core.connect(viewer(1, 0, true));
     let TakeStep::Attach { token, .. } = core.begin_take(take(1, true, Some(PTY))) else {
         panic!("vacant resume attaches");
     };
@@ -359,7 +360,7 @@ fn a_resume_never_preempts_a_take_that_landed_during_its_attach() {
 #[test]
 fn attention_take_preempts_a_take_that_landed_during_its_attach() {
     let ios = Ios::new();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     core.connect(viewer(2, 1, true));
     let TakeStep::Attach { token, .. } = core.begin_take(take(1, false, Some(PTY))) else {
@@ -377,7 +378,7 @@ fn attention_take_preempts_a_take_that_landed_during_its_attach() {
 #[test]
 fn a_viewer_leaving_during_its_attach_gets_no_lease() {
     let ios = Ios::new();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 0, true));
     let TakeStep::Attach { token, .. } = core.begin_take(take(1, false, Some(PTY))) else {
         panic!("vacant take attaches");
@@ -392,10 +393,121 @@ fn a_viewer_leaving_during_its_attach_gets_no_lease() {
     assert!(ios.open_ids().is_empty());
 }
 
+const OTHER_PROGRAM: PtyInstance = PtyInstance {
+    pid: 8,
+    created_ms: 80,
+};
+
+/// Desktop (viewer 1) held control and lost its connection; the phone (viewer 2) then took over.
+fn phone_took_over(ios: &Ios, now: Instant) -> ControlCore<FakeIo> {
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, 2, true));
+    core.connect(viewer(2, 0, true));
+    run_take(&mut core, ios, take(1, false, Some(PTY)));
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    assert_eq!(
+        run_take(&mut core, ios, take(2, false, Some(PTY))),
+        TakeResult::Taken
+    );
+    core
+}
+
+#[test]
+fn a_resume_is_refused_after_another_device_took_control_and_went_away() {
+    for away in ["background", "closed", "left"] {
+        let ios = Ios::new();
+        let now = Instant::now();
+        let mut core = phone_took_over(&ios, now);
+        match away {
+            "background" => {
+                core.set_visibility(ViewerId(2), false);
+            }
+            "closed" => {
+                core.leave(ViewerId(2), Departure::ChannelClosed, now);
+                core.tick(now + CONTROL_GRACE);
+            }
+            _ => {
+                core.leave(ViewerId(2), Departure::Unmounted, now);
+            }
+        }
+
+        core.connect(viewer(3, 2, true));
+        let step = core.begin_take(take(3, true, Some(PTY)));
+        assert!(
+            matches!(step, TakeStep::Done(outcome) if outcome.result == TakeResult::Conflict),
+            "phone {away}: {step:?}"
+        );
+        assert_eq!(core.owner_for(ViewerId(3)), ControlOwner::None);
+
+        assert_eq!(
+            run_take(&mut core, &ios, take(3, false, Some(PTY))),
+            TakeResult::Taken,
+            "attention still takes control"
+        );
+    }
+}
+
+#[test]
+fn a_hidden_holder_is_refused_once_another_device_took_control_and_left() {
+    let ios = Ios::new();
+    let now = Instant::now();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, 2, true));
+    core.connect(viewer(2, 0, true));
+    run_take(&mut core, &ios, take(1, false, Some(PTY)));
+    core.set_visibility(ViewerId(1), false);
+    run_take(&mut core, &ios, take(2, false, Some(PTY)));
+    core.leave(ViewerId(2), Departure::Unmounted, now);
+
+    // Sizing a hidden pane ahead of time is not control and does not renew the claim.
+    run_take(&mut core, &ios, take(1, false, Some(PTY)));
+    core.set_visibility(ViewerId(1), true);
+    assert_eq!(
+        run_take(&mut core, &ios, take(1, true, Some(PTY))),
+        TakeResult::Conflict
+    );
+}
+
+#[test]
+fn a_hidden_holder_resumes_its_own_lease() {
+    let ios = Ios::new();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, 2, true));
+    run_take(&mut core, &ios, take(1, false, Some(PTY)));
+    core.set_visibility(ViewerId(1), false);
+    core.set_visibility(ViewerId(1), true);
+    assert_eq!(
+        run_take(&mut core, &ios, take(1, true, Some(PTY))),
+        TakeResult::Taken
+    );
+    assert_eq!(ios.resize_count(), 0);
+}
+
+#[test]
+fn a_resume_of_a_vacant_terminal_needs_the_same_program() {
+    let ios = Ios::new();
+    let now = Instant::now();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, 2, true));
+    run_take(&mut core, &ios, take(1, false, Some(PTY)));
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    core.tick(now + CONTROL_GRACE);
+
+    core.connect(viewer(2, 2, true));
+    assert_eq!(
+        run_take(&mut core, &ios, take(2, true, Some(OTHER_PROGRAM))),
+        TakeResult::Conflict
+    );
+    assert_eq!(
+        run_take(&mut core, &ios, take(2, true, Some(PTY))),
+        TakeResult::Taken
+    );
+}
+
 #[test]
 fn hand_over_reports_the_holder_and_closes_the_writer() {
     let ios = Ios::new();
-    let mut core = ControlCore::new();
+    let mut core = ControlCore::new(None);
     core.connect(viewer(1, 2, true));
     run_take(&mut core, &ios, take(1, false, Some(PTY)));
     let handed = core.hand_over().expect("an active holder is handed over");
@@ -477,8 +589,10 @@ proptest! {
         let ios = Ios::new();
         let start = Instant::now();
         let mut now = start;
-        let mut core = ControlCore::<FakeIo>::new();
-        let mut tokens: Vec<(TakeToken, bool)> = Vec::new();
+        let mut core = ControlCore::<FakeIo>::new(None);
+        let mut tokens: Vec<(TakeToken, TakeRequest)> = Vec::new();
+        // Who was granted active control last, and of which program, whatever became of it since.
+        let mut last_control: Option<(ControllerId, Option<PtyInstance>)> = None;
         let mut epoch = core.epoch();
 
         for op in ops {
@@ -486,6 +600,7 @@ proptest! {
             let inputs = ios.input_count();
             let holder_before = active_holder(&core);
             let mut resume_step = false;
+            let mut granted: Option<TakeRequest> = None;
             match op {
                 Op::Connect { id, n, visible } => {
                     core.connect(viewer(id, n, visible));
@@ -501,18 +616,23 @@ proptest! {
                     let pty = Some(if same_program {
                         PTY
                     } else {
-                        PtyInstance { pid: 8, created_ms: 80 }
+                        OTHER_PROGRAM
                     });
-                    if let TakeStep::Attach { token, .. } = core.begin_take(take(id, resume, pty)) {
-                        tokens.push((token, resume));
+                    let request = take(id, resume, pty);
+                    match core.begin_take(request.clone()) {
+                        TakeStep::Attach { token, .. } => tokens.push((token, request)),
+                        TakeStep::Done(outcome) => {
+                            granted = (outcome.result == TakeResult::Taken).then_some(request);
+                        }
                     }
                 }
                 Op::Finish { pick, attached } => {
                     if !tokens.is_empty() {
-                        let (token, resume) = tokens.remove(pick % tokens.len());
-                        resume_step = resume;
+                        let (token, request) = tokens.remove(pick % tokens.len());
+                        resume_step = request.resume;
                         let io = attached.then(|| ios.open());
-                        core.finish_take(token, io);
+                        let outcome = core.finish_take(token, io);
+                        granted = (outcome.result == TakeResult::Taken).then_some(request);
                     }
                 }
                 Op::Input { id, stale } => {
@@ -554,7 +674,7 @@ proptest! {
             if resume_step {
                 prop_assert_eq!(ios.resize_count(), resizes);
                 prop_assert_eq!(ios.input_count(), inputs);
-                if let Some((viewer, controller)) = holder_before
+                if let Some((viewer, controller)) = holder_before.clone()
                     && core.viewers.iter().any(|v| v.id == viewer)
                 {
                     let after = active_holder(&core);
@@ -563,6 +683,23 @@ proptest! {
                         "resume displaced the active holder"
                     );
                 }
+            }
+
+            // A resume is granted only to whoever controlled this program last. A holder that was
+            // hidden or left since still counts: it took control.
+            if let Some(request) = granted
+                && let Some((viewer, controller)) = active_holder(&core)
+                && viewer == request.viewer
+            {
+                if request.resume {
+                    let already_held = holder_before == Some((viewer, controller.clone()));
+                    prop_assert!(
+                        already_held
+                            || last_control == Some((controller.clone(), request.pty)),
+                        "a resume took control back from {last_control:?}"
+                    );
+                }
+                last_control = Some((controller, request.pty));
             }
 
             prop_assert!(core.epoch() >= epoch);
@@ -574,7 +711,7 @@ proptest! {
     fn prop_presence_deduplicates_and_caps_viewers(
         viewers in vec((1u64..=40, 0u8..=3, any::<bool>()), 0..40),
     ) {
-        let mut core = ControlCore::<FakeIo>::new();
+        let mut core = ControlCore::<FakeIo>::new(None);
         for (id, n, visible) in &viewers {
             core.connect(viewer(*id, *n, *visible));
         }
