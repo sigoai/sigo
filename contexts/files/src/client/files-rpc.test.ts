@@ -305,4 +305,48 @@ describe("createFilesClient", () => {
       harness.close();
     }
   });
+
+  it("opens a watch again after its stream closed, and says that events were missed", async () => {
+    const harness = await createHarness();
+    let opened = 0;
+    harness.server.handleServerStream(FilesService.method.watch, async function* watch({ root }) {
+      opened += 1;
+      yield { frame: { case: "ready" as const, value: { root } } };
+      if (opened > 1) await new Promise(() => undefined);
+    });
+    const onReconnect = vi.fn();
+    try {
+      const stop = await harness.client.watchRoot("root-1", () => undefined, { onReconnect });
+      await vi.waitFor(() => expect(onReconnect).toHaveBeenCalledOnce(), { timeout: 3_000 });
+      expect(opened).toBe(2);
+      expect(harness.client.isWatchingRoot?.("root-1")).toBe(true);
+      stop();
+      await vi.waitFor(() => expect(harness.client.isWatchingRoot?.("root-1")).toBe(false));
+    } finally {
+      harness.close();
+    }
+  });
+
+  it("ends a watch whose root the computer no longer knows", async () => {
+    const harness = await createHarness();
+    let opened = 0;
+    harness.server.handleServerStream(FilesService.method.watch, async function* watch({ root }) {
+      opened += 1;
+      if (opened > 1)
+        throw new DaemonRpcError(StatusCode.NOT_FOUND, "root_not_found", "Files root not found.");
+      yield { frame: { case: "ready" as const, value: { root } } };
+    });
+    const onEnd = vi.fn();
+    try {
+      await harness.client.watchRoot("root-1", () => undefined, { onEnd });
+      await vi.waitFor(
+        () =>
+          expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ code: "root_not_found" })),
+        { timeout: 3_000 },
+      );
+      expect(opened).toBe(2);
+    } finally {
+      harness.close();
+    }
+  });
 });

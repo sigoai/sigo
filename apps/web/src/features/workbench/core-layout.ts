@@ -170,6 +170,22 @@ export class CoreLayout {
     else this.#scene.closePeek();
   };
 
+  /** Shows a file beside a pane. False when the pane is gone, and then nothing changed. */
+  readonly openFile = (place: PanePlace, path: string): Promise<boolean> =>
+    this.#serial(async () => {
+      const id = crypto.randomUUID();
+      const { obsolete, createdPaneId } = await this.#edit({
+        kind: "open-file-pane",
+        ...place,
+        id,
+        path,
+        direction: "right",
+      });
+      if (!obsolete) this.#scene.focusPane(createdPaneId ?? layoutIds({ id }).paneId);
+      this.#publish();
+      return !obsolete;
+    });
+
   readonly resizeSplit = ({ spaceId, tabId }: TabPlace, sizes: SplitSizes): Promise<void> =>
     this.#change({ kind: "resize-split", spaceId, tabId, ...sizes });
 

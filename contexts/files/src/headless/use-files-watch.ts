@@ -20,6 +20,8 @@ export interface UseFilesWatchOptions extends FilesQueryOptions {
   readonly refreshToken?: number | undefined;
   /** Optional callback fired for every coalesced watch event (for open Peek/File panes and change-set refresh). */
   readonly onWatchEvent?: ((event: FilesWatchEvent) => void) | undefined;
+  /** The computer no longer knows the root: open it again. */
+  readonly onEnd?: (() => void) | undefined;
 }
 
 export function useFilesWatch(options: UseFilesWatchOptions): void {
@@ -31,14 +33,17 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
     rootHandle,
     refreshToken = 0,
     onWatchEvent,
+    onEnd,
     queryClient,
     environmentKey,
   } = options;
   const onWatchEventRef = useRef(onWatchEvent);
+  const onEndRef = useRef(onEnd);
 
   useEffect(() => {
     onWatchEventRef.current = onWatchEvent;
-  }, [onWatchEvent]);
+    onEndRef.current = onEnd;
+  }, [onWatchEvent, onEnd]);
 
   useEffect(() => {
     if (!enabled || !client || !rootKey || !rootHandle) return;
@@ -96,6 +101,7 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
     void client
       .watchRoot(rootHandle, handleEvent, {
         signal: watchController.signal,
+        onEnd: () => onEndRef.current?.(),
         onReconnect: () =>
           handleEvent({
             root: rootHandle,
@@ -115,8 +121,10 @@ export function useFilesWatch(options: UseFilesWatchOptions): void {
         }
         unsubscribe = stop;
       })
-      .catch(() => {
-        // Non-fatal: remote machines or cancelled/closed channels fall back to manual/reopen reads.
+      .catch((error: unknown) => {
+        // Remote machines without a watch fall back to manual reads.
+        if (!disposed && error instanceof FilesClientError && error.code === "root_not_found")
+          onEndRef.current?.();
       });
 
     return () => {

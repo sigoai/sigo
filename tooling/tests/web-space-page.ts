@@ -47,12 +47,16 @@ export function running(pidFile: string): boolean {
 
 let programs = 0;
 
-export function startLoggedProgram(core: Awaited<ReturnType<typeof startCore>>, root: string) {
+export function startLoggedProgram(
+  core: Awaited<ReturnType<typeof startCore>>,
+  root: string,
+  cwd?: string,
+) {
   if (!core.runChild) throw new Error("The real core starts terminals.");
   programs += 1;
   const name = `program-${programs}`;
   const log = join(root, name);
-  const address = core.runChild(null, name, ["python3", "-c", PROGRAM, log]);
+  const address = core.runChild(null, name, ["python3", "-c", PROGRAM, log], cwd);
   return {
     address,
     name,

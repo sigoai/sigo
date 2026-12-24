@@ -17,6 +17,7 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import type { TerminalFiles } from "../files/terminal-files.ts";
 import { EarlyInput } from "./early-input.ts";
 import { GridHold } from "./grid-hold.ts";
 import { holderName } from "./holder-name.ts";
@@ -25,6 +26,7 @@ import { ImageUploads } from "./image-uploads.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import { JustTyped } from "./just-typed.ts";
 import { runsTerminals } from "./runs-terminals.ts";
+import type { TerminalConnectionOptions } from "./terminal-connection-options.ts";
 import {
   TerminalInput,
   typedBytes,
@@ -55,6 +57,7 @@ export class TerminalConnection {
   /** This pane: it keeps two tabs or panes of one browser apart when one returns to a terminal (ADR-0095). */
   readonly #instance = createClientInstanceId();
   readonly #take: boolean;
+  readonly #files: () => TerminalFiles | undefined;
   readonly #abort = new AbortController();
   #shown: boolean;
   /** It had control when it was hidden. */
@@ -78,16 +81,7 @@ export class TerminalConnection {
   /** The machine holds the end of that paste until this page has control. */
   #closingPaste = false;
 
-  constructor(options: {
-    client: Pick<EnvironmentClient, "channel">;
-    reference: TerminalReference;
-    elements: TerminalElements;
-    keys: KeyPolicy;
-    look: TerminalLook;
-    store: ManagedStore<TerminalSessionState>;
-    shown: boolean;
-    take: boolean;
-  }) {
+  constructor(options: TerminalConnectionOptions) {
     this.#client = options.client;
     this.#reference = options.reference;
     this.#store = options.store;
@@ -95,6 +89,7 @@ export class TerminalConnection {
     this.#keys = options.keys;
     this.#shown = options.shown;
     this.#take = options.take;
+    this.#files = options.files;
     void this.#start(options.look);
   }
 
@@ -190,6 +185,7 @@ export class TerminalConnection {
       // A click on a lost connection only asks for a new one.
       type: (bytes) => !this.waiting && this.#type(machine, bytes),
       point: (bytes) => this.#send(machine.pointerInput(bytes)),
+      files: this.#files,
     });
     this.#update({ search: this.#interaction.search });
   }

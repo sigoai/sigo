@@ -22,6 +22,7 @@ export type {
   SplitSizes,
   TakeOutcome,
   TerminalAction,
+  TerminalFile,
   TerminalLink,
   TerminalMachine,
   TerminalRenderer,

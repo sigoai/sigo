@@ -12,6 +12,7 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useNamedFiles } from "../files/terminal-files.ts";
 import {
   isApple,
   isForwardedHostKey,
@@ -162,6 +163,8 @@ export function useTerminalSession(reference: TerminalReference, take: boolean):
   if (current.client !== client) setCurrent(create());
   const { session } = current;
   useEffect(() => session.setLook(look), [session, look]);
+  const files = useNamedFiles(reference)?.terminal;
+  useEffect(() => session.setFiles(files), [session, files]);
   return session;
 }
 

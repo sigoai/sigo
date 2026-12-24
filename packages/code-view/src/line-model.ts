@@ -53,6 +53,8 @@ export interface CodeLineRow {
   readonly selected: boolean;
   readonly justWritten: boolean;
   readonly target: boolean;
+  /** Offsets in `text` of the words that differ from the line it replaces. */
+  readonly changed?: readonly [start: number, end: number] | undefined;
 }
 
 /** Half-open 0-based row window `[startIndex, endIndex)` for virtualized rendering. */
@@ -224,7 +226,37 @@ export function buildCodeLineRows(options: BuildCodeLineRowsOptions): readonly C
   });
 }
 
-/** Build unified virtualized rows for a server-parsed unified diff (`DiffHunk[]`). */
+/** Below this part of the shorter line in common, two lines are another text, not an edit. */
+const SAME_LINE = 0.6;
+
+type ChangedWords = readonly [start: number, end: number];
+
+/** What differs between a removed line and the added line right under it; undefined for unlike lines. */
+export function changedWords(
+  before: string,
+  after: string,
+): { readonly before: ChangedWords; readonly after: ChangedWords } | undefined {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (
+    end < shorter - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  if (shorter === 0 || start + end < shorter * SAME_LINE) return undefined;
+  return { before: [start, before.length - end], after: [start, after.length - end] };
+}
+
+const unchangedLines = (count: number): string =>
+  `${count.toLocaleString("en-US")} unchanged ${count === 1 ? "line" : "lines"}`;
+
+/**
+ * Build unified virtualized rows for a server-parsed unified diff (`DiffHunk[]`). What a patch leaves
+ * out is one `hunk` row with the number of its lines (DiffLines board).
+ */
 export function buildDiffLineRows(options: BuildDiffLineRowsOptions): readonly CodeLineRow[] {
   const {
     hunks,
@@ -237,21 +269,37 @@ export function buildDiffLineRows(options: BuildDiffLineRowsOptions): readonly C
   const normalizedJustWritten = justWrittenRanges ? mergeLineRanges(justWrittenRanges) : undefined;
   const rows: CodeLineRow[] = [];
 
+  let next = 1;
   for (const hunk of hunks) {
-    rows.push({
-      index: rows.length,
-      lineNumber: null,
-      oldLineNumber: null,
-      sign: "",
-      kind: "hunk",
-      text: hunk.header,
-      tokens: [{ text: hunk.header, role: "plain" }],
-      selected: false,
-      justWritten: false,
-      target: false,
-    });
+    // Without new lines the header names the line before the hunk.
+    const first = hunk.newLines === 0 ? hunk.newStart + 1 : hunk.newStart;
+    const hidden = first - next;
+    next = first + hunk.newLines;
+    if (hidden > 0) {
+      const text = unchangedLines(hidden);
+      rows.push({
+        index: rows.length,
+        lineNumber: null,
+        oldLineNumber: null,
+        sign: "",
+        kind: "hunk",
+        text,
+        tokens: plainTokensForLine(text),
+        selected: false,
+        justWritten: false,
+        target: false,
+      });
+    }
 
-    for (const entry of hunk.lines) {
+    for (const [at, entry] of hunk.lines.entries()) {
+      const before = hunk.lines[at - 1];
+      const after = hunk.lines[at + 1];
+      const changed =
+        entry.kind === "remove" && after?.kind === "add"
+          ? changedWords(entry.text, after.text)?.before
+          : entry.kind === "add" && before?.kind === "remove"
+            ? changedWords(before.text, entry.text)?.after
+            : undefined;
       const sign: "" | "+" | "-" = entry.kind === "add" ? "+" : entry.kind === "remove" ? "-" : "";
       const lineNumber = entry.newLine;
       const tokens =
@@ -272,6 +320,7 @@ export function buildDiffLineRows(options: BuildDiffLineRowsOptions): readonly C
         selected: lineNumber !== null && isLineInRange(lineNumber, selectedRange),
         justWritten: lineNumber !== null && isLineInRanges(lineNumber, normalizedJustWritten),
         target: lineNumber !== null && targetLine === lineNumber,
+        ...(changed && { changed }),
       });
     }
   }

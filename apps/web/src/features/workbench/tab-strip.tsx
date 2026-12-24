@@ -265,7 +265,7 @@ export function TabStrip({
   return (
     <div
       data-slot="tab-strip"
-      className="flex h-11 flex-none items-center px-2 in-data-[sidebar=folded]:pr-11 in-data-[sidebar=folded]:pl-11 in-data-[sidebar=over]:pr-11 in-data-[sidebar=over]:pl-11"
+      className="flex h-11 flex-none items-center ps-2 pe-(--tabs-end) in-data-[sidebar=folded]:ps-11 in-data-[sidebar=over]:ps-11"
     >
       <div ref={ref} className="flex min-w-0 flex-1 items-center gap-1">
         <div

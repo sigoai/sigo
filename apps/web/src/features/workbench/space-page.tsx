@@ -16,6 +16,7 @@ import {
 import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { markSpaceShown } from "../environment/terminal-place.ts";
+import { SpaceFilesHost } from "../files/space-files-host.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { PeekHost } from "../peek/peek-host.tsx";
 import { usePeek } from "../peek/peek-slot.tsx";
@@ -24,6 +25,7 @@ import { useViewportWidth } from "../shell/viewport-width.ts";
 import { CloseDialog } from "./close-dialog.tsx";
 import { askBeforeClosing } from "./close-question.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
+import { focusedRoot } from "./focused-root.ts";
 import { focusFrontPane } from "./front-pane-focus.ts";
 import { layoutFailure } from "./layout-failure.ts";
 import { tabsToMount } from "./mounted-tabs.ts";
@@ -137,6 +139,14 @@ function SpaceTabs({
   );
   const tabs = tabItems(space, core.terminals, front, agents);
 
+  const root = focusedRoot({ environmentId, coreId, spaceId }, frontPane);
+  const { cwd } =
+    core.terminals.find(({ terminalId }) => terminalId === frontPane?.content?.terminal) ?? {};
+  const openFile = (path: string): Promise<boolean> =>
+    front && frontPane
+      ? layout.openFile({ spaceId, tabId: front, paneId: frontPane.id }, path)
+      : Promise.resolve(false);
+
   async function run(edit: () => Promise<unknown>) {
     setFailure(undefined);
     try {
@@ -225,10 +235,7 @@ function SpaceTabs({
   const actions: TabStripActions = {
     select: (tabId) => {
       if (tabId !== front) return void show(tabId);
-      if (!peek.target) return;
-      peek.close();
-      // The panes take the keyboard once the peek has left the page.
-      requestAnimationFrame(focusFrontPane);
+      if (peek.target) peek.closeThen(focusFrontPane);
     },
     create: (what) => {
       const terminal = tabs.find((tab) => tab.front)?.terminals[0] ?? null;
@@ -288,35 +295,37 @@ function SpaceTabs({
         </p>
       )}
       <PanesContext value={panes}>
-        <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
-          <PeekHost place={place}>
-            {tabsToMount(document, recent, over).map((tab) => (
-              <div
-                key={tab.id}
-                role="tabpanel"
-                id={tabPanelDomId(tab.id)}
-                aria-labelledby={tabDomId(tab.id)}
-                hidden={tab.id !== front}
-                className="flex min-h-0 flex-1 [&[hidden]]:hidden"
-              >
-                <TabStage
-                  place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
-                  root={tab.root}
-                  core={core}
-                  layout={layout}
-                  rules={rules}
-                  onePane={onePane}
-                  creating={creating}
-                  dragging={dragging}
-                  actions={paneActions}
-                  focused={focused[tab.id]}
-                  shown={tab.id === front}
-                />
-              </div>
-            ))}
-          </PeekHost>
-          <ScratchSheet control={scratch} />
-        </div>
+        <SpaceFilesHost coreId={coreId} focusedRoot={root} cwd={cwd} openFile={openFile}>
+          <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+            <PeekHost place={place}>
+              {tabsToMount(document, recent, over).map((tab) => (
+                <div
+                  key={tab.id}
+                  role="tabpanel"
+                  id={tabPanelDomId(tab.id)}
+                  aria-labelledby={tabDomId(tab.id)}
+                  hidden={tab.id !== front}
+                  className="flex min-h-0 flex-1 [&[hidden]]:hidden"
+                >
+                  <TabStage
+                    place={{ spaceId: spaceOf(document, tab.id), tabId: tab.id }}
+                    root={tab.root}
+                    core={core}
+                    layout={layout}
+                    rules={rules}
+                    onePane={onePane}
+                    creating={creating}
+                    dragging={dragging}
+                    actions={paneActions}
+                    focused={focused[tab.id]}
+                    shown={tab.id === front}
+                  />
+                </div>
+              ))}
+            </PeekHost>
+            <ScratchSheet control={scratch} />
+          </div>
+        </SpaceFilesHost>
       </PanesContext>
       <PaneDragGhost dragging={dragging} />
       {asked && (

@@ -1,7 +1,9 @@
+import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { acceptInserts } from "./terminal-inserts.ts";
 import {
   TerminalScreen,
   useTerminalSession,
@@ -15,6 +17,19 @@ export interface TerminalPaneSlots extends Omit<TerminalScreenProps, "covered"> 
   readonly actions?: ReactNode;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
   readonly overlay?: ReactNode;
+}
+
+/** While Chat covers the terminal, a path goes into its message, where the cursor is. */
+function insertInMessage(pane: HTMLElement | null, text: string): boolean {
+  const field = pane?.querySelector<HTMLTextAreaElement>('[data-slot="terminal-overlay"] textarea');
+  if (!field || field.disabled) return false;
+  const { selectionStart, selectionEnd, value } = field;
+  const joined = selectionStart > 0 && !/\s/.test(value.charAt(selectionStart - 1));
+  field.focus({ preventScroll: true });
+  field.setRangeText(joined ? ` ${text}` : text, selectionStart, selectionEnd, "end");
+  // The field belongs to React, which hears of a change only by its event.
+  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  return true;
 }
 
 /** One live terminal of a computer. It opens Observing; a click, a key or a paste takes control. */
@@ -31,7 +46,20 @@ export function TerminalPane({
   title: string;
 } & TerminalPaneSlots) {
   const session = useTerminalSession(reference, fresh);
+  const live = useStore(session.store, ({ link }) => link.kind === "live");
   const section = useRef<HTMLElement>(null);
+  const insert = useEffectEvent((text: string) => {
+    if (overlay) return insertInMessage(section.current, text);
+    if (!live) return false;
+    session.insert(text);
+    session.focus();
+    return true;
+  });
+  const { environmentId, coreId, terminalId } = reference;
+  useEffect(
+    () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
+    [environmentId, coreId, terminalId],
+  );
   return (
     <section
       ref={section}
@@ -61,7 +89,14 @@ export function TerminalPane({
           fresh={fresh}
           covered={Boolean(overlay)}
         />
-        {overlay && <div className="absolute inset-0 flex flex-col bg-surface-card">{overlay}</div>}
+        {overlay && (
+          <div
+            data-slot="terminal-overlay"
+            className="absolute inset-0 flex flex-col bg-surface-card"
+          >
+            {overlay}
+          </div>
+        )}
       </div>
     </section>
   );
