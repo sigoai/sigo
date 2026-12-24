@@ -25,7 +25,9 @@ use sigo_environment_client::{
 use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
 use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
-use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments};
+use sigo_service_client::environments::{
+    AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,
+};
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
@@ -46,7 +48,7 @@ use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 mod place;
 
-use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict};
+use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
@@ -1029,7 +1031,7 @@ impl ComputersManager {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             match &answer {
                 LinkAnswer::Linked => state.place.settle(None),
-                LinkAnswer::Occupied(other) => state.place.rename_other(other.clone()),
+                LinkAnswer::Occupied(other) => state.place.ask_about(other.clone()),
                 LinkAnswer::Full | LinkAnswer::Failed => {}
             }
             answer
@@ -1060,6 +1062,7 @@ impl ComputersManager {
         &self,
         listed: AccountEnvironments,
         local_env_id: &str,
+        service_client: &ServiceClient,
         list: impl Fn() -> F,
     ) -> Result<AccountEnvironments, ShellError>
     where
@@ -1080,35 +1083,50 @@ impl ComputersManager {
                 .settle(conflict);
         };
         let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
-        // Linking is a write on the Service, so repeating it on every refresh runs into its rate
-        // limit.
-        if is_listed && link == LocalLink::Linked {
-            settle(PlaceConflict::listed_twice(
-                &listed.environments,
-                local_env_id,
-            ));
-            return Ok(listed);
-        }
-        let (signing_in, still_taken) = {
+        let (step, signing_in) = {
             let state = self
                 .inner
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
+                state.place.next_step(link, is_listed, &listed.environments),
                 state.place.is_signing_in(),
-                state.place.is_still_taken(&listed.environments),
             )
         };
-        // A replaced Computer takes its place back only when the person says so. Signing in does.
-        if link == LocalLink::Superseded && !signing_in {
+        let replaced = match step {
+            PlaceStep::Listed => {
+                settle(PlaceConflict::listed_twice(
+                    &listed.environments,
+                    local_env_id,
+                ));
+                return Ok(listed);
+            }
+            PlaceStep::Wait => return Ok(listed),
+            PlaceStep::Link => false,
+            PlaceStep::Replaced => true,
+            PlaceStep::AskService => {
+                let request = EnvironmentLinkStatusRequest {
+                    environment_id: local_env_id.to_owned(),
+                    account_id: self.inner.account.snapshot().account_id,
+                    include_active: None,
+                    public_key: None,
+                };
+                match service_client.environment_link_status(&request).await {
+                    Ok(status) => status.superseded,
+                    // Unknown, so the next refresh asks again instead of taking the place back.
+                    Err(err) => {
+                        tracing::debug!(error = %err, "the place of this computer is unknown");
+                        return Ok(listed);
+                    }
+                }
+            }
+        };
+        if replaced {
             settle(Some(PlaceConflict::replaced(
                 &listed.environments,
                 self.local_origin(service_origin.as_str()).as_ref(),
             )));
-            return Ok(listed);
-        }
-        if still_taken && !signing_in {
             return Ok(listed);
         }
         match self.link_local_daemon(None).await {
@@ -1232,7 +1250,7 @@ impl ComputersManager {
         };
         let sync = self.inner.account_sync.lock().await;
         let listed = self
-            .settle_place(list().await?, &local_env_id, list)
+            .settle_place(list().await?, &local_env_id, &service_client, list)
             .await?;
         let meta = service_client
             .discover()

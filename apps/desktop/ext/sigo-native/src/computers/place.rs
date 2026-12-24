@@ -18,6 +18,21 @@ pub(super) enum LocalLink {
     Superseded,
 }
 
+/// What a refresh does about the place of this Computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PlaceStep {
+    /// It is in the Account.
+    Listed,
+    /// Another Sigo took its place, and only the person takes it back.
+    Replaced,
+    /// Only the Service knows whether another Sigo took its place: the daemon hears about that when
+    /// it reaches the Relay again.
+    AskService,
+    /// The person was asked, and the place still belongs to the other one.
+    Wait,
+    Link,
+}
+
 /// What the Service answered when the local daemon asked for a link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LinkAnswer {
@@ -201,6 +216,26 @@ impl AccountPlace {
         self.signing_in
     }
 
+    /// What to do with this Computer, which is in the Account's list when `is_listed`.
+    pub(super) fn next_step(
+        &self,
+        link: LocalLink,
+        is_listed: bool,
+        listed: &[AccountEnvironment],
+    ) -> PlaceStep {
+        match link {
+            // Linking is a write on the Service, so repeating it on every refresh runs into its
+            // rate limit.
+            LocalLink::Linked if is_listed => PlaceStep::Listed,
+            // Signing in asks for the place, also when another Sigo took it.
+            _ if self.signing_in => PlaceStep::Link,
+            LocalLink::Superseded => PlaceStep::Replaced,
+            _ if self.is_still_taken(listed) => PlaceStep::Wait,
+            LocalLink::Missing if is_listed => PlaceStep::Link,
+            LocalLink::Missing | LocalLink::Linked => PlaceStep::AskService,
+        }
+    }
+
     /// The link that has the place of this Computer is still in the Account's list.
     pub(super) fn is_still_taken(&self, listed: &[AccountEnvironment]) -> bool {
         matches!(
@@ -224,7 +259,7 @@ impl AccountPlace {
     }
 
     /// The place belongs to another link than the one that the person was asked about.
-    pub(super) fn rename_other(&mut self, other: OtherSigo) {
+    pub(super) fn ask_about(&mut self, other: OtherSigo) {
         self.conflict = self.conflict.as_ref().map(|conflict| conflict.about(other));
     }
 
@@ -358,13 +393,40 @@ mod tests {
     }
 
     #[test]
+    fn a_computer_never_links_again_before_it_knows_that_nobody_took_its_place() {
+        let mut place = AccountPlace::default();
+        // Its daemon was offline while another Sigo took the place, so it still says linked.
+        assert_eq!(
+            place.next_step(LocalLink::Linked, false, &[]),
+            PlaceStep::AskService
+        );
+        assert_eq!(
+            place.next_step(LocalLink::Missing, false, &[]),
+            PlaceStep::AskService
+        );
+        assert_eq!(
+            place.next_step(LocalLink::Superseded, false, &[]),
+            PlaceStep::Replaced
+        );
+        assert_eq!(
+            place.next_step(LocalLink::Linked, true, &[]),
+            PlaceStep::Listed
+        );
+        place.begin_sign_in();
+        assert_eq!(
+            place.next_step(LocalLink::Superseded, false, &[]),
+            PlaceStep::Link
+        );
+    }
+
+    #[test]
     fn the_question_moves_to_the_link_that_has_the_place_now() {
         let mut place = AccountPlace::default();
         place.settle(Some(PlaceConflict::NotInAccount {
             other: None,
             replaced: true,
         }));
-        place.rename_other(
+        place.ask_about(
             ActiveComputer {
                 id: "next".to_owned(),
                 name: "Studio".to_owned(),
