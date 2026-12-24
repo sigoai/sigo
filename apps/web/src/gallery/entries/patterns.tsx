@@ -6,6 +6,7 @@ import {
   Button,
   DataTable,
   DataTableSortButton,
+  EmptyPage,
   EmptyState,
   FilterBar,
   FilterBarItem,
@@ -106,6 +107,29 @@ function DataTableGallery() {
             getRowKey={(terminal) => terminal.id}
             emptyState="No terminals yet"
           />
+        </GalleryBox>
+      </GalleryState>
+    </>
+  );
+}
+
+function EmptyPageGallery() {
+  return (
+    <>
+      {(["tasks", "folder", "page"] as const).map((art) => (
+        <GalleryState key={art} title={`Picture: ${art}`}>
+          <GalleryBox wide>
+            <EmptyPage art={art} title="What needs to be done?" detail="Write it down once.">
+              <Button variant="primary">New Task</Button>
+            </EmptyPage>
+          </GalleryBox>
+        </GalleryState>
+      ))}
+      <GalleryState title="A page that could not load">
+        <GalleryBox wide>
+          <EmptyPage title="You are offline" detail="Try again when you are back." alert>
+            <Button>Try again</Button>
+          </EmptyPage>
         </GalleryBox>
       </GalleryState>
     </>
@@ -300,6 +324,7 @@ function SettingsSample({ idPrefix }: { idPrefix: string }) {
 
 export const patternEntries = {
   "data-table": { covers: [DataTable, DataTableSortButton], render: DataTableGallery },
+  "empty-page": { covers: [EmptyPage], render: EmptyPageGallery },
   "empty-state": { covers: [EmptyState], render: EmptyStateGallery },
   "filter-bar": { covers: [FilterBar, FilterBarItem], render: FilterBarGallery },
   "list-row": { covers: [ListRow, ListRowGroup], render: ListRowGallery },

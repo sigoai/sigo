@@ -73,7 +73,7 @@ test("prepare-e2e-binary installs cargo-bloat whenever a build or bloat check ca
   }
 });
 
-test("the macOS Rust job plans its own crates and runs only clippy and nextest", () => {
+test("the macOS Rust job plans its own crates and runs clippy and nextest on separate runners", () => {
   const job = workflow.match(/^ {2}rust-macos:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   const rust = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   assert.match(job, /^ {4}runs-on: macos-15-intel$/m);
@@ -88,14 +88,19 @@ test("the macOS Rust job plans its own crates and runs only clippy and nextest",
   );
   const checks = job
     .split(/^ {6}- /m)
-    .find((step) => step.startsWith("name: Run clippy and nextest on macOS-specific crates\n"));
+    .find((step) => step.startsWith("name: Run ${{ matrix.check }} on macOS-specific crates\n"));
   assert.ok(checks, "the rust-macos job has no check step");
   assert.match(checks, /^ {8}if: steps\.rust-plan\.outputs\.macos == 'true'$/m);
   assert.match(
     checks,
-    /run: node tooling\/check\/rust-check\.mjs --macos --only clippy,cargo-nextest\n/,
+    /run: node tooling\/check\/rust-check\.mjs --macos --only \$\{\{ matrix\.check \}\}\n/,
   );
+  assert.match(job, /^ {8}check: \[clippy, cargo-nextest\]$/m);
+  // A failure on one runner must not cancel the other check.
+  assert.match(job, /^ {6}fail-fast: false$/m);
   assert.match(job, /uses: \.\/\.github\/actions\/setup-sccache/);
+  // The directory `buildNativeLibVt` writes; sccache cannot cache that Zig build.
+  assert.match(job, /^ {10}path: ~\/\.cache\/sigo\/ghostty-native$/m);
   assert.match(workflow, /^ {8}rust-macos,$/m);
 });
 

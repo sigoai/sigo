@@ -10,6 +10,8 @@ export type {
   DataTableSortButtonProps,
   DataTableVirtualize,
 } from "./data-table.tsx";
+export { EmptyPage } from "./empty-page.tsx";
+export type { EmptyPageProps } from "./empty-page.tsx";
 export { EmptyState } from "./empty-state.tsx";
 export type { EmptyStateProps } from "./empty-state.tsx";
 export { FilterBar, FilterBarItem } from "./filter-bar.tsx";

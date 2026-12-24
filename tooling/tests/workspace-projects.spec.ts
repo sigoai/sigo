@@ -119,7 +119,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     }
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page).toHaveURL(/tab=projects/);
-    await expect(page.getByRole("heading", { name: "No Projects in Payments yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await shot(page, "DeskProjectList", { state: "empty" });
     await page.getByRole("button", { name: "New Project" }).click();
     const dialog = page.getByRole("dialog", { name: "New Project", exact: true });

@@ -5,6 +5,8 @@
 
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
+#[cfg(feature = "automation")]
+pub(crate) mod headless;
 pub(crate) mod idle;
 pub(crate) mod live_preview;
 pub(crate) mod live_preview_host;

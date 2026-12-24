@@ -211,9 +211,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
     >
       {() => {
         const frame = light();
-        return frame ? (
-          <TabLight x={listX() + frame.x} width={frame.width} first={tabs()[0]?.active ?? false} />
-        ) : null;
+        return frame ? <TabLight x={listX() + frame.x} width={frame.width} /> : null;
       }}
       <NshTabs
         testID="tab-list"

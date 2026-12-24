@@ -16,11 +16,14 @@ function nameClass(item: FilesRailEntrySliceVm): string {
 }
 
 /** The list keeps a cell for another file, so the cell tells its view whenever it is the chosen one. */
-function useSelectedView(props: Pick<FilesTreeRowProps, "selected" | "onSelectedView">) {
+function useSelectedView(props: {
+  readonly selected: boolean;
+  readonly onSelectedView?: (view: ViewRef) => void;
+}) {
   const view = signal<ViewRef | undefined>(undefined);
   effect(() => {
     const shown = view();
-    if (props.selected && shown) props.onSelectedView(shown);
+    if (props.selected && shown) props.onSelectedView?.(shown);
   });
   return (mounted: ViewRef) => view.set(mounted);
 }
@@ -102,9 +105,11 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
 export interface FilesChangeRowProps {
   readonly item: FilesChangeEntrySliceVm;
   readonly selected: boolean;
-  readonly onSelectedView: (view: ViewRef) => void;
+  /** The Changes sheet lists the same files beside the rail. */
+  readonly testIDPrefix?: string;
+  readonly onSelectedView?: (view: ViewRef) => void;
   readonly onPress: () => void;
-  readonly onContextMenu: (point: Point) => void;
+  readonly onContextMenu?: (point: Point) => void;
 }
 
 export function FilesChangeRow(props: FilesChangeRowProps) {
@@ -112,7 +117,7 @@ export function FilesChangeRow(props: FilesChangeRowProps) {
   return (
     <View
       ref={setView}
-      testID={`files-change-row-${props.item.path}`}
+      testID={`${props.testIDPrefix ?? "files-change-row"}-${props.item.path}`}
       role="option"
       focusable={false}
       accessibilityState={{ selected: props.selected }}
@@ -123,7 +128,7 @@ export function FilesChangeRow(props: FilesChangeRowProps) {
           : "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
       }
       onPress={props.onPress}
-      onContextMenu={(event) => props.onContextMenu(event.pagePosition)}
+      onContextMenu={(event) => props.onContextMenu?.(event.pagePosition)}
     >
       <View class="flex-1 flex-col min-w-0">
         <View class="flex-row items-center gap-1.5">

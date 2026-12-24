@@ -264,8 +264,25 @@ impl InboxController {
         }
     }
 
-    /// Marks a Bot task read on the Computer that owns the Bot: the only Bot write the native shell
-    /// makes. The Bots stream then updates the Inbox.
+    /// Deletes a Bot on the Computer that owns it and closes its page. The Bots stream then takes
+    /// its row out of the sidebar.
+    pub async fn delete_bot_async(
+        &self,
+        environment_id: &str,
+        bot_id: &str,
+    ) -> Result<(), ShellError> {
+        let computer = self.inner.layout.reachable_computer(environment_id).await?;
+        computer
+            .env
+            .delete_bot(bot_id)
+            .await
+            .map_err(|error| ShellError::from_environment(&computer.name, error))?;
+        self.inner.web_surface.close_tab(&format!("bot:{bot_id}"));
+        Ok(())
+    }
+
+    /// Marks a Bot task read on the Computer that owns the Bot. The Bots stream then updates the
+    /// Inbox.
     async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
         let (environment, _) = self
             .inner
@@ -313,13 +330,6 @@ impl InboxController {
                     .find(|p| p.terminal_id == terminal_id && p.focused)
                     .map(|p| p.pane_id.clone())
                     .unwrap_or_default();
-                if snap.peek.open {
-                    let _ = self
-                        .inner
-                        .layout
-                        .dispatch_intent_async(LayoutShellIntent::ClosePeek)
-                        .await;
-                }
                 self.inner.workbench.focus_pane_if_present(&focused_pane_id);
                 let _ = self.inner.workbench.sync_store_snapshot();
                 (focused_pane_id, false)
@@ -376,7 +386,8 @@ impl InboxController {
     }
 
     /// Ends the program of a terminal on the Computer that runs it and takes its entry out of the
-    /// list. A tab that shows it closes with it; a program that already ended counts as done.
+    /// list. A tab or a Peek that shows it closes with it; a program that already ended counts as
+    /// done.
     pub async fn end_terminal_async(&self, target: &TerminalTarget) -> Result<(), ShellError> {
         let layout = &self.inner.layout;
         let place = LayoutTarget {
@@ -395,6 +406,16 @@ impl InboxController {
                 .map_err(|error| ShellError::from_environment(&computer.name, error))?;
         }
         self.inner.projection.remove_inbox_entry(target);
+        let front = layout.snapshot();
+        if front.peek.open
+            && front.peek.terminal_id == target.terminal_id
+            && front.core_id == target.core_id
+            && front.environment_id == target.environment_id
+        {
+            let _ = layout
+                .dispatch_intent_async(LayoutShellIntent::ClosePeek)
+                .await;
+        }
         Ok(())
     }
 
@@ -779,6 +800,38 @@ mod tests {
         let web = inbox.inner.web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
         assert_eq!(web.active_route, "/?bot=iris&env=env");
+    }
+
+    #[test]
+    fn a_bot_is_deleted_on_its_computer_and_then_its_page_closes() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let (inbox, _) = offline_inbox(&runtime);
+        let page = || inbox.inner.web_surface.snapshot().active_tab_id;
+        runtime.handle().block_on(async {
+            let local = FakeHost::connect("env-local").await;
+            let remote = FakeHost::connect("env-remote").await;
+            inbox.inner.workbench.bind_environment(local.client);
+            let computers = &inbox.inner.computers;
+            inbox.inner.layout.attach_computers(computers.clone());
+            inbox.open_bot_async("env-remote", "iris").await;
+
+            // Not reached yet, so the Bot is still there and so is its page.
+            assert!(inbox.delete_bot_async("env-remote", "iris").await.is_err());
+            assert_eq!(page(), "bot:iris");
+
+            computers.add_remote_for_test(
+                "env-remote",
+                crate::computers::ComputerStatus::Online,
+                Some(remote.client),
+            );
+            inbox
+                .delete_bot_async("env-remote", "iris")
+                .await
+                .expect("deleted");
+            assert_eq!(remote.host.row_calls(), ["delete bot iris"]);
+            assert_eq!(local.host.row_calls().len(), 0);
+        });
+        assert_eq!(page(), "");
     }
 
     /// The same terminal ID, finished and unread, on this computer and on another one.

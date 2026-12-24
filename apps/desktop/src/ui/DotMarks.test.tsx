@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { spaceMarkDots, tabGlowDots, tailColumns } from "./dot-shapes.ts";
+import { spaceMarkDots, tabLightDots, tailColumns } from "./dot-shapes.ts";
 import { foldTailLabel } from "./FoldTail.tsx";
 import { agentMarkState } from "./StateMark.tsx";
 
@@ -37,14 +37,11 @@ test("dots grow towards the corner, the thick end and the tab", () => {
   const tail = tailColumns(11);
   expect((tail.at(-1)?.r ?? 0) > (tail[0]?.r ?? 0)).toBe(true);
 
-  // The first tab ends at its card, so its light is shorter at the left than another one's.
-  const reach = (first: boolean) => Math.min(...tabGlowDots(180, first).map((dot) => dot.x));
-  expect(reach(true) > reach(false)).toBe(true);
-  // Level with the names the dots lie between this tab and the icon of the next one, 12 beside it.
-  const glow = tabGlowDots(180, false);
-  const level = glow.filter((dot) => Math.abs(dot.y - 22) < 8);
-  const beside = level.map((dot) => (dot.x < 90 ? -dot.x : dot.x - 180));
-  expect(beside.every((away) => away > 0 && away < 11)).toBe(true);
-  // The row above and the row below go on in the ones at the sides.
-  expect(new Set(glow.map((dot) => dot.y.toFixed(1))).size).toBe(8);
+  // The light stays between the front tab and its card, at every width of a tab.
+  for (const width of [118, 226]) {
+    const light = tabLightDots(width);
+    expect(light.every(({ x, y, r }) => x > r && x + r < width && y > r && y + r < 9)).toBe(true);
+    const top = light.reduce((a, b) => (b.r > a.r ? b : a));
+    expect(top.y > 4.5 && Math.abs(top.x - width / 2) < 4).toBe(true);
+  }
 });

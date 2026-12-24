@@ -25,7 +25,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // The one importable Sigo mark (decision 0042). Geometry and colors repeat BrandHalftone / BrandColor and packages/brand.
-    // paint: nebula is for dark grounds only; mono takes the color of the text around it.
+    // paint: nebula is for dark grounds; only the picture of an empty page has these colors in light too (EmptyArt, decision 0185). mono takes the color of the text around it.
     // size: side length in px; 32 and below draws the small version. frame: "none" when another board imports the mark; the default draws the dark plate this board shows alone.
     const paint = this.props.paint ?? 'nebula';
     const size = Number(this.props.size ?? 200);

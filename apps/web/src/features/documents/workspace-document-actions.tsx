@@ -11,12 +11,17 @@ import {
   type MoveDocumentInput,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
+import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { Plus } from "lucide-react";
 
 import { pageHrefOr } from "../account/page-location.ts";
-import { copyTextToClipboard, useOptionalWorkspaceTasksSession } from "../tasks/index.ts";
+import {
+  copyTextToClipboard,
+  useOptionalWorkspaceTasksSession,
+  useWorkspaceTasksSession,
+} from "../tasks/index.ts";
 import { buildWorkspaceResourceShareUrl } from "../tasks/task-detail-helpers.ts";
 import {
   markDocumentAutoFocusTitle,
@@ -62,14 +67,20 @@ export function createWorkspaceDocumentEntry(options: {
   };
 }
 
-export function WorkspaceNewDocumentButton({
-  onCreated,
-}: {
+interface WorkspaceNewDocumentButtonProps {
   readonly onCreated: (document: WorkspaceDocumentListItem) => void;
-}) {
+}
+
+export function WorkspaceNewDocumentButton(props: WorkspaceNewDocumentButtonProps) {
   const ctx = useOptionalWorkspaceTasksSession();
-  if (!ctx || !ctx.canMutate) return null;
-  const { workspace, session, currentAccountId } = ctx;
+  return ctx?.canMutate ? <NewDocumentBarAction {...props} /> : null;
+}
+
+/** Hidden while there is no Document: the empty page has the same button (rule M9). */
+function NewDocumentBarAction({ onCreated }: WorkspaceNewDocumentButtonProps) {
+  const { workspace, session, currentAccountId } = useWorkspaceTasksSession();
+  const { items } = useWorkspaceDocuments(session);
+  if (!items.some((document) => document.deletedAt === null)) return null;
 
   function handleCreate() {
     const { document } = createWorkspaceDocumentEntry({

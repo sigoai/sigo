@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:3bf509ef12991aac`
+- Source hash: `sha256:73a2306ded4ad55f`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -80,10 +80,12 @@ State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/Fi
 ## Shared components
 
 - **DeskFiles** (theme={{theme}}, files=ready, rail={{railOpen}}, selected={{selected}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}})
+- **DiffLines** (theme={{theme}}, lines={{lines}}, marked={{marked}}, tone={{tone}}, quiet={{quiet}})
+- **DiffLines** (theme={{theme}}, lines={{lines}}, marked={{marked}}, tone={{tone}}, quiet={{quiet}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-pane`
+`--accent`, `--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-pane`
 
 ## Structure
 
@@ -118,10 +120,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{strip.action}}”
     - if `{{hasCode}}`
       - div role=“region” aria-label=“File content”
-        - each `{{lines}}` as `l`
-          - “{{l.num}}”
-          - “{{l.sign}}”
-          - “{{l.text}}”
+        - component **DiffLines**
     - if `{{isMarkdown}}`
       - article
         - h1 “Sigo”
@@ -195,10 +194,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button” “{{stop.action}}”
     - if `{{hasCode}}`
       - div role=“region” aria-label=“File content”
-        - each `{{lines}}` as `l`
-          - “{{l.num}}”
-          - “{{l.sign}}”
-          - “{{l.text}}”
+        - component **DiffLines**
 
 ## Copy
 
@@ -260,11 +256,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “return {”
 - “export function moveFocus(layout: PaneLayout, from: string, step: 1 \| -1) {”
 - “/** Columns and rows share one gap, so panes line up. */”
-- “Lines 1 to 7”
 - “// Grid tracks follow the layout tree.”
-- “Lines 19 to 28 in WorkspaceLayout”
 - “onDrop={(target) => commitLayout(swap(layout, dragging, target))}”
-- “Lines 36 to 48 in toGridTracks”
 - “GET 200 / 4 ms”
 - “GET 200 /src/main.tsx 11 ms”
 - “GET 200 /src/ui/sidebar.tsx 6 ms”

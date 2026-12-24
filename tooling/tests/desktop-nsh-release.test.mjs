@@ -505,6 +505,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(readFileSync(RUNTIME_TRUST_PATH, "utf8").includes(teamClause));
     assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
     assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
+    // The unsigned packaging commands also build the packages @sigo/web imports.
+    assert.ok(readFileSync(NSH_CLI_PATH, "utf8").includes('"--filter=@sigo/web..."'));
 
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
     const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");
@@ -579,6 +581,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       nsh: "=0.10.1",
       rust: "ext/sigo-native",
       window: { title: "Sigo" },
+      macos: { infoPlist: { LSMinimumSystemVersion: "14.0" } },
     };
     const staged = automationNshConfig(release, "/repo/apps/desktop");
     assert.deepEqual(staged, {
@@ -591,6 +594,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
           features: ["automation"],
         },
       },
+      macos: { infoPlist: { LSMinimumSystemVersion: "14.0", LSBackgroundOnly: true } },
     });
     assert.throws(
       () => automationNshConfig({ name: "Sigo" }, "/repo/apps/desktop"),

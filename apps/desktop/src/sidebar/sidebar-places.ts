@@ -39,13 +39,26 @@ export interface SidebarPlacesInput {
   readonly reconnecting: ReadonlySet<string>;
   readonly verificationCodes: ReadonlyMap<string, string>;
   readonly nowMs: number;
+  /** It is known that there is no Space. While the app starts, they are only not there yet. */
+  readonly noSpace: boolean;
 }
 
 /**
  * Every Space under its computer or its Remote machine, a worktree under its checkout
- * (`DeskShell.dc.html`, rule M3). The computer in use is open and the others wait folded.
+ * (`DeskShell.dc.html`, rule M3). The computer in use is open and the others wait folded. The only
+ * computer has no row until it has a Space or something to say (decision 0186).
  */
 export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[] {
+  const [only, ...others] = input.spaces.computers;
+  if (
+    input.noSpace &&
+    only &&
+    others.length === 0 &&
+    only.spaces.length + only.remoteMachines.length === 0 &&
+    resolveComputerStatusInfo(only).label === null
+  ) {
+    return [];
+  }
   let spaceIndex = 0;
   return input.spaces.computers.flatMap((computer) => {
     const first = spaceIndex;
@@ -64,11 +77,9 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
     }));
     const spacesOn = (machine?: RemoteMachineGroupSliceVm) =>
       listed.filter((group) => group.machine === machine).flatMap((group) => group.rows);
-    const own = spacesOn();
     const rows = [
       head,
-      ...own,
-      ...(own.length === 0 && computer.online && computer.canCreate ? [newSpaceRow(computer)] : []),
+      ...spacesOn(),
       ...computer.remoteMachines.flatMap((machine) => [
         machineRow(machine, computer, input),
         ...spacesOn(machine),
@@ -173,19 +184,6 @@ function spaceRow(
 
 const newSpaceOn = (computer: ComputerGroupSliceVm) =>
   `New Space on ${computer.isSelf ? "this computer" : computer.name}`;
-
-function newSpaceRow(computer: ComputerGroupSliceVm): SidebarRow {
-  return {
-    ...PLAIN_ROW,
-    key: `new-space:${computer.environmentId}`,
-    target: { kind: "newSpace", computer },
-    level: 1,
-    name: "New Space",
-    icon: "plus",
-    off: true,
-    tip: newSpaceOn(computer),
-  };
-}
 
 function machineRow(
   machine: RemoteMachineGroupSliceVm,

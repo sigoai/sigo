@@ -234,12 +234,16 @@ _Avoid_: Workspace folder, project root
 The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 _Avoid_: Preview tab, quick look, popup
 
+**Changes sheet**:
+The window over the workbench that shows every working-tree change of the Files root, one file under the other, with the list of files beside them. It only shows; nothing is staged or discarded in it ([Design Decision 0187](./docs/design/decisions/0187-changes-open-as-one-sheet.md)).
+_Avoid_: Diff popup, review window
+
 **File pane**:
 A pane in the layout that shows one file read-only, created by pinning a peek. It has no tabs and no history.
 _Avoid_: Editor, file tab
 
 **Working-tree change**:
-A file that differs from `HEAD` in a worktree: added, modified, or deleted. The Files rail and the Changes view show the same working-tree changes.
+A file that differs from `HEAD` in a worktree: added, modified, or deleted. The Files rail, the Changes view and the Changes sheet show the same working-tree changes.
 _Avoid_: Dirty file, diff (for the file itself)
 
 **Agent write**:

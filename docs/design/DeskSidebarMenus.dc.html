@@ -9,10 +9,10 @@
 <body>
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
-<!-- Decisions 0166, 0168 and 0181: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
+<!-- Decisions 0166, 0168, 0181 and 0188: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
 <main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 2160px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(5, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="18">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="19">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -72,6 +72,17 @@
       <sc-if value="{{c.notice}}" hint-placeholder-val="{{ false }}">
         <div role="status" style="position: absolute; left: 0; top: 346px; box-sizing: border-box; width: 372px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-weight: 500">Undo</button></div>
       </sc-if>
+      <sc-if value="{{c.ask}}" hint-placeholder-val="{{ false }}">
+        <!-- The one question (rules D1 to D3, D10). In the window it is centered over fill-scrim; here it stands under the menu that asks it -->
+        <div role="alertdialog" aria-label="{{c.ask}}" style="position: absolute; left: 0; top: 190px; box-sizing: border-box; width: 400px; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 0.5px var(--line); line-height: 20px">
+          <h3 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{c.ask}}</h3>
+          <p style="margin: 4px 0 24px; color: var(--fg-muted)">{{c.askWhy}}</p>
+          <div style="display: flex; justify-content: flex-end; gap: 8px">
+            <button type="button" style="height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit">Cancel</button>
+            <button type="button" style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-row); background: var(--danger); color: var(--fg-on-danger); font: inherit; font-weight: 500">{{c.askDo}}<span aria-hidden="true" style="font-size: 12px; font-weight: 400; opacity: 0.6">⌘⏎</span></button>
+          </div>
+        </div>
+      </sc-if>
     </section>
   </sc-for>
 </main>
@@ -100,7 +111,15 @@ class Component extends DCLogic {
       center: (x, y) => 1 - (Math.abs(x) + Math.abs(y)) / 2, ring: (x, y) => x || y ? 0.75 : 0, cross: (x, y) => Math.abs(x) === Math.abs(y) ? 0.85 : 0.1, rise: (x) => (x + 1) / 2
     };
     const mark = (shape) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => { const r = 20 / 3 * (0.17 + 0.32 * shapes[shape](x, y)), cx = 12 + 20 / 3 * x, cy = 12 + 20 / 3 * y; return 'M' + (cx - r).toFixed(2) + ' ' + cy.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z'; })).join('');
-    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', dots: o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
+    // The face of a Bot, the same drawing as in DeskShell: 9 by 9 dots in a circle, from its seed
+    const face = (seed) => [0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((j) => {
+      const x = 2 + i * 2.5, y = 2 + j * 2.5, away = Math.hypot(x - 12, y - 12), a = seed * 2.39996;
+      if (away > 10.6) return '';
+      const wave = 0.5 + 0.5 * Math.sin(((x - 12) * Math.cos(a) + (y - 12) * Math.sin(a)) * (0.5 + 0.12 * (seed % 3)) + seed), blob = Math.max(0, 1 - Math.hypot(x - 12 - 4 * Math.cos(seed * 1.9), y - 12 - 4 * Math.sin(seed * 1.3)) / 10);
+      const r = Math.min(2.5 * (0.14 + 0.18 * (wave + blob)), 11 - away);
+      return r > 0.12 ? 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z' : '';
+    })).join('');
+    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', dots: o.bot ? face(o.bot) : o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.bot ? ['var(--fg-bot-1)', 'var(--fg-bot-2)', 'var(--fg-bot-3)'][o.bot - 1] : o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
       style: 'position: relative; height: ' + (o.computer ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 ' + (o.nested ? 34 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; font-weight: 600; color: ' + (o.tone ?? 'var(--fg-muted)') + ';' : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
     const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
@@ -108,7 +127,7 @@ class Component extends DCLogic {
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : o.danger ? 'var(--danger)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, head: '', label: '' }, head = (text) => ({ sep: false, head: text, label: '' });
     const cell = (title, sub, rows, at, items, foot, menuLabel, more = {}) => ({ title, sub, rows, items, foot: foot ?? '', menuLabel: menuLabel ?? title,
-      picker: !!more.picker, notice: more.notice ?? '', bar: more.bar ?? '',
+      picker: !!more.picker, notice: more.notice ?? '', bar: more.bar ?? '', ask: more.ask ?? '', askWhy: more.askWhy ?? '', askDo: more.askDo ?? '',
       menuStyle: (items.length ? '' : 'display: none; ') + 'position: absolute; z-index: 2; left: ' + at[0] + 'px; top: ' + at[1] + 'px; box-sizing: border-box; min-width: 200px; max-width: 280px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' });
     const offline = { note: 'Offline', off: true };
     // The colors that are not a state: red, green, orange and what is close to them stay out (decision 0179)
@@ -178,6 +197,11 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar')
         ]),
+        cell('Bot', 'Delete\u2026 asks once. While its computer is offline it is off and says so', [
+          row('Iris', { bot: 1, on: true }), row('Sentry on-call', { bot: 3 }), row('PR acceptance', { bot: 2 })
+        ], [92, 72], [
+          item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar'), sep, item('trash', 'Delete\u2026', { danger: true })
+        ], '', '', { ask: 'Delete Iris?', askWhy: 'Its conversation, memory, tasks and unpushed changes are lost, and what it pushed stays.', askDo: 'Delete Bot' }),
         cell('Account', 'Click. Signed out, the row is Sign in with Settings beside it', [
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [

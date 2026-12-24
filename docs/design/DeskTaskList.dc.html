@@ -250,9 +250,9 @@ body{margin:0}
     <!-- Nothing here, nothing found, or not reachable: one sentence, one line, one button (rule M9) -->
     <sc-if value="{{blank}}" hint-placeholder-val="{{ false }}">
       <section aria-label="{{blank.title}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 40px 96px; text-align: center">
-        <sc-if value="{{blank.shape}}" hint-placeholder-val="{{ false }}"><div style="flex: none; width: 112px; height: 112px; margin-bottom: 14px"><dc-import name="EmptyArt" theme="{{theme}}" shape="{{blank.shape}}" hint-size="112px,112px"></dc-import></div></sc-if>
-        <h2 style="margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance">{{blank.title}}</h2>
-        <p style="margin: 6px 0 0; max-width: 480px; font-size: 14px; line-height: 22px; color: var(--fg-muted); text-wrap: balance">{{blank.text}}</p>
+        <sc-if value="{{blank.shape}}" hint-placeholder-val="{{ false }}"><div style="flex: none; width: 184px; height: 184px; margin-bottom: 20px"><dc-import name="EmptyArt" theme="{{theme}}" shape="{{blank.shape}}" hint-size="184px,184px"></dc-import></div></sc-if>
+        <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance">{{blank.title}}</h2>
+        <p style="margin: 4px 0 0; max-width: 480px; font-size: 13px; line-height: 20px; color: var(--fg-muted); text-wrap: balance">{{blank.text}}</p>
         <sc-if value="{{blank.buttons}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px; margin-top: 18px"><sc-for list="{{blank.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.name}}</button></sc-for></div></sc-if>
       </section>
     </sc-if>

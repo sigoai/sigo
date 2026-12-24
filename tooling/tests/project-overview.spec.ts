@@ -78,7 +78,7 @@ test("Project Overview edits a brief on demand and shows Activity and lead compl
     });
     await signInAs(page, service, owner.sessionToken);
     await page.goto(listUrl.href);
-    await expect(page.getByRole("heading", { name: "No Projects in Payments yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await page.context().setOffline(true);
     await expect(page.locator('[data-slot="workspace-offline-status"]')).toContainText("Offline");
 

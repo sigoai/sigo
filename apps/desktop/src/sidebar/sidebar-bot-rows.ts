@@ -13,27 +13,15 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
 }
 
 /**
- * The Bots group: every Bot in use, or one row that says how to get the first. What a Bot works
- * on is in the list of agents, so its row has no mark.
+ * The Bots group: every Bot in use. What a Bot works on is in the list of agents, so its row has
+ * no mark.
  */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
   current: SidebarCurrent,
 ): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
-  if (listed.length > 0) return listed.map((bot) => botRow(bot, current));
-  const name = bots.signedIn ? "New Bot" : "Sign in to create Bots";
-  return [
-    {
-      ...PLAIN_ROW,
-      key: "bot:new",
-      target: { kind: "newBot" },
-      name,
-      icon: "plus",
-      off: true,
-      tip: name,
-    },
-  ];
+  return listed.map((bot) => botRow(bot, current));
 }
 
 /** The newest result of a Bot that nobody has seen. Opening it marks it read. */

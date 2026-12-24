@@ -159,7 +159,8 @@ function stageAutomationApp(stageDir) {
 // NSH 0.10.1 takes Cargo features only on `"dependencies"` entries and rejects a crate listed in
 // both. The automation build therefore moves the crate to a `"dependencies"` entry that turns on
 // its test-only `automation` feature (ADR-0087 section 7); the generated crate graph is otherwise
-// the same.
+// the same. `LSBackgroundOnly` keeps a headless test app out of the Dock before its code runs; a shown
+// one gets its Dock icon when NSH sets the activation policy.
 export function automationNshConfig(releaseConfig, appDir) {
   const { rust, ...rest } = releaseConfig;
   if (typeof rust !== "string") {
@@ -172,6 +173,10 @@ export function automationNshConfig(releaseConfig, appDir) {
     dependencies: {
       ...rest.dependencies,
       "sigo-native": { path: resolve(appDir, rust), features: ["automation"] },
+    },
+    macos: {
+      ...rest.macos,
+      infoPlist: { ...rest.macos?.infoPlist, LSBackgroundOnly: true },
     },
   };
 }
@@ -188,7 +193,8 @@ function ensureWebDist(env = process.env) {
   const distDir = join(REPO_ROOT, "apps", "web", "dist");
   const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
-    const build = spawnSync("pnpm", ["--filter", "@sigo/web", "build"], {
+    // Turbo also builds the workspace packages @sigo/web imports; a fresh checkout has none.
+    const build = spawnSync("pnpm", ["exec", "turbo", "run", "build", "--filter=@sigo/web..."], {
       cwd: REPO_ROOT,
       env,
       stdio: "inherit",

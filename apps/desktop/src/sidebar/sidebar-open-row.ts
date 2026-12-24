@@ -15,7 +15,6 @@ export interface RowOpenerOptions {
   readonly actions: SidebarActions;
   readonly spaces: () => SidebarSpacesSliceVm;
   readonly inbox: () => SidebarInboxSliceVm | undefined;
-  readonly onNewBot: () => void;
   readonly onRetry: (computer: ComputerGroupSliceVm) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onMenu: (row: SidebarRow) => void;
@@ -27,7 +26,7 @@ function isOffline(place: string, description: string): void {
 
 /** What a click on each row of the sidebar opens, or says when it cannot. */
 export function createRowOpener(options: RowOpenerOptions) {
-  const { actions, spaces, inbox, onNewBot, onRetry, onFold, onMenu } = options;
+  const { actions, spaces, inbox, onRetry, onFold, onMenu } = options;
 
   const openAgent = (row: SidebarRow, { target, request }: SidebarAgentTarget) => {
     // What waits there cannot be decided from here (SIGO-1216).
@@ -62,9 +61,6 @@ export function createRowOpener(options: RowOpenerOptions) {
   return (row: SidebarRow) => {
     const { target } = row;
     switch (target.kind) {
-      case "newBot":
-        onNewBot();
-        return;
       case "bot": {
         const { bot } = target;
         const result = unseenResultOf(bot, inbox()?.entries ?? []);
@@ -89,9 +85,6 @@ export function createRowOpener(options: RowOpenerOptions) {
         }
         onRetry(target.computer);
         onFold(row, row.expanded !== true);
-        return;
-      case "newSpace":
-        actions.createSpace(target.computer.environmentId);
         return;
       case "space":
         openSpace(target.computer, target.space);

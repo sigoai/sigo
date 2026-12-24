@@ -1,6 +1,6 @@
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
-import { isBrowserOffline } from "./sync-transport.ts";
+import { isBrowserOffline, untilLost } from "./sync-transport.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
 function canConnect(runtime: SyncSessionRuntime): boolean {
@@ -30,6 +30,7 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
   runtime.connecting = true;
   let connectedSocket: NonNullable<SyncSessionRuntime["activeSocket"]> | null = null;
   let stream: AsyncIterable<unknown> | null = null;
+  let lost: AbortSignal | null = null;
   try {
     runtime.setStatus("connecting");
     const { socket, client } = await runtime.options.transport.connect();
@@ -38,6 +39,7 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
       return;
     }
 
+    lost = runtime.networkLoss.signal;
     connectedSocket = socket;
     runtime.activeSocket = socket;
     runtime.activeRpcClient = client;
@@ -67,13 +69,18 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
         runtime.requireUpgrade(refused);
         return;
       }
+      // A socket lost with the network can report its close after a newer connection took over.
+      if (lost?.aborted && (runtime.activeSocket !== null || runtime.connecting)) return;
       runtime.setStatus("disconnected");
       runtime.scheduleReconnect();
     });
 
-    stream = await client.sync({ sinceSeq: runtime.needsCollectionSnapshot ? 0 : runtime.seq });
+    stream = await untilLost(
+      client.sync({ sinceSeq: runtime.needsCollectionSnapshot ? 0 : runtime.seq }),
+      lost,
+    );
   } catch {
-    if (canConnect(runtime) && runtime.halt === null) {
+    if (!lost?.aborted && canConnect(runtime) && runtime.halt === null) {
       const wasRevoked = await runtime.probeAccessRevocation();
       if (!wasRevoked && !runtime.closed && !runtime.revoked) {
         runtime.setStatus("disconnected");
@@ -82,7 +89,7 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
     }
     return;
   } finally {
-    runtime.connecting = false;
+    if (!lost?.aborted) runtime.connecting = false;
   }
 
   if (!connectedSocket || !stream) return;

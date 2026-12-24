@@ -55,7 +55,6 @@ export interface SidebarAgentTarget {
 }
 
 export type SidebarRowTarget =
-  | { readonly kind: "newBot" }
   | { readonly kind: "bot"; readonly bot: SidebarBotItemSliceVm }
   | { readonly kind: "computer"; readonly computer: ComputerGroupSliceVm }
   | { readonly kind: "machine"; readonly machine: RemoteMachineGroupSliceVm }
@@ -64,7 +63,6 @@ export type SidebarRowTarget =
       readonly computer: ComputerGroupSliceVm;
       readonly space: SidebarSpaceSliceVm;
     }
-  | { readonly kind: "newSpace"; readonly computer: ComputerGroupSliceVm }
   | { readonly kind: "agent"; readonly agent: SidebarAgentTarget };
 
 export interface SidebarRow {

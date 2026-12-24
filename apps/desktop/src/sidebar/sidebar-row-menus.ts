@@ -6,8 +6,13 @@ import type {
   TerminalTargetVm,
 } from "sigo-native";
 
-import { askOnce, type DesktopMenuEntry, popupMenu, toast } from "../ui/index.ts";
-import { deleteQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
+import { askOnce, type DesktopMenuEntry, menuLabel, popupMenu, toast } from "../ui/index.ts";
+import {
+  deleteBotQuestion,
+  deleteQuestion,
+  removeMachineQuestion,
+  removeWorktreeQuestion,
+} from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
 import { agentGroupMenu, agentMenu, agentsMenu, requestMenu } from "./sidebar-agent-menus.ts";
@@ -108,7 +113,7 @@ export function createRowMenus(options: RowMenusOptions) {
     );
   };
 
-  /** Menu of the Bots label and of `New Bot`, the only way back for hidden Bots. */
+  /** Menu of the Bots label, the only way back for hidden Bots. */
   const bots = (at: Point) => {
     const { signedIn, hidden } = options.bots();
     if (!signedIn) return;
@@ -141,11 +146,9 @@ export function createRowMenus(options: RowMenusOptions) {
         show("sidebar-agent", agentMenu(agent, actions, { onRename, onDelete }), at);
         return;
       }
-      case "newBot":
-        if (at) bots(at);
-        return;
       case "bot": {
-        const { botId } = target.bot;
+        const { botId, environmentId, name, offlineComputerName } = target.bot;
+        const offline = offlineComputerName !== null;
         show(
           "sidebar-bot",
           [
@@ -155,6 +158,16 @@ export function createRowMenus(options: RowMenusOptions) {
               label: "Hide from sidebar",
               icon: "eye",
               onSelect: () => actions.hideBot(botId),
+            },
+            { type: "separator" },
+            {
+              id: "bot-delete",
+              label: menuLabel("Delete…", offline ? "Offline" : null),
+              icon: "trash-2",
+              destructive: true,
+              disabled: offline,
+              onSelect: () =>
+                askOnce(deleteBotQuestion(name, () => actions.deleteBot(environmentId, botId))),
             },
           ],
           at,

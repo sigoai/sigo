@@ -23,7 +23,7 @@ date: 2026-12-23
 - **A tab strip above the cards**, level with the window controls, always there while a Space is open. A tab is one page of panes: the agent's icon, its name, its state. It is 26px high with 12px text, one step below the 13px title of the card, and as wide behind as in front (the owner saw 30px in the real window and asked for less, 2026-12-23). Tabs shrink to 132px, then the ones out of view are behind a number. `+` lists a terminal, the agents found on that computer with a number each, then the rest.
 - **The front tab lights the dots around it**: the halftone of the mark, still, following the rounded edge, never under a name, an icon or a state. The light moves to another tab in 240ms, at once with reduced motion.
 - **The sidebar follows herdr-app: places above, agents below.** Places are `Bots`, then `Spaces` by computer. `Agents` lists every agent once, as Space and title, how long it has been so, and its state; sorted by what needs you, or by Space. No line between the two; each scrolls by itself.
-- **A computer and a Space are told apart by color and mark, not by indent.** A computer is small gray text with a thin icon and always has its `+`. A Space has a mark in its own color. Only a worktree is indented, under its Space.
+- **A computer and a Space are told apart by color and mark, not by indent.** A computer is small gray text with a thin icon and always has its `+`; the only one has no row while it is empty ([0186](./0186-an-empty-sidebar-has-one-way-on.md)). A Space has a mark in its own color. Only a worktree is indented, under its Space.
 
 ### No Home
 
@@ -44,7 +44,7 @@ Home is gone from the desktop, with its row, its page and its message field.
 - **Needs you is a red dot, done a green dot, idle a gray ring.** Only what works moves: a narrow group of amber dots, 2 by 3, its light going up and down in 1.6 s. The word is `Working`; `In progress` stays the name of a Task or Project status.
 - **A Space is the 3 by 3 halftone of the mark**, growing towards a corner of its own. While an agent works in it the light goes left and right.
 - **What is folded shows a tail of dots** when something inside works or waits: red when something needs you, else amber. It flows while an agent works and stands still, at full strength, when it only waits. There is no dot after it.
-- **An empty page has a picture made of the same dots** ([EmptyArt](../EmptyArt.dc.html)), a title that invites, one line and the button that fills it.
+- **An empty page has a picture made of the same dots** ([EmptyArt](../EmptyArt.dc.html)), a title that invites, one line and the button that fills it. Its colors and sizes are in [0185](./0185-empty-pages-have-the-colors-of-the-mark.md).
 
 ## Rationale
 

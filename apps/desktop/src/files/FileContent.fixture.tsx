@@ -45,6 +45,7 @@ mount(() => (
         <FilePeekOverlay
           peek={file}
           windowWidth={() => 1440}
+          stage={() => ({ x: 0, y: 60, width: 1440, height: 840 })}
           insertTarget={() => "claude"}
           onSetViewMode={(viewMode) => file.set({ ...file(), viewMode })}
         />

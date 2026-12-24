@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, VecDeque};
 use sigo_environment_client::{
     BotAvatarInfo, BotInboxEntryInfo, DirectoryFreshnessKind, EnvironmentClientError,
     EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
-    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkInfo,
-    InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent,
-    OperationApprovalInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
+    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind,
+    InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    InboxStreamEvent, OperationApprovalInfo, OperationApprovalStateKind,
+    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, PaneResizeStop,
@@ -841,6 +842,76 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
     assert_eq!(title("term-b"), Some("Tests"));
     assert_eq!(title("term-deploy"), Some("Deploy"));
     assert_eq!(title("term-shell"), Some("~/sigo"));
+}
+
+#[tokio::test]
+async fn a_computer_is_online_again_once_its_inbox_stream_is_back() {
+    let projection = projection_with_tabs();
+    let online = || projection.sidebar_spaces().computers[0].online;
+    let ingest = async |event| {
+        let mut stream = FakeInboxStream {
+            events: VecDeque::from([event]),
+        };
+        projection
+            .ingest_inbox_stream("env-1", &mut stream, CancellationToken::new())
+            .await
+    };
+    let before = projection.sidebar_spaces().computers[0].clone();
+
+    let lost = EnvironmentClientError::Transport(String::from("daemon restarted"));
+    assert!(ingest(Err(lost)).await.is_err());
+    assert!(!online());
+
+    let back = InboxStreamEvent::Resumed { cursor: None };
+    assert!(ingest(Ok(Some(back))).await.is_ok());
+    assert_eq!(projection.sidebar_spaces().computers[0], before);
+}
+
+#[test]
+fn a_finished_turn_that_was_seen_is_idle_at_once() {
+    let projection = projection_with_tabs();
+    set_agent_states(&projection, &[("term-a", "Done", false)]);
+    let state = || projection.tab_bar().tabs[0].agent_state.clone();
+    let target = TerminalTarget {
+        environment_id: String::from("env-1"),
+        core_id: String::from("core-1"),
+        terminal_id: String::from("term-a"),
+    };
+    // Another turn finished meanwhile, so what was seen is not this one.
+    projection.mark_inbox_entry(&target, 0, InboxMarkActionKind::Read);
+    assert_eq!(state().as_deref(), Some("Done"));
+
+    projection.mark_inbox_entry(&target, 1, InboxMarkActionKind::Read);
+    assert_eq!(state().as_deref(), Some("Idle"));
+}
+
+#[test]
+fn an_agent_named_after_its_program_shows_its_live_title() {
+    let projection = projection_with_tabs();
+    projection.set_active_scene(
+        "env-1",
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: String::from("sp-1"),
+                name: None,
+                folder: None,
+                tabs: vec![tab(
+                    "tab-new",
+                    Some("claude"),
+                    vec![PaneNode {
+                        title: Some(String::from("claude")),
+                        ..terminal_pane("pane-a", "term-a")
+                    }],
+                )],
+            }],
+        ),
+    );
+    let spaces = projection.sidebar_spaces();
+    let row = &spaces.computers[0].spaces[0].terminals[0];
+    assert_eq!(row.given_name, None);
+    assert_eq!(row.title, "⠋ Fix the layout");
+    assert_eq!(projection.pane_chrome("pane-a").title, "⠋ Fix the layout");
 }
 
 #[test]

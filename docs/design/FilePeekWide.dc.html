@@ -22,7 +22,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["diff","selection"],"default":"diff"},"$preview":{"width":1920,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Wide window (decision 0081): the peek is 100 columns wide and anchored to the Files rail; the rest of the pane grid stays visible, and a click there closes the peek.
+    // Wide window (decision 0081): the peek keeps its 100 columns, in the middle of the panes, which are out of focus behind it (decision 0187); a click there closes the peek.
     // peek: diff = what differs from the last commit / selection = the send target pane shows the dashed frame while the Send button is hovered or focused.
     return { theme: this.props.theme ?? 'dark', peek: this.props.peek ?? 'diff', wide: true };
   }
