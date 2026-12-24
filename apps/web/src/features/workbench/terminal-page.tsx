@@ -153,6 +153,7 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
+  const cutOff = useStore(session.store, (state) => state.inputCutOff);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -173,6 +174,11 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
           </span>
         )}
         {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
+        {cutOff && (
+          <span role="status" className="flex-none text-label text-fg-muted">
+            Your last input was cut off
+          </span>
+        )}
       </div>
       {link.kind === "stopped" && <Problem problem={link.problem} onRetry={session.retry} />}
       {/* Kept mounted while stopped: the session starts again in the same container. */}

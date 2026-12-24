@@ -412,3 +412,51 @@ test("another device that takes over is named, for 10 s as the one that just typ
   vi.advanceTimersByTime(200);
   expect(state()).toMatchObject({ holder: "iPhone", justTyped: false });
 });
+
+test("a paste that was cut off is ended before the next typing, and the page says it", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, session } = setup();
+  await vi.waitFor(() => expect(engine.surface).toBeDefined());
+  const stream = await live();
+  const worker = InProcessWorker.all.at(-1);
+  const end = new TextEncoder().encode("\x1b[201~");
+  const lost = () =>
+    worker?.dispatchEvent(
+      new MessageEvent("message", { data: { kind: "input-lost", openPaste: true } }),
+    );
+  lost();
+  expect(session.store.getState().inputCutOff).toBe(true);
+  engine.state = "taking";
+  engine.input.typed({ kind: "text", text: "a" });
+  engine.input.typed({ kind: "text", text: "b" });
+  await vi.waitFor(() => expect(engine.told).toHaveLength(3));
+  expect(engine.told).toEqual([
+    ["input", end],
+    ["input", new TextEncoder().encode("a")],
+    ["input", new TextEncoder().encode("b")],
+  ]);
+  expect(session.store.getState().inputCutOff).toBe(false);
+
+  // After a reconnect control returns without any typing.
+  engine.told = [];
+  const controlled: DownstreamRecord & { kind: "control" } = {
+    kind: "control",
+    mountId: 1,
+    epoch: 5,
+    takeId: 1,
+    take: "taken",
+    grid: { cols: 80, rows: 24 },
+    viewers: [],
+    owner: "self",
+  };
+  engine.state = "controlled";
+  stream.send(controlled);
+  await vi.waitFor(() => expect(session.store.getState().controlled).toBe(true));
+  lost();
+  stream.send({ ...controlled, epoch: 6 });
+  await vi.waitFor(() =>
+    expect(engine.told.filter(([event]) => event === "input")).toHaveLength(1),
+  );
+  expect(engine.told.at(-1)).toEqual(["input", end]);
+});

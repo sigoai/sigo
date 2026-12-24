@@ -70,6 +70,10 @@ export class TerminalInput {
   #composing = false;
   /** The composition was given up; ignore it until the next one starts. */
   #canceled = false;
+  /** The last key was sent as Alt, but macOS may still compose its accent. */
+  #ignoreAccent = false;
+  /** The focus leaves and returns only to end a composition. */
+  #restarting = false;
   /**
    * A finished composition that is not typed yet. Chromium also finishes a composition when the focus
    * leaves, just before the blur event, so the commit waits for the end of the current task.
@@ -94,7 +98,7 @@ export class TerminalInput {
       signal,
     });
     element.addEventListener("paste", (event) => this.#paste(event), { signal });
-    element.addEventListener("focus", () => options.focused(true), { signal });
+    element.addEventListener("focus", () => this.#restarting || options.focused(true), { signal });
     element.addEventListener("blur", () => this.#blurred(), { signal });
     host.addEventListener("mousedown", (event) => this.#pressed(event), { signal });
     // A click, unlike a press, never comes from scrolling.
@@ -163,11 +167,14 @@ export class TerminalInput {
     const { rules, policy, typed } = this.#options;
     this.#flushCommit();
     this.#typing = undefined;
+    this.#ignoreAccent = false;
     const side = optionSide(event);
     if (side) this.#optionsDown.add(side);
     // The input method owns these keys, also the ones that choose, commit or cancel.
-    if (this.#composing || event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Dead" || event.key === "Process") return;
+    if (this.#composing || event.isComposing || event.key === "Process") return;
+    // macOS starts to compose an accent for a dead key, but Option can still be Alt there.
+    const dead = event.key === "Dead";
+    if (event.keyCode === 229 && !dead) return;
     if (policy.leaves(event)) {
       event.preventDefault();
       this.#options.host.focus({ preventScroll: true });
@@ -185,8 +192,8 @@ export class TerminalInput {
     const route =
       edit !== undefined || policy.forwarded(event) ? "key" : rules.routeKey(mods, false);
     if (route === "shortcut") return;
-    // Outside macOS the browser pastes with this chord.
-    if (!policy.mac && mods === MODS.control && event.key.toLowerCase() === "v") return;
+    if (!policy.mac && isBrowserClipboardChord(event, mods)) return;
+    if (route === "text" && dead) return;
     if (route === "text" && isCharacter(event.key)) {
       this.#typing = press;
       return;
@@ -194,6 +201,7 @@ export class TerminalInput {
     // Modifiers alone and keys that only the browser knows send nothing.
     if (press.key === 0 || MODIFIER_KEYS.has(event.key)) return;
     event.preventDefault();
+    this.#ignoreAccent = dead;
     typed({ kind: "key", press, edit });
   }
 
@@ -206,7 +214,7 @@ export class TerminalInput {
 
   /** AltGr, and an Option key that the settings let type characters. */
   #modifierTypesCharacter(event: KeyboardEvent): boolean {
-    if (!isCharacter(event.key) || event.metaKey) return false;
+    if ((!isCharacter(event.key) && event.key !== "Dead") || event.metaKey) return false;
     const { mac, optionMode } = this.#options.policy;
     if (!mac) return event.getModifierState("AltGraph");
     if (!event.altKey || event.ctrlKey) return false;
@@ -242,8 +250,19 @@ export class TerminalInput {
   #compositionStart(): void {
     this.#flushCommit();
     this.#composing = true;
-    this.#canceled = false;
+    this.#canceled = this.#ignoreAccent;
     this.#typing = undefined;
+    if (this.#ignoreAccent) setTimeout(() => this.#endAccent());
+    this.#ignoreAccent = false;
+  }
+
+  /** Ends the accent of a key that was sent as Alt, so that it does not join the next letter. */
+  #endAccent(): void {
+    if (!this.#composing || !this.#canceled || !this.hasFocus()) return;
+    this.#restarting = true;
+    this.#options.input.blur();
+    this.focus();
+    this.#restarting = false;
   }
 
   #preedit(text: string): void {
@@ -293,6 +312,7 @@ export class TerminalInput {
   }
 
   #blurred(): void {
+    if (this.#restarting) return;
     // The browser commits what was composed, but leaving the terminal is no choice to type it.
     this.#takeCommit();
     this.#cancelComposition();
@@ -317,6 +337,13 @@ const MODIFIER_KEYS = new Set([
   "Fn",
   "FnLock",
 ]);
+
+/** The browser itself copies and pastes with these outside macOS; the paste comes as an event. */
+function isBrowserClipboardChord(event: KeyboardEvent, mods: number): boolean {
+  const key = event.key.toLowerCase();
+  if (mods === MODS.control) return key === "v";
+  return mods === (MODS.control | MODS.shift) && (key === "v" || key === "c");
+}
 
 /** A key names either itself ("ArrowUp") or the one character that it types. */
 function isCharacter(key: string): boolean {
