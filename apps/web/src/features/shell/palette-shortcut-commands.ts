@@ -3,12 +3,14 @@ import { isPaletteEntry, isShortcutId, type ShortcutId } from "@sigo/keymap";
 
 import { presentCommands } from "../keyboard/command-presentation.ts";
 import {
+  isTabOrPaneCommand,
   SHORTCUT_COMMAND_LIST,
   type CommandHandlerState,
   type ShortcutCommandContext,
 } from "../keyboard/shortcut-commands.ts";
 import type { ShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 import { useShortcutConfiguration, useShortcutTargets } from "../keyboard/shortcut-hooks.ts";
+import { reachesPanes } from "../keyboard/shortcut-matching.ts";
 import { terminalCommandScope } from "../keyboard/shortcut-registry.ts";
 
 const REGISTRY = createCommandRegistry<ShortcutCommandContext>(SHORTCUT_COMMAND_LIST);
@@ -50,5 +52,9 @@ export function useShortcutPaletteItems(focus: HTMLElement | null): PaletteItem[
   const targets = useShortcutTargets();
   const configuration = useShortcutConfiguration();
   const terminal = terminalCommandScope(focus);
-  return shortcutPaletteItems((id) => terminal?.get(id) ?? targets.get(id), configuration);
+  const panes = reachesPanes(focus);
+  return shortcutPaletteItems(
+    (id) => (panes || !isTabOrPaneCommand(id) ? (terminal?.get(id) ?? targets.get(id)) : undefined),
+    configuration,
+  );
 }
