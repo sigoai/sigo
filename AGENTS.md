@@ -21,7 +21,7 @@ On conflict: contract safety (P4) > P1 > P2 > P3 > P5. Every recommendation (int
 - Follow canonical vocabulary in [GLOSSARY.md](./GLOSSARY.md) and [ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md):
   - **`Environment`** in architecture/domain/API/cloud; **`Computer`** in user-facing UI (`My computers`, `This computer`, `Add computer`, `Computer offline`).
   - **`Machine target`** in code/docs; **`Remote machine`** in user-facing UI for `hc machine` targets.
-  - Canonical agent states: `Needs you`, `In progress`, `Done`, `Idle`, `Error`; use `Observing` (never `read-only` in UI) and never expose `Run` in user-facing UI copy.
+  - Canonical agent states: `Needs you`, `Working`, `Done`, `Idle`, `Error`; use `Observing` (never `read-only` in UI) and never expose `Run` in user-facing UI copy.
 - Preserve CJK wide-character, UTF-8, and IME support: keep technical CJK/IME test fixtures as CJK input while writing test descriptions and comments in English.
 
 ## Pointers

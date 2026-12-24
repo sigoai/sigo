@@ -2087,7 +2087,8 @@ mod tests {
                             prop_assert!(!data.is_empty());
                             prop_assert!(data.len() <= MAX_INPUT_CHUNK_BYTES);
                         }
-                        TerminalAction::SendMount { .. }
+                        TerminalAction::InputRefused
+                        | TerminalAction::SendMount { .. }
                         | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
                         | TerminalAction::SendUnmount
