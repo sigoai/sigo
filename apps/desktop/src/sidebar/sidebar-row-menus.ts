@@ -2,19 +2,20 @@ import type { Point, ViewRef } from "nsh";
 import type { ScratchSnapshot, SidebarSpacesSliceVm } from "sigo-native";
 
 import { askOnce, type DesktopMenuEntry, popupMenu, toast } from "../ui/index.ts";
-import { endQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
+import { deleteQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
 import {
   agentGroupMenu,
   agentMenu,
+  agentsMenu,
   computerMenu,
   createInSpaceMenu,
   createPlaceMenu,
   machineMenu,
   spaceMenu,
 } from "./sidebar-menus.ts";
-import type { SidebarRow, SidebarRowTarget } from "./sidebar-row.ts";
+import type { SidebarAgentTarget, SidebarRow, SidebarRowTarget } from "./sidebar-row.ts";
 
 type SpaceTarget = Extract<SidebarRowTarget, { kind: "space" }>;
 
@@ -85,19 +86,33 @@ export function createRowMenus(options: RowMenusOptions) {
     }
   };
 
+  /** Asks once, then deletes the agents of `rows`. */
+  const remove = (rows: readonly SidebarRow[]) => {
+    const agents = rows.flatMap(({ target, name, state }) =>
+      target.kind === "agent" ? { target: target.agent, name, working: state === "working" } : [],
+    );
+    if (agents.length === 0) return;
+    askOnce(deleteQuestion(agents, () => actions.deleteAgents(agents.map(({ target }) => target))));
+  };
+
+  /** The menu of several selected agents. */
+  const several = (rows: readonly SidebarRow[], at?: Point) => {
+    const agents = rows.flatMap(({ target }) => (target.kind === "agent" ? target.agent : []));
+    show(
+      "sidebar-agents",
+      agentsMenu(agents, actions, () => remove(rows)),
+      at,
+    );
+  };
+
   const context = (row: SidebarRow, at?: Point, view: ViewRef | null = null) => {
     const { target } = row;
     const onRename = () => options.onRename(row.key);
     switch (target.kind) {
       case "agent": {
         const { agent } = target;
-        const onEnd = () =>
-          askOnce(
-            endQuestion({ noun: "agent", count: 1, name: row.name }, () =>
-              actions.endAgents([agent]),
-            ),
-          );
-        show("sidebar-agent", agentMenu(agent, actions, { onRename, onEnd }), at);
+        const onDelete = () => remove([row]);
+        show("sidebar-agent", agentMenu(agent, actions, { onRename, onDelete }), at);
         return;
       }
       case "bot": {
@@ -190,15 +205,12 @@ export function createRowMenus(options: RowMenusOptions) {
   const group = (of: SidebarAgentGroup, at: Point) =>
     show(
       "sidebar-agent-group",
-      agentGroupMenu(of, actions, (agents) =>
-        askOnce(
-          endQuestion({ noun: "agent", count: agents.length, name: agents[0]?.entry?.title }, () =>
-            actions.endAgents(agents),
-          ),
-        ),
-      ),
+      agentGroupMenu(of, actions, (agents: readonly SidebarAgentTarget[]) => {
+        const named = agents.map(({ entry }) => ({ name: entry?.title ?? "", working: false }));
+        askOnce(deleteQuestion(named, () => actions.deleteAgents(agents)));
+      }),
       at,
     );
 
-  return { context, add, addPlace, group, rename };
+  return { context, several, remove, add, addPlace, group, rename };
 }

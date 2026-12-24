@@ -3,7 +3,6 @@ import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot, UndoToastVm } from "sigo-native";
 
 import { makeFixtureLayoutSnapshot } from "../../shell/fixture-snapshots.ts";
-import { QuestionDialog } from "../../ui/index.ts";
 import { UndoCloseToast } from "./UndoCloseToast.tsx";
 
 export const FIXTURE_BOARD = "MainUndoClose";
@@ -17,37 +16,35 @@ export const FIXTURE_STATES = [
   { undo: "fallback" },
   { undo: "partial" },
   { undo: "failed" },
+  { undo: "stuck" },
 ] as const;
 
-type UndoVariant = "offer" | "several" | "space" | "fallback" | "partial" | "failed";
+type UndoVariant = (typeof FIXTURE_STATES)[number]["undo"];
 
 const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   offer: {
     visible: true,
     seq: 1,
     variant: "offer",
-    text: "zsh is closed and keeps running",
+    text: "Closed zsh",
     detail: "",
     canUndo: true,
-    terminalIds: ["t1", "t2", "t3"],
   },
   several: {
     visible: true,
     seq: 2,
     variant: "several",
-    text: "3 terminals are closed and keep running",
+    text: "Closed 3 terminals",
     detail: "",
     canUndo: true,
-    terminalIds: ["t1", "t2", "t3"],
   },
   space: {
     visible: true,
     seq: 6,
     variant: "space",
-    text: "Closed sigo.",
-    detail: "3 agents still run.",
+    text: "Closed sigo and its 3 agents",
+    detail: "",
     canUndo: true,
-    terminalIds: ["t1", "t2", "t3"],
   },
   fallback: {
     visible: true,
@@ -56,7 +53,6 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
     text: "zsh is open again, on its own",
     detail: "The split it was in is gone.",
     canUndo: false,
-    terminalIds: [],
   },
   partial: {
     visible: true,
@@ -65,7 +61,6 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
     text: "2 terminals are open again",
     detail: "One had ended.",
     canUndo: false,
-    terminalIds: [],
   },
   failed: {
     visible: true,
@@ -74,7 +69,14 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
     text: "zsh could not be opened again",
     detail: "It has ended in the meantime.",
     canUndo: false,
-    terminalIds: [],
+  },
+  stuck: {
+    visible: true,
+    seq: 7,
+    variant: "stuck",
+    text: "Could not end 1 program",
+    detail: "It may still run.",
+    canUndo: false,
   },
 };
 
@@ -109,7 +111,6 @@ function FixtureApp() {
     <Window id="fixture" title="MainUndoClose Fixture" defaultSize={FIXTURE_SIZE}>
       <View class="relative flex-1 bg-surface-ground">
         <UndoCloseToast layout={layout} />
-        <QuestionDialog />
       </View>
     </Window>
   );

@@ -124,7 +124,6 @@ const offlineP1 = signal(false);
 const transferP1 = signal<PaneTransferNotice | null>(null);
 const menuIdLabel = signal("menu:none");
 const menuCopyLabel = signal("copy:none");
-const menuEndFlag = signal("end:no");
 
 function patchLivePane(paneId: string, patch: Partial<PaneSummarySnapshot>) {
   const next: PaneSummarySnapshot[] = [];
@@ -284,11 +283,9 @@ mount(() => (
               label="Inspect Menu"
               onPress={() => {
                 const snap = getLastPopupMenuSnapshot();
-                const ids = new Set(snap.items.filter((i) => i.kind === "item").map((i) => i.id));
                 const copyItem = snap.items.find((i) => i.id === "copy-terminal-id");
                 menuIdLabel.set(`menu:${snap.menuId ?? "none"}`);
                 menuCopyLabel.set(copyItem?.label ?? "copy:none");
-                menuEndFlag.set(ids.has("end-terminal") ? "end:yes" : "end:no");
               }}
             />
             <Button
@@ -304,9 +301,6 @@ mount(() => (
             </Text>
             <Text testID="pane-menu-copy" class="text-(--text-caption) text-fg-muted">
               {menuCopyLabel()}
-            </Text>
-            <Text testID="pane-menu-end" class="text-(--text-caption) text-fg-muted">
-              {menuEndFlag()}
             </Text>
           </View>
           <View class="flex-1 flex-row gap-1.5">

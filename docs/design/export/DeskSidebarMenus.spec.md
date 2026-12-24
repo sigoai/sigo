@@ -3,10 +3,10 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:5838a7cea263c54d`
+- Source hash: `sha256:c815e2c97827d855`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 1904 × 1320
+- Preview size: 1904 × 1740
 - Theme: dark / light
 
 ## State table
@@ -60,6 +60,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.extra}}”
           - if `{{r.add}}`
             - svg
+          - if `{{r.end}}`
+            - span role=“button” aria-label=“Delete {{r.name}}” title=“Delete…”
+              - svg
       - div role=“menu” aria-label=“{{c.menuLabel}}”
         - each `{{c.items}}` as `m`
           - if `{{m.sep}}`
@@ -86,10 +89,17 @@ Only semantic elements, control flow (if / each) and component references are ke
               - each `{{g.options}}` as `p`
                 - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
                   - svg
+      - if `{{c.bar}}`
+        - div role=“toolbar” aria-label=“Selected agents”
+          - “{{c.bar}} selected”
+          - button type=“button”
+            - “Delete…”
+            - kbd “⌘⌫”
+          - button aria-label=“Clear selection” type=“button”
+            - svg
       - if `{{c.notice}}`
         - div role=“status”
           - “{{c.notice}}”
-          - button type=“button” “End them…”
           - button type=“button” “Undo”
 
 ## Copy
@@ -97,8 +107,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “{{c.title}} menu”
+- “Delete {{r.name}}”
+- “Delete…”
 - “Icon of sigo”
-- “End them…”
+- “Selected agents”
+- “{{c.bar}} selected”
+- “⌘⌫”
+- “Clear selection”
 - “Undo”
 
 ### Script (default data and state-switched copy)
@@ -128,7 +143,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 3v18M3 12h18M5.600 5.600l12.800 12.800M18.400 5.600 5.600 18.400”
 - “M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01”
 - “M18 6 6 18M6 6l12 12”
-- “M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z”
 - “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “M3 12a9 9 0 0 1 15-6.700L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.700L3 16M3 21v-5h5”
 - “M21 11.500l-8.600 8.600a5.500 5.500 0 0 1-7.800-7.800l8.600-8.600a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900”
@@ -146,6 +160,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline”
 - “Color”
 - “Dots”
+- “Done 4”
+- “sigo · Audit terminal shortcuts”
+- “sigo · SIGO-19 mobile forms”
+- “sigo · SIGO-20 mobile overlays”
+- “sigo · SIGO-21 mobile display”
 - “Computer”
 - “This one is This computer; the others have their own names”
 - “This computer”
@@ -159,7 +178,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove…”
 - “ssh could not reach it. Offline 2 min”
 - “Space”
-- “Closing asks nothing: the agents run on, and a notice offers Undo”
+- “Its agents end 5 seconds later, unless Undo. It asks first when one works”
 - “Rename”
 - “Icon…”
 - “Open in Finder”
@@ -167,7 +186,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New worktree…”
 - “Open worktree…”
 - “Close Space”
-- “Closed sigo. 3 agents still run.”
+- “Closed sigo and its 3 agents”
 - “Icon of a Space”
 - “From Icon… in its menu. The row changes at once”
 - “Worktree”
@@ -190,19 +209,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘J”
 - “New in sigo”
 - “Agent”
-- “The same on its tab. End… asks once”
-- “sigo · Audit terminal shortcuts”
+- “On its tab the last row is Close. Delete… asks once”
 - “Pin”
 - “Mark as unread”
 - “Remind in 1 hour”
 - “Mute”
 - “Push only”
-- “End…”
+- “Delete…”
 - “Group of agents”
-- “Done and Idle only: what works or needs you is ended one by one”
+- “Done and Idle only: what works or needs you is deleted one by one”
 - “Done 9”
 - “Mark all as read”
-- “End all 9…”
+- “Delete all 9…”
 - “Bots label”
 - “The Spaces label has only its +, New Space or computer”
 - “Bots”
@@ -216,3 +234,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add phone…”
 - “Explainers”
 - “Sign out”
+- “Agent under the pointer”
+- “The time gives way to Delete, which asks once”
+- “Several agents”
+- “⌘-click adds or drops one, ⇧-click takes all from the last one”
+- “Menu of several agents”
+- “On any of them. On another row it lets go of them first”
+- “Mark as read”
+- “Delete 3…”
+- “Agents without a tab”
+- “Idle, or done for more than a day. A click shows one over the page”
+- “Agents 4”
+- “Without a tab 37”
+- “Delete all 37…”

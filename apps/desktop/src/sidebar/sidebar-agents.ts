@@ -42,6 +42,8 @@ export interface SidebarAgent {
   /** Its computer cannot be reached. */
   readonly off: boolean;
   readonly since: number;
+  /** It runs in a terminal that no tab shows. */
+  readonly withoutTab: boolean;
   readonly helpers: readonly SidebarAgent[];
 }
 
@@ -49,6 +51,8 @@ export interface SidebarAgentSources {
   readonly spaces: SidebarSpacesSliceVm;
   readonly inbox: SidebarInboxSliceVm | undefined;
   readonly bots: SidebarBotsSliceVm | undefined;
+  /** Keys of the agents whose tab was closed. They end in a moment, so they are not listed. */
+  readonly closing?: ReadonlySet<string>;
 }
 
 /** How many agents wait for the person. Mute stops pushes only. */
@@ -91,8 +95,11 @@ function placeOutsideSpaces(
  * Space, then what Bots work on. Plain terminals are tabs, so they are not in it.
  */
 export function collectAgents(sources: SidebarAgentSources): readonly SidebarAgent[] {
-  const { spaces, inbox, bots } = sources;
-  const entries = new Map((inbox?.entries ?? []).map((entry) => [entryKey(entry), entry]));
+  const { spaces, inbox, bots, closing } = sources;
+  const stays = ([key]: readonly [string, unknown]) => !closing?.has(key);
+  const entries = new Map(
+    (inbox?.entries ?? []).map((entry) => [entryKey(entry), entry] as const).filter(stays),
+  );
   const waiting = new Map(waitingAgents(inbox).map((agent) => [entryKey(agent), agent]));
 
   const nameOf = (one: { readonly environmentId: string; readonly computerName: string }) => {
@@ -143,6 +150,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
       state: off ? "idle" : needs ? "needs" : calm,
       off,
       since: waits?.since ?? entry?.since ?? 0,
+      withoutTab: entry !== null && place.spaceId === "" && place.bot === null,
       helpers,
     };
   };
@@ -163,7 +171,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
           const key = entryKey(terminal);
           const entry = entries.get(key) ?? null;
           const listed = entry ? rootOf(entry) === entry : terminal.isAgent && !terminal.resting;
-          if (!listed || agents.has(key)) continue;
+          if (!listed || agents.has(key) || closing?.has(key)) continue;
           const own = {
             title: terminal.title,
             given: terminal.givenName ?? null,

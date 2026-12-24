@@ -55,6 +55,7 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         divider_drag: None,
         undo_toast: None,
         closed_history_len: 0,
+        closing_terminal_ids: Vec::new(),
         chrome: WindowChromeMetrics::compute(false, false),
         theme: ThemeMode::Dark,
         window_title: String::from("Sigo"),

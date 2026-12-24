@@ -116,8 +116,8 @@ export const PLAIN_ROW = {
 
 export const BOT_CORE_PREFIX = "bot:";
 
-/** What a Bot works on ends with its Bot, and what cannot be reached does not end. */
-export function canEnd({ coreId, entry }: SidebarAgentTarget): boolean {
+/** What a Bot works on goes with its Bot, and what cannot be reached cannot be deleted. */
+export function canDelete({ coreId, entry }: SidebarAgentTarget): boolean {
   return !coreId.startsWith(BOT_CORE_PREFIX) && !entry?.computerOffline;
 }
 

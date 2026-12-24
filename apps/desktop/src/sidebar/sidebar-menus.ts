@@ -4,7 +4,7 @@ import type { DesktopMenuEntry } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
-import { canEnd, type SidebarAgentTarget, type SidebarRowTarget } from "./sidebar-row.ts";
+import { canDelete, type SidebarAgentTarget, type SidebarRowTarget } from "./sidebar-row.ts";
 import { formatOfflineDuration, isGitCheckoutSpace, worktreeOf } from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
@@ -246,6 +246,11 @@ export function createInSpaceMenu(
 
 type Mark = Parameters<SidebarActions["markAgent"]>[2];
 
+function isMarked(entry: NonNullable<SidebarAgentTarget["entry"]>, mark: Mark): boolean {
+  if (mark === "pin") return entry.pinned;
+  return mark === "read" ? !entry.unread : entry.snoozed;
+}
+
 /** What can be said about an agent. No row of these affects another (decision 0166). */
 export function markRows(
   { coreId, terminalId, entry }: Pick<SidebarAgentTarget, "coreId" | "terminalId" | "entry">,
@@ -285,37 +290,75 @@ export function markRows(
 export function agentMenu(
   target: SidebarAgentTarget,
   actions: SidebarActions,
-  options: { readonly onRename: () => void; readonly onEnd: () => void },
+  options: { readonly onRename: () => void; readonly onDelete: () => void },
 ): readonly DesktopMenuEntry[] {
   return [
     target.placed
       ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
       : null,
     ...markRows(target, actions),
-    ...(canEnd(target)
+    ...(canDelete(target)
       ? ([
           { type: "separator" },
           {
-            id: "agent-end",
-            label: "End…",
-            icon: "square",
+            id: "agent-delete",
+            label: "Delete…",
+            icon: "trash-2",
             destructive: true,
-            onSelect: options.onEnd,
+            onSelect: options.onDelete,
           },
         ] satisfies DesktopMenuEntry[])
       : []),
   ];
 }
 
-/** The head of Done and Idle. What works or needs you is ended one by one. */
+/** Several selected agents (decision 0182). Its rows mean all of them. */
+export function agentsMenu(
+  agents: readonly SidebarAgentTarget[],
+  actions: SidebarActions,
+  onDelete: () => void,
+): readonly DesktopMenuEntry[] {
+  const entries = agents.flatMap(({ entry }) => entry ?? []);
+  const row = (id: string, label: string, icon: "pin" | "check" | "clock", mark: Mark) => {
+    const open = entries.filter((entry) => !isMarked(entry, mark));
+    return {
+      id: `agents-${id}`,
+      label,
+      icon,
+      ...(open.length > 0
+        ? {
+            onSelect: () => {
+              for (const entry of open) actions.markAgent(entry.coreId, entry.terminalId, mark);
+            },
+          }
+        : { disabled: true }),
+    };
+  };
+  return [
+    row("pin", "Pin", "pin", "pin"),
+    row("read", "Mark as read", "check", "read"),
+    row("snooze", "Remind in 1 hour", "clock", "snooze"),
+    { type: "separator" },
+    {
+      id: "agents-delete",
+      label: `Delete ${agents.length}…`,
+      icon: "trash-2",
+      shortcut: "mod+backspace",
+      destructive: true,
+      onSelect: onDelete,
+    },
+  ];
+}
+
+/** The head of Done, Idle and Without a tab. What works or needs you is deleted one by one. */
 export function agentGroupMenu(
   group: Pick<SidebarAgentGroup, "state" | "members">,
   actions: SidebarActions,
-  onEnd: (agents: readonly SidebarAgentTarget[]) => void,
+  onDelete: (agents: readonly SidebarAgentTarget[]) => void,
 ): readonly DesktopMenuEntry[] {
   if (group.state !== "done" && group.state !== "idle") return [];
   const unread = group.members.filter((agent) => agent.entry?.unread);
-  const ending = group.members.filter(canEnd);
+  const deletable = group.members.filter(canDelete);
   return [
     {
       id: "group-read",
@@ -329,15 +372,15 @@ export function agentGroupMenu(
           }
         : { disabled: true }),
     },
-    ...(ending.length > 0
+    ...(deletable.length > 0
       ? ([
           { type: "separator" },
           {
-            id: "group-end",
-            label: ending.length === 1 ? "End…" : `End all ${ending.length}…`,
-            icon: "square",
+            id: "group-delete",
+            label: deletable.length === 1 ? "Delete…" : `Delete all ${deletable.length}…`,
+            icon: "trash-2",
             destructive: true,
-            onSelect: () => onEnd(ending),
+            onSelect: () => onDelete(deletable),
           },
         ] satisfies DesktopMenuEntry[])
       : []),

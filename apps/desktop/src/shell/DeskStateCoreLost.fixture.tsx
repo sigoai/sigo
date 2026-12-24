@@ -256,6 +256,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
     helpers: [],
   },
   undoToast: HIDDEN_NOTICE,
+  closingTerminalIds: [],
   closedHistoryLen: 0,
   editWriteCount: 0,
   liveResizePresentCount: 0,

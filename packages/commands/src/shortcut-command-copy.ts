@@ -32,8 +32,8 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "split-down": ["Split down", "Current pane", "Requires an editable terminal pane"],
   "split-left": ["Split left", "Current pane", "Requires an editable terminal pane"],
   "split-up": ["Split up", "Current pane", "Requires an editable terminal pane"],
-  "close-pane": ["Close pane (keep running)", "Current pane", "Requires an editable terminal pane"],
-  "close-tab": ["Close tab (keep running)", "Current tab", "Requires an editable tab"],
+  "close-pane": ["Close pane", "Current pane", "Requires an editable terminal pane"],
+  "close-tab": ["Close tab", "Current tab", "Requires an editable tab"],
   "close-window": ["Close window", "Current window", "Requires the desktop app"],
   "reopen-closed": ["Reopen closed pane or tab", "Current window", "Nothing closed to reopen"],
   "end-terminal": [

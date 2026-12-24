@@ -1,4 +1,14 @@
-import { type Accessor, computed, effect, signal, Text, View, type ViewRef } from "nsh";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type Modifiers,
+  type Point,
+  signal,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import type {
   AccountSnapshot,
   ComputersSnapshot,
@@ -18,7 +28,14 @@ import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { buildPlaceRows } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
-import type { SidebarCurrent, SidebarFolds, SidebarRow } from "./sidebar-row.ts";
+import {
+  computerKey,
+  entryKey,
+  type SidebarCurrent,
+  type SidebarFolds,
+  type SidebarRow,
+} from "./sidebar-row.ts";
+import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
@@ -67,7 +84,15 @@ const CLOCK_MS = 30_000;
  * lists scroll by themselves.
  */
 export function DeskSidebar(props: DeskSidebarProps) {
-  const actions: SidebarActions = { ...nativeSidebarActions, ...props.actions };
+  const given: SidebarActions = { ...nativeSidebarActions, ...props.actions };
+  const actions: SidebarActions = {
+    ...given,
+    // A new Space would be out of sight under a folded computer.
+    createSpace: (environmentId, machineId) => {
+      setFold(computerKey(environmentId), true);
+      given.createSpace(environmentId, machineId);
+    },
+  };
   // shortcut: folds and the order last until the app quits, store them when people ask for more
   const folds = signal<SidebarFolds>({ unfolded: new Set(), folded: new Set() });
   const sort = signal<SidebarSort>("need");
@@ -95,8 +120,17 @@ export function DeskSidebar(props: DeskSidebarProps) {
     };
   });
 
+  const closing = computed(() => {
+    const { coreId = "", closingTerminalIds = [] } = props.layout?.() ?? {};
+    return new Set(closingTerminalIds.map((terminalId) => entryKey({ coreId, terminalId })));
+  });
   const agents = computed(() =>
-    collectAgents({ spaces: props.spaces(), inbox: props.inbox?.(), bots: props.bots?.() }),
+    collectAgents({
+      spaces: props.spaces(),
+      inbox: props.inbox?.(),
+      bots: props.bots?.(),
+      closing: closing(),
+    }),
   );
   const groups = computed(() =>
     buildAgentGroups(agents(), {
@@ -106,6 +140,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       nowMs: now(),
     }),
   );
+  const selection = createAgentSelection(() => groups().flatMap((group) => group.rows));
   const botRows = computed(() => {
     const bots = props.bots?.();
     return bots ? buildBotRows(bots, current()) : [];
@@ -141,7 +176,12 @@ export function DeskSidebar(props: DeskSidebarProps) {
     else actions.openSettings("account");
   };
 
-  const open = (row: SidebarRow) => {
+  const open = (row: SidebarRow, modifiers?: Modifiers) => {
+    if (selection.press(row, modifiers)) return true;
+    openRow(row);
+    return false;
+  };
+  const openRow = (row: SidebarRow) => {
     const { target } = row;
     switch (target.kind) {
       case "newBot":
@@ -192,6 +232,15 @@ export function DeskSidebar(props: DeskSidebarProps) {
       reconnecting.set(busy ? new Set([...reconnecting(), key]) : without(reconnecting(), key)),
     skipNativePopup: Boolean(props.skipNativePopup),
   });
+  /** The menu of a row, or of all selected agents when it is one of them. */
+  const menu = (row: SidebarRow, at: Point, view: ViewRef | null) => {
+    if (selection.has(row.key) && selection.rows().length > 1) {
+      menus.several(selection.rows(), at);
+      return;
+    }
+    if (!selection.has(row.key)) selection.clear();
+    menus.context(row, at, view);
+  };
   const pickedIcon = computed(() => {
     const row = placeRows().find((one) => one.key === iconFor()?.key);
     return row?.space?.icon ?? null;
@@ -204,10 +253,16 @@ export function DeskSidebar(props: DeskSidebarProps) {
         <SidebarTreeRow
           row={row}
           renaming={() => renamingKey() === row().key}
+          picked={() =>
+            row().target.kind === "agent" && selection.rows().length > 0
+              ? selection.has(row().key)
+              : null
+          }
           onOpen={open}
           onFold={foldRow}
           onAdd={menus.add}
-          onMenu={menus.context}
+          onDelete={(one) => menus.remove([one])}
+          onMenu={menu}
           onRename={(current, name) => {
             renamingKey.set("");
             menus.rename(current, name);
@@ -278,6 +333,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
               onFold={setFold}
               onGroupMenu={menus.group}
               rows={rows}
+              selection={selection}
+              onDelete={menus.remove}
             />
           ) : null
         }

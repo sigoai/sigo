@@ -208,10 +208,9 @@ function OverlayTestHarness() {
                   visible: true,
                   seq: cur.undoToast.seq + 1,
                   variant: "offer",
-                  text: "zsh is closed and keeps running",
+                  text: "Closed zsh",
                   detail: "",
                   canUndo: true,
-                  terminalIds: ["t1"],
                 },
               });
             }}

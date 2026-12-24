@@ -390,9 +390,8 @@ class Component extends DCLogic {
       // More: Chat view Normal or Detailed (decision 0150), Resize pane, Font size
       menuItem('more', 'More', { sub: true }),
       rule,
-      menuItem('close', 'Close and keep running', { kbd: '⌘W' }),
-      // Native NSMenu ignores destructive styling; End terminal confirms via NSAlert (decision 0156)
-      menuItem('end', 'End terminal')
+      // Closing ends the program when the notice goes; it asks first while an agent works or waits (decision 0182)
+      menuItem('close', 'Close', { kbd: '⌘W' })
     ];
     // Tools of the focused pane, in one fixed order: phone, only this one, Terminal or Chat, Files
     const tool = (label, icon, o = {}) => ({ label, icon, pressed: o.pressed === undefined ? null : String(o.pressed), on: o.on ?? (() => {}),

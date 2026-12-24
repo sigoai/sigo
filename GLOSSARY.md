@@ -132,11 +132,12 @@ _Avoid_: Terminal name (fixed when a terminal is created), pane title (the text 
 The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a remote machine. People and agents use it to point at one exact terminal wherever it is displayed.
 _Avoid_: Terminal address (in UI copy), pane ID
 
-**Close / End**:
-Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and can be undone repeatedly, most recent first, from the window that closed it; undo covers panes, tabs, and the space removed with its last tab. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+**Close / Delete**:
+**Close** (`Close`, `Close Space`) takes a pane, a tab or a Space off the Desktop window and ends the programs in it once its notice is gone. For the 5 seconds until then it can be undone, most recent first, from the window that closed it; undo covers panes, tabs, and the Space removed with its last tab. **Delete** (`Delete…`) ends the program of an agent and takes it out of the list. Neither touches the files the program changed.
+_Avoid_: End, Kill (in UI copy), Close and keep running
 
 **Unplaced terminal**:
-A live terminal that no pane in its core's layout displays, whether its pane was closed or it was started without one. The Scratch terminal is not one. User-facing UI groups these under **Running in background**.
+A live terminal that no pane in its core's layout displays, whether its pane was closed or it was started without one. The Scratch terminal is not one. The Desktop sidebar lists the idle agents among them under **Without a tab**.
 _Avoid_: Background terminal (also used for terminals in hidden tabs), parked terminal, detached terminal
 
 **Workbench scene**:

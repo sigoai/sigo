@@ -52,6 +52,8 @@ pub struct LayoutSceneView {
     pub divider_drag: Option<DividerDragSession>,
     pub undo_toast: Option<UndoToastState>,
     pub closed_history_len: usize,
+    /// Terminals of closes, from the close on. No list shows them any more.
+    pub closing_terminal_ids: Vec<String>,
     pub chrome: WindowChromeMetrics,
     pub theme: ThemeMode,
     pub window_title: String,
@@ -85,6 +87,7 @@ struct CapturedClose {
 static NEXT_PANE_EDIT_FRAME: AtomicU64 = AtomicU64::new(1);
 
 type PaneEditPresenter = Box<dyn Fn(&LayoutSceneView) + Send + Sync>;
+type TerminalTitle = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 struct ClientInner {
     core_id: String,
@@ -96,6 +99,7 @@ struct ClientInner {
     edit_write_count: AtomicU64,
     view_tx: watch::Sender<LayoutSceneView>,
     pane_edit_presenter: std::sync::OnceLock<PaneEditPresenter>,
+    terminal_title: std::sync::OnceLock<TerminalTitle>,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -200,6 +204,7 @@ impl LayoutClient {
             edit_write_count: AtomicU64::new(0),
             view_tx,
             pane_edit_presenter: std::sync::OnceLock::new(),
+            terminal_title: std::sync::OnceLock::new(),
             tracker: TaskTracker::new(),
             shutdown: CancellationToken::new(),
         });
@@ -254,6 +259,18 @@ impl LayoutClient {
         presenter: impl Fn(&LayoutSceneView) + Send + Sync + 'static,
     ) {
         let _ = self.inner.pane_edit_presenter.set(Box::new(presenter));
+    }
+
+    /// Tells the notice of a close what the terminals are called on screen.
+    pub fn set_terminal_title(
+        &self,
+        title_of: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+    ) {
+        let _ = self.inner.terminal_title.set(Box::new(title_of));
+    }
+
+    fn terminal_title(&self, terminal_id: &str) -> Option<String> {
+        self.inner.terminal_title.get()?(terminal_id)
     }
 
     /// Returns the terminal ID currently eligible for `Copy terminal ID` (`DP-049`).
@@ -873,8 +890,7 @@ impl LayoutClient {
         Ok(outcome)
     }
 
-    /// Closes every tab of a Space and keeps their programs running, under one notice whose undo
-    /// brings the whole Space back. `is_agent` tells the notice which terminals are agents.
+    /// Closes every tab of a Space under one notice, whose undo brings the whole Space back. `is_agent` tells the notice which terminals are agents.
     ///
     /// When a tab does not close, the ones before it stay closed and can be undone.
     pub async fn close_space(
@@ -1439,7 +1455,9 @@ impl LayoutClient {
             space_index,
             tab_index,
             shared_terminals: vec![terminal_id.clone()],
-            label: pane_title.unwrap_or(terminal_id),
+            label: pane_title
+                .or_else(|| self.terminal_title(&terminal_id))
+                .unwrap_or_else(|| String::from("pane")),
             is_tab: true,
         };
 
@@ -1772,8 +1790,28 @@ impl LayoutClient {
     }
 
     /// Hides the Reopen Closed notice; with `Some(seq)` only if it is still that notice.
+    ///
+    /// The programs of closes that were not undone are to end then; see [`Self::start_ending`].
     pub fn dismiss_undo_toast(&self, seq: Option<u64>) -> LayoutSceneView {
-        self.mutate_scene(|m| m.dismiss_undo_toast(seq))
+        self.edit_closed_history(|machine| machine.dismiss_undo_toast(seq));
+        self.snapshot()
+    }
+
+    /// Takes the terminals that closes left to end. Call [`Self::ending_failed`] for those that
+    /// did not.
+    #[must_use]
+    pub fn start_ending(&self) -> Vec<String> {
+        self.inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .machine
+            .start_ending()
+    }
+
+    /// Puts `terminals` back on the lists, because ending them did not work.
+    pub fn ending_failed(&self, terminals: &[String]) -> LayoutSceneView {
+        self.mutate_scene(|machine| machine.ending_failed(terminals))
     }
 
     /// Gracefully stops the background `WatchLayout` task.
@@ -1805,8 +1843,14 @@ impl LayoutClient {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = guard.machine.document().raw.as_ref()?;
-        let mut entry =
-            capture_closed_entry(raw, Uuid::new_v4().to_string(), space_id, tab_id, pane_id)?;
+        let mut entry = capture_closed_entry(
+            raw,
+            Uuid::new_v4().to_string(),
+            space_id,
+            tab_id,
+            pane_id,
+            |terminal_id| self.terminal_title(terminal_id),
+        )?;
         if entry.is_tab {
             entry.focused_pane_id = guard.machine.focused_pane_in_tab(tab_id).map(str::to_owned);
         }
@@ -2373,6 +2417,7 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         divider_drag: machine.divider_drag().cloned(),
         undo_toast: machine.undo_toast().cloned(),
         closed_history_len: machine.closed_history().len(),
+        closing_terminal_ids: machine.closing_terminals(),
         chrome: machine.chrome_metrics(),
         theme: machine.theme(),
         window_title: machine.window_title().to_owned(),
@@ -3069,6 +3114,28 @@ mod tests {
         assert_eq!(client.snapshot().closed_history_len, 0);
     }
 
+    #[tokio::test]
+    async fn the_notice_calls_a_close_what_the_screen_calls_it() {
+        let mut doc = seed_two_spaces();
+        let tabs = doc["spaces"][1]["tabs"].as_array_mut().unwrap();
+        tabs[1].as_object_mut().unwrap().remove("name");
+        tabs[2].as_object_mut().unwrap().remove("name");
+        let client = connect(&Arc::new(FakeLayoutServer::new(doc))).await;
+        client.set_terminal_title(|id| (id == "t2").then(|| String::from("Fix login")));
+        for (tab, text) in [
+            ("tb-1", "Closed tb-1"),
+            ("tb-2", "Closed Fix login"),
+            ("tb-3", "Closed tab"),
+        ] {
+            client.dismiss_undo_toast(None);
+            client
+                .close_tab("sp-1".into(), tab.into(), CloseDisposition::Keep)
+                .await
+                .unwrap();
+            assert_eq!(client.snapshot().undo_toast.unwrap().text, text);
+        }
+    }
+
     /// `sp-1` with three tabs, behind `sp-0`.
     fn seed_two_spaces() -> Value {
         let tab = |id: &str, pane: &str, terminal: &str| {
@@ -3113,9 +3180,9 @@ mod tests {
         assert!(view.model.space("sp-1").is_none());
         let toast = view.undo_toast.unwrap();
         assert_eq!(toast.variant, "space");
-        assert_eq!(toast.text, "Closed sigo.");
-        assert_eq!(toast.detail.as_deref(), Some("2 agents still run."));
-        let mut terminals = toast.terminal_ids;
+        assert_eq!(toast.text, "Closed sigo and its 2 agents");
+        assert_eq!(toast.detail, None);
+        let mut terminals = view.closing_terminal_ids;
         terminals.sort();
         assert_eq!(terminals, ["t1", "t2", "t3"]);
 
@@ -3126,6 +3193,9 @@ mod tests {
         assert_eq!(view.active_tab_id.as_deref(), Some("tb-2"));
         assert_eq!(view.undo_toast, None);
         assert_eq!(view.closed_history_len, 0);
+        assert_eq!(view.closing_terminal_ids, [""; 0]);
+        client.dismiss_undo_toast(None);
+        assert!(client.start_ending().is_empty(), "what came back runs on");
     }
 
     #[tokio::test]
@@ -3168,7 +3238,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_its_notice_a_closed_space_comes_back_tab_by_tab() {
+    async fn without_its_notice_the_programs_of_a_closed_space_are_to_end() {
         let server = Arc::new(FakeLayoutServer::new(seed_two_spaces()));
         let client = connect(&server).await;
         client
@@ -3176,14 +3246,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            client.snapshot().undo_toast.unwrap().detail.as_deref(),
-            Some("3 terminals still run.")
+            client.snapshot().undo_toast.unwrap().text,
+            "Closed sigo and its 3 terminals"
         );
-        client.dismiss_undo_toast(None);
-        client.reopen_closed().await.unwrap();
-        let view = client.snapshot();
-        assert_eq!(view.model.space("sp-1").unwrap().tabs.len(), 1);
-        assert_eq!(view.closed_history_len, 2);
+        assert_eq!(client.start_ending(), [""; 0]);
+
+        let view = client.dismiss_undo_toast(None);
+        assert_eq!(view.closed_history_len, 0);
+        let mut ending = client.start_ending();
+        ending.sort();
+        assert_eq!(ending, ["t1", "t2", "t3"]);
+        assert_eq!(client.snapshot().closing_terminal_ids.len(), 3);
+        let view = client.ending_failed(&ending);
+        assert!(
+            view.closing_terminal_ids.is_empty(),
+            "they are listed again"
+        );
+        assert!(client.reopen_closed().await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -3219,13 +3298,13 @@ mod tests {
             client.close_tab(space.into(), tab.into(), CloseDisposition::Keep)
         };
         close("sp-1", "tb-1").await.unwrap();
-        let toast = client.snapshot().undo_toast.unwrap();
-        assert_eq!(toast.detail, None);
-        assert_eq!(toast.terminal_ids, ["t1"]);
+        let view = client.snapshot();
+        assert_eq!(view.undo_toast.unwrap().detail, None);
+        assert_eq!(view.closing_terminal_ids, ["t1"]);
         client.dismiss_undo_toast(None);
         close("sp-0", "tb-0").await.unwrap();
         let toast = client.snapshot().undo_toast.unwrap();
-        assert_eq!(toast.text, "tb-0 is closed and keeps running");
+        assert_eq!(toast.text, "Closed tb-0");
         assert_eq!(
             toast.detail.as_deref(),
             Some("It was the last tab, so First closed too.")

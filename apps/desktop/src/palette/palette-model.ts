@@ -325,7 +325,7 @@ export function actionsForPaletteRow(
       { id: "terminal.rename", title: "Rename", kbd: "⌘R" },
       { id: "terminal.copy-id", title: "Copy terminal ID", kbd: "⌘." },
       { id: "terminal.favorite", title: favLabel, kbd: "⇧⌘F" },
-      { id: "terminal.close", title: "Close pane (keep running)", kbd: "⌘W" },
+      { id: "terminal.close", title: "Close pane", kbd: "⌘W" },
     ];
   }
   if (row.itemKind === "command") {

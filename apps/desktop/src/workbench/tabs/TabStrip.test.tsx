@@ -48,9 +48,7 @@ test("a tab under the pointer has the close button and keeps its width; middle c
   expect(app.shows("id:tab-mark-tab-2")).toBe(false);
   expect(app.layout("id:tab-slot-tab-3")).toEqual(before);
   await app.press("id:tab-close-tab-2");
-  expect(
-    app.shows('{"type":"closeTab","spaceId":"space-1","tabId":"tab-2","disposition":"keep"}'),
-  ).toBe(true);
+  expect(app.shows('{"type":"closeTab","spaceId":"space-1","tabId":"tab-2"}')).toBe(true);
   expect(app.shows("id:tab-tab-2")).toBe(false);
 
   await app.press("id:tab-tab-3", { button: "middle" });
@@ -138,13 +136,13 @@ test("Files is at the end of the strip and stays pressed while its card is open"
   expect(app.viewStyle("id:tab-files")?.backgroundColor ?? null).not.toBe(null);
 });
 
-test("the menu of an agent's tab has the rows of the agent, and ends it after one question", async () => {
+test("the menu of an agent's tab has the rows of the agent, and closes it", async () => {
   const app = await openStrip();
   await app.rightClick("id:tab-tab-2");
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Rename | Move | - | Pin | (Mark as unread) | Remind in 1 hour | - | Mute (push only) | - | Close and keep running | - | End…",
+      "Rename | Move | - | Pin | (Mark as unread) | Remind in 1 hour | - | Mute (push only) | - | Close",
     ),
   ).toBe(true);
   await app.rightClick("id:tab-tab-2");
@@ -152,14 +150,11 @@ test("the menu of an agent's tab has the rows of the agent, and ends it after on
   expect(app.shows("pin terminal-2")).toBe(true);
 
   await app.rightClick("id:tab-tab-2");
-  await app.press("id:pick-tab-end");
-  await app.waitFor("End Computer slowdown check?");
-  await app.press("id:question-confirm");
-  await app.waitUntil(() => !app.shows("id:question"));
+  await app.press("id:pick-tab-close");
   expect(app.shows("id:tab-tab-2")).toBe(false);
 
-  // A plain terminal has no agent to end.
+  // A plain terminal has no agent to speak of.
   await app.rightClick("id:tab-tab-4");
   await app.press("id:btn-menu");
-  expect(app.shows("Rename | Move | - | Close and keep running")).toBe(true);
+  expect(app.shows("Rename | Move | - | Close")).toBe(true);
 });

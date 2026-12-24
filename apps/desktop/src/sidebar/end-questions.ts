@@ -1,27 +1,60 @@
+import type { CloseQuestionVm } from "sigo-native";
+
 import type { Question } from "../ui/index.ts";
 import { folderName } from "./spaces-model.ts";
 
-/** Asks before programs end: what they show goes with them (rule D10). */
-export function endQuestion(
-  what: {
-    readonly noun: "agent" | "terminal";
-    readonly count: number;
-    /** When it is one with a name. */
-    readonly name?: string | undefined;
-  },
-  end: () => Promise<void>,
+/** Asks before agents are deleted: what they show goes with them (rule D10). */
+export function deleteQuestion(
+  agents: readonly { readonly name: string; readonly working: boolean }[],
+  run: () => Promise<void>,
 ): Question {
-  const { noun, count, name } = what;
-  const one = count === 1;
-  const all = `${count} ${noun}s`;
+  const count = agents.length;
+  const [only] = agents;
+  if (count === 1 && only) {
+    return {
+      title: `Delete ${only.name || "the agent"}?`,
+      description: `${only.working ? "It is still working. " : ""}What it shows is lost, and the files it changed stay.`,
+      action: "Delete agent",
+      busy: "Deleting…",
+      onConfirm: run,
+    };
+  }
+  const working = agents.filter((agent) => agent.working).length;
+  const busy =
+    working === 0 ? "" : `${working} of them ${working === 1 ? "is" : "are"} still working. `;
   return {
-    title: `End ${one ? name || `the ${noun}` : all}?`,
-    description: one
-      ? "What it shows is lost, and the files it changed stay."
-      : "What they show is lost, and the files they changed stay.",
-    action: `End ${one ? noun : all}`,
-    busy: "Ending…",
-    onConfirm: end,
+    title: `Delete ${count} agents?`,
+    description: `${busy}What they show is lost, and the files they changed stay.`,
+    action: `Delete ${count} agents`,
+    busy: "Deleting…",
+    onConfirm: run,
+  };
+}
+
+const agentCount = (count: number) => `${count} ${count === 1 ? "agent" : "agents"}`;
+
+/** Asks before a close that would end an agent at work (decision 0182). */
+export function closeQuestion(
+  { kind, name, working, waiting }: CloseQuestionVm,
+  run: () => Promise<void>,
+): Question {
+  const thing = kind === "space" ? "Space" : kind;
+  const both = [...working, ...waiting];
+  const only = both.length === 1 ? both[0] || "An agent" : "";
+  const does = [
+    working.length > 0
+      ? `${only || agentCount(working.length)} ${working.length === 1 ? "is" : "are"} still working`
+      : "",
+    waiting.length > 0
+      ? `${only || agentCount(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} for you`
+      : "",
+  ].filter(Boolean);
+  return {
+    title: `Close ${name || `this ${thing}`}?`,
+    description: `${does.join(" and ")}. Closing ends ${only ? "it" : "them"}.`,
+    action: `Close ${thing}`,
+    busy: "Closing…",
+    onConfirm: run,
   };
 }
 

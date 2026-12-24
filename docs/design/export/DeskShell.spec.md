@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:946b5cf0c8e95258`
+- Source hash: `sha256:c7e9d43ae66088dc`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -372,6 +372,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
@@ -491,11 +492,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paused”
 - “New Bot”
 - “Sign in to create Bots”
+- “Delete”
+- “SIGO-19 mobile forms”
+- “SIGO-20 mobile overlays”
+- “SIGO-21 mobile display”
+- “SIGO-22 completeness”
 - “Snoozed”
 - “Needs you”
 - “Done”
 - “Working”
 - “Idle”
+- “Without a tab”
 - “Bots”
 - “Spaces”
 - “New Space or computer”

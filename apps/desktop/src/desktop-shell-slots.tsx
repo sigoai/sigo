@@ -34,6 +34,7 @@ import {
 import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WebSurfaceView } from "./web-surface/index.ts";
+import { askBeforeClosing } from "./workbench/chrome/close-question.ts";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
@@ -180,6 +181,7 @@ export interface DeskOverlayRootProps {
 }
 
 export function DeskOverlayRoot(props: DeskOverlayRootProps) {
+  if (props.layout) askBeforeClosing(props.layout);
   return (
     <View
       testID="desk-overlay-root"

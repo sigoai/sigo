@@ -1733,7 +1733,7 @@ mod tests {
             PaletteCommandInput {
                 id: String::from("command:close-pane"),
                 kind: String::from("command"),
-                title: String::from("Close pane (keep running)"),
+                title: String::from("Close pane"),
                 subtitle: String::new(),
                 search_terms: vec![String::from("pane")],
                 shortcut: Some(String::from("⌘W")),
@@ -1932,10 +1932,7 @@ mod tests {
         assert_eq!(res.chips[0].label, "Commands");
         assert_eq!(res.groups.len(), 1);
         assert_eq!(res.groups[0].rows.len(), 1);
-        assert_eq!(
-            res.groups[0].rows[0].full_title,
-            "Close pane (keep running)"
-        );
+        assert_eq!(res.groups[0].rows[0].full_title, "Close pane");
         assert_eq!(res.groups[0].rows[0].title.hit, "pane");
         assert_eq!(res.groups[0].rows[0].kind_label, "");
         assert_eq!(res.groups[0].rows[0].kbd.as_deref(), Some("⌘W"));

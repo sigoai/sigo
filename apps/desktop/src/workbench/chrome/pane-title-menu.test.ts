@@ -32,7 +32,6 @@ function menu(more: Partial<PaneMenuContext>) {
       copyTerminalId: nothing,
       stepFontSize: nothing,
       close: nothing,
-      end: nothing,
     },
   ).flatMap((row) => (row && "label" in row ? [row] : []));
 }
@@ -46,6 +45,7 @@ test("the menu of a name starts with the panes out of view", () => {
     "Show c",
     "Rename",
   ]);
+  expect(rows.at(-1)?.label).toBe("Close");
   rows[2]?.onSelect?.();
   expect(shown).toEqual(["c"]);
 });

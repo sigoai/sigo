@@ -43,8 +43,8 @@ export interface SidebarActions {
   readonly pickWorktree: (mode: "new" | "open") => void;
   readonly renameAgent: (terminalId: string, name: string) => void;
   /** Rejects with what to do when some of them still run. */
-  readonly endAgents: (agents: readonly TerminalOfCore[]) => Promise<void>;
-  /** Takes the Space off the window. What runs in it runs on, and a notice offers the way back. */
+  readonly deleteAgents: (agents: readonly TerminalOfCore[]) => Promise<void>;
+  /** Closes the Space with what runs in it. A notice offers the way back for a moment. */
   readonly closeSpace: (spaceId: string) => void;
   readonly worktreeState: (spaceId: string) => Promise<WorktreeStateVm>;
   readonly removeWorktree: (spaceId: string, discardChanges: boolean) => Promise<void>;
@@ -80,15 +80,15 @@ function layout(intent: Readonly<Record<string, unknown>>) {
   return SigoLayout.dispatch(JSON.stringify(intent));
 }
 
-/** Ends programs. One that is gone already counts as ended. */
-export async function endTerminals(terminals: readonly TerminalOfCore[]): Promise<void> {
+/** Ends agents. One that is gone already counts as deleted. */
+async function deleteAgents(agents: readonly TerminalOfCore[]): Promise<void> {
   const results = await Promise.allSettled(
-    terminals.map(({ coreId, terminalId }) => SigoInbox.endEntry(coreId, terminalId)),
+    agents.map(({ coreId, terminalId }) => SigoInbox.endEntry(coreId, terminalId)),
   );
   const left = results.filter((result) => result.status === "rejected").length;
   if (left === 0) return;
   const what =
-    terminals.length === 1 ? "Could not end it" : `${left} of ${terminals.length} still run`;
+    agents.length === 1 ? "Could not delete it" : `${left} of ${agents.length} still run`;
   throw new Error(`${what}. Check the computer and try again.`);
 }
 
@@ -133,7 +133,7 @@ export const nativeSidebarActions: SidebarActions = {
     void layout({ type: "renameTerminal", terminalId, name }).catch(
       failed("Could not rename this agent. Try again."),
     ),
-  endAgents: endTerminals,
+  deleteAgents,
   closeSpace: (spaceId) =>
     void layout({ type: "closeSpace", spaceId }).catch(
       failed("Could not close this Space. Check the Computer and try again."),

@@ -83,9 +83,9 @@ pub use crate::inbox::{
 };
 pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
-    AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
-    PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
-    WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
+    AgentAvailabilityVm, CloseQuestionVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot,
+    PEEK_PANE_ID, PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm,
+    UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -256,7 +256,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
         );
         web_surface.attach_projection(projection.clone());
-        layout.attach_sidebar(projection.subscribe_sidebar_spaces());
+        layout.attach_sidebar(
+            projection.subscribe_sidebar_spaces(),
+            projection.subscribe_sidebar_inbox(),
+        );
         projection.start(&runtime);
         let mut files = FilesController::new(
             runtime.spawner(),

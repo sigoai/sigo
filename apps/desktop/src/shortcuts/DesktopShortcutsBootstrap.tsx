@@ -127,10 +127,10 @@ export function runDesktopCommand(
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
       return;
     case "close-pane":
-      void SigoLayout.dispatch(JSON.stringify({ type: "closePane", disposition: "keep" }));
+      void SigoLayout.dispatch(JSON.stringify({ type: "closePane" }));
       return;
     case "close-tab":
-      void SigoLayout.dispatch(JSON.stringify({ type: "closeTab", disposition: "keep" }));
+      void SigoLayout.dispatch(JSON.stringify({ type: "closeTab" }));
       return;
     case "reopen-closed":
       void SigoLayout.dispatch(JSON.stringify({ type: "reopenClosed" }));

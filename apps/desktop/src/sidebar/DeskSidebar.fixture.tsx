@@ -130,6 +130,9 @@ const inbox = signal({
       state: "In progress",
       environmentId: "tokyo",
     }),
+    // No tab shows these two, so they are left over.
+    entry("left-1", 300, { title: "SIGO-19 mobile forms", state: "Idle" }),
+    entry("left-2", 3000, { title: "SIGO-20 mobile overlays", state: "Done" }),
     entry("bot:bot-iris:1", 9, {
       title: "Add an index to the orders table",
       coreId: "bot:bot-iris",
@@ -188,9 +191,9 @@ function DeskSidebarFixture() {
           renameAgent: log("renameAgent"),
           closeSpace: log("closeSpace"),
           markAgent: log("markAgent"),
-          endAgents: async (agents) => {
+          deleteAgents: async (agents) => {
             const ids = agents.map(({ terminalId }) => terminalId);
-            log("endAgents")(...ids);
+            log("deleteAgents")(...ids);
             // The first try fails, so the question says so and stays.
             if (failsOnce) {
               failsOnce = false;

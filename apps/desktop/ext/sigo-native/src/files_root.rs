@@ -385,6 +385,7 @@ mod tests {
             divider_drag: None,
             undo_toast: None,
             closed_history_len: 0,
+            closing_terminal_ids: Vec::new(),
             chrome: WindowChromeMetrics::compute(false, false),
             theme: ThemeMode::Dark,
             window_title: "Sigo".into(),

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:0609c2b2b29e260c`
+- Source hash: `sha256:bdd2952763863300`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `undo` | enum | offer / several / space / fallback / partial / failed | "offer" |
+| `undo` | enum | offer / several / space / fallback / partial / failed / stuck | "offer" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | undo=offer / several / space | desktop | partial | 0 |
 | undo=fallback / partial | desktop | implemented | 1 |
-| undo=failed | desktop | implemented | 1 |
+| undo=failed / stuck | desktop | implemented | 1 |
 
 State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/export/MainUndoClose/`, 2×, not committed):
 
@@ -42,6 +42,8 @@ State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/expo
 | undo=partial | light | `MainUndoClose/undo-partial.light.png` |
 | undo=failed | dark | `MainUndoClose/undo-failed.dark.png` |
 | undo=failed | light | `MainUndoClose/undo-failed.light.png` |
+| undo=stuck | dark | `MainUndoClose/undo-stuck.dark.png` |
+| undo=stuck | light | `MainUndoClose/undo-stuck.light.png` |
 
 ## Shared components
 
@@ -65,16 +67,18 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “zsh is closed and keeps running”
+- “Closed zsh”
 - “Undo”
 - “⇧⌘T”
-- “Closed sigo. 3 agents still run.”
-- “End them…”
+- “Closed 3 terminals”
+- “Closed sigo and its 3 agents”
 - “zsh is open again, on its own”
 - “The split it was in is gone.”
 - “The third one had ended.”
 - “zsh could not be opened again”
 - “It has ended in the meantime.”
+- “Could not end 1 program”
+- “It may still run.”
 - “SIGO-13 wrap-up”
 - “claude · sigo-13 · feat/sigo-13”
 - “pnpm dev:web”

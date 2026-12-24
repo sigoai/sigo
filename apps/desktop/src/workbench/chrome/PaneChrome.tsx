@@ -14,13 +14,7 @@ import {
 import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
-import {
-  CARD_CLASS,
-  confirmAlert,
-  keepNoticesAboveField,
-  popupMenu,
-  toast,
-} from "../../ui/index.ts";
+import { CARD_CLASS, keepNoticesAboveField, popupMenu, toast } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import {
   fallbackPaneSliceFromLegacy,
@@ -302,23 +296,6 @@ export function PaneChrome(props: PaneChromeProps) {
     renameDraft.set(title());
   };
 
-  const handleEndTerminal = () => {
-    void confirmAlert({
-      title: "End terminal?",
-      description: `This will terminate "${title()}" and stop its running process.`,
-      confirmLabel: "End terminal",
-      cancelLabel: "Cancel",
-      destructive: true,
-    }).then((confirmed) => {
-      if (!confirmed) return;
-      dispatchLayout({
-        type: "closePane",
-        paneId: props.paneId,
-        disposition: "end",
-      });
-    });
-  };
-
   const openPaneMenu = (at?: Point) => {
     const current = slice();
     const items = buildPaneTitleMenu(
@@ -346,7 +323,6 @@ export function PaneChrome(props: PaneChromeProps) {
         copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
         stepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
         close: handleClosePane,
-        end: handleEndTerminal,
       },
     );
     void popupMenu(items, {
@@ -373,7 +349,7 @@ export function PaneChrome(props: PaneChromeProps) {
   };
 
   const handleClosePane = () => {
-    dispatchLayout({ type: "closePane", paneId: props.paneId, disposition: "keep" });
+    dispatchLayout({ type: "closePane", paneId: props.paneId });
   };
 
   return (

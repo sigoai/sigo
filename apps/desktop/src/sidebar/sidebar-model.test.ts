@@ -14,7 +14,11 @@ import {
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
 import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
-import { buildAgentGroups, type SidebarAgentsOptions } from "./sidebar-agent-groups.ts";
+import {
+  buildAgentGroups,
+  type SidebarAgentsOptions,
+  WITHOUT_TAB_GROUP,
+} from "./sidebar-agent-groups.ts";
 import { collectAgents, countNeedsYou } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { buildPlaceRows, type SidebarPlacesInput } from "./sidebar-places.ts";
@@ -296,6 +300,41 @@ test("sidebar agents: a folded group has the tail, and Idle opens for the agent 
   expect(idle({ current: at("t4") })?.rows.map((row) => row.selected)).toEqual([true]);
   const shut = { unfolded: new Set<string>(), folded: new Set(["group:idle"]) };
   expect(idle({ current: at("t4"), folds: shut })?.open).toBe(false);
+});
+
+test("sidebar agents: what a closed tab left over is the last group, folded and not counted", () => {
+  const day = 86_400_000;
+  const spaces = makeSpaces({ "space-1": [terminal("tab")] });
+  const inbox = inboxOf([
+    entry("tab", "Idle"),
+    entry("idle", "Idle"),
+    entry("old", "Done", { since: day }),
+    entry("today", "Done", { since: 2 * day }),
+    entry("asks", "Needs you"),
+    entry("kept", "Idle", { pinned: true }),
+  ]);
+  const listed = (over: Partial<SidebarAgentsOptions> = {}) =>
+    groups(spaces, inbox, { nowMs: 2 * day + 1, ...over });
+  expect(listed().map((group) => [group.label, group.count])).toEqual([
+    ["Pinned", 1],
+    ["Needs you", 1],
+    ["Done", 1],
+    ["Idle", 1],
+    ["Without a tab", 2],
+  ]);
+  expect(listed().at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
+  expect(listed().at(-1)?.open).toBe(false);
+  expect(listed({ sort: "space" }).at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
+  // The one in front is never out of sight.
+  expect(listed({ current: at("idle") }).at(-1)?.open).toBe(true);
+});
+
+test("sidebar agents: one whose tab was just closed is not listed", () => {
+  const spaces = makeSpaces({ "space-1": [terminal("t1"), terminal("t2")] });
+  const inbox = inboxOf([entry("t1", "Idle"), entry("t2", "Idle"), entry("t3", "Idle")]);
+  const closing = new Set(["core:t1", "core:t3"]);
+  const agents = collectAgents({ spaces, inbox, bots: undefined, closing });
+  expect(agents.map((agent) => agent.target.terminalId)).toEqual(["t2"]);
 });
 
 test("sidebar agents: helpers show below the open agent, which asks for them", () => {

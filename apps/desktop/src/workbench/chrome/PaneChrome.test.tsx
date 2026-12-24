@@ -25,7 +25,6 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   await app.press("id:pane-title-button-p1");
   await app.press("id:btn-inspect-menu");
   expect(app.shows("text:menu:pane-menu-p1")).toBe(true);
-  expect(app.shows("text:end:yes")).toBe(true);
   await app.rightClick("id:pane-title-row-p2");
   await app.press("id:btn-inspect-menu");
   expect(app.shows("text:menu:pane-menu-p2")).toBe(true);

@@ -5,7 +5,7 @@ use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
-use sigo_shell_client::{SidebarSpacesSlice, SliceReceiver};
+use sigo_shell_client::{SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
 
 use super::{LayoutController, LayoutShellSnapshot};
 use crate::state::ShellError;
@@ -40,9 +40,36 @@ const fn refusal_text(refusal: WorktreeRemovalRefusalInfo) -> &'static str {
 }
 
 impl LayoutController {
-    /// Tells `Close Space` which terminals are agents.
-    pub(crate) fn attach_sidebar(&self, sidebar: SliceReceiver<SidebarSpacesSlice>) {
+    /// Tells the closes which terminals are agents, and which of those are busy.
+    pub(crate) fn attach_sidebar(
+        &self,
+        sidebar: SliceReceiver<SidebarSpacesSlice>,
+        inbox: SliceReceiver<SidebarInboxSlice>,
+    ) {
         let _ = self.inner.sidebar.set(sidebar);
+        let _ = self.inner.sidebar_inbox.set(inbox);
+    }
+
+    /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
+    /// its own title.
+    pub(super) fn title_on_screen(&self, core_id: &str, terminal_id: &str) -> Option<String> {
+        let sidebar = self.inner.sidebar.get()?.borrow_clone();
+        let row = sidebar
+            .computers
+            .iter()
+            .flat_map(|computer| &computer.spaces)
+            .flat_map(|space| &space.terminals)
+            .find(|row| row.terminal_id == terminal_id && row.core_id == core_id)?;
+        if let Some(name) = &row.given_name {
+            return Some(name.clone());
+        }
+        let agents = self.inner.sidebar_inbox.get()?.borrow_clone().entries;
+        agents
+            .into_iter()
+            .find(|agent| agent.terminal_id == terminal_id && agent.core_id == core_id)
+            .map(|agent| agent.title)
+            .filter(|title| !title.is_empty())
+            .or_else(|| (row.title != terminal_id).then(|| row.title.clone()))
     }
 
     pub(super) async fn close_space(
@@ -89,7 +116,7 @@ impl LayoutController {
         ended.map_err(ShellError::from_layout)
     }
 
-    fn active_layout(&self) -> Result<(EnvironmentClient, LayoutClient), ShellError> {
+    pub(super) fn active_layout(&self) -> Result<(EnvironmentClient, LayoutClient), ShellError> {
         self.inner
             .client
             .read()

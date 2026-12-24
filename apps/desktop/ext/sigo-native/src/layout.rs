@@ -57,9 +57,11 @@ fn current_input_binding<'a>(
     ))
 }
 
+mod closing;
 mod row_actions;
 mod shell_completion;
 
+pub use closing::CloseQuestionVm;
 pub use row_actions::WorktreeStateVm;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
@@ -297,8 +299,6 @@ pub struct UndoToastVm {
     pub text: String,
     pub detail: String,
     pub can_undo: bool,
-    /// Terminals the close took off the screen, so their rows can show that they still run.
-    pub terminal_ids: Vec<String>,
 }
 
 /// Solved flat-stage rectangle for one leaf pane (`sigo-layout-machine`, SIGO-1117).
@@ -415,6 +415,9 @@ pub struct LayoutShellSnapshot {
     pub stage_gap: f64,
     pub peek: PeekSnapshotVm,
     pub undo_toast: UndoToastVm,
+    pub close_question: Option<CloseQuestionVm>,
+    /// Terminals of closes on this core. Their programs end, so no list shows them any more.
+    pub closing_terminal_ids: Vec<String>,
     pub worktree_picker: WorktreePickerVm,
     pub closed_history_len: u32,
     pub edit_write_count: u64,
@@ -455,6 +458,8 @@ impl Default for LayoutShellSnapshot {
             stage_gap: sigo_layout_client::PANE_GAP,
             peek: PeekSnapshotVm::default(),
             undo_toast: UndoToastVm::default(),
+            close_question: None,
+            closing_terminal_ids: Vec::new(),
             worktree_picker: WorktreePickerVm::default(),
             closed_history_len: 0,
             edit_write_count: 0,
@@ -480,10 +485,15 @@ pub enum LayoutShellIntent {
         #[serde(rename = "recoveryId")]
         recovery_id: String,
     },
-    /// Closes every tab of a Space and keeps its programs running, under one undo notice.
+    /// Closes every tab of a Space under one undo notice.
     CloseSpace {
         #[serde(rename = "spaceId")]
         space_id: String,
+    },
+    /// Answers the `CloseQuestionVm` with this `seq`.
+    AnswerCloseQuestion {
+        seq: u32,
+        close: bool,
     },
     /// Names a terminal in whichever tab shows it, without bringing it to the front.
     RenameTerminal {
@@ -868,6 +878,8 @@ struct LayoutControllerInner {
     /// Cancellation token for the active window-open layout subscription/coalesce task.
     active_task_cancel: Mutex<Option<CancellationToken>>,
     sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
+    sidebar_inbox: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarInboxSlice>>,
+    close_questions: Mutex<closing::CloseQuestions>,
     worktree_paths: Mutex<BTreeMap<String, String>>,
 }
 
@@ -975,6 +987,8 @@ impl LayoutController {
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
                 active_task_cancel: Mutex::new(None),
                 sidebar: OnceLock::new(),
+                sidebar_inbox: OnceLock::new(),
+                close_questions: Mutex::default(),
                 worktree_paths: Mutex::default(),
             }),
         }
@@ -1572,8 +1586,18 @@ impl LayoutController {
         &self,
         intent: LayoutShellIntent,
     ) -> Result<LayoutShellSnapshot, ShellError> {
+        let Some(intent) = self.ask_before_closing(intent) else {
+            return Ok(match self.current_client() {
+                Some(client) => self.publish_from_view(&client.snapshot()),
+                None => self.snapshot(),
+            });
+        };
         // Keep the bridge future small when callers dispatch through their own async commands.
-        Box::pin(self.apply_layout_intent(intent)).await
+        let outcome = Box::pin(self.apply_layout_intent(intent)).await;
+        if let Ok((env, client)) = self.active_layout() {
+            self.end_closed_programs(env, client);
+        }
+        outcome
     }
 
     async fn apply_layout_intent(
@@ -2116,10 +2140,11 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
-            // Pending-input and remote-machine intents return above before a client is needed.
+            // Pending-input, remote-machine and close-answer intents return above before a client is needed.
             LayoutShellIntent::SetStageSize { .. }
             | LayoutShellIntent::CopyPendingInput { .. }
             | LayoutShellIntent::DiscardPendingInput { .. }
+            | LayoutShellIntent::AnswerCloseQuestion { .. }
             | LayoutShellIntent::SelectRemoteMachine { .. } => Ok(self.snapshot()),
             LayoutShellIntent::EqualizeSplit { split_id } => {
                 self.equalize_split_async(&split_id).await
@@ -2808,6 +2833,12 @@ impl LayoutController {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         client.set_theme(preferred);
+        let names = Arc::downgrade(&self.inner);
+        let core_id = handle.core_id.clone();
+        client.set_terminal_title(move |terminal_id| {
+            let inner = names.upgrade()?;
+            LayoutController { inner }.title_on_screen(&core_id, terminal_id)
+        });
         // The Space used last is in front again (decision 0179); one that is gone changes nothing.
         if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&handle.core_id) {
             client.select_space(space_id);
@@ -2854,6 +2885,11 @@ impl LayoutController {
         if let Some(old) = old {
             #[cfg(target_os = "macos")]
             old.presenter_active.store(false, Ordering::Release);
+            // Its notice goes with it. On the same core it only connected again.
+            if old.handle.core_id != handle.core_id {
+                old.client.dismiss_undo_toast(None);
+                self.end_closed_programs(old.handle.env.clone(), old.client.clone());
+            }
             old.client.shutdown().await;
             self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
         }
@@ -3432,7 +3468,6 @@ impl LayoutController {
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
                 can_undo: t.can_undo,
-                terminal_ids: t.terminal_ids.clone(),
             },
             None => UndoToastVm::default(),
         };
@@ -3487,6 +3522,8 @@ impl LayoutController {
             stage_gap,
             peek,
             undo_toast,
+            close_question: self.close_question(),
+            closing_terminal_ids: view.closing_terminal_ids.clone(),
             worktree_picker,
             closed_history_len: u32::try_from(view.closed_history_len).unwrap_or(u32::MAX),
             edit_write_count: view.edit_write_count,

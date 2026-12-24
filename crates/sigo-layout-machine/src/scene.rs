@@ -258,9 +258,6 @@ pub struct UndoToastState {
     pub text: String,
     pub detail: Option<String>,
     pub can_undo: bool,
-    /// Terminals that the close took off the screen; empty for the result of a restore.
-    #[serde(default)]
-    pub terminal_ids: Vec<String>,
 }
 
 /// Window chrome layout metrics for macOS full-screen alignment (`DP-050`, `DeskShell.dc.html`).
@@ -293,6 +290,17 @@ impl WindowChromeMetrics {
     }
 }
 
+/// Terminals that no pane shows any more because of these closes.
+fn hidden_terminals(entries: &[ClosedEntry]) -> Vec<String> {
+    let mut terminals: Vec<String> = Vec::new();
+    for id in entries.iter().flat_map(ClosedEntry::hidden_terminals) {
+        if !terminals.contains(&id) {
+            terminals.push(id);
+        }
+    }
+    terminals
+}
+
 /// Pure sans-IO state machine owning workbench navigation, focus, zoom, Peek, live divider drag,
 /// undo-close stack, and window-chrome state.
 #[derive(Clone, Debug)]
@@ -311,6 +319,14 @@ pub struct WorkbenchSceneMachine {
     /// How many entries at the top of `closed_history` the current close notice counts: only
     /// the closes made in a row while it is showing, not the whole history.
     undo_streak: usize,
+    /// How many entries at the top of `closed_history` still have their programs to end. They
+    /// end when no notice is left, whichever notices came and went since they closed.
+    unsettled: usize,
+    /// Terminals whose close is settled, to be ended by the client.
+    to_end: Vec<String>,
+    /// Terminals the client is ending or ended. Their ids are never used again, so they stay here:
+    /// the core can report one a moment longer.
+    ending: Vec<String>,
     full_screen: bool,
     sidebar_collapsed: bool,
     theme: ThemeMode,
@@ -339,6 +355,9 @@ impl WorkbenchSceneMachine {
             undo_toast: None,
             undo_toast_seq: 0,
             undo_streak: 0,
+            unsettled: 0,
+            to_end: Vec::new(),
+            ending: Vec::new(),
             full_screen: false,
             sidebar_collapsed: false,
             theme: ThemeMode::Dark,
@@ -890,10 +909,9 @@ impl WorkbenchSceneMachine {
             .as_ref()
             .is_some_and(|t| t.variant == "offer" || t.variant == "several");
         self.closed_history.push(entry);
-        while self.closed_history.len() > MAX_CLOSED_HISTORY {
-            self.closed_history.remove(0);
-        }
+        self.unsettled += 1;
         self.undo_streak = if in_streak { self.undo_streak + 1 } else { 1 };
+        self.trim_closed_history(MAX_CLOSED_HISTORY);
         self.show_streak_toast();
     }
 
@@ -913,25 +931,91 @@ impl WorkbenchSceneMachine {
         space_name: &str,
         agents: impl Fn(&str) -> bool,
     ) {
+        let terminals = hidden_terminals(&entries);
         self.undo_streak = entries.len();
+        self.unsettled += entries.len();
         self.closed_history.extend(entries);
         // A Space with more tabs than the history keeps still comes back whole.
-        let keep = MAX_CLOSED_HISTORY.max(self.undo_streak);
-        let extra = self.closed_history.len().saturating_sub(keep);
-        self.closed_history.drain(..extra);
+        self.trim_closed_history(MAX_CLOSED_HISTORY.max(self.undo_streak));
 
-        let terminals = self.streak_terminals();
         let (count, what) = match terminals.iter().filter(|id| agents(id)).count() {
             0 => (terminals.len(), "terminal"),
             count => (count, "agent"),
         };
-        let detail = match count {
-            0 => None,
-            1 => Some(format!("1 {what} still runs.")),
-            count => Some(format!("{count} {what}s still run.")),
+        let text = match count {
+            0 => format!("Closed {space_name}"),
+            1 => format!("Closed {space_name} and its {what}"),
+            count => format!("Closed {space_name} and its {count} {what}s"),
         };
-        self.set_undo_toast("space", format!("Closed {space_name}."), detail, true);
-        self.name_streak_terminals(terminals);
+        self.set_undo_toast("space", text, None, true);
+    }
+
+    /// Drops the oldest entries over `keep`. One that nobody could undo any more is settled.
+    fn trim_closed_history(&mut self, keep: usize) {
+        let extra = self.closed_history.len().saturating_sub(keep);
+        let settled = self.closed_history.len() - self.unsettled;
+        let dropped: Vec<ClosedEntry> = self.closed_history.drain(..extra).collect();
+        self.unsettled = self.unsettled.min(self.closed_history.len());
+        let unsettled = dropped.get(settled..).unwrap_or_default();
+        self.to_end.extend(hidden_terminals(unsettled));
+    }
+
+    /// Settles the closes nobody undid: their programs are to end, and an ended program cannot
+    /// come back, so they leave the history. A close that ended nothing, like that of a File
+    /// pane, stays in it.
+    fn settle_closes(&mut self) {
+        let first = self.closed_history.len() - self.unsettled;
+        self.unsettled = 0;
+        for entry in self.closed_history.split_off(first) {
+            let terminals = entry.hidden_terminals();
+            if terminals.is_empty() {
+                self.closed_history.push(entry);
+            }
+            for id in terminals {
+                // Shown again in the meantime, from the sidebar or on another device.
+                let shown = self.document.model.locate_terminal(&id).is_some()
+                    || self
+                        .peek
+                        .as_ref()
+                        .is_some_and(|peek| peek.terminal_id == id);
+                if !shown {
+                    self.to_end.push(id);
+                }
+            }
+        }
+    }
+
+    /// Terminals of closes, from the close on. No list shows them any more.
+    #[must_use]
+    pub fn closing_terminals(&self) -> Vec<String> {
+        let first = self.closed_history.len() - self.unsettled;
+        let mut terminals = hidden_terminals(self.closed_history.get(first..).unwrap_or_default());
+        terminals.extend(self.to_end.iter().chain(&self.ending).cloned());
+        terminals
+    }
+
+    /// Hands over the terminals to end. Call [`Self::ending_failed`] for those that did not.
+    pub fn start_ending(&mut self) -> Vec<String> {
+        let terminals = core::mem::take(&mut self.to_end);
+        self.ending.extend(terminals.iter().cloned());
+        terminals
+    }
+
+    /// Puts `terminals` back on the lists, because ending them did not work.
+    pub fn ending_failed(&mut self, terminals: &[String]) {
+        self.ending.retain(|id| !terminals.contains(id));
+        // The notice of a newer close can still be undone, so it stays.
+        if terminals.is_empty() || self.undo_toast.is_some() {
+            return;
+        }
+        let (text, detail) = match terminals.len() {
+            1 => (String::from("Could not end 1 program"), "It may still run."),
+            count => (
+                format!("Could not end {count} programs"),
+                "They may still run.",
+            ),
+        };
+        self.set_undo_toast("stuck", text, Some(detail.to_owned()), false);
     }
 
     /// Entries that `Reopen Closed` restores together, while the notice of a closed Space shows.
@@ -943,31 +1027,12 @@ impl WorkbenchSceneMachine {
             .then_some(self.undo_streak)
     }
 
-    /// Terminals taken off the screen by the closes that the notice counts.
-    fn streak_terminals(&self) -> Vec<String> {
-        let first = self.closed_history.len().saturating_sub(self.undo_streak);
-        let mut terminals: Vec<String> = Vec::new();
-        for id in self
-            .closed_history
-            .iter()
-            .skip(first)
-            .flat_map(ClosedEntry::hidden_terminals)
-        {
-            if !terminals.contains(&id) {
-                terminals.push(id);
-            }
-        }
-        terminals
-    }
-
-    fn name_streak_terminals(&mut self, terminals: Vec<String>) {
-        if let Some(toast) = self.undo_toast.as_mut() {
-            toast.terminal_ids = terminals;
-        }
-    }
-
     /// Shows the close notice for the current streak, or hides it when the streak is empty.
     fn show_streak_toast(&mut self) {
+        if self.undo_streak == 0 {
+            // Closes from before the ones that were undone can still be undone too.
+            self.undo_streak = self.unsettled;
+        }
         self.undo_streak = self.undo_streak.min(self.closed_history.len());
         let first = self.closed_history.len() - self.undo_streak;
         let streak = self.closed_history.get(first..).unwrap_or_default();
@@ -976,21 +1041,13 @@ impl WorkbenchSceneMachine {
                 self.undo_toast = None;
                 return;
             }
-            [only] if only.terminal_count() == 1 => (
-                "offer",
-                format!("{} is closed and keeps running", only.label),
-            ),
+            [only] if only.terminal_count() == 1 => ("offer", format!("Closed {}", only.label)),
             _ => {
                 let count: usize = streak.iter().map(ClosedEntry::terminal_count).sum();
-                (
-                    "several",
-                    format!("{count} terminals are closed and keep running"),
-                )
+                ("several", format!("Closed {count} terminals"))
             }
         };
         self.set_undo_toast(variant, text, None, true);
-        let terminals = self.streak_terminals();
-        self.name_streak_terminals(terminals);
     }
 
     fn set_undo_toast(
@@ -1007,7 +1064,6 @@ impl WorkbenchSceneMachine {
             text,
             detail,
             can_undo,
-            terminal_ids: Vec::new(),
         });
     }
 
@@ -1015,6 +1071,8 @@ impl WorkbenchSceneMachine {
     pub fn load_closed_history(&mut self, entries: Vec<ClosedEntry>) {
         self.closed_history = entries;
         self.undo_streak = 0;
+        // What an earlier run closed runs on until it is opened again.
+        self.unsettled = 0;
         if self.closed_history.len() > MAX_CLOSED_HISTORY {
             let drain = self.closed_history.len() - MAX_CLOSED_HISTORY;
             self.closed_history.drain(..drain);
@@ -1025,6 +1083,7 @@ impl WorkbenchSceneMachine {
     pub fn pop_closed(&mut self) -> Option<ClosedEntry> {
         let entry = self.closed_history.pop()?;
         self.undo_streak = self.undo_streak.saturating_sub(1);
+        self.unsettled = self.unsettled.saturating_sub(1);
         Some(entry)
     }
 
@@ -1085,7 +1144,10 @@ impl WorkbenchSceneMachine {
         self.undo_streak = 0;
         self.undo_toast = None;
         let had_ended = match ended {
-            0 => return,
+            0 => {
+                self.show_streak_toast();
+                return;
+            }
             1 => String::from("One had ended."),
             count => format!("{count} had ended."),
         };
@@ -1110,8 +1172,9 @@ impl WorkbenchSceneMachine {
         self.set_undo_toast(variant, text, Some(detail), can_undo);
     }
 
-    /// Hides the notice. With `Some(seq)` (a shell timer expiring), only the notice with that
-    /// `seq` is hidden, so a timer started for an older notice never hides a newer one.
+    /// Hides the notice, which settles every close that was not undone. With `Some(seq)` (a shell
+    /// timer expiring), only the notice with that `seq` is hidden, so a timer started for an
+    /// older notice never hides a newer one.
     pub fn dismiss_undo_toast(&mut self, seq: Option<u64>) {
         if let (Some(seq), Some(current)) = (seq, self.undo_toast.as_ref())
             && current.seq != seq
@@ -1120,6 +1183,7 @@ impl WorkbenchSceneMachine {
         }
         self.undo_toast = None;
         self.undo_streak = 0;
+        self.settle_closes();
     }
 
     fn remember_tab(&mut self, space_id: &str, tab_id: &str) {
@@ -1495,6 +1559,7 @@ mod tests {
             "sp-1",
             "tb-1",
             Some("p-right"),
+            |_| None,
         )
         .unwrap();
         let closed = apply_layout_intent(
@@ -1564,6 +1629,7 @@ mod tests {
             machine
                 .record_closed_space(vec![closed("a", true), closed("b", true)], "sigo", |_| true);
             assert_eq!(machine.closed_space_len(), Some(2));
+            assert!(machine.pop_closed().is_some() && machine.pop_closed().is_some());
             machine.record_space_restore_outcome(open, ended);
             assert_eq!(machine.closed_space_len(), None);
             machine
@@ -1591,23 +1657,14 @@ mod tests {
         assert_eq!(machine.undo_toast(), None);
 
         machine.record_closed(closed("zsh", false));
-        assert_eq!(
-            toast_text(&machine),
-            Some("zsh is closed and keeps running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed zsh"));
         machine.record_closed(closed("Main", true));
-        assert_eq!(
-            toast_text(&machine),
-            Some("2 terminals are closed and keep running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed 2 terminals"));
 
         // Once the notice is gone, the next close starts a new count.
         machine.dismiss_undo_toast(None);
         machine.record_closed(closed("vim", false));
-        assert_eq!(
-            toast_text(&machine),
-            Some("vim is closed and keeps running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed vim"));
         assert_eq!(machine.closed_history().len(), 5);
     }
 
@@ -1621,15 +1678,9 @@ mod tests {
         })
         .to_string();
         machine.record_closed(split);
-        assert_eq!(
-            toast_text(&machine),
-            Some("3 terminals are closed and keep running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed 3 terminals"));
         machine.record_closed(closed("zsh", false));
-        assert_eq!(
-            toast_text(&machine),
-            Some("4 terminals are closed and keep running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed 4 terminals"));
         machine.pop_closed().unwrap();
         let split = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&split, true, false, 1);
@@ -1654,20 +1705,14 @@ mod tests {
         machine.record_closed(closed("a", false));
         machine.record_closed(closed("b", false));
         machine.record_closed(closed("c", false));
-        assert_eq!(
-            toast_text(&machine),
-            Some("3 terminals are closed and keep running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed 3 terminals"));
 
         let c = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&c, true, false, 0);
-        assert_eq!(
-            toast_text(&machine),
-            Some("2 terminals are closed and keep running")
-        );
+        assert_eq!(toast_text(&machine), Some("Closed 2 terminals"));
         let b = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&b, true, false, 0);
-        assert_eq!(toast_text(&machine), Some("a is closed and keeps running"));
+        assert_eq!(toast_text(&machine), Some("Closed a"));
         let a = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&a, true, false, 0);
         assert_eq!(machine.undo_toast(), None);
@@ -1692,7 +1737,7 @@ mod tests {
 
         // A close after a result notice starts its own count.
         machine.record_closed(closed("c", true));
-        assert_eq!(toast_text(&machine), Some("c is closed and keeps running"));
+        assert_eq!(toast_text(&machine), Some("Closed c"));
     }
 
     #[test]
@@ -1711,6 +1756,107 @@ mod tests {
 
         // The streak ended with the notice.
         machine.record_closed(closed("c", false));
-        assert_eq!(toast_text(&machine), Some("c is closed and keeps running"));
+        assert_eq!(toast_text(&machine), Some("Closed c"));
+    }
+
+    /// A closed tab that showed `terminals`.
+    fn closed_tab(label: &str, terminals: &[&str]) -> ClosedEntry {
+        let panes: Vec<_> = terminals
+            .iter()
+            .map(|id| serde_json::json!({"type": "block", "content": {"terminal": id}}))
+            .collect();
+        ClosedEntry {
+            closed_space_json: serde_json::json!({
+                "tabs": [{"root": {"type": "split", "children": panes}}]
+            })
+            .to_string(),
+            ..closed(label, true)
+        }
+    }
+
+    #[test]
+    fn a_close_ends_its_programs_when_its_notice_goes() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.load_closed_history(vec![closed_tab("old", &["t0"])]);
+        machine.record_closed(closed_tab("a", &["t1", "t2"]));
+        let shown = machine.undo_toast().unwrap().seq;
+        assert_eq!(machine.closing_terminals(), ["t1", "t2"]);
+        assert!(machine.start_ending().is_empty(), "it can still be undone");
+
+        machine.dismiss_undo_toast(Some(shown + 1));
+        assert!(machine.start_ending().is_empty(), "another notice");
+        machine.dismiss_undo_toast(Some(shown));
+        assert_eq!(machine.start_ending(), ["t1", "t2"]);
+        assert_eq!(machine.closing_terminals(), ["t1", "t2"]);
+        assert!(machine.start_ending().is_empty(), "only once");
+        machine.ending_failed(&["t2".into()]);
+        assert_eq!(machine.closing_terminals(), ["t1"], "t2 is listed again");
+        machine.dismiss_undo_toast(None);
+        assert_eq!(machine.undo_toast(), None);
+        // What an earlier run closed still runs, so it can still be opened.
+        assert_eq!(machine.closed_history().len(), 1);
+    }
+
+    #[test]
+    fn what_is_undone_or_shown_again_does_not_end() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+        let shown = machine.model().spaces[0].tabs[0].panes()[0]
+            .terminal_id()
+            .unwrap()
+            .to_owned();
+        machine.record_closed(closed_tab("again", &[&shown]));
+        machine.record_closed(closed_tab("undone", &["t8"]));
+        let undone = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&undone, true, false, 0);
+        // A File pane has no program, so it can be opened again later.
+        machine.record_closed(closed("notes.md", false));
+        machine.dismiss_undo_toast(None);
+        assert_eq!(machine.start_ending(), [""; 0]);
+        assert_eq!(machine.closed_history().len(), 1);
+    }
+
+    #[test]
+    fn a_newer_notice_does_not_end_an_older_close_early() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.record_closed(closed_tab("a", &["t1"]));
+        let space = vec![closed_tab("b", &["t2"]), closed_tab("c", &["t3"])];
+        machine.record_closed_space(space, "sigo", |id| id == "t2");
+        assert_eq!(toast_text(&machine), Some("Closed sigo and its agent"));
+        assert_eq!(machine.start_ending(), [""; 0]);
+
+        // With the Space back, the close before it is on offer again.
+        assert!(machine.pop_closed().is_some() && machine.pop_closed().is_some());
+        machine.record_space_restore_outcome(2, 0);
+        assert_eq!(toast_text(&machine), Some("Closed a"));
+        machine.dismiss_undo_toast(None);
+        assert_eq!(machine.start_ending(), ["t1"]);
+    }
+
+    #[test]
+    fn a_close_pushed_out_of_the_history_ends_too() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.load_closed_history(vec![closed_tab("old", &["t-old"])]);
+        for n in 0..=MAX_CLOSED_HISTORY {
+            machine.record_closed(closed_tab("tab", &[&format!("t{n}")]));
+        }
+        assert_eq!(machine.start_ending(), ["t0"]);
+        assert_eq!(machine.closed_history().len(), MAX_CLOSED_HISTORY);
+    }
+
+    #[test]
+    fn a_program_that_did_not_end_is_said_unless_something_can_be_undone() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.record_closed(closed_tab("a", &["t1"]));
+        machine.dismiss_undo_toast(None);
+        let ending = machine.start_ending();
+        machine.record_closed(closed_tab("b", &["t2"]));
+        machine.ending_failed(&ending);
+        assert_eq!(toast_text(&machine), Some("Closed b"));
+
+        machine.dismiss_undo_toast(None);
+        let ending = machine.start_ending();
+        machine.ending_failed(&ending);
+        assert_eq!(toast_text(&machine), Some("Could not end 1 program"));
     }
 }

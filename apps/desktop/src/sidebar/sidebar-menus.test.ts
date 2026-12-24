@@ -3,9 +3,9 @@ import type { SidebarSpaceSliceVm } from "sigo-native";
 
 import { makeFixtureInboxEntry, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
-import { endQuestion, removeWorktreeQuestion } from "./end-questions.ts";
+import { closeQuestion, deleteQuestion, removeWorktreeQuestion } from "./end-questions.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
-import { agentGroupMenu, agentMenu, machineMenu, spaceMenu } from "./sidebar-menus.ts";
+import { agentGroupMenu, agentMenu, agentsMenu, machineMenu, spaceMenu } from "./sidebar-menus.ts";
 import type { SidebarAgentTarget } from "./sidebar-row.ts";
 import { spaceIconOf } from "./space-icons.ts";
 
@@ -117,21 +117,21 @@ test("sidebar menus: a Space can change its icon and close, and a worktree can b
   ]);
 });
 
-test("sidebar menus: an agent ends from its menu, what a Bot works on does not", () => {
-  const options = { onRename: NOTHING, onEnd: NOTHING };
+test("sidebar menus: an agent is deleted from its menu, what a Bot works on is not", () => {
+  const options = { onRename: NOTHING, onDelete: NOTHING };
   const own = says(agentMenu(agent("t1"), nativeSidebarActions, options));
   expect(own[0]).toBe("Rename");
-  expect(own.slice(-2)).toEqual(["-", "End…"]);
+  expect(own.slice(-2)).toEqual(["-", "Delete…"]);
   // Outside the Spaces there is no pane that could keep a name.
   const loose = agent("t2", { placed: false, entry: null });
-  expect(says(agentMenu(loose, nativeSidebarActions, options))).toEqual(["-", "End…"]);
+  expect(says(agentMenu(loose, nativeSidebarActions, options))).toEqual(["-", "Delete…"]);
   const ofBot = agent("t3", { coreId: "bot:bot-iris", placed: false });
-  expect(says(agentMenu(ofBot, nativeSidebarActions, options))).not.toContain("End…");
+  expect(says(agentMenu(ofBot, nativeSidebarActions, options))).not.toContain("Delete…");
 });
 
-test("sidebar menus: Done and Idle are read and ended together, the other groups are not", () => {
+test("sidebar menus: Done and Idle are read and deleted together, the other groups are not", () => {
   const marked: string[] = [];
-  let ending: readonly SidebarAgentTarget[] = [];
+  let deleting: readonly SidebarAgentTarget[] = [];
   const actions: SidebarActions = {
     ...nativeSidebarActions,
     markAgent: (_, terminalId, mark) => void marked.push(`${terminalId} ${mark}`),
@@ -145,17 +145,36 @@ test("sidebar menus: Done and Idle are read and ended together, the other groups
     }),
   ];
   const menu = agentGroupMenu({ state: "done", members }, actions, (agents) => {
-    ending = agents;
+    deleting = agents;
   });
   // The one of a Bot and the one out of reach stay.
-  expect(says(menu)).toEqual(["Mark all as read", "-", "End all 2…"]);
+  expect(says(menu)).toEqual(["Mark all as read", "-", "Delete all 2…"]);
   pick(menu, "Mark all as read");
-  pick(menu, "End all 2…");
+  pick(menu, "Delete all 2…");
   expect(marked).toEqual(["t1 read"]);
-  expect(ending.map((one) => one.terminalId)).toEqual(["t1", "t2"]);
+  expect(deleting.map((one) => one.terminalId)).toEqual(["t1", "t2"]);
   for (const state of ["needs", "working", "snoozed", null] as const) {
     expect(agentGroupMenu({ state, members }, actions, NOTHING)).toEqual([]);
   }
+});
+
+test("sidebar menus: a row of several agents means those it is not true of yet", () => {
+  const marked: string[] = [];
+  const actions: SidebarActions = {
+    ...nativeSidebarActions,
+    markAgent: (_, terminalId, mark) => void marked.push(`${terminalId} ${mark}`),
+  };
+  const read = { unread: false, pinned: true };
+  const agents = [
+    agent("t1", { entry: makeFixtureInboxEntry({ terminalId: "t1", ...read }) }),
+    agent("t2", { entry: makeFixtureInboxEntry({ terminalId: "t2", unread: false }) }),
+  ];
+  const menu = agentsMenu(agents, actions, () => void marked.push("delete"));
+  expect(says(menu)).toEqual(["Pin", "(Mark as read)", "Remind in 1 hour", "-", "Delete 2…"]);
+  pick(menu, "Pin");
+  pick(menu, "Remind in 1 hour");
+  pick(menu, "Delete 2…");
+  expect(marked).toEqual(["t2 pin", "t1 snooze", "t2 snooze", "delete"]);
 });
 
 test("sidebar menus: a remote machine out of reach says why and can be tried again or removed", () => {
@@ -188,11 +207,17 @@ test("sidebar menus: a remote machine out of reach says why and can be tried aga
 
 test("sidebar menus: a question says what is lost and what stays", () => {
   const end = async () => undefined;
-  const one = endQuestion({ noun: "agent", count: 1, name: "Review MR 769" }, end);
-  expect([one.title, one.action]).toEqual(["End Review MR 769?", "End agent"]);
-  const many = endQuestion({ noun: "agent", count: 3, name: "One of them" }, end);
-  expect([many.title, many.action]).toEqual(["End 3 agents?", "End 3 agents"]);
-  expect(endQuestion({ noun: "terminal", count: 1 }, end).title).toBe("End the terminal?");
+  const agents = [true, false, false].map((working, n) => ({ name: `Agent ${n}`, working }));
+  const one = deleteQuestion(agents.slice(0, 1), end);
+  expect([one.title, one.action]).toEqual(["Delete Agent 0?", "Delete agent"]);
+  expect(one.description).toBe(
+    "It is still working. What it shows is lost, and the files it changed stay.",
+  );
+  const many = deleteQuestion(agents, end);
+  expect([many.title, many.action]).toEqual(["Delete 3 agents?", "Delete 3 agents"]);
+  expect(many.description).toBe(
+    "1 of them is still working. What they show is lost, and the files they changed stay.",
+  );
 
   const says3 = (branch: string, changedFiles: number, terminals: number) =>
     removeWorktreeQuestion(
@@ -209,6 +234,27 @@ test("sidebar menus: a question says what is lost and what stays", () => {
   expect(says3("", 1, 0)).toBe(
     "This deletes the folder web-pay and 1 file with changes that are not committed.",
   );
+});
+
+test("sidebar menus: closing names the agent it would end", () => {
+  const asks = (working: string[], waiting: string[], kind = "tab", name = "") => {
+    const { title, description, action } = closeQuestion(
+      { seq: 1, kind, name, working, waiting },
+      async () => undefined,
+    );
+    return [title, description, action];
+  };
+  expect(asks(["Fix login"], [])).toEqual([
+    "Close this tab?",
+    "Fix login is still working. Closing ends it.",
+    "Close tab",
+  ]);
+  expect(asks([], ["Fix login"], "pane")[1]).toBe("Fix login waits for you. Closing ends it.");
+  expect(asks(["a", "b"], ["c"], "space", "sigo")).toEqual([
+    "Close sigo?",
+    "2 agents are still working and 1 agent waits for you. Closing ends them.",
+    "Close Space",
+  ]);
 });
 
 test("sidebar menus: a picked icon wins over the one of the turn", () => {

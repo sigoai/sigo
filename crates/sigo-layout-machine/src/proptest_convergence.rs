@@ -395,6 +395,7 @@ proptest! {
             "sp-main",
             "tb-main",
             None,
+            |_| None,
         ).unwrap();
         let PureEditOutcome::Settled { after: Some(closed), .. } =
             apply_layout_intent(1, Some(&doc), 1, &drained[0], None) else {
