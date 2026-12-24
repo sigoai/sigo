@@ -46,6 +46,7 @@ export function useQuickReply(
   });
   const [stale, setStale] = useState<StaleRequest>();
   const [notSent, setNotSent] = useState(false);
+  const [askedAgain, setAskedAgain] = useState(false);
   const send = useMutation({
     networkMode: "always",
     retry: false,
@@ -77,7 +78,11 @@ export function useQuickReply(
         setNotSent(true);
         return;
       }
-      if (result.status !== "sent") setStale(result);
+      if (result.status === "superseded") {
+        // Another question can wait within the same request: check again, which shows it or that nothing waits.
+        setAskedAgain(true);
+        void preview.refetch();
+      } else if (result.status !== "sent") setStale(result);
       else if (result.agent?.state === "needs_you") {
         if (connectionToken() === token) void preview.refetch();
       } else onAnswered();
@@ -101,12 +106,15 @@ export function useQuickReply(
     unconfirmed: send.isError,
     /** The connection was gone before the last reply could leave: nothing was sent. */
     notSent,
+    /** The agent asked something else before the last reply arrived: nothing was sent. */
+    askedAgain,
     reload: () => void preview.refetch(),
     /** Replying takes control implicitly on this device without a confirmation prompt. */
     reply: (input: QuickReplyInput, onSent?: () => void) => {
       const token = connectionToken();
       if (send.isPending) return;
       setNotSent(!token);
+      setAskedAgain(false);
       if (!token) return;
       send.mutate(
         {
