@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import {
   enterSpace,
@@ -247,27 +248,13 @@ test("two pages edit the same splits, and what they show stays valid", async ({ 
   expect(mine).toBeGreaterThan(90);
 });
 
-test("typing stays quick while every other pane prints", async ({ browser }) => {
-  if (!core.runChild) throw new Error("The real core starts terminals.");
-  const run = (name: string, code: string) => core.runChild!(null, name, ["python3", "-c", code]);
-  const echo = run("echo", ECHO);
-  const floods = ["flood-1", "flood-2", "flood-3"].map((name) => run(name, FLOOD));
-  await writeSpaces(core.socketPath, [splitSpace("work", echo, ...floods)]);
-  const page = await openSpace(browser);
-  const first = pane(page, "work-pane-0");
-  await expect(panes(page)).toHaveCount(4);
-  await takeControl(first);
-  const shown = (id: string) => screen(pane(page, id));
-  await expect.poll(() => shown("work-pane-0")).toContain("ECHO");
-  for (const id of ["work-pane-1", "work-pane-2", "work-pane-3"])
-    await expect.poll(() => shown(id)).toContain("flood");
-
+/** How long 40 keys take from the press to the screen of the pane that has the focus. */
+async function typingCosts(box: Locator) {
   const costs: number[] = [];
-  const before = await shown("work-pane-3");
   for (let count = 1; count <= 40; count += 1) {
     const typed = "abcdefghij"[count % 10]!;
     costs.push(
-      await first.locator("canvas").evaluate(async (canvas, key) => {
+      await box.locator("canvas").evaluate(async (canvas, key) => {
         const hook = Reflect.get(window, "sigoTerminalScreen") as {
           screenText(canvas: Element): Promise<string | undefined>;
         };
@@ -288,13 +275,39 @@ test("typing stays quick while every other pane prints", async ({ browser }) => 
       }, typed),
     );
   }
-  expect(await shown("work-pane-3"), "the others went on").not.toBe(before);
   costs.sort((a, b) => a - b);
-  const result = { median: costs[20], p95: costs[37], longest: costs.at(-1) };
-  test.info().annotations.push({ type: "typing", description: JSON.stringify(result) });
-  console.log("typing beside three floods", result);
+  return { median: costs[20]!, p95: costs[37]!, longest: costs.at(-1)! };
+}
+
+test("typing stays quick while every other pane prints", async ({ browser }) => {
+  if (!core.runChild) throw new Error("The real core starts terminals.");
+  const run = (name: string, code: string) => core.runChild!(null, name, ["python3", "-c", code]);
+  const echo = run("echo", ECHO);
+  const floods = ["flood-1", "flood-2", "flood-3"].map((name) => run(name, FLOOD));
+  await writeSpaces(core.socketPath, [splitSpace("work", echo, ...floods)]);
+  const page = await openSpace(browser);
+  const first = pane(page, "work-pane-0");
+  await expect(panes(page)).toHaveCount(4);
+  await takeControl(first);
+  const shown = (id: string) => screen(pane(page, id));
+  await expect.poll(() => shown("work-pane-0")).toContain("ECHO");
+  for (const id of ["work-pane-1", "work-pane-2", "work-pane-3"])
+    await expect.poll(() => shown(id)).toContain("flood");
+
+  const before = await shown("work-pane-3");
+  const beside = await typingCosts(first);
+  expect(await shown("work-pane-3"), "the others went on").not.toBe(before);
+  // The same program alone, for comparison.
+  await writeSpaces(core.socketPath, [space("work", echo)]);
+  const only = pane(page, "work-tab-pane");
+  await expect(panes(page)).toHaveCount(1);
+  await takeControl(only);
+  const alone = await typingCosts(only);
+  const result = JSON.stringify({ beside, alone });
+  test.info().annotations.push({ type: "typing", description: result });
+  console.log("typing", result);
   // A guard against a hang on a shared machine. The numbers above are the measure.
-  expect(result.p95).toBeLessThan(500);
+  expect(beside.p95).toBeLessThan(500);
 });
 
 test("leaving a terminal with the keyboard says how to get back, three times", async ({
@@ -311,6 +324,12 @@ test("leaving a terminal with the keyboard says how to get back, three times", a
     await page.keyboard.press("Shift+Escape");
     await expect(terminal(only)).toBeFocused();
     await expect(said).toHaveCount(time <= 3 ? 1 : 0);
+    if (time === 1)
+      await recordDesignShot(page, {
+        board: "TerminalKeyboardAccess",
+        state: { state: "output" },
+        theme: "dark",
+      });
     await page.keyboard.press("Enter");
     await expect(input(only)).toBeFocused();
   }
