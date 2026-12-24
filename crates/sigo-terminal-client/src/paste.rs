@@ -1,10 +1,7 @@
 //! Image paste chunking (`UpstreamRecord::Image`),
 //! and local vs Remote machine `Ctrl+V` policy (SIGO-1068, NT-03, DP-085..087, DP-089, DP-092..097).
 
-use sigo_records::records::{TerminalImageType, UpstreamRecord};
-
-/// Maximum payload bytes per `UpstreamRecord::Image` chunk (safe margin below 64 KiB frame cap).
-pub const DEFAULT_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
+use sigo_records::records::{TERMINAL_IMAGE_CHUNK_BYTES, TerminalImageType, UpstreamRecord};
 
 /// Policy decision for `Ctrl+V` keyboard press in a terminal pane (`DP-085..087`, `DP-089`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,50 +28,46 @@ pub const fn decide_ctrl_v(is_remote_machine: bool, composing_ime: bool) -> Ctrl
     }
 }
 
-/// Splits a binary image payload into ordered `UpstreamRecord::Image` frames (`DP-089`, `DP-097`).
-///
-/// Returns an empty `Vec` if `data` is empty or exceeds `u32::MAX`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
-#[must_use]
-pub fn build_image_paste_records(
-    mount_id: u32,
-    paste_id: u32,
-    epoch: u32,
-    start_seq: u32,
-    image_type: TerminalImageType,
-    bracketed: bool,
-    data: &[u8],
-    max_chunk_bytes: usize,
-) -> Vec<UpstreamRecord> {
-    if data.is_empty() {
-        return Vec::new();
+/// One image on its way to the program: its bytes wait here until this pane has control.
+#[derive(Debug, Clone)]
+pub(crate) struct ImageUpload {
+    pub paste_id: u32,
+    pub image_type: TerminalImageType,
+    pub bracketed: bool,
+    pub data: Vec<u8>,
+}
+
+impl ImageUpload {
+    /// The image as ordered `UpstreamRecord::Image` frames (`DP-089`, `DP-097`). `number` gives each
+    /// one its epoch and sequence number, and `None` ends the upload.
+    pub(crate) fn records(
+        &self,
+        mount_id: u32,
+        mut number: impl FnMut() -> Option<(u32, u32)>,
+    ) -> Vec<UpstreamRecord> {
+        // `TerminalPane` refuses an image above `MAX_TERMINAL_IMAGE_BYTES`, so every offset fits.
+        let total = u32::try_from(self.data.len()).unwrap_or(u32::MAX);
+        let mut offset = 0_u32;
+        let mut records = Vec::new();
+        for chunk in self.data.chunks(TERMINAL_IMAGE_CHUNK_BYTES) {
+            let Some((epoch, seq)) = number() else { break };
+            let end = offset.saturating_add(u32::try_from(chunk.len()).unwrap_or(u32::MAX));
+            records.push(UpstreamRecord::Image {
+                mount_id,
+                paste_id: self.paste_id,
+                epoch,
+                seq,
+                image_type: self.image_type,
+                total,
+                offset,
+                last: end == total,
+                bracketed: self.bracketed,
+                data: chunk.to_vec(),
+            });
+            offset = end;
+        }
+        records
     }
-    let Ok(total) = u32::try_from(data.len()) else {
-        return Vec::new();
-    };
-    let chunk_size = max_chunk_bytes.max(1024);
-    let total_chunks = data.len().div_ceil(chunk_size);
-    let mut records = Vec::with_capacity(total_chunks);
-    for (idx, chunk) in data.chunks(chunk_size).enumerate() {
-        let offset = u32::try_from(idx * chunk_size).unwrap_or(total);
-        let last = idx + 1 == total_chunks;
-        records.push(UpstreamRecord::Image {
-            mount_id,
-            paste_id,
-            epoch,
-            seq: start_seq.saturating_add(u32::try_from(idx).unwrap_or(0)),
-            image_type,
-            total,
-            offset,
-            last,
-            bracketed,
-            data: chunk.to_vec(),
-        });
-    }
-    records
 }
 
 /// Detects [`TerminalImageType`] from image magic bytes (PNG, JPEG, WebP, GIF).
@@ -100,37 +93,45 @@ mod tests {
     #[test]
     fn image_paste_chunks_binary_payload_and_detects_png_magic() {
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        png.resize(3000, 0x42);
+        png.resize(2 * TERMINAL_IMAGE_CHUNK_BYTES + 952, 0x42);
         assert_eq!(detect_image_type(&png), Some(TerminalImageType::Png));
 
-        let recs =
-            build_image_paste_records(7, 42, 3, 10, TerminalImageType::Png, true, &png, 1024);
-        assert_eq!(recs.len(), 3);
-        assert!(matches!(
-            &recs[0],
-            UpstreamRecord::Image {
+        let upload = ImageUpload {
+            paste_id: 42,
+            image_type: TerminalImageType::Png,
+            bracketed: true,
+            data: png.clone(),
+        };
+        let mut seq = 9;
+        let records = upload.records(7, || {
+            seq += 1;
+            Some((3, seq))
+        });
+        let mut landed = Vec::new();
+        for (index, record) in records.iter().enumerate() {
+            let UpstreamRecord::Image {
                 mount_id: 7,
                 paste_id: 42,
                 epoch: 3,
-                seq: 10,
-                total: 3000,
-                offset: 0,
-                last: false,
+                seq,
+                total,
+                offset,
+                last,
                 bracketed: true,
                 data,
                 ..
-            } if data.len() == 1024
-        ));
-        assert!(matches!(
-            &recs[2],
-            UpstreamRecord::Image {
-                seq: 12,
-                offset: 2048,
-                last: true,
-                data,
-                ..
-            } if data.len() == 952
-        ));
+            } = record
+            else {
+                panic!("expected an image chunk, got {record:?}");
+            };
+            assert_eq!(*seq as usize, 10 + index);
+            assert_eq!(*total as usize, png.len());
+            assert_eq!(*offset as usize, landed.len());
+            landed.extend_from_slice(data);
+            assert_eq!(*last, landed.len() == png.len());
+        }
+        assert_eq!(records.len(), 3);
+        assert_eq!(landed, png);
     }
 
     #[test]

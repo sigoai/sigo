@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use sigo_environment_client::{BoxFuture, EnvironmentClientError, RecordsStreamPort};
 use sigo_records::records::{
-    ControlOwner, DownstreamRecord, FileUploadStatus, RecordDecoder, TERMINAL_RECORDS_VERSION,
-    TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord, encode_downstream,
+    ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult, RecordDecoder,
+    TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord,
+    encode_downstream,
 };
 use sigo_terminal_client::{
     HistoryBoundary, KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
@@ -42,16 +43,29 @@ impl RecordsStreamPort for FakeStream {
     fn close(&self) {}
 }
 
-async fn setup_controlled_pane(
-    cols: u16,
-    rows: u16,
-) -> (
+type PaneSetup = (
     TerminalSession,
     Arc<TerminalPane>,
     mpsc::UnboundedSender<Vec<u8>>,
     mpsc::UnboundedReceiver<Vec<u8>>,
     RecordDecoder<UpstreamRecord>,
-) {
+);
+
+fn control(epoch: u32, take: TakeResult, owner: ControlOwner) -> Vec<u8> {
+    encode_downstream(&DownstreamRecord::Control {
+        mount_id: 1,
+        epoch,
+        take_id: u32::from(take != TakeResult::None),
+        take,
+        grid: (take == TakeResult::Taken).then_some(TerminalGrid { cols: 80, rows: 24 }),
+        owner,
+        viewers: vec![],
+    })
+    .unwrap()
+}
+
+/// A pane whose take is not answered yet.
+async fn setup_taking_pane(cols: u16, rows: u16) -> PaneSetup {
     let (up_tx, mut up_rx) = mpsc::unbounded_channel();
     let (down_tx, down_rx) = mpsc::unbounded_channel();
     down_tx
@@ -95,6 +109,11 @@ async fn setup_controlled_pane(
         .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
         .unwrap();
     let _take = next_upstream(&mut up_rx, &mut dec).await;
+    (session, pane, down_tx, up_rx, dec)
+}
+
+async fn setup_controlled_pane(cols: u16, rows: u16) -> PaneSetup {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_taking_pane(cols, rows).await;
     down_tx
         .send(
             encode_downstream(&DownstreamRecord::Control {
@@ -357,15 +376,20 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
     let png = b"\x89PNG\r\n\x1a\n1234";
     let paste_id = pane.paste_image_now(TerminalImageType::Png, png).unwrap();
     let img_rec = next_upstream(&mut up_rx, &mut dec).await;
-    assert!(matches!(
-        img_rec,
-        UpstreamRecord::Image {
-            paste_id: id,
-            last: true,
-            bracketed: true,
-            ..
-        } if id == paste_id
-    ));
+    assert!(
+        matches!(
+            img_rec,
+            UpstreamRecord::Image {
+                paste_id: id,
+                epoch: 7,
+                seq: 3,
+                last: true,
+                bracketed: true,
+                ..
+            } if id == paste_id
+        ),
+        "chunks go on with the sequence of the paste and the mouse report: {img_rec:?}"
+    );
 
     // File upload emits UpstreamRecord::FileUpload; DownstreamRecord::FileUploaded(Done) auto-inserts escaped POSIX path.
     let upload_id = pane.upload_file("my shot.png", b"data", true).unwrap();
@@ -398,6 +422,56 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         UpstreamRecord::Input { ref data, .. } if data == b"'/tmp/remote dir/my shot.png'"
     ));
 
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_image_waits_for_control_and_is_refused_without_it() {
+    let png = b"\x89PNG\r\n\x1a\n1234";
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_taking_pane(80, 24).await;
+    let paste_id = pane.paste_image_now(TerminalImageType::Png, png).unwrap();
+    pane.send_text("a");
+    down_tx
+        .send(control(9, TakeResult::Taken, ControlOwner::SelfOwned))
+        .unwrap();
+    let mut seen = Vec::new();
+    while seen.len() < 2 {
+        match next_upstream(&mut up_rx, &mut dec).await {
+            UpstreamRecord::Input { epoch, seq, .. } => seen.push((epoch, seq, None)),
+            UpstreamRecord::Image {
+                epoch,
+                seq,
+                paste_id,
+                ..
+            } => seen.push((epoch, seq, Some(paste_id))),
+            _ => {}
+        }
+    }
+    assert_eq!(seen, [(9, 1, None), (9, 2, Some(paste_id))]);
+    session.shutdown().await;
+
+    let (session, pane, down_tx, _up_rx, _dec) = setup_taking_pane(80, 24).await;
+    let refused = {
+        let pane = Arc::clone(&pane);
+        tokio::spawn(async move {
+            pane.paste_image(
+                TerminalImageType::Png,
+                png.to_vec(),
+                true,
+                Duration::from_secs(5),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let other = ControlOwner::Other {
+        holder: ControlHolder::Computer,
+        same_device: false,
+    };
+    down_tx
+        .send(control(9, TakeResult::Conflict, other))
+        .unwrap();
+    assert_eq!(refused.await.unwrap().unwrap(), PasteResult::Rejected);
     session.shutdown().await;
 }
 
@@ -478,7 +552,7 @@ async fn lose_control_to_phone(down_tx: &mpsc::UnboundedSender<Vec<u8>>, pane: &
                 take: TakeResult::None,
                 grid: None,
                 owner: ControlOwner::Other {
-                    holder: sigo_records::records::ControlHolder::Device {
+                    holder: ControlHolder::Device {
                         name: Some(String::from("iPhone")),
                     },
                     same_device: false,

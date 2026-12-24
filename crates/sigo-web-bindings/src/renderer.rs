@@ -7,6 +7,7 @@ use sigo_terminal_renderer::atlas::Atlas;
 use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::font::FontStack;
 use sigo_terminal_renderer::gpu::{GpuRenderer, GpuShared, request_device};
+use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
 use sigo_terminal_renderer::overlay::{LinkSpan, Overlay, Span};
 use sigo_terminal_renderer::packed::{Screen, apply_packed_row, set_screen};
@@ -93,6 +94,8 @@ pub struct TerminalRenderer {
     /// The last `setMatches` argument, to see changes.
     matches: Vec<u16>,
     preedit: Option<PreeditComposition>,
+    /// Counts `setPlacements` calls.
+    image_frame: u32,
     focused: bool,
     theme: Theme,
     metrics: Metrics,
@@ -164,6 +167,7 @@ impl TerminalRenderer {
             overlay: Overlay::default(),
             matches: Vec::new(),
             preedit: None,
+            image_frame: 0,
             focused: false,
             theme: Theme::default(),
             metrics,
@@ -240,6 +244,26 @@ impl TerminalRenderer {
             self.place_preedit();
         }
         Ok(())
+    }
+
+    /// Pixels of one image (Kitty graphics protocol): RGBA with straight alpha. Send them before
+    /// the first `setPlacements` that shows this generation of the image.
+    #[wasm_bindgen(js_name = setImage)]
+    pub fn set_image(&mut self, id: u32, generation: u32, width: u32, height: u32, rgba: &[u8]) {
+        let stamp = ImageStamp {
+            generation,
+            frame: self.image_frame.wrapping_add(1),
+        };
+        self.gpu.set_kitty_image(id, stamp, width, height, rgba);
+    }
+
+    /// Shows the images at the parser's packed `placements`, and forgets the pixels of all others.
+    /// `offset` is how many rows the first drawn row is above the program's first screen row.
+    #[wasm_bindgen(js_name = setPlacements)]
+    pub fn set_placements(&mut self, placements: &[u32], offset: i32) {
+        self.image_frame = self.image_frame.wrapping_add(1);
+        self.gpu.set_kitty_placements(placements, self.image_frame);
+        self.gpu.set_kitty_offset(offset);
     }
 
     /// Shows the text an input method is composing at the cursor; empty text removes it. `start` and
@@ -434,6 +458,7 @@ impl TerminalRenderer {
         self.gpu
             .upload_glyphs(&mut self.pages, &mut self.atlas, switched);
         self.gpu.upload_instances(&self.scene, &update);
+        self.gpu.upload_kitty(&self.metrics, false);
         self.gpu.prepare_draw(
             clip,
             [0.0; 2],

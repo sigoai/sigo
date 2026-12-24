@@ -9,14 +9,14 @@ use std::time::Duration;
 
 use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES,
-    PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
-    TerminalResumeCursor, UnmountReason, UpstreamRecord,
+    PasteResult, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor, UnmountReason,
+    UpstreamRecord,
 };
 use sigo_terminal_input::selection::{line_span, word_span};
 use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
-    CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
-    ViewerPresence,
+    CellSize, ControlState, DefaultColors, GridSize, TerminalAction, TerminalEvent,
+    TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
     InputModes, KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState,
@@ -36,9 +36,7 @@ use crate::file_drop::{
 use crate::links::{DetectedLink, detect_link_at};
 use crate::mouse::{MouseController, MouseRouteOutcome};
 use crate::numeric::saturating_u16;
-use crate::paste::{
-    CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
-};
+use crate::paste::{CtrlVDecision, ImageUpload, decide_ctrl_v};
 use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
@@ -102,6 +100,8 @@ struct PaneCore {
     kitty_generations: HashMap<u32, u32>,
     kitty_placement_count: usize,
     pending_file_insert_ids: HashSet<u32>,
+    /// Images that wait for control. Without it they are refused, and never sent later.
+    waiting_images: Vec<ImageUpload>,
     upload_receipts: Vec<UploadReceipt>,
     clipboard_writes: Vec<Vec<u8>>,
 }
@@ -268,6 +268,7 @@ impl TerminalPane {
                 kitty_generations: HashMap::new(),
                 kitty_placement_count: 0,
                 pending_file_insert_ids: HashSet::new(),
+                waiting_images: Vec::new(),
                 upload_receipts: Vec::new(),
                 clipboard_writes: Vec::new(),
             }),
@@ -744,53 +745,80 @@ impl TerminalPane {
     }
 
     /// Uploads a binary image payload via `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
-    /// Automatically requests control if currently `Observing`.
+    /// Takes control first when `Observing`; the image waits for it.
     pub fn paste_image_now(
         &self,
         image_type: TerminalImageType,
         data: &[u8],
     ) -> Result<u32, TerminalClientError> {
-        if data.is_empty() {
+        let bracketed = self.lock_core().vt_modes.modes.bracketed_paste();
+        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
+        self.upload_image(ImageUpload {
+            paste_id,
+            image_type,
+            bracketed,
+            data: data.to_vec(),
+        })?;
+        Ok(paste_id)
+    }
+
+    fn upload_image(&self, image: ImageUpload) -> Result<(), TerminalClientError> {
+        if image.data.is_empty() {
             return Err(TerminalClientError::InvalidPayload(String::from(
                 "image data is empty",
             )));
         }
-        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
-        let (epoch, bracketed) = {
-            let mut core = self.lock_core();
-            let take_actions = if core.machine.state().label() == "Observing" {
-                core.machine.transition(TerminalEvent::TakeRequested)
-            } else {
-                Vec::new()
-            };
-            let epoch = core.machine.state().epoch().unwrap_or(1);
-            self.dispatch_locked(&core, take_actions);
-            (epoch, core.vt_modes.modes.bracketed_paste())
-        };
-        let records = build_image_paste_records(
-            self.mount_id,
-            paste_id,
-            epoch,
-            1,
-            image_type,
-            bracketed,
-            data,
-            DEFAULT_IMAGE_CHUNK_BYTES,
-        );
-        if records.is_empty() {
+        if image.data.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
             return Err(TerminalClientError::InvalidPayload(String::from(
                 "image exceeds maximum protocol size",
             )));
+        }
+        let mut core = self.lock_core();
+        let actions = core.machine.transition(TerminalEvent::TakeRequested);
+        self.dispatch_locked(&core, actions);
+        if *core.machine.state() == ControlState::Unmounted {
+            return Err(TerminalClientError::StreamClosed);
+        }
+        core.waiting_images.push(image);
+        self.send_waiting_images_locked(&mut core);
+        Ok(())
+    }
+
+    /// Sends the images that waited for control, once this pane has it.
+    fn send_waiting_images_locked(&self, core: &mut PaneCore) {
+        if !core.machine.is_controlled() {
+            return;
         }
         let tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        for rec in records {
-            let _ = tx.send(rec);
+        for image in std::mem::take(&mut core.waiting_images) {
+            let records = image.records(self.mount_id, || {
+                let actions = core.machine.transition(TerminalEvent::ImageChunkReady);
+                actions.into_iter().find_map(|action| match action {
+                    TerminalAction::SendImageChunk { epoch, seq } => Some((epoch, seq)),
+                    _ => None,
+                })
+            });
+            for record in records {
+                let _ = tx.send(record);
+            }
         }
-        Ok(paste_id)
+    }
+
+    /// Control did not come, or the stream ended: the images that waited are not sent.
+    fn refuse_waiting_images_locked(&self, core: &mut PaneCore) {
+        for ImageUpload { paste_id, .. } in std::mem::take(&mut core.waiting_images) {
+            self.settle_paste_locked(core, paste_id, PasteResult::Rejected);
+        }
+    }
+
+    fn settle_paste_locked(&self, core: &mut PaneCore, paste_id: u32, result: PasteResult) {
+        self.on_paste(paste_id, result);
+        core.upload_receipts
+            .push(UploadReceipt::Paste { paste_id, result });
     }
 
     /// Uploads a file via `UpstreamRecord::FileUpload` (`DP-098`, `DP-099`, `DP-100`, `NT-09`).
@@ -1253,98 +1281,43 @@ impl TerminalPane {
         bracketed: bool,
         timeout: Duration,
     ) -> Result<PasteResult, TerminalClientError> {
-        let Some(total) = u32::try_from(bytes.len())
-            .ok()
-            .filter(|len| *len > 0 && *len <= MAX_TERMINAL_IMAGE_BYTES)
-        else {
+        if bytes.is_empty() || bytes.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
             return Ok(PasteResult::Invalid);
-        };
-        let mut epoch = {
-            let core = self
-                .core
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            core.machine.state().epoch()
-        };
-        if epoch.is_none() {
-            self.request_take();
-            let mut rx = self.subscribe_view_model();
-            let deadline = tokio::time::Instant::now() + timeout;
-            loop {
-                epoch = {
-                    let core = self
-                        .core
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    core.machine.state().epoch()
-                };
-                if epoch.is_some() {
-                    break;
-                }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    return Ok(PasteResult::Rejected);
-                }
-                if tokio::time::timeout(remaining, rx.changed()).await.is_err() {
-                    return Ok(PasteResult::Rejected);
-                }
-            }
         }
-        let Some(active_epoch) = epoch else {
-            return Ok(PasteResult::Rejected);
-        };
-
         let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending_pastes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(paste_id, tx);
-
-        let mut offset = 0usize;
-        let mut chunk_seq = 1u32;
-        while offset < bytes.len() {
-            let end = (offset + TERMINAL_IMAGE_CHUNK_BYTES).min(bytes.len());
-            let last = end == bytes.len();
-            let record = UpstreamRecord::Image {
-                mount_id: self.mount_id,
-                paste_id,
-                epoch: active_epoch,
-                seq: chunk_seq,
-                image_type,
-                total,
-                // `offset < total`, and `total` fits `u32`.
-                offset: u32::try_from(offset).unwrap_or(total),
-                last,
-                bracketed,
-                data: bytes.get(offset..end).unwrap_or_default().to_vec(),
-            };
-            let send_failed = self
-                .upstream_tx
+        let forget = || {
+            self.pending_pastes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .send(record)
-                .is_err();
-            if send_failed {
-                self.pending_pastes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&paste_id);
-                return Err(TerminalClientError::StreamClosed);
-            }
-            offset = end;
-            chunk_seq = chunk_seq.saturating_add(1);
-        }
+                .remove(&paste_id);
+        };
+        self.upload_image(ImageUpload {
+            paste_id,
+            image_type,
+            bracketed,
+            data: bytes,
+        })
+        .inspect_err(|_| forget())?;
 
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(_)) => Err(TerminalClientError::StreamClosed),
             Err(_) => {
-                self.pending_pastes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&paste_id);
-                Ok(PasteResult::Failed)
+                forget();
+                let mut core = self.lock_core();
+                let before = core.waiting_images.len();
+                core.waiting_images
+                    .retain(|image| image.paste_id != paste_id);
+                Ok(if core.waiting_images.len() < before {
+                    PasteResult::Rejected
+                } else {
+                    PasteResult::Failed
+                })
             }
         }
     }
@@ -1817,6 +1790,7 @@ impl TerminalPane {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
             let actions = core.machine.transition(TerminalEvent::Remount);
+            self.refuse_waiting_images_locked(&mut core);
             core.unmounted_reason = None;
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
@@ -1873,6 +1847,10 @@ impl TerminalPane {
             });
             self.publish_view_model_locked(&core);
             self.dispatch_locked(&core, actions);
+            self.send_waiting_images_locked(&mut core);
+            if core.machine.is_observing() {
+                self.refuse_waiting_images_locked(&mut core);
+            }
             core.machine.state().label() != before
         };
         if changed {
@@ -1883,10 +1861,7 @@ impl TerminalPane {
     }
 
     pub(crate) fn on_paste_result(&self, paste_id: u32, result: PasteResult) {
-        self.on_paste(paste_id, result);
-        let mut core = self.lock_core();
-        core.upload_receipts
-            .push(UploadReceipt::Paste { paste_id, result });
+        self.settle_paste_locked(&mut self.lock_core(), paste_id, result);
     }
 
     pub(crate) fn on_file_uploaded(&self, paste_id: u32, status: FileUploadStatus) {
@@ -1924,12 +1899,14 @@ impl TerminalPane {
         let _ = core.machine.transition(TerminalEvent::Unmounted {
             cause: map_unmount_reason(reason),
         });
+        self.refuse_waiting_images_locked(&mut core);
         self.publish_view_model_locked(&core);
     }
 
     pub(crate) fn on_stream_reset(&self) {
         let mut core = self.lock_core();
         let _ = core.machine.transition(TerminalEvent::StreamReset);
+        self.refuse_waiting_images_locked(&mut core);
         self.publish_view_model_locked(&core);
     }
 
@@ -2012,8 +1989,7 @@ impl TerminalPane {
             rows: grid.rows,
             controlled: matches!(
                 core.machine.state(),
-                sigo_terminal_machine::ControlState::Controlled { .. }
-                    | sigo_terminal_machine::ControlState::Taking { .. }
+                ControlState::Controlled { .. } | ControlState::Taking { .. }
             ),
         };
         self.lock_wheel().set_context(context);
@@ -2122,6 +2098,8 @@ impl TerminalPane {
                 seq,
                 data,
             },
+            // `send_waiting_images_locked` adds the bytes.
+            TerminalAction::SendImageChunk { .. } => return None,
             TerminalAction::InputRefused => {
                 self.input_refused.store(true, Ordering::Release);
                 return None;
@@ -2135,7 +2113,7 @@ impl TerminalPane {
     fn publish_view_model_locked(&self, core: &PaneCore) {
         let grid = core.vt_grid;
         let other_holder = match core.machine.state() {
-            sigo_terminal_machine::ControlState::Observing { other_holder } => other_holder.clone(),
+            ControlState::Observing { other_holder } => other_holder.clone(),
             _ => None,
         };
         let sb = core.scrollback.snapshot();
