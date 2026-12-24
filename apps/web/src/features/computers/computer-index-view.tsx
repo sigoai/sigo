@@ -1,5 +1,6 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { Link, useSearch } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 
 import { AgentMark } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -11,6 +12,11 @@ import { useEnvironment } from "../environment/use-environment.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
 import { offlineFor } from "./offline-for.ts";
+
+// The workbench and its wasm load only here and on the page of a terminal. The Desktop build of this
+// app leaves them out (apps/web/vite.desktop.config.ts), and Desktop never opens these pages.
+const SpacePage = lazy(() => import("../workbench/space-page.tsx"));
+const NewSpaceButton = lazy(() => import("../workbench/new-space-button.tsx"));
 
 interface ListedTerminal extends SpaceTerminal {
   readonly coreId: string;
@@ -81,7 +87,10 @@ function listed(
   );
 }
 
-/** The computer, or the Space that `?core=&space=` names, with its running terminals. Tabs and splits of a Space take this place with SIGO-1280. */
+/**
+ * The Space that `?core=&space=` names, with its tabs, or else the computer with its running
+ * terminals. A Space of a computer that this browser cannot reach is the list of what ran in it.
+ */
 export function ComputerIndexView() {
   const { client, environmentId, service } = useEnvironmentContext();
   const { core: coreId, space: spaceId } = useSearch({ strict: false });
@@ -97,21 +106,39 @@ export function ComputerIndexView() {
   const space = wanted && findSpace(places, wanted);
   // Only live state decides: a snapshot can have a closed Space, and a listed core that cannot be
   // read says nothing about its Spaces.
-  const coreGone = !places.cores.some((core) => core.coreId === coreId);
-  const layoutRead = places.layouts?.[coreId ?? ""]?.value !== undefined;
+  const coreGone = !places.cores.some((each) => each.coreId === coreId);
+  const watched = places.layouts?.[coreId ?? ""];
+  const layoutRead = watched?.value !== undefined;
   const live = directory !== undefined && !offline;
   let target: "there" | "gone" | undefined;
   if (live && (!wanted || (space && layoutRead))) target = "there";
   else if (live && (coreGone || layoutRead)) target = "gone";
   useRestoredFallback(target);
 
+  const core = places.cores.find((each) => each.coreId === coreId);
+  // A lost connection keeps the tabs in place: each terminal says that it connects again.
+  if (space && core && watched?.value)
+    return (
+      <Suspense fallback={null}>
+        <SpacePage
+          key={`${environmentId}:${core.coreId}`}
+          core={core}
+          spaceId={space.spaceId}
+          name={space.name}
+          watched={watched}
+        />
+      </Suspense>
+    );
+
+  const ownCore = places.cores.find(({ machine }) => !machine);
+  const ownLayout = live && !space && ownCore && places.layouts?.[ownCore.coreId];
   const name = computer?.name || directory?.name || "Computer";
   const terminals = space
     ? listed(
-        places.cores.filter((core) => core.coreId === coreId),
-        (core) => spaceTerminals(space, core),
+        places.cores.filter((each) => each.coreId === coreId),
+        (each) => spaceTerminals(space, each),
       )
-    : listed(places.cores, (core) => spaceTerminals(undefined, core));
+    : listed(places.cores, (each) => spaceTerminals(undefined, each));
   const { lastSeenAt } = computer ?? {};
 
   return (
@@ -125,6 +152,13 @@ export function ComputerIndexView() {
           {space?.name ?? name}
         </h1>
         {space && <span className="min-w-0 truncate text-body text-fg-subtle">{name}</span>}
+        {ownCore && ownLayout && (
+          <div className="ms-auto flex min-w-0 items-center gap-2">
+            <Suspense fallback={null}>
+              <NewSpaceButton coreId={ownCore.coreId} watched={ownLayout} />
+            </Suspense>
+          </div>
+        )}
       </header>
       <div className="ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line">
         <div className="min-h-0 flex-1 overflow-y-auto">
