@@ -322,6 +322,8 @@ export function encodeProtoInboxMarkAction(action: ExtendedInboxMarkAction): Pro
       return ProtoInboxMarkAction.READ;
     case "snooze":
       return ProtoInboxMarkAction.SNOOZE;
+    case "unsnooze":
+      return ProtoInboxMarkAction.UNSNOOZE;
     case "mute":
       return ProtoInboxMarkAction.MUTE;
     case "unmute":

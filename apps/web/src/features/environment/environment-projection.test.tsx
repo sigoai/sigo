@@ -130,6 +130,7 @@ function makeRelayClient(
     },
     topic,
     rpc: noRpc,
+    connectedRpc: noRpc,
     connection: {
       relay: account.relay,
       environment: async () => environment,
@@ -177,6 +178,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       },
       topic,
       rpc: noRpc,
+      connectedRpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -272,6 +274,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       },
       topic,
       rpc: noRpc,
+      connectedRpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };

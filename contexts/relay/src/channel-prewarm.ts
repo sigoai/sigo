@@ -1,13 +1,17 @@
 export type PrewarmIntent = "recent" | "pointer" | "focus" | "notification";
-type Priority = PrewarmIntent | "current";
+type Priority = PrewarmIntent | "standing" | "current";
 
 const MAX_EXTRA = 4;
+/** Standing demands that open at once, and the pause before the next ones. */
+const STANDING_BATCH = 4;
+const STANDING_PAUSE_MS = 500;
 const priority: Record<Priority, number> = {
   recent: 0,
   pointer: 1,
   focus: 1,
   notification: 2,
-  current: 3,
+  standing: 3,
+  current: 4,
 };
 
 interface Demand {
@@ -16,11 +20,18 @@ interface Demand {
   readonly order: number;
 }
 
-/** One demand per owner, with a single budget for the union of all owners and intent sources. */
+/**
+ * One demand per owner, with a single budget for the union of all owners and intent sources.
+ * A `standing` demand follows an Environment that must stay connected, such as one in an account-wide
+ * Inbox. It takes no seat of that budget, and new ones open a few at a time.
+ */
 export class ChannelPrewarm {
   readonly #demands = new Map<string, Demand>();
   readonly #running = new Map<string, () => void>();
   readonly #open: (environment: string) => () => void;
+  /** Environments that have been wanted before: leaving `current` must not wait behind new ones. */
+  readonly #admitted = new Set<string>();
+  #pause: ReturnType<typeof setTimeout> | undefined;
   #order = 0;
 
   constructor(open: (environment: string) => () => void) {
@@ -40,14 +51,19 @@ export class ChannelPrewarm {
     const ordered = [...this.#demands.values()].sort(
       (a, b) => b.weight - a.weight || b.order - a.order,
     );
-    const current = new Set(
-      ordered
-        .filter(({ weight }) => weight === priority.current)
-        .map(({ environment }) => environment),
+    const wanted = (weight: number) =>
+      new Set(
+        ordered.filter((demand) => demand.weight === weight).map(({ environment }) => environment),
+      );
+    const current = wanted(priority.current);
+    const standing = [...wanted(priority.standing)].filter(
+      (environment) => !current.has(environment),
     );
+    this.#admit(current, standing);
     const extras = [...new Set(ordered.map(({ environment }) => environment))]
-      .filter((environment) => !current.has(environment))
-      .slice(0, MAX_EXTRA);
+      .filter((environment) => !current.has(environment) && !standing.includes(environment))
+      .slice(0, MAX_EXTRA)
+      .concat(standing.filter((environment) => this.#admitted.has(environment)));
     for (const [environment, close] of this.#running) {
       if (extras.includes(environment)) continue;
       this.#running.delete(environment);
@@ -55,5 +71,21 @@ export class ChannelPrewarm {
     }
     for (const environment of extras)
       if (!this.#running.has(environment)) this.#running.set(environment, this.#open(environment));
+  }
+
+  /** Lets standing Environments in, a batch at a time. */
+  #admit(current: ReadonlySet<string>, standing: readonly string[]): void {
+    for (const environment of this.#admitted)
+      if (!current.has(environment) && !standing.includes(environment))
+        this.#admitted.delete(environment);
+    for (const environment of current) this.#admitted.add(environment);
+    // The order of the demands is newest first; the ones that waited longest go first.
+    const waiting = standing.filter((environment) => !this.#admitted.has(environment)).toReversed();
+    if (waiting.length === 0 || this.#pause !== undefined) return;
+    for (const environment of waiting.slice(0, STANDING_BATCH)) this.#admitted.add(environment);
+    this.#pause = setTimeout(() => {
+      this.#pause = undefined;
+      this.#reconcile();
+    }, STANDING_PAUSE_MS);
   }
 }

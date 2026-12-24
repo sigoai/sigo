@@ -880,8 +880,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The sidebar has an Inbox section where the board has Agents, and it holds what Workspaces ask but no agents",
-          "reason": "SIGO-1281 adds the agents of all trusted computers to it.",
+          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
+          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
           "ticket": "SIGO-1281"
         },
         {
@@ -3802,7 +3802,19 @@
     {
       "board": "MainInboxPins",
       "state": {
-        "state": "pinned|rowMenu|reminder|closed"
+        "state": "pinned|rowMenu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+      },
+      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
+      "status": "partial"
+    },
+    {
+      "board": "MainInboxPins",
+      "state": {
+        "state": "reminder|closed"
       },
       "platform": "web",
       "target": {},

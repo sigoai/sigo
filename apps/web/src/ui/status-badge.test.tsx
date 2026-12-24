@@ -5,7 +5,7 @@ import { StatusDot, StatusLabel, statusToken, statusTone } from "./status-badge.
 
 const CASES = [
   ["attention", "text-status-attention", "status-attention", "Needs you"],
-  ["active", "text-status-active", "status-active", "In progress"],
+  ["active", "text-status-active", "status-active", "Working"],
   ["done", "text-status-done", "status-done", "Done"],
   ["idle", "text-status-idle", "status-idle", "Idle"],
 ] as const;

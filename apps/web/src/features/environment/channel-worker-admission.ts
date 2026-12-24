@@ -89,10 +89,38 @@ export function hasForeground(binding: Binding) {
   return [...binding.owners].some(foreground);
 }
 
+/**
+ * Whether light subscriptions of this attachment run: it is in front, its computer is warm, or it
+ * follows the Inbox while another attachment has the computer in front.
+ */
+export function follows(owner: Attachment) {
+  const { binding } = owner;
+  return (
+    foreground(owner) ||
+    (!owner.activity.signal.aborted &&
+      (binding.warm || (owner.demand === "inbox" && hasForeground(binding))))
+  );
+}
+
+/** In the background a call never connects a computer; it runs only on a channel that is live. */
+export function servesCalls(
+  owner: Attachment,
+  bindings: ReadonlyMap<string, Binding>,
+  live: boolean,
+) {
+  const open = bindings.get(owner.binding.key) === owner.binding;
+  return open && (foreground(owner) || (live && follows(owner)));
+}
+
+/** The seat that a demand takes among the connected computers. */
+export function seatOf(demand: ChannelDemand) {
+  if (demand === "call") return "current";
+  return demand === "inbox" ? "standing" : demand;
+}
+
 export function syncTopics(owner: Attachment) {
   for (const topic of owner.topics.values()) {
-    if (foreground(owner) || (topic.light && owner.binding.warm && !owner.activity.signal.aborted))
-      topic.stop ??= topic.start();
+    if (foreground(owner) || (topic.light && follows(owner))) topic.stop ??= topic.start();
     else {
       topic.stop?.();
       topic.stop = undefined;
@@ -206,7 +234,9 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   return async (_id, early, signal) => {
     if (refused) throw new ChannelPendingTrust();
     credential = await read(signal);
-    if (credential.online === false && !enrollment.allowed()) throw new ChannelPendingTrust();
+    // Being offline says nothing about trust: it is tried again, and nobody is asked meanwhile.
+    if (credential.online === false && !enrollment.allowed())
+      throw new Error("The Computer is offline.");
     const certificate = credential.certificate ?? scope.certificate;
     function carrier(active: AbortSignal) {
       const connection = openRelayCarrier(
