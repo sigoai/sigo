@@ -8,6 +8,7 @@ import {
   type ConversationsResponse,
 } from "../contract.ts";
 import { appendConversationDisplay } from "../offline-display.ts";
+import type { ConversationSends } from "./conversation-sends.ts";
 import {
   FINAL_END_REASONS,
   matches,
@@ -19,7 +20,7 @@ import {
 
 interface ConversationReceiverOptions {
   onEnd: ConversationsStoreOptions["onEnd"];
-  sends: Map<number, (outcome: ConversationSendOutcome) => void>;
+  sends: Pick<ConversationSends, "settle">;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
   answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
   configs: Map<number, (outcome: "set" | ConversationConfigFailure) => void>;
@@ -49,14 +50,14 @@ export function createConversationReceiver(
     if (frame.op === "unsupported") {
       // An older Host daemon without this request: it settles as not available, never retried.
       if (frame.seq === undefined) return;
-      sends.get(frame.seq)?.("unavailable");
+      sends.settle(frame.seq, "unavailable");
       stops.get(frame.seq)?.("unavailable");
       answers.get(frame.seq)?.("unavailable");
       configs.get(frame.seq)?.("unavailable");
       images.get(frame.seq)?.("unavailable");
       commandLists.get(frame.seq)?.([]);
       suggestions.get(frame.seq)?.(undefined);
-      for (const pending of [sends, stops, answers, configs, images, commandLists, suggestions])
+      for (const pending of [stops, answers, configs, images, commandLists, suggestions])
         pending.delete(frame.seq);
       return;
     }
@@ -71,8 +72,7 @@ export function createConversationReceiver(
           : frame.reason === "has_draft"
             ? { ok: false, reason: "has_draft", draft: frame.draft ?? "" }
             : frame.reason;
-      sends.get(frame.seq)?.(outcome);
-      sends.delete(frame.seq);
+      sends.settle(frame.seq, outcome);
       return;
     }
     if (frame.op === "stopped" || frame.op === "stop_failed") {
