@@ -68,14 +68,17 @@ function agentOf(terminal: Core["terminals"][number] | undefined): string | null
   return terminal?.program?.agent ? terminal.program.key : null;
 }
 
-/** The running terminals of a core, or of one of its Spaces in the order of its tabs and panes. */
+/**
+ * The running terminals of a core, or of one of its Spaces in the order of its tabs and panes. A
+ * Scratch terminal is in no list (decision 0113).
+ */
 export function spaceTerminals(
   space: Pick<PlacedSpace, "terminals"> | undefined,
   core: Core,
 ): SpaceTerminal[] {
   const live = new Map(
     core.terminals
-      .filter(({ state }) => state === "live")
+      .filter(({ state, scratch }) => state === "live" && !scratch)
       .map((terminal) => [terminal.terminalId, terminal]),
   );
   return [...(space?.terminals ?? live.keys())]

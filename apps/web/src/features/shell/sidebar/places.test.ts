@@ -90,3 +90,14 @@ test("a Space lists its running terminals in its own order", () => {
     { terminalId: "t1", label: "zsh", agent: null },
   ]);
 });
+
+test("a Scratch terminal is not listed with the terminals of its computer", () => {
+  const core = {
+    coreId: "c1",
+    terminals: [
+      { terminalId: "t1", state: "live", title: "zsh" },
+      { terminalId: "t2", state: "live", title: "zsh", scratch: { root: "/code/sigo" } },
+    ],
+  } as unknown as TerminalDirectory["cores"][number];
+  expect(spaceTerminals(undefined, core).map(({ terminalId }) => terminalId)).toEqual(["t1"]);
+});

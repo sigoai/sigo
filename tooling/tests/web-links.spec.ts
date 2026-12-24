@@ -231,11 +231,13 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await page.goBack();
   await expect(page.getByRole("list", { name: "Terminals" })).toBeVisible();
 
-  // A terminal that no Space shows has its own page.
-  const alone = openedLink("terminal", "view", loose, "--web");
-  await page.goto(alone);
-  await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-loose");
-  expect(new URL(page.url()).pathname).toBe(new URL(alone).pathname);
+  // A terminal that no Space shows opens over the panes of a Space, and a refresh keeps it.
+  await page.goto(openedLink("terminal", "view", loose, "--web"));
+  const peek = page.locator('[data-slot="terminal-peek"]');
+  await expect.poll(() => screen(peek), { timeout: 20_000 }).toContain("THIS-IS-loose");
+  await expect(page).toHaveURL(/[?&]space=/);
+  await page.reload();
+  await expect.poll(() => screen(peek), { timeout: 20_000 }).toContain("THIS-IS-loose");
 });
 
 test("a computer of another account names the account, and switching it keeps the link", async ({

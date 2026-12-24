@@ -36,6 +36,8 @@ class Computer {
   layout: VersionedLayout;
   readonly ended: string[] = [];
   refusesToEnd = false;
+  /** Without it, the target of a split went away on another device. */
+  splits = false;
   /** Runs before the next edit, as another device would. */
   meanwhile: (() => void | Promise<void>) | undefined;
 
@@ -79,9 +81,27 @@ class Computer {
           .filter(({ tabs }) => tabs.length > 0);
         return { snapshot: this.write(left), obsolete: false };
       }
-      // The target went away on another device.
-      case "split-pane":
-        return { snapshot: this.layout, obsolete: true };
+      case "split-pane": {
+        if (!this.splits) return { snapshot: this.layout, obsolete: true };
+        const { terminal } = intent;
+        const paneId = "placed";
+        const next = spaces.map((each) => ({
+          ...each,
+          tabs: each.tabs.map((one) =>
+            one.id === intent.tabId
+              ? {
+                  ...one,
+                  root: {
+                    id: "split",
+                    type: "row",
+                    children: [one.root, { id: paneId, type: "block", content: { terminal } }],
+                  },
+                }
+              : one,
+          ),
+        }));
+        return { snapshot: this.write(next), obsolete: false, createdPaneId: paneId };
+      }
       case "restore-closed": {
         const { closedSpace, tabIndex } = intent;
         const there = spaces.find(({ id }) => id === closedSpace.id);
@@ -272,6 +292,36 @@ test("a pane that could not close at its old place shows at both, and the page s
   await expect(layout.movePaneOut(place)).rejects.toBeInstanceOf(PaneMoveIncomplete);
   expect(tabIds()).toHaveLength(2);
   expect(layout.store.getState().fronts["s"]).toBe(tabIds()?.[1]);
+});
+
+test("a terminal over the panes becomes one of them, in front and with the keyboard once", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1")));
+  computer.splits = true;
+  const beside = { spaceId: "s", tabId: "a", paneId: "a-pane" };
+  await expect(layout.placeTerminal(beside, "t9")).resolves.toBe(true);
+  expect(layout.store.getState().focused).toEqual({ a: "placed" });
+  expect(layout.takeFresh("placed")).toBe(true);
+  expect(layout.takeFresh("placed")).toBe(false);
+});
+
+test("a terminal does not become a pane beside one that is gone", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1")));
+  const before = computer.layout;
+  const gone = { spaceId: "s", tabId: "a", paneId: "never" };
+  await expect(layout.placeTerminal(gone, "t9")).resolves.toBe(false);
+  expect(computer.layout).toEqual(before);
+});
+
+test("the program of a closed tab runs on while its terminal is in a peek", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
+  layout.peek("t1");
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(computer.ended).toEqual([]);
+  layout.peek(undefined);
+  await layout.close({ spaceId: "s", tabId: "b" }, NAMES);
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(computer.ended).toEqual(["t2"]);
 });
 
 test("finds the pane on each side of the focused one, and none past the edge", () => {

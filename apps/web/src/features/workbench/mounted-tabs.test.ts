@@ -21,3 +21,9 @@ test("the tab in front is mounted, however many panes it has", () => {
   expect(mountedTabs(tabs(10, 2, 1))).toEqual(["t0", "t1"]);
   expect(mountedTabs([])).toEqual([]);
 });
+
+test("Scratch and a peek take the place of terminals behind, never of the tab in front", () => {
+  expect(mountedTabs(tabs(6, 4, 1), 2)).toEqual(["t0", "t1"]);
+  expect(mountedTabs(tabs(6, 4, 1), 1)).toEqual(["t0", "t1", "t2"]);
+  expect(mountedTabs(tabs(12, 1), 2)).toEqual(["t0"]);
+});

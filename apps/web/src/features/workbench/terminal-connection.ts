@@ -204,12 +204,7 @@ export class TerminalConnection {
         this.surface?.setPreedit(preedit);
       },
       focused: (focused) => this.surface?.setFocused(focused),
-      entered: () => {
-        if (!this.#machine) return;
-        if (this.waiting) return this.tryNow();
-        this.#closePaste(this.#machine);
-        this.#send(this.#machine.take());
-      },
+      entered: this.take,
     });
   }
 
@@ -230,6 +225,13 @@ export class TerminalConnection {
       dropped: (files) => this.images?.add(files, "drop"),
     });
   }
+
+  /** Asks for control. On a lost connection it only asks for a new one. */
+  readonly take = (): void => {
+    if (!this.#machine || this.waiting) return this.tryNow();
+    this.#closePaste(this.#machine);
+    this.#send(this.#machine.take());
+  };
 
   insert(text: string): void {
     this.#command({ kind: "type", input: { kind: "paste", text } });

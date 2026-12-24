@@ -22,12 +22,13 @@ import {
   statusLabel,
 } from "../../ui/index.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
-import { AgentMenu } from "./agent-menu.tsx";
+import { AgentMenu, type ScratchEntry } from "./agent-menu.tsx";
 import type { PaneDragging } from "./pane-drag.ts";
 import { splitTabs, TAB_MAX_WIDTH, TAB_MIN_WIDTH, type TabItem } from "./tab-strip-model.ts";
 import { useTabDrag, type TabDrop } from "./use-tab-drag.ts";
 
 export interface TabStripActions {
+  /** Also for the tab in front: that leaves what lies over its panes. */
   readonly select: (tabId: string) => void;
   readonly create: (run: "shell" | AgentPreset) => void;
   readonly close: (tabId: string) => void;
@@ -137,7 +138,7 @@ function StripTab({
             aria-controls={front ? tabPanelDomId(tabId) : undefined}
             tabIndex={front ? 0 : -1}
             title={title}
-            onClick={() => !front && actions.select(tabId)}
+            onClick={() => actions.select(tabId)}
             onKeyDown={(event) => {
               if (event.key === "Delete") actions.close(tabId);
               if (event.key === "F2") setRenaming(true);
@@ -242,6 +243,7 @@ export function TabStrip({
   creating,
   coreId,
   dragging,
+  scratch,
   actions,
 }: {
   spaceName: string;
@@ -250,6 +252,7 @@ export function TabStrip({
   coreId: string;
   /** A pane may go into another tab, or into a new one. */
   dragging: PaneDragging;
+  scratch: ScratchEntry;
   actions: TabStripActions;
 }) {
   const { ref, width } = useWidth();
@@ -316,7 +319,7 @@ export function TabStrip({
         >
           <Plus aria-hidden="true" className="size-4" />
         </button>
-        <AgentMenu coreId={coreId} disabled={creating} onStart={actions.create} />
+        <AgentMenu coreId={coreId} disabled={creating} scratch={scratch} onStart={actions.create} />
       </div>
     </div>
   );

@@ -164,6 +164,26 @@ impl LayoutScene {
         self.inner.focused_pane_in_tab(tab_id).map(str::to_owned)
     }
 
+    /// A terminal shows over the panes. Its program does not end with the pane that it had.
+    #[wasm_bindgen(js_name = openPeek)]
+    pub fn open_peek(&mut self, #[wasm_bindgen(js_name = terminalId)] terminal_id: String) {
+        // The page draws the peek itself; only which terminal it shows matters to the scene.
+        self.inner.open_peek(
+            terminal_id,
+            String::new(),
+            None,
+            engine::AgentState::Idle,
+            0,
+            0,
+            Vec::new(),
+        );
+    }
+
+    #[wasm_bindgen(js_name = closePeek)]
+    pub fn close_peek(&mut self) {
+        self.inner.close_peek();
+    }
+
     /// The nearest pane on that side of the focused one, in the tab in front.
     #[wasm_bindgen(js_name = paneToward)]
     pub fn pane_toward(

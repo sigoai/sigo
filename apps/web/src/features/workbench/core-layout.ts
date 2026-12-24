@@ -146,6 +146,30 @@ export class CoreLayout {
   ): Promise<TabPlace> =>
     this.#create("shell", { kind: "split-current-directory", ...place, direction, terminal });
 
+  /**
+   * Opens a running terminal in a new pane beside `place`, in front and with the keyboard. False when
+   * that pane is gone, and then nothing changed.
+   */
+  readonly placeTerminal = (
+    { spaceId, tabId, paneId }: PanePlace,
+    terminal: string,
+  ): Promise<boolean> =>
+    this.#serial(async () => {
+      const id = crypto.randomUUID();
+      const target = { spaceId, tabId, paneId };
+      const intent = { kind: "split-pane", ...target, id, terminal, direction: "right" } as const;
+      const receipt = await this.#edit(intent);
+      if (receipt.obsolete) return false;
+      this.#showFresh({ spaceId, tabId }, receipt.createdPaneId ?? layoutIds({ id }).paneId);
+      return true;
+    });
+
+  /** A terminal shows over the panes, or none does any more. */
+  readonly peek = (terminalId: string | undefined): void => {
+    if (terminalId) this.#scene.openPeek(terminalId);
+    else this.#scene.closePeek();
+  };
+
   /** Shows a file beside a pane. False when the pane is gone, and then nothing changed. */
   readonly openFile = (place: PanePlace, path: string): Promise<boolean> =>
     this.#serial(async () => {
@@ -261,13 +285,17 @@ export class CoreLayout {
         spaceId: "spaceId" in placement ? placement.spaceId : ids.spaceId,
         tabId: "tabId" in placement ? placement.tabId : (receipt.createdTabId ?? ids.tabId),
       };
-      const paneId = receipt.createdPaneId ?? ids.paneId;
-      this.#fresh.add(paneId);
-      this.#scene.selectTab(place.spaceId, place.tabId);
-      this.#scene.focusPane(paneId);
-      this.#publish();
+      this.#showFresh(place, receipt.createdPaneId ?? ids.paneId);
       return place;
     });
+  }
+
+  /** Brings a new pane to the front, where it takes the keyboard. */
+  #showFresh({ spaceId, tabId }: TabPlace, paneId: string): void {
+    this.#fresh.add(paneId);
+    this.#scene.selectTab(spaceId, tabId);
+    this.#scene.focusPane(paneId);
+    this.#publish();
   }
 
   #capture(

@@ -20,6 +20,10 @@ export interface TerminalSession {
    * takes it back when it is shown, and then this returns true.
    */
   readonly setShown: (shown: boolean) => boolean;
+  /** Give the terminal the keyboard. That alone takes no control. */
+  readonly focus: () => void;
+  /** Take control without typing, for a terminal that the person opens to type in. */
+  readonly take: () => void;
   /** While held, a new size of the pane waits: the program gets only the last one. */
   readonly setHeld: (held: boolean) => void;
   readonly scrollToLatest: () => void;
@@ -87,6 +91,8 @@ export function createTerminalSession(options: {
       shown = next;
       return view?.setShown(next) ?? false;
     },
+    focus: () => elements?.input.focus({ preventScroll: true }),
+    take: () => view?.take(),
     setHeld: (held) => view?.grid.hold(held),
     scrollToLatest: () => view?.surface?.scrollToLatest(),
     insert: (text) => view?.insert(text),
