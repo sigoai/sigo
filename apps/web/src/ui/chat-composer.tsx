@@ -14,7 +14,13 @@ import {
   ComposerSendButton,
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
-import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS } from "./chat-composer-constants.ts";
+import {
+  COMPOSER_CONTROLS,
+  LEFT_NOTICE,
+  MENTION,
+  SEARCH_DELAY_MS,
+  uploadStatus,
+} from "./chat-composer-constants.ts";
 import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
 import type {
   ChatComposerHandle,
@@ -95,7 +101,7 @@ function ChatComposer({
     draftSlot?.write({
       text: draft,
       pastes: new Map(pastes.current),
-      images: images.images.filter((image) => image.text !== undefined),
+      images: images.images,
     });
   }, [draftSlot, draft, images.images]);
   // A message can come back after its composer left the screen.
@@ -185,7 +191,8 @@ function ChatComposer({
     setWaiting(true);
     void images.settle().then((paths) => {
       setWaiting(false);
-      if (paths) deliver([...paths, typed].filter(Boolean).join(" "));
+      if (paths === "left") draftSlot?.notify(LEFT_NOTICE);
+      if (typeof paths !== "string") deliver([...paths, typed].filter(Boolean).join(" "));
       else if (typed) giveBack(typed);
     });
   }
@@ -285,13 +292,7 @@ function ChatComposer({
   }
 
   const blank = !draft.trim() && images.images.length === 0;
-  const uploading = `Uploading ${images.uploading} ${images.uploading === 1 ? "image" : "images"}`;
-  const status =
-    images.uploading === 0
-      ? ""
-      : waiting
-        ? `${uploading}. It is sent when that is done.`
-        : uploading;
+  const status = uploadStatus(images.uploading, waiting);
   const focusDraft = (event: Event) => {
     event.preventDefault();
     input.current?.focus();

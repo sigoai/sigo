@@ -278,7 +278,7 @@ describe("ChatComposer draftSlot", () => {
     expect(onSend).toHaveBeenCalledWith(`See ${log}`);
   });
 
-  test("an uploaded image stays with the draft; one still uploading is cancelled", async () => {
+  test("an uploaded image stays with the draft; one still uploading starts again", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-kept");
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
     const uploads: ((text: string) => void)[] = [];
@@ -304,7 +304,7 @@ describe("ChatComposer draftSlot", () => {
     first.unmount();
     expect(signals[0]?.aborted).toBe(false);
     expect(signals[1]?.aborted).toBe(true);
-    expect(revoke).toHaveBeenCalledOnce();
+    expect(revoke).not.toHaveBeenCalled();
 
     const onSend = vi.fn();
     render(
@@ -314,9 +314,66 @@ describe("ChatComposer draftSlot", () => {
         draftSlot={drafts.slot("pane-images")}
       />,
     );
-    expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "2 images attached" })).toBeVisible();
+    expect(attachImage).toHaveBeenCalledTimes(3);
     fireEvent.keyDown(field(), { key: "Enter" });
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/kept.png'"));
+    await act(async () => uploads[2]?.("'/tmp/again.png'"));
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledExactlyOnceWith("'/tmp/kept.png' '/tmp/again.png'"),
+    );
+  });
+
+  test("leaving while a message waits for its image holds the message and gives all of it back once", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-held");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const slot = drafts.slot("pane-held");
+    const onSend = vi.fn(async () => true);
+    const png = () => new File([new Uint8Array([1])], "shot.png", { type: "image/png" });
+    let finish: (path: string) => void = () => undefined;
+    const uploading = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    const attachImage = vi.fn<(image: Blob, signal: AbortSignal) => Promise<string | undefined>>();
+    attachImage.mockResolvedValueOnce("'/tmp/1.png'").mockImplementation(uploading);
+    const composer = () => (
+      <ChatComposer onSend={onSend} attachImage={attachImage} draftSlot={slot} />
+    );
+    const first = render(composer());
+    fireEvent.paste(field(), { clipboardData: { files: [png()] } });
+    await act(async () => undefined);
+    fireEvent.paste(field(), { clipboardData: { files: [png()] } });
+    fireEvent.change(field(), { target: { value: "compare these two" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    first.unmount();
+    // The upload that was cut off ends late, as an upload that nobody waits for.
+    await act(async () => finish("'/tmp/late.png'"));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(slot.notice()?.title).toBe("Your message was not sent");
+
+    const second = render(composer());
+    expect(field().value).toBe("compare these two");
+    expect(screen.getByRole("group", { name: "2 images attached" })).toBeVisible();
+    second.unmount();
+    render(composer());
+    expect(field().value).toBe("compare these two");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await act(async () => finish("'/tmp/2.png'"));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("'/tmp/1.png' '/tmp/2.png' compare these two");
+  });
+
+  test("an image removed while its message waits stays out of it, uploaded or not", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-removed");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const uploads: ((path: string) => void)[] = [];
+    const attachImage = () => new Promise<string>((resolve) => uploads.push(resolve));
+    const onSend = vi.fn(async () => true);
+    render(<ChatComposer onSend={onSend} attachImage={attachImage} />);
+    const files = [1, 2].map(() => new File(["x"], "shot.png", { type: "image/png" }));
+    fireEvent.paste(field(), { clipboardData: { files } });
+    await act(async () => uploads[0]?.("'/tmp/1.png'"));
+    fireEvent.change(field(), { target: { value: "look" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
+    await act(async () => uploads[1]?.("'/tmp/2.png'"));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("'/tmp/2.png' look");
   });
 
   test("a sent draft is not kept", () => {

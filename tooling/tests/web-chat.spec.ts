@@ -9,6 +9,7 @@ import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy
 import { storedText } from "./stored-text.ts";
 import {
   agentRecord,
+  queuedRecord,
   startWebChatCore,
   toolResultRecord,
   userRecord,
@@ -178,6 +179,58 @@ test.describe("across a lost connection", () => {
     }
   });
 
+  test("a command that arrived is found by its command record", async ({ browser }) => {
+    const agent = core.agent([agentRecord("a1", "Ready.")]);
+    const { page, relay } = await openThroughProxy(browser, agent);
+    try {
+      relay.loseReplies();
+      await field(page).fill("/sigo-check");
+      await field(page).press("Enter");
+      await expect.poll(() => agent.messages()).toEqual(["/sigo-check"]);
+      relay.drop();
+      relay.restore();
+      await expect(conversation(page).getByText("/sigo-check")).toBeVisible({ timeout: 40_000 });
+      await page.waitForTimeout(4_000);
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(field(page)).toHaveValue("");
+      expect(agent.messages()).toEqual(["/sigo-check"]);
+    } finally {
+      await relay.close();
+    }
+  });
+
+  test("a message in the agent's queue is not reported as lost while the agent works", async ({
+    browser,
+  }) => {
+    const agent = core.agent([agentRecord("a1", "Ready.")]);
+    const { page, relay } = await openThroughProxy(browser, agent);
+    try {
+      agent.report("working:busy");
+      await expect(page.getByRole("button", { name: /^Stop/ })).toBeVisible();
+      relay.loseReplies();
+      await field(page).fill("then test it");
+      await field(page).press("Enter");
+      await expect.poll(() => agent.messages()).toEqual(["then test it"]);
+      relay.drop();
+      const notice = page.getByRole("alert");
+      await expect(notice).toContainText("Checking that your message arrived");
+      relay.restore();
+      agent.append(agentRecord("a2", "Still at it."));
+      await expect(conversation(page).getByText("Still at it.")).toBeVisible({ timeout: 40_000 });
+      // Longer than an idle agent has to record it.
+      await page.waitForTimeout(5_000);
+      await expect(notice).toContainText("Checking that your message arrived");
+      await expect(field(page)).toHaveValue("");
+
+      agent.append(queuedRecord("q1", "then test it"));
+      await expect(notice).toHaveCount(0);
+      await expect(conversation(page).getByText("then test it")).toHaveCount(1);
+      expect(agent.messages()).toEqual(["then test it"]);
+    } finally {
+      await relay.close();
+    }
+  });
+
   test("a message that never arrived comes back to the field, and goes out only when sent again", async ({
     browser,
   }) => {
@@ -290,6 +343,40 @@ test("attaches images up to 8 MiB, and says why one was not attached", async ({ 
   await expect(attached).toHaveCount(0);
   await expect(field(page)).toHaveValue("keep this text");
   expect(agent.messages()).toHaveLength(1);
+});
+
+test("leaving Chat while an image uploads keeps the message and the image, and sends neither", async ({
+  browser,
+}) => {
+  const agent = core.agent([agentRecord("a1", "Ready.")]);
+  const page = await openChat(browser, agent);
+  await expect(conversation(page).getByText("Ready.")).toBeVisible();
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: "big.png", mimeType: "image/png", buffer: png(8 << 20) });
+  await field(page).fill("compare this");
+  // In one step, so that the upload cannot end first.
+  await page.evaluate(() => {
+    const chat = document.querySelector("[data-slot=chat-thread]")!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    chat.querySelector("textarea")!.dispatchEvent(enter);
+    const terminal = [...document.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (tab) => tab.textContent === "Terminal",
+    );
+    terminal!.click();
+  });
+  await expect(field(page)).toHaveCount(0);
+  await page.waitForTimeout(2_000);
+  expect(agent.messages()).toEqual([]);
+
+  await page.getByRole("tab", { name: "Chat" }).click();
+  await expect(page.getByRole("alert")).toContainText("Your message was not sent");
+  await expect(field(page)).toHaveValue("compare this");
+  await expect(page.getByRole("group", { name: "1 image attached" })).toBeVisible();
+  await field(page).press("Enter");
+  await expect.poll(() => agent.messages(), { timeout: 60_000 }).toHaveLength(1);
+  expect(agent.messages()[0]).toMatch(/\.png\S* compare this$/s);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("Enter that ends an input method's composition does not send", async ({ browser }) => {
