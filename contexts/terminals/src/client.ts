@@ -3,26 +3,28 @@ import { MAX_TERMINAL_IMAGE_BYTES } from "./image-paste-contract.ts";
 
 export class ImagePasteFailure extends Error {}
 
+/** What the user reads when an image does not reach the terminal, on every client. */
 export const terminalImageNotice = {
   unavailable:
     "Could not upload image. The terminal connection is not ready or does not support image paste.",
   changed: "Could not paste image. The terminal state changed; please try again.",
-  unknown: "Could not confirm whether the image path was delivered. Check the terminal first.",
-  unsent: "Image uploaded, but its path was not written to the terminal.",
-  failed: "Could not finish uploading the image. Its path was not written to the terminal.",
-};
-
-const imageNotice = {
   tooLarge: "Could not upload image. Images must be 8 MiB or smaller.",
   empty: "Could not upload image. The clipboard image is empty.",
-  invalid: "Could not upload image. The image format is invalid or unsupported.",
+  invalid: "Could not upload image. Use a PNG, JPEG, GIF or WebP image.",
+  lost: "The connection was lost before the image was uploaded. Paste the image again.",
+  controlLost:
+    "The image was not uploaded because control moved elsewhere. Take control, then paste the image again.",
+  failed: "Could not finish uploading the image. Paste it again.",
+  unsent: "The image was not added to the terminal. Paste it again.",
   pathInvalid: "Image uploaded, but the path returned by the remote machine cannot be pasted.",
+  /** The path may be in the terminal already, so pasting again could add it twice. */
+  unknown: "Could not confirm whether the image path was delivered. Check the terminal first.",
 };
 
 /** Pre-upload size check (shared by HTTP and data channel). */
 export function checkTerminalImageSize(size: number): void {
-  if (size > MAX_TERMINAL_IMAGE_BYTES) throw new ImagePasteFailure(imageNotice.tooLarge);
-  if (!size) throw new ImagePasteFailure(imageNotice.empty);
+  if (size > MAX_TERMINAL_IMAGE_BYTES) throw new ImagePasteFailure(terminalImageNotice.tooLarge);
+  if (!size) throw new ImagePasteFailure(terminalImageNotice.empty);
 }
 
 /**
@@ -38,9 +40,9 @@ export function terminalImagePasteResult(result: PasteResult): "written" | "unse
     case "unsupported":
       throw new ImagePasteFailure(terminalImageNotice.unavailable);
     case "invalid":
-      throw new ImagePasteFailure(imageNotice.invalid);
+      throw new ImagePasteFailure(terminalImageNotice.invalid);
     case "path_invalid":
-      throw new ImagePasteFailure(imageNotice.pathInvalid);
+      throw new ImagePasteFailure(terminalImageNotice.pathInvalid);
     case "failed":
       throw new ImagePasteFailure(terminalImageNotice.failed);
   }

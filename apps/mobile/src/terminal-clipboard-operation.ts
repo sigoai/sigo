@@ -19,8 +19,8 @@ export const CLIPBOARD_FAILURES: Readonly<
   Record<"empty" | "unsupported" | "too-large" | "failed", string>
 > = {
   empty: "Nothing to paste from the clipboard.",
-  unsupported: "Could not upload image. The image format is invalid or unsupported.",
-  "too-large": "Could not upload image. A single image cannot exceed 8 MiB.",
+  unsupported: terminalImageNotice.invalid,
+  "too-large": terminalImageNotice.tooLarge,
   failed: "Could not read the clipboard. Please try again.",
 };
 
