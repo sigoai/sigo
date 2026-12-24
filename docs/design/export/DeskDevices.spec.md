@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:b919149e39ef04f2`
+- Source hash: `sha256:c08db11975466d24`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,9 +17,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked | "devices" |
+| `view` | enum | devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount | "devices" |
 | `requireApproval` | boolean | true / false | false |
 | `removal` | enum | none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
+| `replace` | enum | none / ask / replacing / failed | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -33,8 +34,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, removal=revokeDevice | desktop | partial | 1 |
 | platform=web, requireApproval=true / false | web | partial | 0 |
 | platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
-| platform=desktop, view=offline / linkTyped / linkWrong | desktop | not-started | 0 |
-| platform=web, view=devices / offline / linkTyped / linkWrong | web | not-started | 0 |
+| platform=desktop, view=offline / linkTyped / linkWrong / development / updateBy / listedTwice / notInAccount | desktop | not-started | 0 |
+| platform=desktop, replace=none / ask / replacing / failed | desktop | not-started | 0 |
+| platform=web, view=devices / offline / linkTyped / linkWrong / development / updateBy | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -84,6 +86,22 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, view=linkTyped | light | `DeskDevices/platform-desktop__view-linkTyped.light.png` |
 | platform=desktop, view=linkWrong | dark | `DeskDevices/platform-desktop__view-linkWrong.dark.png` |
 | platform=desktop, view=linkWrong | light | `DeskDevices/platform-desktop__view-linkWrong.light.png` |
+| platform=desktop, view=development | dark | `DeskDevices/platform-desktop__view-development.dark.png` |
+| platform=desktop, view=development | light | `DeskDevices/platform-desktop__view-development.light.png` |
+| platform=desktop, view=updateBy | dark | `DeskDevices/platform-desktop__view-updateBy.dark.png` |
+| platform=desktop, view=updateBy | light | `DeskDevices/platform-desktop__view-updateBy.light.png` |
+| platform=desktop, view=listedTwice | dark | `DeskDevices/platform-desktop__view-listedTwice.dark.png` |
+| platform=desktop, view=listedTwice | light | `DeskDevices/platform-desktop__view-listedTwice.light.png` |
+| platform=desktop, view=notInAccount | dark | `DeskDevices/platform-desktop__view-notInAccount.dark.png` |
+| platform=desktop, view=notInAccount | light | `DeskDevices/platform-desktop__view-notInAccount.light.png` |
+| platform=desktop, replace=none | dark | `DeskDevices/platform-desktop__replace-none.dark.png` |
+| platform=desktop, replace=none | light | `DeskDevices/platform-desktop__replace-none.light.png` |
+| platform=desktop, replace=ask | dark | `DeskDevices/platform-desktop__replace-ask.dark.png` |
+| platform=desktop, replace=ask | light | `DeskDevices/platform-desktop__replace-ask.light.png` |
+| platform=desktop, replace=replacing | dark | `DeskDevices/platform-desktop__replace-replacing.dark.png` |
+| platform=desktop, replace=replacing | light | `DeskDevices/platform-desktop__replace-replacing.light.png` |
+| platform=desktop, replace=failed | dark | `DeskDevices/platform-desktop__replace-failed.dark.png` |
+| platform=desktop, replace=failed | light | `DeskDevices/platform-desktop__replace-failed.light.png` |
 | platform=web, view=devices | dark | `DeskDevices/platform-web__view-devices.dark.png` |
 | platform=web, view=devices | light | `DeskDevices/platform-web__view-devices.light.png` |
 | platform=web, view=offline | dark | `DeskDevices/platform-web__view-offline.dark.png` |
@@ -92,6 +110,10 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, view=linkTyped | light | `DeskDevices/platform-web__view-linkTyped.light.png` |
 | platform=web, view=linkWrong | dark | `DeskDevices/platform-web__view-linkWrong.dark.png` |
 | platform=web, view=linkWrong | light | `DeskDevices/platform-web__view-linkWrong.light.png` |
+| platform=web, view=development | dark | `DeskDevices/platform-web__view-development.dark.png` |
+| platform=web, view=development | light | `DeskDevices/platform-web__view-development.light.png` |
+| platform=web, view=updateBy | dark | `DeskDevices/platform-web__view-updateBy.dark.png` |
+| platform=web, view=updateBy | light | `DeskDevices/platform-web__view-updateBy.light.png` |
 
 ## Shared components
 
@@ -146,6 +168,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “K7QM-2XFD”
           - button type=“button” “Deny”
           - button type=“button” “Approve”
+      - if `{{note}}`
+        - div role=“status”
+          - “{{noteTitle}}”
+          - “{{noteWhy}}”
+          - button type=“button” “{{noteFix}}”
       - section
         - h2 “Computers”
         - each `{{computers}}` as `d`
@@ -155,6 +182,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{d.more}}`
             - button aria-label=“More for {{d.name}}” type=“button”
               - svg
+      - if `{{hasDevelopment}}`
+        - section
+          - h2 “Development”
+          - each `{{development}}` as `d`
+            - svg
+            - “{{d.name}}”
+            - “{{d.state}}”
+            - if `{{d.more}}`
+              - button aria-label=“More for {{d.name}}” type=“button”
+                - svg
       - section
         - h2 “Phones and browsers”
         - each `{{devices}}` as `d`
@@ -197,6 +234,18 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button”
         - “Add server”
         - “⌘⏎”
+  - if `{{replacing}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Replace MacBook Pro 2?”
+      - p “It leaves your account and your phone can't reach it any more. Everything on it stays, and its agents keep running.”
+      - if `{{replaceError}}`
+        - p role=“alert” “{{replaceError}}”
+      - button type=“button” “Cancel”
+      - button type=“button”
+        - if `{{replaceWorks}}`
+          - svg
+        - “{{replaceLabel}}”
+        - if `{{replaceIdle}}` “⌘⏎”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Remove vps-tokyo?”
@@ -235,6 +284,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Approve”
 - “Computers”
 - “More for {{d.name}}”
+- “Development”
 - “Phones and browsers”
 - “Added with a QR code on Nov 2”
 - “Disconnect…”
@@ -251,6 +301,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy”
 - “Code”
 - “Add server”
+- “Replace MacBook Pro 2?”
+- “It leaves your account and your phone can't reach it any more. Everything on it stays, and its agents keep running.”
 - “Remove vps-tokyo?”
 - “It leaves your account. Everything on it stays, and signing in there adds it again.”
 
@@ -264,8 +316,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20”
 - “MacBook Pro”
 - “This computer”
+- “MacBook Pro 2”
 - “Mac mini”
+- “Update Sigo by Jan 24”
 - “Offline for 3 days”
+- “MacBook Pro (main)”
+- “MacBook Pro (feat-sigo-13)”
+- “Offline for 2 days”
+- “This computer is listed twice”
+- “Another Sigo on it is running too, as MacBook Pro 2.”
+- “Keep this one…”
+- “This computer is not in your account”
+- “Another Sigo running on it has its place.”
+- “Use this one…”
 - “Used 2 days ago”
 - “Chrome”
 - “Used Dec 12”
@@ -275,6 +338,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Disconnected”
 - “Devices”
 - “Account”
+- “It was not replaced. Check your network, then try again.”
+- “Replacing…”
+- “Replace”
 - “Removing…”
 - “Remove”
 - “Close”

@@ -130,6 +130,10 @@ body{margin:0}
         <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
           <div class="set-note" role="status"><span class="set-text">iPhone wants to connect<span class="set-sub">Approve only if its screen shows <span class="set-mono code">K7QM-2XFD</span></span></span><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
         </sc-if>
+        <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
+          <!-- Two running Sigos that look like one computer (decision 0185). Shown only on the computer it is about; signing in there opens this page -->
+          <div class="set-note" role="status"><span class="set-text">{{noteTitle}}<span class="set-sub">{{noteWhy}}</span></span><button type="button" class="set-btn main">{{noteFix}}</button></div>
+        </sc-if>
         <section class="set-group" aria-labelledby="computers-label">
           <h2 class="set-label" id="computers-label">Computers</h2>
           <sc-for list="{{computers}}" as="d" hint-placeholder-count="3">
@@ -138,6 +142,17 @@ body{margin:0}
             </sc-if></div>
           </sc-for>
         </section>
+        <sc-if value="{{hasDevelopment}}" hint-placeholder-val="{{ false }}">
+          <!-- Started by pnpm dev or with a state directory of its own. Release apps show these nowhere else (ADR-0100) -->
+          <section class="set-group" aria-labelledby="development-label">
+            <h2 class="set-label" id="development-label">Development</h2>
+            <sc-for list="{{development}}" as="d" hint-placeholder-count="2">
+              <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><sc-if value="{{d.more}}" hint-placeholder-val="{{ true }}">
+                <button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button>
+              </sc-if></div>
+            </sc-for>
+          </section>
+        </sc-if>
         <section class="set-group" aria-labelledby="devices-label">
           <h2 class="set-label" id="devices-label">Phones and browsers</h2>
           <sc-for list="{{devices}}" as="d" hint-placeholder-count="3">
@@ -173,6 +188,15 @@ body{margin:0}
         <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn main" aria-disabled="{{codeEmpty}}">Add server<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
+    <sc-if value="{{replacing}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="replace-title" aria-describedby="replace-body">
+        <h2 id="replace-title">Replace MacBook Pro 2?</h2>
+        <p id="replace-body">It leaves your account and your phone can't reach it any more. Everything on it stays, and its agents keep running.</p>
+        <sc-if value="{{replaceError}}" hint-placeholder-val="{{ false }}"><p role="alert" class="bad" style="color: var(--danger)">{{replaceError}}</p></sc-if>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger" aria-busy="{{replaceBusy}}"><sc-if value="{{replaceWorks}}" hint-placeholder-val="{{ false }}"><svg class="set-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{replaceLabel}}<sc-if value="{{replaceIdle}}" hint-placeholder-val="{{ true }}"><span class="set-kbd" aria-hidden="true">⌘⏎</span></sc-if></button></div>
+      </div>
+    </sc-if>
     <sc-if value="{{removing}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
@@ -187,7 +211,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","offline","menu","linkComputer","linkTyped","linkWrong","revoked"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","offline","menu","linkComputer","linkTyped","linkWrong","revoked","development","updateBy","listedTwice","notInAccount"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"replace":{"editor":"enum","options":["none","ask","replacing","failed"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -201,7 +225,21 @@ class Component extends DCLogic {
     const it = (icon, name, state = '', more = true) => ({ icon: icons[icon], name, state, more, menu: false });
     // Only a computer that is offline can be removed, so only that one has the dots
     const offline = !['none', 'menu', 'revokeDevice'].includes(removal) || view === 'offline';
-    const computers = [it('mac', 'MacBook Pro', isWeb ? '' : 'This computer', false), it('mini', 'Mac mini', '', false), it('server', 'vps-tokyo', offline ? 'Offline for 3 days' : '', offline)];
+    // The questions about a replaced computer are asked on that computer, so only Desktop has them
+    const replace = isWeb ? 'none' : this.props.replace ?? 'none';
+    const twice = !isWeb && (view === 'listedTwice' || replace !== 'none');
+    const outside = !isWeb && view === 'notInAccount' && !twice;
+    const computers = [
+      it('mac', 'MacBook Pro', isWeb ? '' : outside ? '' : 'This computer', false),
+      // Two rows with one name never happen: the Service numbers the later one
+      ...(twice ? [it('mac', 'MacBook Pro 2', '', false)] : []),
+      it('mini', 'Mac mini', '', false),
+      it('server', 'vps-tokyo', view === 'updateBy' ? 'Update Sigo by Jan 24' : offline ? 'Offline for 3 days' : '', offline)
+    ];
+    const development = [it('mac', 'MacBook Pro (main)', '', false), it('mac', 'MacBook Pro (feat-sigo-13)', 'Offline for 2 days')];
+    const note = twice
+      ? { title: 'This computer is listed twice', why: 'Another Sigo on it is running too, as MacBook Pro 2.', fix: 'Keep this one…' }
+      : outside ? { title: 'This computer is not in your account', why: 'Another Sigo running on it has its place.', fix: 'Use this one…' } : null;
     const devices = [
       ...(approval ? [] : [{ ...it('phone', 'iPhone'), menu: removal === 'menu' }]),
       it('tablet', 'iPad', 'Used 2 days ago'),
@@ -215,6 +253,8 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Disconnected' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
+      development, hasDevelopment: view === 'development', note: !!note, noteTitle: note?.title ?? '', noteWhy: note?.why ?? '', noteFix: note?.fix ?? '',
+      replacing: replace !== 'none', replaceError: replace === 'failed' ? 'It was not replaced. Check your network, then try again.' : '', replaceLabel: replace === 'replacing' ? 'Replacing…' : 'Replace', replaceBusy: String(replace === 'replacing'), replaceWorks: replace === 'replacing', replaceIdle: replace !== 'replacing',
       computers, devices, hasRevoked: true, request: approval, approvalOn: String(approval),
       removing: !['none', 'menu', 'revokeDevice'].includes(removal), revoking: removal === 'revokeDevice', removeError, removeLabel: removal === 'removing' ? 'Removing…' : 'Remove', busy: String(removal === 'removing'), working: removal === 'removing', idle: removal !== 'removing',
       canRemove: removal !== 'linkChanged', leave: removal === 'linkChanged' ? 'Close' : 'Cancel', // Back online: there is nothing left to press but the way out

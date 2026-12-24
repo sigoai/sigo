@@ -2089,7 +2089,17 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "offline|linkTyped|linkWrong"
+        "view": "offline|linkTyped|linkWrong|development|updateBy|listedTwice|notInAccount"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "replace": "none|ask|replacing|failed"
       },
       "platform": "desktop",
       "target": {},
@@ -2099,7 +2109,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "web",
-        "view": "devices|offline|linkTyped|linkWrong"
+        "view": "devices|offline|linkTyped|linkWrong|development|updateBy"
       },
       "platform": "web",
       "target": {},
@@ -2894,7 +2904,7 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "ios",
-        "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long"
+        "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|offlineMenu|remove|removeFailed"
       },
       "platform": "ios",
       "target": {
@@ -2906,7 +2916,7 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "android",
-        "state": "open"
+        "state": "open|offlineMenu|remove|removeFailed"
       },
       "platform": "android",
       "target": {

@@ -21,12 +21,13 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 
 ## States
 
-- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked
+- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount
 - `requireApproval`: true / false
 - `removal`: none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice
+- `replace`: none / ask / replacing / failed
 - `platform`: desktop / web
 
-`linkTyped` and `linkWrong` are the code dialog with a code in it, and with one no server shows. Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
+`linkTyped` and `linkWrong` are the code dialog with a code in it, and with one no server shows. `development`, `updateBy`, `listedTwice`, `notInAccount` and `replace` are decided (Decision 0185, ADR-0100) and not built yet. Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
 
 ## Props mapping
 
@@ -34,6 +35,7 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 | ----------------- | --------------------------------------- | ------------------------------------------- |
 | `requireApproval` | `source.list()`                         | `askBeforeConnecting` drives the switch     |
 | `removal`         | `computerActions.confirmRemoveComputer` | `revokeDevice` is `source.revoke(id, name)` |
+| `replace`         | -                                       | Not built yet (Decision 0185)               |
 | `view`            | component state                         | -                                           |
 | `platform`        | native desktop                          | Drawn in the Settings window                |
 | -                 | `windowOpen`                            | Pauses refreshing while Settings is closed  |
