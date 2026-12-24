@@ -196,7 +196,8 @@ export async function readAccountSession(
   return account;
 }
 
-export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<void> {
+/** Ends the account session only. Pages sign out through `sign-out.ts`, which also ends device trust. */
+export async function endAccountSession(service: URL, desktopHost?: DesktopHost): Promise<void> {
   if (desktopHost) {
     desktopHost.signOut(service.origin);
     await clearWebService(service.origin);

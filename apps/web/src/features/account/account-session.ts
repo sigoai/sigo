@@ -26,12 +26,31 @@ import { selectedService } from "./service-choice.ts";
 // Unauthenticated visits to protected routes redirect to /login with the original URL; third-party sign-in always lands on the service's configured Web home
 // (the service does not accept a redirect target), so the return path is saved to tab sessionStorage on sign-in click and restored by the guard after handoff.
 
-/** One-time banner at the top of the sign-in page (passed via history state to `/login`): third-party sign-in failed, or the account was just deleted. */
-export type AccountNotice = "sign-in-failed" | "account-deleted";
+const accountNoticeSchema = z.union([
+  z.enum(["sign-in-failed", "account-deleted"]),
+  z.object({
+    kind: z.literal("signed-out"),
+    /** Computers that could not be told about the sign-out and may still list this browser. */
+    unreached: z.array(z.string()).min(1),
+  }),
+]);
 
-/** History state is external input (read back by the browser after refresh); accept only these two values. */
+/** One-time banner at the top of the sign-in page (passed via history state to `/login`). */
+export type AccountNotice = z.infer<typeof accountNoticeSchema>;
+
+/** History state is external input (read back by the browser after refresh). */
 export function readAccountNotice(value: unknown): AccountNotice | undefined {
-  return value === "sign-in-failed" || value === "account-deleted" ? value : undefined;
+  return accountNoticeSchema.safeParse(value).data;
+}
+
+/** History state for `/login` after signing out; empty when every computer was told. */
+export function signedOutState(unreached: readonly string[]): { accountNotice?: AccountNotice } {
+  if (unreached.length === 0) return {};
+  return { accountNotice: { kind: "signed-out", unreached: [...unreached] } };
+}
+
+export function unreachedComputersMessage(unreached: readonly string[]): string {
+  return `Signed out. Could not reach ${unreached.join(", ")}. This browser can no longer connect, but it stays in the device list there until you remove it.`;
 }
 
 /** The about: origin keys belong only to disabled observers. */

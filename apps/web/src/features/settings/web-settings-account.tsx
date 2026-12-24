@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -10,10 +10,9 @@ import {
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
-import { signOut } from "../account/account-api.ts";
-import { accountSessionQuery } from "../account/account-session.ts";
-import { leaveApp } from "../account/page-location.ts";
+import { accountSessionQuery, signedOutState } from "../account/account-session.ts";
 import { isOfficial, serviceHome } from "../account/service-choice.ts";
+import { useSignOut } from "../account/sign-out.ts";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
@@ -30,9 +29,9 @@ import { closeSettingsLink } from "./settings-links.ts";
 
 function AccountBody({ service }: { service: URL }) {
   const account = useQuery(accountSessionQuery(service));
-  const leave = useMutation({
-    mutationFn: () => signOut(service),
-    onSuccess: () => leaveApp(serviceHome(service)),
+  const navigate = useNavigate();
+  const leave = useSignOut(service, (unreached) => {
+    void navigate({ to: "/login", state: signedOutState(unreached) });
   });
   if (account.isPending) return <Skeleton className="h-10 w-full" />;
   if (account.isError)
