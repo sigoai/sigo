@@ -3,6 +3,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use sigo_access::{
+    AccessManager, AccessPolicy, Config, DeviceId, OfflineAccess, TicketRedemptionOutcome,
+};
 use sigo_host_core::SupervisionRegistry;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use tokio_util::task::TaskTracker;
@@ -77,4 +80,16 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
         explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
     })
+}
+
+/// Trusts one device for a test whose subject is not New-device approval, which is on by default.
+pub(crate) fn trust_device(state_dir: &Path, access: &AccessManager, device_id: &DeviceId) {
+    OfflineAccess::new(Config::new(state_dir))
+        .set_policy(AccessPolicy::Trust)
+        .unwrap();
+    let ticket = access.issue_add_device_code().unwrap().code;
+    assert_eq!(
+        access.redeem_channel_ticket(device_id, &ticket, None),
+        TicketRedemptionOutcome::Trusted
+    );
 }

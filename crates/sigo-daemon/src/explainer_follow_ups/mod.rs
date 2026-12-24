@@ -1392,10 +1392,7 @@ mod tests {
             "3333333333333333333333333333333333333333333333333333333333333333"
                 .parse()
                 .unwrap();
-        let ticket = state.access.issue_add_device_code().unwrap().code;
-        state
-            .access
-            .redeem_channel_ticket(&device_id, &ticket, None);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
         let link = LinkedEnvironmentSnapshot {
             environment_id: "test-env".into(),
             account_id: "test-account".into(),

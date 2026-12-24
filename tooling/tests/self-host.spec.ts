@@ -22,7 +22,13 @@ import {
   type AccountSite,
 } from "./account-fixture.ts";
 import { readProbe, startCore } from "./core-fixture.ts";
-import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
+import {
+  runHostDaemon,
+  runDevices,
+  runLogin,
+  runStatus,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
@@ -224,6 +230,7 @@ async function packedInstall(page: Page) {
       const linked = await login.exit;
       expect(linked.code, linked.output).toBe(0);
 
+      trustNewDevices(env);
       // Omit HC_SOCKET so the Host daemon discovers the isolated core via local scan.
       const hostDaemon = runHostDaemon(env);
       cleanups.push(() => hostDaemon.stop());

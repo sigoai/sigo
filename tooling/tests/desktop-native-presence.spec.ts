@@ -22,7 +22,7 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
-import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 
 // Native NSH Desktop viewer presence & two-client Take control vs Observing E2E suite
@@ -119,6 +119,7 @@ async function setupLinkedDesktopWithPhone(
     `${pat.token}\n`,
   );
   expect(linked.code, linked.output).toBe(0);
+  trustNewDevices(linkEnv);
 
   const app = await launchNativeDesktop(root, {
     coreSocket,

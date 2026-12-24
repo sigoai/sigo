@@ -565,7 +565,10 @@ async fn prepare_attach_target(
                             reference: term_ref,
                         });
                     }
-                    Err(RemoteConnectError::Other(err)) => return Err(err),
+                    Err(
+                        RemoteConnectError::Other(err)
+                        | RemoteConnectError::PendingApproval { error: err, .. },
+                    ) => return Err(err),
                     Err(_) => {}
                 }
             }
@@ -1065,7 +1068,10 @@ async fn run_single_connection(
             .await
             {
                 Ok(attached) => (attached.client, attached.stream, attached.writable),
-                Err(RemoteConnectError::Other(err)) => return AttemptOutcome::Fatal(err),
+                Err(
+                    RemoteConnectError::Other(err)
+                    | RemoteConnectError::PendingApproval { error: err, .. },
+                ) => return AttemptOutcome::Fatal(err),
                 Err(_) => return AttemptOutcome::Disconnected,
             }
         }

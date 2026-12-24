@@ -813,7 +813,7 @@ mod tests {
     use crate::relay_link::RelayState;
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
-    use sigo_access::{DeviceId, TicketRedemptionOutcome};
+    use sigo_access::DeviceId;
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -1014,12 +1014,7 @@ mod tests {
         let device_id: DeviceId = identify_channel_device(&device.public_key())
             .parse()
             .unwrap();
-        // Pre-trust the device via an AddDevice code.
-        let ticket = access.issue_add_device_code().unwrap().code;
-        assert_eq!(
-            access.redeem_channel_ticket(&device_id, &ticket, None),
-            TicketRedemptionOutcome::Trusted
-        );
+        crate::test_support::trust_device(&state_dir, &access, &device_id);
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1265,7 +1260,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(listed.policy, "trust");
+        assert_eq!(listed.policy, "approve");
 
         let set_policy: sigo_protocol::access::v1::SetOwnerPolicyResponse = rpc
             .unary(
@@ -1360,11 +1355,7 @@ mod tests {
         let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
             .parse()
             .unwrap();
-        let ticket = access.issue_add_device_code().unwrap().code;
-        assert_eq!(
-            access.redeem_channel_ticket(&trusted_id, &ticket, None),
-            TicketRedemptionOutcome::Trusted
-        );
+        crate::test_support::trust_device(&state_dir, &access, &trusted_id);
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,

@@ -86,7 +86,7 @@ A Sigo CLI call whose process ancestry includes a coding agent (such as Claude C
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
-An environment setting that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
+An environment setting, on by default, that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
 
 **Verification code**:
 A short code shown simultaneously on a pending new device and on the approving side so both sides can verify they are connecting the same environment and device.

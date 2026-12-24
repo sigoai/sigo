@@ -14,7 +14,12 @@ import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/works
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { signInAs, startAccountWebHost, startLocalService } from "./account-fixture.ts";
 import { cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EVIDENCE_DIR = join(REPO_ROOT, ".scratch", "ticket", "SIGO-923");
@@ -291,6 +296,8 @@ test("completes the primary Explainer scenario end to end with default-on flag a
 
     const linked = runSigoCapture({ ...baseEnv, SIGO_TOKEN: pat }, ["computer", "link", "--json"]);
     expect(linked.code, linked.output).toBe(0);
+
+    trustNewDevices(baseEnv);
 
     const credentialInput =
       JSON.stringify({

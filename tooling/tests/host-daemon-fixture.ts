@@ -298,6 +298,15 @@ export function runDevices(env: NodeJS.ProcessEnv, ...args: [] | ["approval", "o
   return runSigo(env, ...deviceArguments(args));
 }
 
+/**
+ * Stores the owner's choice to trust new devices, for tests whose subject is not New-device approval.
+ * Call it before the Host daemon starts: a running daemon asks the Core who the caller is.
+ */
+export function trustNewDevices(env: NodeJS.ProcessEnv): void {
+  const { code, output } = runSigo(env, ...deviceArguments(["approval", "off"]));
+  if (code !== 0) throw new Error(`Could not turn off New-device approval:\n${output}`);
+}
+
 /** Keep the test worker's protocol Core responsive while the daemon attributes the caller. */
 export function runDevicesAsync(env: NodeJS.ProcessEnv, ...args: string[]) {
   return startSigoCapture(env, deviceArguments(args)).exit;

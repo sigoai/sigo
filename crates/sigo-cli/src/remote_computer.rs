@@ -42,7 +42,12 @@ pub enum RemoteConnectError {
     ComputerOffline(CliError),
     /// Transient remote connection failure (eligible for Cloud wake during attach).
     Unconfirmed(CliError),
-    /// Policy, auth, approval, or link-generation error (MUST NOT trigger Cloud wake).
+    /// The remote Computer holds this Computer's request until someone approves it there.
+    PendingApproval {
+        verification_code: String,
+        error: CliError,
+    },
+    /// Policy, auth, or link-generation error (MUST NOT trigger Cloud wake).
     Other(CliError),
 }
 
@@ -52,6 +57,7 @@ impl RemoteConnectError {
             Self::LocalUnavailable(err)
             | Self::ComputerOffline(err)
             | Self::Unconfirmed(err)
+            | Self::PendingApproval { error: err, .. }
             | Self::Other(err) => err,
         }
     }
@@ -76,13 +82,16 @@ pub struct RemoteAttachStream {
 }
 
 fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
-    RemoteConnectError::Other(CliError::new(
-        ErrorCode::ApprovalRequired,
-        format!("Approve this Computer on the selected Computer. Verification code {code}."),
-        format!(
-            "In the selected Computer's Devices settings or sigo device list, check the verification code and approve this Computer. Then run sigo computer connect {computer_id}."
+    RemoteConnectError::PendingApproval {
+        verification_code: code.to_owned(),
+        error: CliError::new(
+            ErrorCode::ApprovalRequired,
+            format!("Approve this Computer on the selected Computer. Verification code {code}."),
+            format!(
+                "In the selected Computer's Devices settings or sigo device list, check the verification code and approve this Computer. Then run sigo computer connect {computer_id}."
+            ),
         ),
-    ))
+    }
 }
 
 pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConnectError {

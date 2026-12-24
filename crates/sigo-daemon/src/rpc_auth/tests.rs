@@ -410,8 +410,7 @@ impl Daemon {
             .unwrap();
         let access = &self.router.host().access;
         if trusted {
-            let ticket = access.issue_add_device_code().unwrap().code;
-            access.redeem_channel_ticket(&device_id, &ticket, None);
+            crate::test_support::trust_device(&self.state_dir, access, &device_id);
         }
         let keys =
             load_or_rotate_channel_keys(&self.state_dir, &self.environment_id, &self.identity)
@@ -1370,8 +1369,7 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     let device_id: DeviceId = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
         .parse()
         .unwrap();
-    let ticket = access.issue_add_device_code().unwrap().code;
-    access.redeem_channel_ticket(&device_id, &ticket, None);
+    crate::test_support::trust_device(&daemon.state_dir, access, &device_id);
     let watch = access.watch_device(&device_id);
     let added_at = access.device_enrollment(&device_id).unwrap();
     let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
@@ -1546,10 +1544,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let device_id: DeviceId = identify_channel_device(&device.public_key())
         .parse()
         .unwrap();
-    let ticket = state.access.issue_add_device_code().unwrap().code;
-    state
-        .access
-        .redeem_channel_ticket(&device_id, &ticket, None);
+    crate::test_support::trust_device(&state_dir, &state.access, &device_id);
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
     let server_task = tokio::spawn(accept_relay_channel(

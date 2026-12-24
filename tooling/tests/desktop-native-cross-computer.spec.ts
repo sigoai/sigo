@@ -41,6 +41,7 @@ import {
   runDevicesAsync,
   runHostDaemon,
   runSigoCapture,
+  trustNewDevices,
 } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Cross-Computer Relay v2 + Noise NK E2E suite (SIGO-1055, ADR-0066, ADR-0087).
@@ -187,9 +188,7 @@ async function setupTwoComputers(options: {
   if (!row?.environment_id) throw new Error("Missing linked remote environment_id in D1.");
   const remoteEnvId = row.environment_id;
 
-  if (options.approval) {
-    expect(runDevices(remoteEnv, "approval", "on").code).toBe(0);
-  }
+  if (!options.approval) trustNewDevices(remoteEnv);
 
   let remoteDaemon = runHostDaemon(remoteEnv);
   await remoteDaemon.origin;
