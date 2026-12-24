@@ -102,7 +102,7 @@ export function AgentTerminalPane({
     client,
     reference,
     reported === undefined ? UNREPORTED : (reported?.agent ?? null),
-    reported?.state,
+    reported === null ? null : reported?.state,
   );
   // Kept with the draft: a message can fail after the user left Chat or the page.
   const { draftSlot } = chat;
