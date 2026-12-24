@@ -30,6 +30,20 @@ public final class DeviceKeyModule: Module {
       return try describe(try findPrivateKey(alias) ?? createPrivateKey(alias))
     }
 
+    AsyncFunction("deleteKey") { (alias: String) in
+      lock.lock()
+      defer { lock.unlock() }
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassKey,
+        kSecAttrApplicationTag as String: tag(alias),
+        kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+      ]
+      let status = SecItemDelete(query as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw DeviceKeyException("keychain status \(status)")
+      }
+    }
+
     AsyncFunction("sign") { (alias: String, message: String) -> String in
       guard let data = Data(base64Encoded: message) else {
         throw DeviceKeyException("invalid message")

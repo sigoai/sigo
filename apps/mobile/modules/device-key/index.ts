@@ -24,6 +24,8 @@ interface DeviceKeyModule {
   getKey(alias: string): Promise<NativeDeviceKey | null>;
   /** Returns existing key if present; native side locks so concurrent calls with the same alias never create duplicates. */
   getOrCreateKey(alias: string): Promise<NativeDeviceKey>;
+  /** Deletes the key for good; an alias without a key is not an error. */
+  deleteKey(alias: string): Promise<void>;
   /** Signs a base64 message with ECDSA P-256 / SHA-256 and returns X9.62 DER as base64. */
   sign(alias: string, message: string): Promise<string>;
 }

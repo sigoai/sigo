@@ -32,6 +32,11 @@ function toBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
+/** One key per Service and computer. */
+export function deviceScope(serviceOrigin: string, environmentId: string): string {
+  return `relay:${serviceOrigin}|${environmentId}`;
+}
+
 /** Hardware key alias: one per scope. */
 async function aliasFor(scope: string) {
   return `sigo.device.${await digestStringAsync(CryptoDigestAlgorithm.SHA256, scope)}`;
@@ -76,4 +81,9 @@ export async function loadOrCreateDevice(scope: string): Promise<NativeDeviceSig
   if (existing) return existing;
   const alias = await aliasFor(scope);
   return signer(alias, await DeviceKeyNative.getOrCreateKey(alias));
+}
+
+/** Delete the device key for a scope. The computer then sees this phone as a new device. */
+export async function deleteDevice(scope: string): Promise<void> {
+  await DeviceKeyNative.deleteKey(await aliasFor(scope));
 }

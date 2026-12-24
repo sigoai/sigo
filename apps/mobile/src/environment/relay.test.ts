@@ -236,6 +236,7 @@ vi.mock("../security/access-scopes.ts", () => ({
   },
 }));
 vi.mock("./device-key.ts", () => ({
+  deviceScope: (origin: string, id: string) => `relay:${origin}|${id}`,
   loadDevice: async () => ({ publicKey: new Uint8Array(65) }),
   loadOrCreateDevice: async () => ({ publicKey: new Uint8Array(65) }),
 }));
