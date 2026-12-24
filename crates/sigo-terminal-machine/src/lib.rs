@@ -2030,7 +2030,6 @@ mod tests {
                 }
                 for action in actions {
                     match action {
-                        TerminalAction::InputRefused => {}
                         TerminalAction::SendTake { take_id, grid, .. } => {
                             prop_assert!(take_id >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
@@ -2049,7 +2048,8 @@ mod tests {
                             prop_assert!(!data.is_empty());
                             prop_assert!(data.len() <= MAX_INPUT_CHUNK_BYTES);
                         }
-                        TerminalAction::SendMount { .. }
+                        TerminalAction::InputRefused
+                        | TerminalAction::SendMount { .. }
                         | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
                         | TerminalAction::SendUnmount => {}
