@@ -64,7 +64,7 @@ export function useFollowUpResponderProbe(
         account: relay,
         environmentId: computer.id,
       });
-      const release = client.retainRoute?.();
+      const release = client.retainCalls?.();
       try {
         return await probeExplainerFollowUpResponder(
           client.rpc,

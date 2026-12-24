@@ -19,7 +19,6 @@ interface DesktopHostSurfaceProps {
   readonly desktopHost: DesktopHost;
   readonly service: URL;
   readonly accountName: string;
-  readonly accountImage?: string | null | undefined;
   readonly initialRoute: string;
 }
 
@@ -29,14 +28,12 @@ function DesktopWebTabContent({
   onReplaceRoute,
   service,
   accountName,
-  accountImage,
 }: {
   readonly tab: MountedWebTab;
   readonly active: boolean;
   readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
   readonly accountName: string;
-  readonly accountImage?: string | null | undefined;
 }) {
   const target = parseDesktopWebRoute(tab.route);
 
@@ -89,7 +86,7 @@ function DesktopWebTabContent({
     );
   }
 
-  return <MyComputersPage service={service} name={accountName} image={accountImage} />;
+  return <MyComputersPage service={service} name={accountName} />;
 }
 
 /**
@@ -106,7 +103,6 @@ export function DesktopHostSurface({
   desktopHost,
   service,
   accountName,
-  accountImage,
 }: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
   const pool = useDesktopHostTabPool(desktopHost);
   const history = useRouter().history;
@@ -225,7 +221,6 @@ export function DesktopHostSurface({
                 onReplaceRoute={(route) => replaceTabRoute(tab, route)}
                 service={service}
                 accountName={accountName}
-                accountImage={accountImage}
               />
             </div>
           );

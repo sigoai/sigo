@@ -746,16 +746,91 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started",
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the sidebar switches computers, Spaces and terminals without a new page",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
             "platform": "web"
           },
-          "what": "Browser Web workbench shell retired",
-          "reason": "Browser Web workbench was retired in favor of native Desktop (ADR-0087, SIGO-1063).",
-          "ticket": "SIGO-1063"
+          "what": "The terminals of the open Space are listed under its row",
+          "reason": "The browser has no tabs yet, so the sidebar is the only way from one terminal to another. SIGO-1280 decides whether the list stays.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "There are no tabs, splits or right-rail tools around a terminal",
+          "reason": "The board draws the finished workbench. Tabs and splits come with SIGO-1280.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The sidebar has an Inbox section where the board has Agents, and it holds what Workspaces ask but no agents",
+          "reason": "SIGO-1281 adds the agents of all trusted computers to it.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "Spaces have no create button and no context menu",
+          "reason": "The browser reads the layout and does not edit it before SIGO-1280.",
+          "ticket": "SIGO-1280"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
+          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A closed sidebar leaves a 44px strip with its button above the page",
+          "reason": "The widths follow rule M15 (1080px and 820px). The pages beside the sidebar have their own title row and no tabs yet, so the button needs a line of its own. The tabs of SIGO-1280 share it.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "A folded computer or section has no tail of dots (rule M18)",
+          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
+          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons), so no other client can read them.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
+          "reason": "SIGO-1281 adds the agents.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top row of the sidebar is 44px high",
+          "reason": "It is on one line with the 44px title rows of the pages beside it.",
+          "ticket": "SIGO-1276"
         }
       ]
     },

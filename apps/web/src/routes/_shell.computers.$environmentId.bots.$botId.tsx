@@ -12,7 +12,7 @@ import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 /**
  * Bot conversation route (`/computers/$environmentId/bots/$botId`).
  * - In Desktop (`host: "desktop"`), renders `DesktopBotSurface` with zero Web chrome.
- * - In browser Web, renders `BotChatView` inside the parent `/computers/$environmentId` BrowserShell.
+ * - In browser Web, renders `BotChatView` inside the Web shell.
  */
 function BotRoutePage() {
   const { environmentId, botId } = Route.useParams();
@@ -40,7 +40,7 @@ function BotRouteError() {
   );
 }
 
-export const Route = createFileRoute("/computers/$environmentId/bots/$botId")({
+export const Route = createFileRoute("/_shell/computers/$environmentId/bots/$botId")({
   params: {
     parse: (raw) => botParamsSchema.parse({ botId: raw.botId }),
     stringify: (params) => params,

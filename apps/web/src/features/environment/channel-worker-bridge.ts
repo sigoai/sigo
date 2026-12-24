@@ -6,7 +6,6 @@ import {
   markPhase,
   topicUpdates,
   type ChannelState,
-  type PrewarmIntent,
   type TopicState,
 } from "@sigo/relay/channel-client";
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
@@ -16,6 +15,7 @@ import {
   channelPortOutputSchema,
   LocalOwnerRequired,
   type CarrierCredential,
+  type ChannelDemand,
   type ChannelPortInput,
   type ChannelPortOutput,
   type ValueTopicTarget,
@@ -74,7 +74,7 @@ export interface WebChannelAttachment {
   /** Gated Protobuf session over the shared channel Worker; close it to end its streams. */
   protoSession(): DaemonRpcSession;
   probe(): void;
-  demand?(value: PrewarmIntent | "current"): void;
+  demand?(value: ChannelDemand): void;
   detach(): void;
   retire(): void;
 }
@@ -83,7 +83,7 @@ export function attachWebChannel(
   scope: WorkbenchChannelScope,
   authority: ChannelAuthority,
   desktop: boolean,
-  warm?: PrewarmIntent,
+  demand?: ChannelDemand,
 ): WebChannelAttachment {
   const port = portForPage(desktop);
   const id = crypto.randomUUID();
@@ -226,7 +226,7 @@ export function attachWebChannel(
     },
     { signal },
   );
-  send({ kind: "attach", id, scope, visible: !document.hidden, ...(warm && { warm }) });
+  send({ kind: "attach", id, scope, visible: !document.hidden, ...(demand && { demand }) });
 
   function openTerminalRecords(maxMessageBytes: number): MessagePort {
     signal.throwIfAborted();
@@ -308,7 +308,7 @@ export function attachWebChannel(
         signal,
       }),
     probe,
-    demand: (demand) => send({ kind: "demand", id, demand }),
+    demand: (next) => send({ kind: "demand", id, demand: next }),
     detach,
     retire() {
       send({ kind: "retire", id });

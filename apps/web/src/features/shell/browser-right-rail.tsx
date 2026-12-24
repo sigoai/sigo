@@ -23,11 +23,12 @@ import {
   type BotRightRailTarget,
   type RightRailHostValue,
 } from "./right-rail-context.ts";
+import { ONE_PANE_BELOW_PX } from "./shell-layout.ts";
+import { useViewportWidth } from "./viewport-width.ts";
 
 const DEFAULT_BOT_HOME_WIDTH = 340;
 const MIN_BOT_HOME_WIDTH = 280;
 const MAX_BOT_HOME_WIDTH = 480;
-const OVERLAY_BREAKPOINT_PX = 1040;
 const NARROW_BREAKPOINT_PX = 720;
 
 const botHomeRailWidthStore = createPersistedStore({
@@ -44,18 +45,6 @@ const botHomeRailWidthStore = createPersistedStore({
   encode: String,
   register: true,
 });
-
-function useViewportWidth(): number {
-  const [width, setWidth] = useState(() =>
-    typeof window === "undefined" ? 1440 : window.innerWidth,
-  );
-  useEffect(() => {
-    const onResize = () => setWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  return width;
-}
 
 export interface BrowserRightRailChromeState {
   readonly profile: "bot-home" | "none";
@@ -91,7 +80,7 @@ export function useBrowserRightRail(
   const isBlocked = activeBot !== undefined && matchesBotTarget(activeBot, blockedTarget);
   const profile: "bot-home" | "none" = activeBot && !isBlocked ? "bot-home" : "none";
   const open = profile === "bot-home" && savedOpen;
-  const overlay = viewportWidth <= OVERLAY_BREAKPOINT_PX;
+  const overlay = viewportWidth < ONE_PANE_BELOW_PX;
   const narrow = viewportWidth <= NARROW_BREAKPOINT_PX;
 
   const setOpen = useCallback(
