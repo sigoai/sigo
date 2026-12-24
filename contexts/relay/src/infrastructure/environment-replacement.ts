@@ -20,7 +20,8 @@ import { beginEnvironmentUnlink, finishEnvironmentUnlink } from "./environment-u
 /** The live Relay state that linking reads and changes. */
 export interface RelayLinkControl {
   statuses(environmentIds: string[]): Promise<EnvironmentStatus[]>;
-  fenceLink(environmentId: string, generation: string): Promise<void>;
+  /** With `onlyOffline`, false means that the computer is online and nothing changed. */
+  fenceLink(environmentId: string, generation: string, onlyOffline?: boolean): Promise<boolean>;
   /** With `superseded`, the Host daemon of that link is told that another Environment took its place. */
   disconnectLink(environmentId: string, generation: string, superseded?: RelayLink): Promise<void>;
   publishLink(environmentId: string, link: RelayLink): Promise<boolean>;
@@ -168,7 +169,10 @@ function findHolder(links: AccountEnvironment[]) {
   return links.find(({ originConflict, unlinking }) => !originConflict && !unlinking);
 }
 
-/** The Environment that has the place of a link in conflict. */
+/**
+ * The Environment that has the place of a link in conflict. While one of the two is still being replaced, both stay in
+ * the list with this mark, so that the user can finish it.
+ */
 export function findDuplicateOf(
   link: AccountEnvironment,
   links: AccountEnvironment[],

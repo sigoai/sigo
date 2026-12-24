@@ -179,6 +179,23 @@ export function accountEnvironmentPath(environmentId: string): string {
   return `${ACCOUNT_ENVIRONMENTS_PATH}/${environmentId}`;
 }
 
+const REMOVAL_CONDITION = "when";
+
+/**
+ * DELETE of another computer from a list: only while it is offline. The link generation does not change when a computer
+ * reconnects, so the Service checks and answers `link_changed` for one that is online. A computer that unlinks itself
+ * is online and uses `accountEnvironmentPath`.
+ */
+export function offlineAccountEnvironmentPath(environmentId: string): string {
+  return `${accountEnvironmentPath(environmentId)}?${REMOVAL_CONDITION}=offline`;
+}
+
+/** Undefined for a condition that this Service does not know. */
+export function readRemovalCondition(query: URLSearchParams): "always" | "offline" | undefined {
+  const condition = query.get(REMOVAL_CONDITION) ?? "always";
+  return condition === "always" || condition === "offline" ? condition : undefined;
+}
+
 export function readAccountEnvironmentPath(pathname: string): string | undefined {
   const prefix = ACCOUNT_ENVIRONMENTS_PATH + "/";
   if (!pathname.startsWith(prefix)) return;

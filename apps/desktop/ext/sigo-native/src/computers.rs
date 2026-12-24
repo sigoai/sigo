@@ -2223,7 +2223,7 @@ impl ComputersManager {
     }
 
     /// Confirms removal of the pending offline computer via `DELETE /v1/account/environments/:id`
-    /// guarded by `If-Match: "<generation>"` (`DP-045`).
+    /// guarded by `If-Match: "<generation>"` and only while it is offline (`DP-045`).
     pub async fn confirm_remove_computer(
         &self,
         environment_id: Option<&str>,
@@ -2252,7 +2252,7 @@ impl ComputersManager {
         let service_client = ServiceClient::new(self.inner.account.service_origin())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         service_client
-            .unlink_environment(
+            .remove_offline_environment(
                 bearer.expose_secret(),
                 &pending.environment_id,
                 &pending.generation,

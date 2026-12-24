@@ -197,7 +197,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
     return handleAccountEnvironments(request, accounts, config, db, {
       relay: {
         statuses: (ids) => relay.environmentStatuses(ids),
-        fenceLink: (id, generation) => relay.fenceLink(id, generation),
+        fenceLink: (id, generation, onlyOffline) => relay.fenceLink(id, generation, onlyOffline),
         disconnectLink: (id, generation, superseded) =>
           relay.disconnectLink(id, generation, superseded),
         publishLink: (id, link) => relay.publishLink(id, link),

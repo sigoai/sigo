@@ -24,6 +24,7 @@ vi.mock("../ui/index.ts", () => ({
   ActionMenu: "ActionMenu",
   Callout: "Callout",
   Icon: "Icon",
+  MIN_HIT_TARGET: 44,
   PullRefreshControl: "PullRefreshControl",
   SkeletonList: "SkeletonList",
   statusColor: () => "statusAttention",
@@ -120,7 +121,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: URL | string, init?: RequestInit) => {
     if (init?.method !== "DELETE") return Response.json({ quota: 5, environments: listed });
     deletes.push({
-      path: new URL(input).pathname,
+      path: new URL(input).pathname + new URL(input).search,
       ifMatch: new Headers(init.headers).get("If-Match"),
     });
     return answer();
@@ -200,7 +201,10 @@ it("removes the computer from the page once the alert is confirmed", async () =>
   await lastAlert().press("Remove");
   await eventually(() => expect(byId("spaces-computer-env-vps")).toBeUndefined());
   expect(deletes).toEqual([
-    { path: "/v1/account/environments/env-vps", ifMatch: '"2f1c3a52-6a0e-4f53-9d0b-0c8f3f7f1a11"' },
+    {
+      path: "/v1/account/environments/env-vps?when=offline",
+      ifMatch: '"2f1c3a52-6a0e-4f53-9d0b-0c8f3f7f1a11"',
+    },
   ]);
   expect(byId("spaces-computer-env-mac")).toBeDefined();
   expect(Alert.alert).toHaveBeenCalledTimes(1);
@@ -210,9 +214,10 @@ it("keeps a computer that came back online while the alert was open", async () =
   const { byId, menu } = await mount();
   act(() => menu()?.props.onAction("remove"));
   listed = [computer("env-mac", "MacBook Pro", true), computer("env-vps", "vps-tokyo", true)];
+  // The Service refuses the condition that the request carries.
+  answer = () => Response.json({ error: "link_changed" }, { status: 412 });
   await lastAlert().press("Remove");
   await alerts(2);
-  expect(deletes).toEqual([]);
   expect(lastAlert()).toMatchObject({
     message: "vps-tokyo came back online just now, so it was not removed.",
     labels: ["Close"],

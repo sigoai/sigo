@@ -326,14 +326,40 @@ impl ServiceClient {
         }
     }
 
-    /// Unlinks an Environment (`DELETE /v1/account/environments/:id`, guarded by `If-Match`).
+    /// Unlinks an Environment (`DELETE /v1/account/environments/:id`, guarded by `If-Match`), also
+    /// while it is online: a Computer that unlinks itself.
     pub async fn unlink_environment(
         &self,
         bearer: &str,
         environment_id: &str,
         generation: &str,
     ) -> ServiceResult<()> {
-        let url = self.endpoint(&format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}"))?;
+        self.delete_link(bearer, environment_id, generation, "")
+            .await
+    }
+
+    /// Removes another Computer from a list, only while it is offline. One that is back online
+    /// keeps its generation, and the Service answers [`ServiceError::PreconditionFailed`].
+    pub async fn remove_offline_environment(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+    ) -> ServiceResult<()> {
+        self.delete_link(bearer, environment_id, generation, "?when=offline")
+            .await
+    }
+
+    async fn delete_link(
+        &self,
+        bearer: &str,
+        environment_id: &str,
+        generation: &str,
+        condition: &str,
+    ) -> ServiceResult<()> {
+        let url = self.endpoint(&format!(
+            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}{condition}"
+        ))?;
         let response = self
             .http()
             .delete(url)

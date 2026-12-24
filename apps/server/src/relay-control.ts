@@ -9,8 +9,11 @@ import type { EnvironmentStatus, RelayLink } from "@sigo/relay/contract";
 export interface RelayControlPort {
   environmentStatuses(ids: string[]): Promise<EnvironmentStatus[]>;
   publishLink(environmentId: string, link: RelayLink): Promise<boolean>;
-  /** Block admission under the exact link generation before unlinking. */
-  fenceLink(environmentId: string, generation: string): Promise<void>;
+  /**
+   * Block admission under the exact link generation before unlinking. With `onlyOffline`, false means that the computer
+   * is online and nothing changed.
+   */
+  fenceLink(environmentId: string, generation: string, onlyOffline?: boolean): Promise<boolean>;
   /**
    * Close the sockets admitted under a link generation that is being unlinked. With `superseded`, its Host daemon is
    * told that another Environment took its place (ADR-0100).

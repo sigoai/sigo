@@ -5,7 +5,8 @@ import { type ChannelKeyCertificate } from "@sigo/relay/contract";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { createEnvironment, link, prove, readLinkTag } from "./environments.ts";
+import { createEnvironment, link, prove, readLinkTag, unlink } from "./environments.ts";
+import { connect } from "./host-daemon.ts";
 import { startService, TEST_AUTH_SECRET, type TestService } from "./service.ts";
 
 const WEB = "https://web.test";
@@ -24,6 +25,7 @@ async function list(service: TestService, account: TestAccount) {
       name: string;
       publicKey: string;
       linkedAt: string;
+      online: boolean;
       generation?: string;
       channelKeyCertificate?: ChannelKeyCertificate;
     }[];
@@ -115,6 +117,54 @@ describe("账号下的环境", () => {
     assert.notEqual(await readLinkTag(service, owner, computer.id), tag);
     assert.equal((await unlink()).status, 412);
     assert.equal((await list(service, owner)).environments[0]?.id, computer.id);
+  });
+
+  test("removing a computer only while it is offline keeps one that is back online", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1());
+    const computer = createEnvironment();
+    assert.equal((await link(service, owner, computer)).status, 200);
+    // Reconnecting does not change the generation of the list that the user looks at.
+    const tag = await readLinkTag(service, owner, computer.id);
+    const remove = (condition: string) =>
+      service!.fetch(`${PATH}/${computer.id}${condition}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${owner.sessionToken}`, "If-Match": tag },
+      });
+    const socket = await connect(service, computer);
+    const refused = await remove("?when=offline");
+    assert.equal(refused.status, 412);
+    assert.deepEqual(await refused.json(), { error: "link_changed" });
+    assert.equal((await remove("?when=idle")).status, 400);
+
+    // It stays connected, and it can connect again.
+    assert.equal((await list(service, owner)).environments[0]?.online, true);
+    socket.close();
+    await socket.closed;
+    const again = await connect(service, computer);
+    again.close();
+    await again.closed;
+
+    // An interrupted removal continues whatever the connection looks like.
+    await service.reconfigure({ relayCleanupUnavailable: true });
+    const deadline = Date.now() + 5000;
+    while ((await list(service, owner)).environments[0]?.online) assert.ok(Date.now() < deadline);
+    assert.equal((await remove("?when=offline")).status, 503);
+    await service.reconfigure({});
+    assert.equal((await remove("?when=offline")).status, 204);
+    assert.equal((await remove("?when=offline")).status, 204);
+    assert.deepEqual((await list(service, owner)).environments, []);
+  });
+
+  test("a computer that is online can still be unlinked without that condition", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1());
+    const computer = createEnvironment();
+    assert.equal((await link(service, owner, computer)).status, 200);
+    const socket = await connect(service, computer);
+    assert.equal((await unlink(service, owner, computer.id)).status, 204);
+    assert.equal((await socket.closed).code, 1008);
+    assert.deepEqual((await list(service, owner)).environments, []);
   });
 
   test("rename is scoped to the Account and cannot rename a replacement link", async () => {
