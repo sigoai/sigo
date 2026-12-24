@@ -805,15 +805,18 @@ async fn a_late_answer_to_an_earlier_question_never_reaches_the_next_one_against
     let hc_socket = root.join("hc.sock");
     run_hc(&hc, &root, &hc_socket, &["server", "start"]);
 
-    // Writes down every key it gets, and never reports that it works in between: one blocked request.
+    // Stands in for Claude Code, with an input box like its own, because only registered agents answer a question once.
+    // It writes down every key it gets, and never reports that it works in between: one blocked request.
     let typed = root.join("typed");
     let probe_path = root.join("probe.py");
     fs::write(
         &probe_path,
         r"
 import os, sys, tty
-tty.setcbreak(0)
-print('\x1b]7501;state=blocked:app=claude:kind=question\x1b\\', end='', flush=True)
+tty.setraw(0)
+rule = '\u2500' * 40
+print('\x1b[2J\x1b[H' + rule + '\r\n\u276f \r\n' + rule + '\r\n', end='')
+print('\x1b]7501;state=blocked:app=claude-code:kind=question\x1b\\', end='', flush=True)
 with open(sys.argv[1], 'ab', buffering=0) as typed:
     while key := os.read(0, 1): typed.write(key)
 ",
