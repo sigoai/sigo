@@ -53,6 +53,15 @@ test("sidebar rendered: a click opens the agent and shows its helpers", async ()
   await app.waitFor("label:Last action: createSpace mini");
 });
 
+test("sidebar rendered: a new Space opens the folded computer it is made on", async () => {
+  const app = await openSidebar();
+  await app.press("id:sidebar-row-computer:local");
+  await app.waitUntil(() => !app.shows(space("space-1")));
+  await app.press("id:sidebar-add-computer:local");
+  await app.waitFor(space("space-1"));
+  expect(app.shows("label:Last action: createSpace local")).toBe(true);
+});
+
 test("sidebar rendered: a device that waits has the red dot on the account", async () => {
   const app = await openSidebar();
   expect(app.shows("id:sidebar-account-notice")).toBe(false);
@@ -89,7 +98,7 @@ test("sidebar rendered: a Space closes without a question", async () => {
   expect(app.shows("id:question")).toBe(false);
 });
 
-test("sidebar rendered: an agent is named in place and ends after one question", async () => {
+test("sidebar rendered: an agent is named in place and deleted after one question", async () => {
   const app = await openSidebar();
   await app.rightClick(agent("audit"));
   await app.chooseMenuItem("Rename");
@@ -99,23 +108,23 @@ test("sidebar rendered: an agent is named in place and ends after one question",
   await app.waitFor(lastAction("renameAgent local:core:audit Shortcuts"));
 
   await app.rightClick(agent("audit"));
-  await app.chooseMenuItem("End…");
-  await app.waitFor("End Audit terminal shortcuts?");
+  await app.chooseMenuItem("Delete…");
+  await app.waitFor("Delete Audit terminal shortcuts?");
   await app.press("id:question-cancel");
   await app.waitUntil(() => !app.shows("id:question"));
-  expect(app.shows(lastAction("endAgents local:core:audit"))).toBe(false);
+  expect(app.shows(lastAction("deleteAgents local:core:audit"))).toBe(false);
 
   // It says when it did not work, and the same button tries again.
   await app.rightClick(agent("audit"));
-  await app.chooseMenuItem("End…");
+  await app.chooseMenuItem("Delete…");
   await app.press("id:question-confirm");
   await app.waitFor("1 of 2 still run. Check the computer and try again.");
   await app.press("id:question-confirm");
   await app.waitUntil(() => !app.shows("id:question"));
-  expect(app.shows(lastAction("endAgents local:core:audit"))).toBe(true);
+  expect(app.shows(lastAction("deleteAgents local:core:audit"))).toBe(true);
 });
 
-test("sidebar rendered: Done is read and ended from its head", async () => {
+test("sidebar rendered: Done is read and deleted from its head", async () => {
   const app = await openSidebar();
   await app.rightClick("id:sidebar-fold-group:done");
   await app.chooseMenuItem("Mark all as read");

@@ -45,6 +45,8 @@ export interface SidebarAgent {
   /** Its computer or its Remote machine cannot be reached. */
   readonly off: boolean;
   readonly since: number;
+  /** It runs in a terminal that no tab shows. */
+  readonly withoutTab: boolean;
   readonly helpers: readonly SidebarAgent[];
 }
 
@@ -52,6 +54,8 @@ export interface SidebarAgentSources {
   readonly spaces: SidebarSpacesSliceVm;
   readonly inbox: SidebarInboxSliceVm | undefined;
   readonly bots: SidebarBotsSliceVm | undefined;
+  /** Keys of the agents whose tab was closed. They end in a moment, so they are not listed. */
+  readonly closing?: ReadonlySet<string>;
 }
 
 function placeOutsideSpaces(
@@ -99,11 +103,25 @@ function idOf(target: InboxTargetVm): string {
  * Space, then what Bots work on. Plain terminals are tabs, so they are not in it.
  */
 export function collectAgents(sources: SidebarAgentSources): readonly SidebarAgent[] {
-  const { spaces, inbox, bots } = sources;
+  const { spaces, inbox, bots, closing } = sources;
   const entries = new Map(
-    (inbox?.entries ?? []).map((entry) => [inboxTargetKey(entry.target), entry]),
+    (inbox?.entries ?? [])
+      .map((entry) => [inboxTargetKey(entry.target), entry] as const)
+      .filter(([key]) => !closing?.has(key)),
   );
   const waiting = new Map(waitingAgents(inbox).map((agent) => [agent.key, agent]));
+  // Until the tabs of a core are listed, nothing says that one of its agents has none.
+  const listedCores = new Set(
+    spaces.computers
+      .flatMap((computer) => computer.spaces)
+      .flatMap(({ environmentId, terminals }) =>
+        terminals.map(({ coreId }) => `${environmentId}:${coreId}`),
+      ),
+  );
+  const hasNoTab = ({ target }: InboxEntrySliceVm, { space }: SidebarAgentPlace) =>
+    space === null &&
+    target.kind === "terminal" &&
+    listedCores.has(`${target.environmentId}:${target.coreId}`);
 
   const nameOf = (id: string, reported: string) => {
     const computer = spaces.computers.find(({ environmentId }) => environmentId === id);
@@ -158,6 +176,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
       state: needs ? "needs" : off ? "idle" : calm,
       off,
       since: waits?.since ?? entry?.since ?? 0,
+      withoutTab: entry !== null && hasNoTab(entry, place),
       helpers,
     };
   };
@@ -181,7 +200,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
           const key = inboxTargetKey(target);
           const entry = entries.get(key) ?? null;
           const listed = entry ? rootOf(entry) === entry : terminal.isAgent && !terminal.resting;
-          if (!listed || agents.has(key)) continue;
+          if (!listed || agents.has(key) || closing?.has(key)) continue;
           const own = {
             title: terminal.title,
             given: terminal.givenName ?? null,

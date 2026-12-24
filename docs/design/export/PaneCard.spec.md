@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:368bc6efe9d61878`
+- Source hash: `sha256:a185fe6f1c5ac6d2`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -408,9 +408,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⇧⌘O”
 - “Copy terminal ID”
 - “More”
-- “Close and keep running”
 - “⌘W”
-- “End terminal”
 - “Chat view”
 - “Normal”
 - “Detailed”

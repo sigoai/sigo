@@ -4,7 +4,7 @@ import { mapOperationApprovalSlice } from "../inbox/index.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import type { InboxMark, SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
-import { canEnd, type SidebarAgentTarget } from "./sidebar-row.ts";
+import { canDelete, type SidebarAgentTarget } from "./sidebar-row.ts";
 
 /** What can be said about an agent. No row of these affects another (decision 0166). */
 export function markRows(
@@ -71,39 +71,83 @@ export function requestMenu(
 export function agentMenu(
   target: SidebarAgentTarget,
   actions: SidebarActions,
-  options: { readonly onRename: () => void; readonly onEnd: () => void },
+  options: { readonly onRename: () => void; readonly onDelete: () => void },
 ): readonly DesktopMenuEntry[] {
   return [
     target.placed
       ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
       : null,
     ...markRows(target, actions),
-    ...(canEnd(target)
+    ...(canDelete(target)
       ? ([
           { type: "separator" },
           {
-            id: "agent-end",
-            label: "End…",
-            icon: "square",
+            id: "agent-delete",
+            label: "Delete…",
+            icon: "trash-2",
             destructive: true,
-            onSelect: options.onEnd,
+            onSelect: options.onDelete,
           },
         ] satisfies DesktopMenuEntry[])
       : []),
   ];
 }
 
-/** The head of Done and Idle. What works or needs you is ended one by one. */
+function isMarked(entry: NonNullable<SidebarAgentTarget["entry"]>, mark: InboxMark): boolean {
+  if (mark === "pin") return entry.pinned;
+  return mark === "read" ? !entry.unread : entry.snoozed;
+}
+
+/** Several selected agents (decision 0184). Its rows mean all of them. */
+export function agentsMenu(
+  agents: readonly SidebarAgentTarget[],
+  actions: SidebarActions,
+  onDelete: () => void,
+): readonly DesktopMenuEntry[] {
+  const row = (id: string, label: string, icon: "pin" | "check" | "clock", mark: InboxMark) => {
+    const open = agents.flatMap(({ target, entry }) =>
+      target.kind === "terminal" && entry && !isMarked(entry, mark) ? [target] : [],
+    );
+    return {
+      id: `agents-${id}`,
+      label,
+      icon,
+      ...(open.length > 0
+        ? {
+            onSelect: () => {
+              for (const target of open) actions.markAgent(target, mark);
+            },
+          }
+        : { disabled: true }),
+    };
+  };
+  return [
+    row("pin", "Pin", "pin", "pin"),
+    row("read", "Mark as read", "check", "read"),
+    row("snooze", "Remind in 1 hour", "clock", "snooze"),
+    { type: "separator" },
+    {
+      id: "agents-delete",
+      label: `Delete ${agents.length}…`,
+      icon: "trash-2",
+      shortcut: "mod+backspace",
+      destructive: true,
+      onSelect: onDelete,
+    },
+  ];
+}
+
+/** The head of Done, Idle and Without a tab. What works or needs you is deleted one by one. */
 export function agentGroupMenu(
   group: Pick<SidebarAgentGroup, "state" | "members">,
   actions: SidebarActions,
-  onEnd: (agents: readonly SidebarAgentTarget[]) => void,
+  onDelete: (agents: readonly SidebarAgentTarget[]) => void,
 ): readonly DesktopMenuEntry[] {
   if (group.state !== "done" && group.state !== "idle") return [];
   const unread = group.members.flatMap(({ target, entry }) =>
     target.kind === "terminal" && entry?.unread ? [target] : [],
   );
-  const ending = group.members.filter(canEnd);
+  const deletable = group.members.filter(canDelete);
   return [
     {
       id: "group-read",
@@ -117,15 +161,15 @@ export function agentGroupMenu(
           }
         : { disabled: true }),
     },
-    ...(ending.length > 0
+    ...(deletable.length > 0
       ? ([
           { type: "separator" },
           {
-            id: "group-end",
-            label: ending.length === 1 ? "End…" : `End all ${ending.length}…`,
-            icon: "square",
+            id: "group-delete",
+            label: deletable.length === 1 ? "Delete…" : `Delete all ${deletable.length}…`,
+            icon: "trash-2",
             destructive: true,
-            onSelect: () => onEnd(ending),
+            onSelect: () => onDelete(deletable),
           },
         ] satisfies DesktopMenuEntry[])
       : []),

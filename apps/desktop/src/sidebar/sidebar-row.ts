@@ -126,8 +126,8 @@ export const PLAIN_ROW = {
   last: false,
 } as const satisfies Partial<SidebarRow>;
 
-/** What a Bot works on ends with its Bot, and what cannot be reached does not end. */
-export function canEnd({ target, entry, request }: SidebarAgentTarget): boolean {
+/** What a Bot works on goes with its Bot, and what cannot be reached cannot be deleted. */
+export function canDelete({ target, entry, request }: SidebarAgentTarget): boolean {
   return target.kind === "terminal" && !request && !entry?.computerOffline;
 }
 

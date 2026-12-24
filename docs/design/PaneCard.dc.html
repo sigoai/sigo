@@ -403,9 +403,8 @@ class Component extends DCLogic {
       // More opens beside the menu (decision 0183)
       menuItem('more', 'More', { sub: true }),
       rule,
-      menuItem('close', 'Close and keep running', { kbd: '⌘W' }),
-      // Native NSMenu ignores destructive styling; End terminal confirms via NSAlert (decision 0156)
-      menuItem('end', 'End terminal')
+      // Closing ends the program when the notice goes; it asks first while an agent works or waits (decision 0184)
+      menuItem('close', 'Close', { kbd: '⌘W' })
     ];
     // More (decision 0183): Chat view (decision 0150), Resize pane, Font size. Everything is one level deep; a pane without Chat has no Chat view
     const moreItems = !more ? [] : [

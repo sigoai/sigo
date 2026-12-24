@@ -38,6 +38,11 @@ export interface SidebarAgentsOptions {
   readonly nowMs: number;
 }
 
+/** The last group. What is in it is not in the number beside `Agents` (decision 0184). */
+export const WITHOUT_TAB_GROUP = "group:without-tab";
+
+const DAY_MS = 86_400_000;
+
 const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["needs", AGENT_STATE_WORDS.needs],
   ["done", AGENT_STATE_WORDS.done],
@@ -86,6 +91,12 @@ function isPinned(agent: SidebarAgent): boolean {
   return Boolean(agent.target.entry?.pinned);
 }
 
+/** Left over from a closed tab: idle, or done for more than a day. */
+function isLeftOver(agent: SidebarAgent, nowMs: number): boolean {
+  if (!agent.withoutTab || isPinned(agent)) return false;
+  return agent.state === "idle" || (agent.state === "done" && nowMs - agent.since > DAY_MS);
+}
+
 /** An agent and, while it or one of its helpers is in front, those helpers. */
 function agentRows(
   agent: SidebarAgent,
@@ -105,7 +116,7 @@ function agentRows(
   ];
 }
 
-/** The groups of `Agents`: Pinned, then by what needs you first or by place (rule M3). */
+/** The groups of `Agents`: Pinned, by what needs you first or by place, then what is left over. */
 export function buildAgentGroups(
   agents: readonly SidebarAgent[],
   options: SidebarAgentsOptions,
@@ -121,7 +132,8 @@ export function buildAgentGroups(
     const byItself =
       state !== "idle" || members.some((agent) => familyInFront(agent, options.current));
     const open = isOpen(options.folds, key, byItself);
-    const withPlace = options.sort === "need" || key === "group:pinned";
+    const withPlace =
+      options.sort === "need" || key === "group:pinned" || key === WITHOUT_TAB_GROUP;
     return [
       {
         key,
@@ -136,7 +148,8 @@ export function buildAgentGroups(
     ];
   };
 
-  const loose = agents.filter((agent) => !isPinned(agent));
+  const leftOver = agents.filter((agent) => isLeftOver(agent, options.nowMs));
+  const loose = agents.filter((agent) => !isPinned(agent) && !leftOver.includes(agent));
   const places = new Map(loose.map(({ place }) => [place.key, place.name]));
   return [
     ...group("group:pinned", "Pinned", agents.filter(isPinned)),
@@ -156,5 +169,6 @@ export function buildAgentGroups(
             loose.filter((agent) => agent.place.key === key),
           ),
         )),
+    ...group(WITHOUT_TAB_GROUP, "Without a tab", leftOver, "idle"),
   ];
 }

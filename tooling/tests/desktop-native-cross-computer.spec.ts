@@ -427,9 +427,9 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     await expect.poll(front).toEqual(here);
     expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
 
-    // The other computer goes away: its Spaces stay, and opening one says what to do.
-    await clickView(client, `sidebar-row-${computerRow}`);
+    // `New Space` left the other computer unfolded, also now that it is not in front.
     await expectViewVisible(client, remoteRow);
+    // It goes away: its Spaces stay, and opening one says what to do.
     await fixture.stopRemoteDaemon();
     await expectViewVisible(client, `sidebar-extra-${computerRow}`);
     await clickView(client, remoteRow);

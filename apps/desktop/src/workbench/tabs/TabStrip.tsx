@@ -19,10 +19,8 @@ import type {
 
 import { sameTerminal } from "../../shell/terminal-ref.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
-import { endQuestion } from "../../sidebar/end-questions.ts";
 import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
 import {
-  askOnce,
   FoldTail,
   Icon,
   IconButton,
@@ -116,25 +114,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
     });
   };
   const select = (tabId: string) => run({ type: "selectTab", ...inSpace(), tabId });
-  const close = (tabId: string) =>
-    run({ type: "closeTab", ...inSpace(), tabId, disposition: "keep" });
-  const end = (tabId: string) => {
-    const tab = tabs().find((item) => item.id === tabId);
-    if (!tab) return;
-    const intent = { type: "closeTab", ...inSpace(), tabId, disposition: "end" } as const;
-    // The tab goes with everything in it, not only with the agent it is named after.
-    const what =
-      tab.terminalIds.length > 1
-        ? ({ noun: "terminal", count: tab.terminalIds.length } as const)
-        : ({ noun: "agent", count: 1, name: tab.title } as const);
-    askOnce(
-      endQuestion(what, async () => {
-        await actions.dispatch(intent).catch(() => {
-          throw new Error("Could not end it. Check the computer and try again.");
-        });
-      }),
-    );
-  };
+  const close = (tabId: string) => run({ type: "closeTab", ...inSpace(), tabId });
   const move = (tabId: string, index: number) =>
     run({ type: "moveTab", ...inSpace(), tabId, index });
 
@@ -203,7 +183,6 @@ export function TabStrip(props: TabStripProps): JSX.Element {
       rename: () => renamingId.set(tabId),
       move: (to) => move(tabId, to),
       close: () => close(tabId),
-      end: () => end(tabId),
     });
     openMenu("tab", entries, at);
   };

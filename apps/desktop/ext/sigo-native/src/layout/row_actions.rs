@@ -3,12 +3,13 @@
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::WorktreeRemovalRefusalInfo;
+use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
-use sigo_shell_client::{SidebarSpacesSlice, SliceReceiver};
+use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
 
-use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
+use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
+use crate::workbench::ConnectedCoreHandle;
 
 /// What removing the worktree of a Space would mean, read before the question is asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -23,7 +24,7 @@ pub struct WorktreeStateVm {
     pub reason: String,
 }
 
-const SPACE_LEFT: &str = "The worktree is gone, but its Space did not close with all its programs. End what is left from the sidebar.";
+const SPACE_LEFT: &str = "The worktree is gone, but its Space did not close with all its programs. Delete what is left from the sidebar.";
 
 const fn refusal_text(refusal: WorktreeRemovalRefusalInfo) -> &'static str {
     match refusal {
@@ -42,9 +43,37 @@ const fn refusal_text(refusal: WorktreeRemovalRefusalInfo) -> &'static str {
 }
 
 impl LayoutController {
-    /// Tells `Close Space` which terminals are agents.
-    pub(crate) fn attach_sidebar(&self, sidebar: SliceReceiver<SidebarSpacesSlice>) {
+    /// Tells the closes which terminals are agents, and which of those are busy.
+    pub(crate) fn attach_sidebar(
+        &self,
+        sidebar: SliceReceiver<SidebarSpacesSlice>,
+        inbox: SliceReceiver<SidebarInboxSlice>,
+    ) {
         let _ = self.inner.sidebar.set(sidebar);
+        let _ = self.inner.sidebar_inbox.set(inbox);
+    }
+
+    /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
+    /// its own title.
+    pub(super) fn title_on_screen(&self, at: &LayoutTarget, terminal_id: &str) -> Option<String> {
+        let sidebar = self.inner.sidebar.get()?.borrow_clone();
+        let row = sidebar
+            .computers
+            .iter()
+            .filter(|computer| computer.environment_id == at.environment_id)
+            .flat_map(|computer| &computer.spaces)
+            .flat_map(|space| &space.terminals)
+            .find(|row| row.terminal_id == terminal_id && row.core_id == at.core_id)?;
+        if let Some(name) = &row.given_name {
+            return Some(name.clone());
+        }
+        let agents = self.inner.sidebar_inbox.get()?.borrow_clone().entries;
+        agents
+            .into_iter()
+            .find(|agent| terminal_at(at, agent) == Some(terminal_id))
+            .map(|agent| agent.title)
+            .filter(|title| !title.is_empty())
+            .or_else(|| (row.title != terminal_id).then(|| row.title.clone()))
     }
 
     pub(super) async fn close_space(
@@ -90,6 +119,17 @@ impl LayoutController {
         let ended = self.finish_edit(edit, ended).await;
         self.reconcile_and_publish().await;
         ended
+    }
+
+    /// The target in front: its connection and its layout.
+    pub(super) fn active_layout(&self) -> Option<(LayoutTarget, EnvironmentClient, LayoutClient)> {
+        let active = self
+            .inner
+            .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ActiveLayout { handle, client, .. } = active.as_ref()?;
+        Some((target_of(handle), handle.env.clone(), client.clone()))
     }
 
     /// Reads what removing the worktree of a Space would mean. Changes nothing.
@@ -170,6 +210,21 @@ impl LayoutController {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+pub(super) fn target_of(handle: &ConnectedCoreHandle) -> LayoutTarget {
+    LayoutTarget {
+        environment_id: handle.environment_id.clone(),
+        core_id: handle.core_id.clone(),
+    }
+}
+
+/// The terminal of `agent` when it runs at `at`. Ids of terminals and cores repeat across
+/// computers.
+pub(super) fn terminal_at<'a>(at: &LayoutTarget, agent: &'a InboxEntrySlice) -> Option<&'a str> {
+    let terminal = agent.target.as_terminal()?;
+    (terminal.environment_id == at.environment_id && terminal.core_id == at.core_id)
+        .then_some(terminal.terminal_id.as_str())
 }
 
 /// Closes a Space with its programs. `false` when something of it is left.

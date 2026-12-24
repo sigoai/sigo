@@ -19,24 +19,26 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" panes="{{panes}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","several","space","fallback","partial","failed"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","several","space","fallback","partial","failed","stuck"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Undo close (decision 0153): every close that keeps programs running shows one notice for 5 seconds (restore results 8), paused while hovered; closes in a row update it.
+    // Undo close (decisions 0153 and 0184): a close shows one notice for 5 seconds (results 8), paused while hovered; closes in a row update it. The programs end when it goes.
     // Undo reopens the latest close and can be pressed again; an exact restore shows no message.
     // offer: the zsh pane just closed; several: more closes in a row share the notice
-    // space: a whole Space was closed; what runs in it can be ended from here, which asks once (decision 0181)
+    // space: a whole Space was closed
     // fallback: the original position is gone, so the pane opened on its own in its Space
     // partial: a split came back without the terminals that had ended
     // failed: the program ended in the meantime; the layout stays and the next undo reopens the close before it
+    // stuck: a program of a close did not end
     const undo = this.props.undo ?? 'offer';
     const toasts = {
-      offer: { text: 'zsh is closed and keeps running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      several: { text: '3 terminals are closed and keep running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      space: { text: 'Closed sigo. 3 agents still run.', detail: '', other: 'End them…', action: 'Undo', kbd: '⇧⌘T' },
+      offer: { text: 'Closed zsh', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      several: { text: 'Closed 3 terminals', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      space: { text: 'Closed sigo and its 3 agents', detail: '', action: 'Undo', kbd: '⇧⌘T' },
       fallback: { text: 'zsh is open again, on its own', detail: 'The split it was in is gone.', action: '', kbd: '' },
       partial: { text: '2 terminals are open again', detail: 'The third one had ended.', action: '', kbd: '' },
-      failed: { text: 'zsh could not be opened again', detail: 'It has ended in the meantime.', action: '', kbd: '' }
+      failed: { text: 'zsh could not be opened again', detail: 'It has ended in the meantime.', action: '', kbd: '' },
+      stuck: { text: 'Could not end 1 program', detail: 'It may still run.', action: '', kbd: '' }
     };
     const panes = [
       { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: false },
