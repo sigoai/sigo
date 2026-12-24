@@ -259,10 +259,14 @@ describe("useChatRequest", () => {
     expect(hook.result.current.request).not.toHaveProperty("submit");
     act(() => hook.result.current.onAnswer([["2"], ["1", "2"]]));
     act(() => hook.result.current.onAnswer([["2"], ["1", "2"]]));
-    expect(replyProtoInbox).toHaveBeenCalledExactlyOnceWith(client.rpc, request, {
-      kind: "keys",
-      keys: ["2", "1", "2", "enter", "enter"],
-    });
+    expect(replyProtoInbox).toHaveBeenCalledExactlyOnceWith(
+      client.rpc,
+      request,
+      { kind: "keys", keys: ["2", "1", "2", "enter", "enter"] },
+      undefined,
+      // The answer names the whole question it is for.
+      expect.stringMatching(/Which branch\?.*Which parts\?/),
+    );
     await waitFor(() => expect(hook.result.current.request).toBeDefined());
   });
 
