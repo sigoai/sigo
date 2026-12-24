@@ -64,7 +64,7 @@ impl_wire!(
 );
 impl_wire!(
     DownstreamRecord,
-    0x41..=0x4c,
+    0x41..=0x4d,
     encode_downstream_into,
     encode_downstream,
     decode_downstream,
@@ -702,6 +702,38 @@ fn check_classification<T: Wire>(
         Some(RecordFailureCode::OutOfRange)
     );
     Ok(())
+}
+
+/// Every type code outside the assigned range fails as unknown, and none inside it does, whatever
+/// follows the code. A new record type changes `TYPE_CODES` with it.
+fn check_type_codes<T: Wire>() {
+    for code in 0..=u8::MAX {
+        let unknown =
+            code_of(T::decode(&frame_of(&[code]))) == Some(RecordFailureCode::UnknownType);
+        assert_eq!(unknown, !T::TYPE_CODES.contains(&code), "code {code:#04x}");
+    }
+}
+
+#[test]
+fn only_unassigned_type_codes_are_unknown() {
+    check_type_codes::<UpstreamRecord>();
+    check_type_codes::<DownstreamRecord>();
+}
+
+/// Seed `d27632bc`: 0x4d has been `Moved` since records revision 9, so on a `Hello` body it is a
+/// record that ends too early, not an unknown type.
+#[test]
+fn a_moved_code_on_a_hello_body_is_truncated() {
+    let hello = DownstreamRecord::Hello {
+        version: 1,
+        max_record_bytes: 1,
+    };
+    let mut frame = encode_downstream(&hello).unwrap();
+    frame[4] = 0x4d;
+    assert_eq!(
+        code_of(decode_downstream(&frame)),
+        Some(RecordFailureCode::Truncated)
+    );
 }
 
 proptest! {
