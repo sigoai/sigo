@@ -32,7 +32,6 @@ use crate::account::{
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use crate::credential_store::CredentialKind;
-use crate::desktop_launch::{desktop_computer_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
@@ -41,6 +40,7 @@ use crate::local_state::{
     read_environment_id_if_exists, read_local_account_link, resolve_computer_name,
     save_local_account_link,
 };
+use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{RemoteConnectError, RemoteConnectInfo, connect_remote_computer};
 use crate::table::format_table;
@@ -142,13 +142,6 @@ struct UnlinkRecord {
 }
 
 #[derive(Serialize)]
-struct OpenRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    url: &'a str,
-}
-
-#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceListRecord<'a> {
     #[serde(rename = "type")]
@@ -201,14 +194,14 @@ pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
 
 pub fn run_view(
     computer: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(computer, open_desktop, output)) {
+    match rt.block_on(view_async(computer, open, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -843,7 +836,7 @@ async fn update_remote_async(
 
 async fn view_async(
     selector: Option<&str>,
-    open_desktop: bool,
+    open: Option<OpenFlags>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -851,16 +844,13 @@ async fn view_async(
     let selected = select_computer(&catalog, selector, "sigo computer view")?;
     let computer = &selected.computer;
 
-    if open_desktop {
-        let url = desktop_computer_uri(&computer.id);
-        launch_desktop_uri(&url)?;
-        output.result(
-            &OpenRecord {
-                record_type: "open",
-                url: &url,
-            },
-            &url,
-        );
+    if let Some(flags) = open {
+        let place = Place::Computer {
+            environment_id: computer.id.clone(),
+        };
+        open_place(&place, &state_dir, Some(&catalog.service), flags)
+            .await?
+            .report(output);
         return Ok(());
     }
 

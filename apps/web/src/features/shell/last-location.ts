@@ -20,6 +20,7 @@ const lastLocationSchema = z.discriminatedUnion("kind", [
     environmentId,
     core: id.optional(),
     space: id.optional(),
+    layoutTab: id.optional(),
   }),
   z.object({ kind: z.literal("terminal"), environmentId, coreId: id, terminalId: id }),
   z.object({ kind: z.literal("bot"), environmentId, botId: id }),
@@ -36,6 +37,7 @@ export function lastLocationOf(
     readonly explainers?: string | undefined;
     readonly core?: string | undefined;
     readonly space?: string | undefined;
+    readonly layoutTab?: string | undefined;
   },
 ): LastLocation | undefined {
   if (search.workspaces) return { kind: "workspace", workspaceId: search.workspaces };
@@ -48,7 +50,12 @@ export function lastLocationOf(
   return {
     kind: "computer",
     environmentId: computer,
-    ...(search.core && search.space && { core: search.core, space: search.space }),
+    ...(search.core &&
+      search.space && {
+        core: search.core,
+        space: search.space,
+        ...(search.layoutTab && { layoutTab: search.layoutTab }),
+      }),
   };
 }
 
