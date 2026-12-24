@@ -163,3 +163,7 @@ pub(crate) fn synthetic_terminal(hs: &HandoffStream, grid: TerminalGrid) -> Core
         turn: 0,
     }
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

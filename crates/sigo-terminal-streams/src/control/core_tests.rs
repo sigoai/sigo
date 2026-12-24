@@ -998,6 +998,10 @@ proptest! {
             let resizes = ios.resize_count();
             let inputs = ios.input_count();
             let holder_before = active_holder(&core);
+            let lease_before = match &core.lease {
+                Some(Lease::Held { viewer, pty, .. }) => Some((*viewer, *pty)),
+                _ => None,
+            };
             let mount = |back: u64| ViewerId(newest.saturating_sub(back));
             let mut resume_step = false;
             let mut granted: Option<TakeRequest> = None;
@@ -1084,7 +1088,8 @@ proptest! {
             }
 
             // A resume is granted only to the client that controlled this known program last. A
-            // holder that was hidden or left since still counts: it took control.
+            // holder that was hidden or left since still counts: it took control. A mount that hid
+            // with control keeps its writer, which proves the program when core does not name it.
             if let Some(request) = &granted {
                 held.insert(request.viewer);
             }
@@ -1094,10 +1099,15 @@ proptest! {
             {
                 if request.resume {
                     let already_held = holder_before == Some((viewer, client.clone()));
+                    let own_writer = lease_before.is_some_and(|(holder, pty)| {
+                        holder == viewer && (pty.is_none() || request.pty.is_none())
+                    });
+                    let controlled_last = last_control.as_ref().is_some_and(|(last, pty)| {
+                        *last == client
+                            && (own_writer || request.pty.is_some() && *pty == request.pty)
+                    });
                     prop_assert!(
-                        already_held
-                            || request.pty.is_some()
-                                && last_control == Some((client.clone(), request.pty)),
+                        already_held || controlled_last,
                         "a resume took control back from {last_control:?}"
                     );
                 }
