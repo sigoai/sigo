@@ -549,7 +549,10 @@ test("compiled Relay attach honors both write gates and resumes exact NDJSON byt
           .toContainEqual(
             expect.objectContaining({ type: "terminal_attach_status", state: "reconnecting" }),
           );
-        await expect.poll(destinationProbe).toMatchObject({ grid: before.grid });
+        // The computer keeps control for the lost client for 10 s, and then gives the size back.
+        await expect
+          .poll(destinationProbe, { timeout: 20_000 })
+          .toMatchObject({ grid: before.grid });
         expect(client.records()).toContainEqual(
           expect.objectContaining({
             type: "terminal_attach_status",
