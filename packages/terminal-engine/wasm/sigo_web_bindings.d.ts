@@ -221,6 +221,7 @@ export class LayoutScene {
      * each terminal by its id; `restoreId` is a new UUID.
      */
     captureClose(restoreId: string, spaceId: string, tabId: string, paneId: string | null | undefined, titlesJson: string): ClosedPlace | undefined;
+    closePeek(): void;
     /**
      * How many closes in a row made up the Space that `Undo` opens again, if it was a Space.
      */
@@ -242,6 +243,10 @@ export class LayoutScene {
      */
     lastClosed(): ClosedPlace | undefined;
     constructor();
+    /**
+     * A terminal shows over the panes. Its program does not end with the pane that it had.
+     */
+    openPeek(terminalId: string): void;
     /**
      * The edits that move a pane into another tab of its Space, or into a new one without
      * `targetTabId`. Undefined when it cannot leave its tab. `id` is a new UUID.

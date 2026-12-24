@@ -164,6 +164,26 @@ impl LayoutScene {
         self.inner.focused_pane_in_tab(tab_id).map(str::to_owned)
     }
 
+    /// A terminal shows over the panes. Its program does not end with the pane that it had.
+    #[wasm_bindgen(js_name = openPeek)]
+    pub fn open_peek(&mut self, #[wasm_bindgen(js_name = terminalId)] terminal_id: String) {
+        // The page draws the peek itself; only which terminal it shows matters to the scene.
+        self.inner.open_peek(
+            terminal_id,
+            String::new(),
+            None,
+            engine::AgentState::Idle,
+            0,
+            0,
+            Vec::new(),
+        );
+    }
+
+    #[wasm_bindgen(js_name = closePeek)]
+    pub fn close_peek(&mut self) {
+        self.inner.close_peek();
+    }
+
     /// The edits that move a pane into another tab of its Space, or into a new one without
     /// `targetTabId`. Undefined when it cannot leave its tab. `id` is a new UUID.
     #[wasm_bindgen(js_name = planPaneMove, unchecked_return_type = "PaneMove | undefined")]
