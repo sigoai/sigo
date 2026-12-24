@@ -153,6 +153,30 @@ test("sccache picks read-write or read-only credentials in one place (ADR-0097 s
   }
 });
 
+test("the wasm build sees every variable that setup-sccache configures for sccache", () => {
+  const action = readFileSync(
+    new URL("../../.github/actions/setup-sccache/action.yml", import.meta.url),
+    "utf8",
+  );
+  const configured = [
+    ...action.matchAll(/printf '((?:RUSTC_WRAPPER|SCCACHE_|AWS_)[A-Z0-9_]*)=/g),
+  ].map(([, name]) => name);
+  assert.ok(configured.includes("AWS_SECRET_ACCESS_KEY"));
+  // Turbo hides every other variable from the task, and sccache without its credentials fails the build.
+  const turbo = readFileSync(
+    new URL("../../packages/terminal-engine/turbo.json", import.meta.url),
+    "utf8",
+  );
+  const passed = JSON.parse(turbo.match(/"passThroughEnv": (\[[^\]]*\])/)?.[1] ?? "[]");
+  const hidden = configured.filter(
+    (name) =>
+      !passed.some(
+        (entry) => name === entry || (entry === "SCCACHE_*" && name.startsWith("SCCACHE_")),
+      ),
+  );
+  assert.deepEqual(hidden, []);
+});
+
 test("the real-hc contract runs under nextest", () => {
   const step = rustStep("Run herdr-client real-hc contract tests");
   assert.match(

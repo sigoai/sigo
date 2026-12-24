@@ -20,7 +20,10 @@
       ],
       "outputs": ["wasm/**"],
       "env": ["CI"],
+      // sccache reads its R2 credentials from the AWS_* names, which SCCACHE_* does not cover.
       "passThroughEnv": [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
         "CARGO_BUILD_JOBS",
         "CARGO_HOME",
         "CARGO_INCREMENTAL",
