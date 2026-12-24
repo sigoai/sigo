@@ -1,0 +1,54 @@
+import type { Accessor } from "nsh";
+import type {
+  AccountSnapshot,
+  ComputerSnapshot,
+  ComputersSnapshot,
+  FilePeekSliceVm,
+  FilesRailSliceVm,
+  InboxDeviceApproval,
+  LayoutShellSnapshot,
+  PaletteIndexSliceVm,
+  ScratchSnapshot,
+  ShellSnapshot,
+  ShortcutsSnapshot,
+  SidebarChromeSnapshot,
+  SidebarBotsSliceVm,
+  SidebarInboxSliceVm,
+  SidebarSpacesSliceVm,
+  TabBarSliceVm,
+  UpdaterSnapshot,
+  WebSurfaceSnapshot,
+  WindowChromeSliceVm,
+} from "sigo-native";
+
+import type { DeskShellSlots, ShellChromeActions } from "./shell/index.ts";
+
+export interface DesktopShellProps {
+  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly windowChrome?: Accessor<WindowChromeSliceVm>;
+  /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
+  readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
+  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
+  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
+  readonly filesRail?: Accessor<FilesRailSliceVm>;
+  readonly filePeek?: Accessor<FilePeekSliceVm>;
+  readonly layout?: Accessor<LayoutShellSnapshot>;
+  /** The tabs of the Space in front. */
+  readonly tabBar?: Accessor<TabBarSliceVm>;
+  readonly account?: Accessor<AccountSnapshot>;
+  readonly computers?: Accessor<ComputersSnapshot>;
+  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
+  readonly computerSnapshot?: Accessor<ComputerSnapshot>;
+  readonly shortcuts?: Accessor<ShortcutsSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly windowWidth?: Accessor<number>;
+  readonly fullScreen?: Accessor<boolean>;
+  /** Asks for the devices that wait for approval on this computer. */
+  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
+  /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */
+  readonly chromeActions?: ShellChromeActions;
+  readonly slots?: DeskShellSlots;
+}

@@ -25,6 +25,7 @@ import { useEnvironmentTopology } from "../environment/environment-projection.ts
 import { readFocusedPane } from "../environment/terminal-place.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
+import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
@@ -98,14 +99,11 @@ export function WebShell({
   return (
     <BrowserAccountServiceContext value={service}>
       <EnvironmentContext value={session}>
-        <ShellFrame
-          key={JSON.stringify([service.origin, accountId])}
-          service={service}
-          accountId={accountId}
-          session={session}
-        >
-          {children}
-        </ShellFrame>
+        <PeekProvider key={JSON.stringify([service.origin, accountId])}>
+          <ShellFrame service={service} accountId={accountId} session={session}>
+            {children}
+          </ShellFrame>
+        </PeekProvider>
       </EnvironmentContext>
     </BrowserAccountServiceContext>
   );
