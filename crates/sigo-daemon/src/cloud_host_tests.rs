@@ -349,6 +349,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
                 proof,
                 origin: reported,
                 channel_key_certificate: None,
+                replaces: None,
             },
         )
         .await

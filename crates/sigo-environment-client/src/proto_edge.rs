@@ -434,9 +434,9 @@ pub(crate) fn map_link_account(resp: LinkAccountResponse) -> LinkAccountResult {
         ),
         None => (None, None, None),
     };
-    let (login_state, login_reason) = match resp.login {
-        Some(login) => (Some(login.state), login.reason),
-        None => (None, None),
+    let (login_state, login_reason, active_computer) = match resp.login {
+        Some(login) => (Some(login.state), login.reason, login.computer),
+        None => (None, None, None),
     };
     LinkAccountResult {
         linked_service,
@@ -444,6 +444,13 @@ pub(crate) fn map_link_account(resp: LinkAccountResponse) -> LinkAccountResult {
         linked_account_name,
         login_state,
         login_reason,
+        active_computer: active_computer.map(|computer| {
+            sigo_service_client::environments::ActiveComputer {
+                id: computer.id,
+                name: computer.name,
+                generation: computer.generation,
+            }
+        }),
     }
 }
 

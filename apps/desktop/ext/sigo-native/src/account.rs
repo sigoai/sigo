@@ -805,6 +805,7 @@ impl AccountController {
                         proof: pr,
                         origin,
                         channel_key_certificate: None,
+                        replaces: None,
                     })),
                     _ => None,
                 };
@@ -850,6 +851,7 @@ impl AccountController {
                     EnvironmentLinkOutcome::Linked { .. } => "linked",
                     EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
                     EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
+                    EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
                     EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
                     EnvironmentLinkOutcome::LinkPending => "link_pending",
                 },

@@ -2,7 +2,7 @@ import { and, eq, isNotNull, ne, notExists, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { MAX_ENVIRONMENT_NAME } from "../contract.ts";
-import type { RelayDatabase } from "./environment-links.ts";
+import type { RelayDatabase } from "./environment-places.ts";
 import { environmentLinks, linkGeneration } from "./schema.ts";
 
 /** Another computer can take a name between reading and writing. Every lost round means that one did. */
@@ -66,11 +66,15 @@ function truncate(value: string, length: number): string {
   return kept;
 }
 
-/** The names of the link itself and of the other computers in its Account. */
+/**
+ * The names of the link itself and of the other computers in its Account. A link that is `replaced` counts as neither
+ * of the others, and a new link starts from its names.
+ */
 export async function readLinkNames(
   db: RelayDatabase,
   accountId: string,
   environmentId: string,
+  replaced?: string,
 ): Promise<{ current: LinkNames | undefined; taken: string[] }> {
   const rows = await db
     .select({
@@ -81,7 +85,9 @@ export async function readLinkNames(
     })
     .from(environmentLinks)
     .where(eq(environmentLinks.accountId, accountId));
-  const current = rows.find((row) => row.environmentId === environmentId);
+  const current =
+    rows.find((row) => row.environmentId === environmentId) ??
+    rows.find((row) => row.environmentId === replaced);
   return {
     current: current && {
       name: current.name,
@@ -89,17 +95,20 @@ export async function readLinkNames(
       userName: current.userName,
     },
     taken: rows.flatMap((row) =>
-      row.environmentId === environmentId || row.name === null ? [] : [row.name],
+      row.environmentId === environmentId || row.environmentId === replaced || row.name === null
+        ? []
+        : [row.name],
     ),
   };
 }
 
-/** Whether no other computer in the Account shows `name`. Checked in the statement that writes it. */
+/** Whether no other computer in the Account, except a `replaced` one, shows `name`. Checked in the statement that writes it. */
 export function nameIsFree(
   db: RelayDatabase,
   accountId: string,
   environmentId: string,
   name: string | null,
+  replaced?: string,
 ): SQL {
   if (name === null) return sql`true`;
   const other = alias(environmentLinks, "other_link");
@@ -111,6 +120,7 @@ export function nameIsFree(
         and(
           eq(other.accountId, accountId),
           ne(other.environmentId, environmentId),
+          replaced === undefined ? undefined : ne(other.environmentId, replaced),
           isNotNull(other.name),
           eq(other.name, name),
         ),

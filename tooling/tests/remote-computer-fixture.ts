@@ -208,7 +208,8 @@ export async function withComputers(
         HOME: home,
         HC_SOCKET: socket,
         SIGO_CORE_SOCKETS: "[]",
-        SIGO_STATE_DIR: join(home, "state"),
+        // The directory names the development instance. With one name, both would be the same computer (ADR-0100).
+        SIGO_STATE_DIR: join(home, `${name}-state`),
         SIGO_SERVICE_ORIGIN: service.origin.origin,
         SIGO_PORT: "0",
         ...(process.env.SSL_CERT_FILE && { SSL_CERT_FILE: process.env.SSL_CERT_FILE }),

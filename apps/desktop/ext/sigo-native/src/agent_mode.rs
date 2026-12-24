@@ -266,6 +266,7 @@ pub fn spawn_agent_link_and_announce(
             .link_account(
                 verified.service_origin.as_str(),
                 Some(bearer.expose_secret()),
+                None,
             )
             .await
         {

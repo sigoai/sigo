@@ -5,6 +5,7 @@ import { openDatabase } from "./database.ts";
 
 const ACTIVE_LINK = "activeLink";
 const INITIALIZED = "initializedLink";
+const SUPERSEDED_LINK = "supersededLink";
 
 /**
  * An Environment cannot be relinked until the API receives the previous fence acknowledgement.
@@ -44,8 +45,19 @@ export class LinkFence {
     this.#storage.transactionSync(() => {
       this.#storage.kv.put(ACTIVE_LINK, parsed.data);
       this.#storage.kv.put(INITIALIZED, true);
+      this.#storage.kv.delete(SUPERSEDED_LINK);
     });
     return true;
+  }
+
+  /** Remember that another Environment took the place of this fenced link, until this Environment is linked again. */
+  supersede(link: RelayLink) {
+    const superseded = relayLinkSchema.parse(link);
+    if (!this.current()) this.#storage.kv.put(SUPERSEDED_LINK, superseded);
+  }
+
+  superseded(): RelayLink | undefined {
+    return this.#storage.kv.get<RelayLink>(SUPERSEDED_LINK);
   }
 
   fence(generation: string, admissionClosed = false) {

@@ -286,8 +286,10 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
     let pat = worker.fixture.pat.as_str();
     let first_dir = temp_dir("sigo-bb-name-1");
     let second_dir = temp_dir("sigo-bb-name-2");
+    // Both report the name of this computer. Their directories have different names, so neither
+    // takes the place of the other.
     let link = |dir: &Path| {
-        let env = [("SIGO_TOKEN", pat), ("SIGO_COMPUTER_NAME", "MacBook Pro")];
+        let env = [("SIGO_TOKEN", pat)];
         let (code, body, _) = run_sigo_json(dir, service, &env, &["computer", "link"]);
         assert_eq!(code, 0, "link failed: {body}");
     };
@@ -313,8 +315,9 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
     };
 
     link(&first_dir);
+    let default_name = names().remove(0);
     link(&second_dir);
-    assert_eq!(names(), ["MacBook Pro", "MacBook Pro 2"]);
+    assert_eq!(names(), [default_name.clone(), format!("{default_name} 2")]);
 
     // The command says which name the computer really got.
     assert_eq!(rename(&second_dir, "Studio"), "Studio");
@@ -502,4 +505,52 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
     worker.stop().await;
     let _ = fs::remove_dir_all(&source_dir);
     let _ = fs::remove_dir_all(&target_dir);
+}
+
+#[tokio::test]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn blackbox_link_replaces_a_running_computer_only_when_told_to() {
+    let worker = RunningWorker::start().await;
+    let service = worker.fixture.service_origin.as_str();
+    let pat = worker.fixture.pat.as_str();
+    let first_dir = temp_dir("sigo-cli-replaced");
+    let second_dir = temp_dir("sigo-cli-replacing");
+    // Both state directories have one label, so they are the same place on this computer.
+    let env = [("SIGO_TOKEN", pat), ("SIGO_COMPUTER_NAME", "Studio")];
+    let run = |dir: &Path, args: &[&str]| {
+        let (code, body, _) = run_sigo_json(dir, service, &env, args);
+        (code, body)
+    };
+
+    let (code, linked) = run(&first_dir, &["computer", "link"]);
+    assert_eq!(code, 0, "first link failed: {linked}");
+
+    // A link that is seconds old counts as running until its daemon had time to connect.
+    let (code, refused) = run(&second_dir, &["computer", "link"]);
+    assert_eq!(code, 2, "expected a usage error: {refused}");
+    let refused = refused.to_string();
+    assert!(refused.contains("already linked as Studio"), "{refused}");
+    assert!(
+        refused.contains("sigo computer link --replace"),
+        "{refused}"
+    );
+    let (_, status) = run(&first_dir, &["status"]);
+    assert_eq!(status["link"], "linked");
+
+    let (code, replaced) = run(&second_dir, &["computer", "link", "--replace"]);
+    assert_eq!(code, 0, "replacement failed: {replaced}");
+    let (_, listed) = run(&second_dir, &["computer", "list"]);
+    assert_eq!(listed["computers"].as_array().unwrap().len(), 1);
+
+    let (code, status) = run(&first_dir, &["status"]);
+    assert_eq!(code, 0, "status failed: {status}");
+    assert_eq!(status["link"], "superseded");
+    let (_, doctor) = run(&first_dir, &["doctor", "--offline"]);
+    let checks = doctor["checks"].as_array().unwrap();
+    let link = checks.iter().find(|check| check["id"] == "link").unwrap();
+    assert_eq!(link["code"], "superseded");
+
+    worker.stop().await;
+    let _ = fs::remove_dir_all(first_dir);
+    let _ = fs::remove_dir_all(second_dir);
 }

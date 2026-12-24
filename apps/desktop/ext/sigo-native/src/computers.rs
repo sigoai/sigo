@@ -909,7 +909,7 @@ impl ComputersManager {
         };
         let origin = self.inner.account.service_origin();
         let res = local_env
-            .link_account(origin.as_str(), Some(bearer.expose_secret()))
+            .link_account(origin.as_str(), Some(bearer.expose_secret()), None)
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         Ok(res.linked_account_id.is_some())

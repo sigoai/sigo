@@ -143,10 +143,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             let snapshot = read_environment_snapshot(&state.state_dir).ok().flatten();
             let (link_state, service_origin, trusted_devices) = match snapshot {
                 None => ("not_linked", String::new(), 0),
-                Some(s) if s.unlinked_at.is_some() => {
-                    ("unlinked", s.service_origin, s.trusted_devices)
-                }
-                Some(s) => ("linked", s.service_origin, s.trusted_devices),
+                Some(s) => (s.state, s.service_origin, s.trusted_devices),
             };
             Ok(StatusResponse {
                 daemon: Some(state.descriptor()),

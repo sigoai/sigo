@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_host_core::{LinkEnd, LocalClientError, LocalDaemonClient, now_ms_u64};
 use sigo_inbox::read_local_agents_cache;
 use sigo_inbox::{InboxGroup, entry_from_proto};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
@@ -16,7 +16,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::daemon::format_holder_detail;
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::{
-    LocalAccountLink, cli_state_dir, format_iso_utc_ms, mark_local_account_link_unlinked,
+    LocalAccountLink, cli_state_dir, format_iso_utc_ms, mark_local_account_link_ended,
     read_environment_id_if_exists, read_local_account_link,
 };
 use crate::output::{CliError, OutputWriter};
@@ -57,7 +57,8 @@ const NOT_RUNNING_TEXT: &str = "Computer service is not running.";
 enum LinkState {
     NotLinked,
     Linked(LocalAccountLink),
-    Unlinked(LocalAccountLink),
+    /// Unlinked or superseded.
+    Ended(LocalAccountLink),
     Unknown(LocalAccountLink),
 }
 
@@ -181,7 +182,7 @@ fn check_live_link(state_dir: &std::path::Path) -> LinkState {
         return LinkState::NotLinked;
     };
     if link.unlinked_at.is_some() {
-        return LinkState::Unlinked(link);
+        return LinkState::Ended(link);
     }
     let Some(environment_id) = read_environment_id_if_exists(state_dir) else {
         return LinkState::Linked(link);
@@ -209,12 +210,18 @@ fn check_live_link(state_dir: &std::path::Path) -> LinkState {
     });
     match status {
         Some(res) if res.linked => LinkState::Linked(link),
-        Some(_) => {
+        Some(res) => {
             let now = SystemClock.now().0;
-            let _ = mark_local_account_link_unlinked(state_dir, &link, now);
+            let end = if res.superseded {
+                LinkEnd::Superseded
+            } else {
+                LinkEnd::Unlinked
+            };
+            let _ = mark_local_account_link_ended(state_dir, &link, end, now);
             let mut updated = link;
             updated.unlinked_at = Some(now);
-            LinkState::Unlinked(updated)
+            updated.superseded = res.superseded;
+            LinkState::Ended(updated)
         }
         None => LinkState::Unknown(link),
     }
@@ -244,6 +251,10 @@ fn format_account_line(link_kind: &str, service: Option<&str>, trusted_devices: 
                 service.unwrap_or("")
             )
         }
+        "superseded" => format!(
+            "Another Sigo replaced the account link of this computer ({}). This one stays disconnected and keeps working locally. To replace the other one, run sigo computer link.",
+            service.unwrap_or("")
+        ),
         _ => NOT_LINKED_TEXT.to_owned(),
     }
 }
@@ -337,15 +348,15 @@ pub fn run_status(output: &mut OutputWriter<'_>) -> ExitCode {
             );
             ExitCode::Success
         }
-        LinkState::Unlinked(link) => {
+        LinkState::Ended(link) => {
             let account_line =
-                format_account_line("unlinked", Some(&link.service), trusted_devices);
+                format_account_line(link.state(), Some(&link.service), trusted_devices);
             let text = format!("{account_line}\n{NOT_RUNNING_TEXT}");
             output.result(
                 &StatusRecord {
                     record_type: "status",
                     holder: None,
-                    link: "unlinked",
+                    link: link.state(),
                     service: Some(&link.service),
                     trusted_devices,
                 },
@@ -371,9 +382,9 @@ pub fn run_overview(output: &mut OutputWriter<'_>) {
     let (link_kind, service, account_line, link_time) = match local_link.as_ref() {
         None => ("not_linked", None, NOT_LINKED_TEXT.to_owned(), None),
         Some(link) if link.unlinked_at.is_some() => (
-            "unlinked",
+            link.state(),
             Some(link.service.as_str()),
-            format_account_line("unlinked", Some(&link.service), 0),
+            format_account_line(link.state(), Some(&link.service), 0),
             link.unlinked_at.and_then(|ts| u64::try_from(ts).ok()),
         ),
         Some(link) => (

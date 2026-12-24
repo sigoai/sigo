@@ -10,20 +10,21 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use crate::account_link::AccountLinker;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
-use crate::relay_link::read_environment_snapshot;
+use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::relay_responder::{load_or_rotate_channel_keys, relay_data_channel_to_carrier};
 use serde::Deserialize;
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions};
-use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
+use sigo_host_core::{EnvironmentStore, LocalDaemonClient, OriginHost, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
-    CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, RelayHealthState,
-    StatusRequest, StatusResponse,
+    CoreManagementServiceClient, CoreSourceKind, HelloRequest, HelloResponse, LinkAccountRequest,
+    PingRequest, PingResponse, RelayHealthState, StatusRequest, StatusResponse,
 };
 use sigo_rpc::RpcClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
@@ -190,6 +191,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
                 proof,
                 origin: reported,
                 channel_key_certificate: Some(keys.current.certificate.clone()),
+                replaces: None,
             },
         )
         .await
@@ -461,4 +463,226 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     daemon.stop().await;
     worker.stop().await;
     let _ = fs::remove_dir_all(&state_dir);
+}
+
+/// A state directory whose origin is `development` with the label `label`.
+struct Checkout(PathBuf);
+
+impl Checkout {
+    fn new(label: &str) -> Self {
+        let dir = temp_state_dir("sigo-replace").join(label);
+        ensure_private_socket_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    async fn start(&self) -> Box<crate::daemon::RunningDaemon> {
+        let outcome = start_daemon(DaemonOptions {
+            state_dir: self.0.clone(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            managed: true,
+            core_config: CoreConfig {
+                source: CoreSourceKind::Explicit,
+                sockets: vec![self.0.join("missing.sock")],
+            },
+            handoff_path: None,
+            inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+            replica_credential_reader: None,
+        })
+        .await;
+        let DaemonRestartOutcome::Started(daemon) = outcome else {
+            panic!("expected daemon to start")
+        };
+        daemon
+    }
+
+    async fn link(
+        &self,
+        fixture: &TestServiceFixture,
+        replaces: Option<&str>,
+    ) -> sigo_protocol::environment::v1::AccountLinkLogin {
+        let client = LocalDaemonClient::connect(&self.0, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let response = CoreManagementServiceClient::new(client.rpc().clone())
+            .link_account(
+                &LinkAccountRequest {
+                    service: fixture.service_origin.clone(),
+                    bearer: Some(fixture.pat.clone()),
+                    replaces: replaces.map(str::to_owned),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        client.close();
+        response.login.unwrap()
+    }
+
+    /// Asks the daemon over the local socket, as Desktop and the CLI do.
+    async fn link_state(&self) -> String {
+        let client = LocalDaemonClient::connect(&self.0, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        client.close();
+        status.link_state
+    }
+
+    async fn wait_for_link_state(&self, expected: &str) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let state = self.link_state().await;
+            if state == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "still {state}, not {expected}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn environment_id(&self) -> String {
+        EnvironmentStore::new(&self.0)
+            .read_environment_id()
+            .unwrap()
+            .unwrap()
+    }
+}
+
+impl Drop for Checkout {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+
+async fn wait_for_connection(daemon: &crate::daemon::RunningDaemon) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while daemon.relay_health() != RelayHealthState::Connected {
+        assert!(Instant::now() < deadline, "the daemon did not connect");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+async fn listed_ids(client: &ServiceClient, fixture: &TestServiceFixture) -> Vec<String> {
+    let listed = client.list_environments(&fixture.pat).await.unwrap();
+    listed.environments.into_iter().map(|e| e.id).collect()
+}
+
+#[tokio::test]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn real_miniflare_replaced_daemon_stops_and_stays_stopped_after_a_restart() {
+    let worker = RunningWorker::start().await;
+    let fixture = &worker.fixture;
+    let client =
+        ServiceClient::new(ServiceOrigin::parse(&fixture.service_origin).unwrap()).unwrap();
+    let old = Checkout::new("studio");
+    let next = Checkout::new("studio");
+    let old_daemon = old.start().await;
+    let next_daemon = next.start().await;
+
+    assert_eq!(old.link(fixture, None).await.state, "linked");
+    wait_for_connection(&old_daemon).await;
+
+    // Both run: nothing changes until the user names the link to replace.
+    let conflict = next.link(fixture, None).await;
+    assert_eq!(conflict.state, "computer_active");
+    let active = conflict.computer.unwrap();
+    assert_eq!(active.id, old.environment_id());
+    assert_eq!(next.link_state().await, "not_linked");
+    assert_eq!(old_daemon.relay_health(), RelayHealthState::Connected);
+
+    let replaced = next.link(fixture, Some(&active.generation)).await;
+    assert_eq!(replaced.state, "linked");
+    wait_for_connection(&next_daemon).await;
+    assert_eq!(listed_ids(&client, fixture).await, [next.environment_id()]);
+
+    // The old daemon stops trying, and still answers on this computer.
+    old.wait_for_link_state("superseded").await;
+    let connections = old_daemon.relay_reconnect_count();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(old_daemon.relay_reconnect_count(), connections);
+    assert_eq!(old_daemon.relay_health(), RelayHealthState::Unconfigured);
+
+    old_daemon.stop().await;
+    let old_daemon = old.start().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(old.link_state().await, "superseded");
+    assert_eq!(old_daemon.relay_reconnect_count(), 0);
+    assert_eq!(listed_ids(&client, fixture).await, [next.environment_id()]);
+    assert_eq!(next_daemon.relay_health(), RelayHealthState::Connected);
+
+    // Signing in on it again asks first, and an old answer does not count.
+    let again = old.link(fixture, Some(&active.generation)).await;
+    assert_eq!(again.state, "computer_active");
+    assert_eq!(again.computer.unwrap().id, next.environment_id());
+    assert_eq!(old.link_state().await, "superseded");
+
+    // With the other one stopped, the same sign-in takes the place without a question.
+    next_daemon.stop().await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while old.link(fixture, None).await.state != "linked" {
+        assert!(
+            Instant::now() < deadline,
+            "the stopped computer kept the place"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    wait_for_connection(&old_daemon).await;
+    assert_eq!(listed_ids(&client, fixture).await, [old.environment_id()]);
+
+    old_daemon.stop().await;
+    worker.stop().await;
+}
+
+/// ADR-0100: without a readable platform ID, a random secret in the state directory stands in for it.
+#[tokio::test]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
+    let worker = RunningWorker::start().await;
+    let fixture = &worker.fixture;
+    let client =
+        ServiceClient::new(ServiceOrigin::parse(&fixture.service_origin).unwrap()).unwrap();
+    let link = async |state_dir: &Path| {
+        let (_shutdown, shutdown) = tokio::sync::watch::channel(false);
+        let linker =
+            AccountLinker::on_host(state_dir.to_path_buf(), RelayState::new(), shutdown, || {
+                Ok(OriginHost {
+                    platform_id: None,
+                    computer_name: Some("studio".to_owned()),
+                    ..OriginHost::current()?
+                })
+            });
+        let response = linker
+            .link(&fixture.service_origin, Some(&fixture.pat), None)
+            .await
+            .unwrap();
+        assert_eq!(response.login.unwrap().state, "linked");
+        let listed = client.list_environments(&fixture.pat).await.unwrap();
+        let id = EnvironmentStore::new(state_dir)
+            .read_environment_id()
+            .unwrap()
+            .unwrap();
+        listed
+            .environments
+            .into_iter()
+            .find(|e| e.id == id)
+            .and_then(|e| e.origin)
+            .unwrap()
+    };
+
+    let kept = Checkout::new("studio");
+    let first = link(&kept.0).await;
+    let EnvironmentOrigin::Development { label, .. } = &first else {
+        panic!("unexpected origin {first:?}")
+    };
+    assert_eq!(label, "studio");
+    // The same state directory keeps its key, so linking again changes nothing.
+    assert_eq!(link(&kept.0).await, first);
+    assert_eq!(listed_ids(&client, fixture).await.len(), 1);
+    // A reset also loses the secret. The new link is a second row, not a wrong replacement.
+    let reset = Checkout::new("studio");
+    link(&reset.0).await;
+    assert_eq!(listed_ids(&client, fixture).await.len(), 2);
+
+    worker.stop().await;
 }

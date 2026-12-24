@@ -208,6 +208,9 @@ enum ComputerCommand {
         token_stdin: bool,
         #[arg(long)]
         device_code: bool,
+        /// Replace the running Sigo that is already linked as this computer.
+        #[arg(long)]
+        replace: bool,
     },
 }
 
@@ -736,7 +739,8 @@ pub fn dispatch(
                 token,
                 token_stdin,
                 device_code,
-            } => computer::run_link(token, token_stdin, device_code, output),
+                replace,
+            } => computer::run_link(token, token_stdin, device_code, replace, output),
             ComputerCommand::Connect { computer } => computer::run_connect(&computer, output),
             ComputerCommand::Update { computer } => computer::run_update_remote(&computer, output),
         },

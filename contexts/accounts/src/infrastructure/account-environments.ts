@@ -14,23 +14,23 @@ import {
   type EnvironmentLinkError,
   type EnvironmentName,
   type EnvironmentOrigin,
-  type EnvironmentStatus,
-  type RelayLink,
   type ReportedEnvironmentOrigin,
 } from "@sigo/relay/contract";
 import {
   beginEnvironmentUnlink,
+  findDuplicateOf,
   finishEnvironmentUnlink,
   findEnvironmentLinkState,
-  linkEnvironment,
+  linkComputer,
   listAccountEnvironments,
-  recordEnvironmentOrigin,
   renameEnvironment,
+  reportEnvironmentOrigin,
   rotateEnvironmentChannelKey,
   shownName,
   verifyEnvironmentLinkProof,
   verifyEnvironmentRequest,
   type RelayDatabase,
+  type RelayLinkControl,
 } from "@sigo/relay/server";
 
 import type { AccountService } from "./account-service.ts";
@@ -55,10 +55,7 @@ export function isAccountEnvironmentPath(pathname: string): boolean {
 }
 
 interface AccountEnvironmentOptions {
-  statuses: (environmentIds: string[]) => Promise<EnvironmentStatus[]>;
-  fenceLink: (environmentId: string, generation: string) => Promise<void>;
-  disconnectLink: (environmentId: string, generation: string) => Promise<void>;
-  publishLink: (environmentId: string, link: RelayLink) => Promise<boolean>;
+  relay: RelayLinkControl;
   /** Whether the Service itself runs this Environment for the Account, whatever its daemon reports. */
   isCloud: (environmentId: string, accountId: string) => Promise<boolean>;
   quota: number;
@@ -105,7 +102,7 @@ async function recordOrigin(
   request: Request,
   db: RelayDatabase,
   environmentId: string,
-  isCloud: AccountEnvironmentOptions["isCloud"],
+  { relay, isCloud }: AccountEnvironmentOptions,
 ): Promise<Response> {
   if (request.method !== "PUT") return new Response(null, { status: 405 });
   const body = await request.text();
@@ -125,8 +122,13 @@ async function recordOrigin(
   if (!report.success) return failure({ error: "invalid_request" }, 400, {});
   if (report.data.accountId !== link.accountId) return new Response(null, { status: 404, headers });
   const origin = await resolveOrigin(isCloud, environmentId, link.accountId, report.data.origin);
-  const recorded = await recordEnvironmentOrigin(db, { ...link, environmentId }, origin);
-  return new Response(null, { status: recorded ? 204 : 404, headers });
+  try {
+    const recorded = await reportEnvironmentOrigin(db, relay, { ...link, environmentId }, origin);
+    return new Response(null, { status: recorded ? 204 : 404, headers });
+  } catch {
+    // An interrupted replacement continues with the next report.
+    return failure({ error: "link_pending" }, 503, {});
+  }
 }
 
 /** Tells a computer the name that every client shows for it: the user may have changed it, or it may have a number. */
@@ -156,8 +158,9 @@ export async function handleAccountEnvironments(
   accounts: AccountService,
   config: AccountServiceConfig,
   db: RelayDatabase,
-  { statuses, fenceLink, disconnectLink, publishLink, isCloud, quota }: AccountEnvironmentOptions,
+  options: AccountEnvironmentOptions,
 ): Promise<Response> {
+  const { relay, isCloud, quota } = options;
   const { pathname } = new URL(request.url);
   const id = readAccountEnvironmentPath(pathname);
   const rotationFor = readAccountEnvironmentChannelKeyPath(pathname);
@@ -180,7 +183,7 @@ export async function handleAccountEnvironments(
     );
   }
   if (rotationFor) return rotateChannelKey(request, db, rotationFor);
-  if (originFor) return recordOrigin(request, db, originFor, isCloud);
+  if (originFor) return recordOrigin(request, db, originFor, options);
   if (nameFor) return readOwnName(request, db, nameFor);
   if (
     id
@@ -226,11 +229,11 @@ export async function handleAccountEnvironments(
       if (existing.generation !== generation)
         return failure({ error: "link_changed" }, 412, headers);
       try {
-        await fenceLink(id, generation);
+        await relay.fenceLink(id, generation);
         const result = await beginEnvironmentUnlink(db, accountId, id, generation);
         if (result === "replaced") return failure({ error: "link_changed" }, 412, headers);
         if (result === "disconnect") {
-          await disconnectLink(id, generation);
+          await relay.disconnectLink(id, generation);
           await finishEnvironmentUnlink(db, accountId, id, generation);
         }
       } catch {
@@ -247,9 +250,9 @@ export async function handleAccountEnvironments(
   if (request.method === "GET") {
     const rows = await listAccountEnvironments(db, accountId);
     const activeIds = rows.filter((row) => !row.unlinking).map((row) => row.environmentId);
-    const relay = activeIds.length ? await statuses(activeIds) : [];
+    const statuses = activeIds.length ? await relay.statuses(activeIds) : [];
     const statusById = new Map(
-      activeIds.map((environmentId, index) => [environmentId, relay[index]]),
+      activeIds.map((environmentId, index) => [environmentId, statuses[index]]),
     );
     const body: AccountEnvironments = {
       quota,
@@ -270,6 +273,8 @@ export async function handleAccountEnvironments(
           generation: row.generation,
         };
         if (row.origin) environment.origin = row.origin;
+        const duplicateOf = findDuplicateOf(row, rows);
+        if (duplicateOf) environment.duplicateOf = duplicateOf;
         if (certificate?.success) environment.channelKeyCertificate = certificate.data;
         return environment;
       }),
@@ -279,7 +284,8 @@ export async function handleAccountEnvironments(
 
   const parsed = environmentLinkRequestSchema.safeParse(await readJsonBody(request, MAX_BODY));
   if (!parsed.success) return failure({ error: "invalid_request" }, 400, headers);
-  const { environmentId, publicKey, name, proof, origin, channelKeyCertificate } = parsed.data;
+  const { environmentId, publicKey, name, proof, origin, channelKeyCertificate, replaces } =
+    parsed.data;
   const proven = await verifyEnvironmentLinkProof({
     serviceOrigin: config.serviceOrigin,
     accountId,
@@ -298,7 +304,7 @@ export async function handleAccountEnvironments(
   ) {
     return failure({ error: "invalid_proof" }, 400, headers);
   }
-  const result = await linkEnvironment(db, {
+  const result = await linkComputer(db, relay, {
     accountId,
     environmentId,
     publicKey,
@@ -307,8 +313,10 @@ export async function handleAccountEnvironments(
     ...(channelKeyCertificate && { channelKeyCertificate }),
     quota,
     accountCanLink: accountAcceptsRegistration(db, accountId),
-    publishLink: (link) => publishLink(environmentId, link),
+    replaces,
   });
+  if (typeof result === "object")
+    return failure({ error: "computer_active", computer: result }, 409, headers);
   if (result === "account_unavailable") return failure({ error: "session_required" }, 401, headers);
   if (result === "quota_reached") return failure({ error: "quota_reached", quota }, 403, headers);
   if (result === "other_account" || result === "key_changed")

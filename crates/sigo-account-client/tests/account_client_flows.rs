@@ -820,6 +820,7 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
                     host_key: "key".into(),
                 },
                 channel_key_certificate: None,
+                replaces: None,
             })),
         })
         .await

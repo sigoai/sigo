@@ -195,18 +195,21 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
   accountRoute("account_environments", ({ request, url, env, db, accounts, config }, relay) => {
     if (!isAccountEnvironmentPath(url.pathname)) return undefined;
     return handleAccountEnvironments(request, accounts, config, db, {
-      statuses: (ids) => relay.environmentStatuses(ids),
-      fenceLink: (id, generation) => relay.fenceLink(id, generation),
-      disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
-      publishLink: (id, link) => relay.publishLink(id, link),
+      relay: {
+        statuses: (ids) => relay.environmentStatuses(ids),
+        fenceLink: (id, generation) => relay.fenceLink(id, generation),
+        disconnectLink: (id, generation, superseded) =>
+          relay.disconnectLink(id, generation, superseded),
+        publishLink: (id, link) => relay.publishLink(id, link),
+      },
       isCloud: async (id, accountId) =>
         (await findCloudEnvironment(db, id))?.accountId === accountId,
       quota: readEnvironmentQuota(env),
     });
   }),
-  accountRoute("environment_link_status", ({ request, url, db }) =>
+  accountRoute("environment_link_status", ({ request, url, db }, relay) =>
     url.pathname === ENVIRONMENT_LINK_STATUS_PATH
-      ? handleEnvironmentLinkStatus(request, db)
+      ? handleEnvironmentLinkStatus(request, db, relay)
       : undefined,
   ),
   accountRoute("explainer_moderation", ({ request, url, env, accounts }) =>
