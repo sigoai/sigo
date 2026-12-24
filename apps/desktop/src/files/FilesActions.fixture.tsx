@@ -76,6 +76,7 @@ mount(() => (
       onNewTerminalOpenChange={() => {}}
       resolvedTheme={() => "dark"}
       windowWidth={() => 1440}
+      stageBounds={() => ({ x: 200, y: 0, width: 960, height: 900 })}
     />
     <ToastViewport />
   </View>

@@ -8333,6 +8333,42 @@
       "status": "partial"
     },
     {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready|file|selection|live|deleted|noPreview|many|loading|failed|offline|clean",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DiffLines",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FileDiff.tsx#FileDiff"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "TerminalPeek",
       "state": {
         "peek": "fitted"

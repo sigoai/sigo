@@ -3502,6 +3502,13 @@ impl SigoFiles {
         Ok(())
     }
 
+    /// The diff of a changed file of the rail as a unified patch, empty when it has no lines to
+    /// show. Resolves to `null` when its computer could not be asked.
+    pub async fn read_change(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(files.read_change(path).await)
+    }
+
     /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and
     /// core.
     #[expect(

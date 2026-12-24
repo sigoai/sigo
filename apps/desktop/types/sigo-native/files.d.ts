@@ -127,6 +127,11 @@ export interface SigoFilesModule {
   setFilter(open: boolean, query: string): void;
   toggleDir(path: string): void;
   openFilePeek(path: string, mode: string | null): void;
+  /**
+   * The diff of a changed file of the rail as a unified patch, empty when it has no lines to show.
+   * Resolves to `null` when its computer could not be asked.
+   */
+  readChange(path: string): Promise<string | null>;
   /** `environmentId` and `coreId` are those of the pane that shows the card. */
   openFileFromChat(
     environmentId: string,
