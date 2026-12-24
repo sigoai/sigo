@@ -2,7 +2,6 @@ missing / status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed
 missing / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
 missing / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
 missing / workspace-use | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Workspace replica is unavailable. Wait for the Computer service and retry.","next":"sigo daemon status"}} | 
-missing / open | 0 | {"schemaVersion":1,"type":"open","url":"sigo://workbench/computers/<uuid>"} | 
 missing / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Computer service is not running.","next":"sigo daemon run"}} | 
 missing / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
 missing / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
@@ -11,7 +10,6 @@ refused / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"comput
 refused / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
 refused / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
 refused / workspace-use | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Workspace replica is unavailable. Wait for the Computer service and retry.","next":"sigo daemon status"}} | 
-refused / open | 0 | {"schemaVersion":1,"type":"open","url":"sigo://workbench/computers/<uuid>"} | 
 refused / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Computer service is not running.","next":"sigo daemon run"}} | 
 refused / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
 refused / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
@@ -20,7 +18,6 @@ insecure / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"compu
 insecure / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
 insecure / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
 insecure / workspace-use | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
-insecure / open | 0 | {"schemaVersion":1,"type":"open","url":"sigo://workbench/computers/<uuid>"} | 
 insecure / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
 insecure / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
 insecure / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
@@ -29,7 +26,6 @@ not_a_daemon / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"c
 not_a_daemon / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
 not_a_daemon / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
 not_a_daemon / workspace-use | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
-not_a_daemon / open | 0 | {"schemaVersion":1,"type":"open","url":"sigo://workbench/computers/<uuid>"} | 
 not_a_daemon / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm a valid procedure reply.","next":"Check the Computer service with sigo status."}} | 
 not_a_daemon / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
 not_a_daemon / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 

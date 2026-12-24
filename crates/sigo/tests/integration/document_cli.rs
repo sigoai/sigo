@@ -404,6 +404,7 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
     let run = |args: &[&str], stdin_data: Option<&str>, extra_path: Option<&str>| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_sigo"));
         cmd.args(args)
+            .env("PATH", crate::path_with_fake_opener())
             .env("HOME", &root)
             .env("SIGO_STATE_DIR", &state_dir)
             .env("SIGO_SERVICE_ORIGIN", &origin)

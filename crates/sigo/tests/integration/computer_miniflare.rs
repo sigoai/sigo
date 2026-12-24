@@ -112,6 +112,7 @@ fn run_sigo_json(
     let mut cmd = StdCommand::new(sigo_bin());
     cmd.args(args)
         .arg("--json")
+        .env("PATH", crate::path_with_fake_opener())
         .env_remove("SIGO_TOKEN")
         .env("SIGO_STATE_DIR", state_dir)
         .env("SIGO_SERVICE_ORIGIN", service_origin)

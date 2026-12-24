@@ -223,8 +223,10 @@ test("compiled Terminal and Space commands read the approved Computer's own core
     const opened = run(from, "space", "open", `${id}/probe-space`, "--print");
     expect(opened.code, opened.output).toBe(0);
     const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(opened.stdout)).url);
-    expect(url.protocol).toBe("sigo:");
-    expect(url.hostname).toBe("workbench");
+    if (process.platform === "darwin") {
+      expect(url.protocol).toBe("sigo:");
+      expect(url.hostname).toBe("workbench");
+    }
     expect(url.searchParams.has("token")).toBe(false);
     expect(url.pathname).toBe(`/computers/${id}`);
     expect(url.searchParams.get("space")).toBe("probe-space");

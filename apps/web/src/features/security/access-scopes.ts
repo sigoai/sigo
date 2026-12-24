@@ -442,3 +442,21 @@ export async function authorizeWebEnvironment(scope: RemoteAccessScope): Promise
   syncFence(fenceKey({ kind: "environment", ...scope }), false);
   await webLifecycle.authorizeEnvironment(scope);
 }
+
+/**
+ * "Not in this account" is an answer about the account that was signed in. The next one may have the
+ * computer, so its sign-in asks again. A revoked or denied device stays closed.
+ */
+export async function reopenComputersOfOtherAccounts(origin: string): Promise<void> {
+  const refused = webFences
+    .list()
+    .flatMap(({ scope, reason }) =>
+      scope.kind === "environment" &&
+      scope.origin === origin &&
+      reason instanceof RemoteAccessRefused &&
+      reason.reason === "not_in_account"
+        ? [scope]
+        : [],
+    );
+  await Promise.all(refused.map(authorizeWebEnvironment));
+}

@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -24,10 +24,7 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
   const root = mkdtempSync("/tmp/sigo-web-links-");
   const site = await startAccountSite();
   try {
-    const open = join(root, process.platform === "darwin" ? "open" : "xdg-open");
-    const launch = join(root, "browser-url");
-    writeFileSync(open, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_BROWSER_URL"\n');
-    chmodSync(open, 0o700);
+    const opened = join(root, "opened");
 
     const { service } = site;
     const account = await createTestAccount(await service.d1());
@@ -51,12 +48,12 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     const { token } = createdPersonalAccessTokenSchema.parse(await issued.json());
     const env = {
       HOME: root,
-      PATH: root + ":" + process.env.PATH,
+      PATH: process.env.PATH,
       SIGO_STATE_DIR: join(root, "state"),
       SIGO_SERVICE_ORIGIN: service.origin.origin,
       SIGO_TOKEN: token,
       SIGO_WORKSPACE: "OPS",
-      SIGO_TEST_BROWSER_URL: launch,
+      SIGO_TEST_OPENED: opened,
     };
     const command = (args: string[], input = "") => {
       const result = runSigoCapture(env, [...args, "--json"], input);
@@ -94,7 +91,8 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       const url = new URL(
         z.object({ type: z.literal("web_open"), url: z.url() }).parse(output).url,
       );
-      expect(readFileSync(launch, "utf8")).toBe(url.href);
+      expect(readFileSync(opened, "utf8")).toBe(`${url.href}\n`);
+      rmSync(opened);
       expect(url.origin).toBe(site.webOrigin);
       expect(url.pathname).toBe("/");
       expect(url.searchParams.get("service")).toBe(service.origin.origin);

@@ -1,5 +1,5 @@
 import { isRelayId } from "@sigo/relay/contract";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { requireAccount } from "../features/account/account-session.ts";
 import { MissingService } from "../features/account/account-states.tsx";
@@ -46,7 +46,8 @@ export const Route = createFileRoute("/_shell/computers/$environmentId/bots/$bot
     stringify: (params) => params,
   },
   beforeLoad: async ({ context, location, params, search }) => {
-    if (!isRelayId(params.environmentId)) throw redirect({ to: "/", search: {}, replace: true });
+    // The computer route above answers a broken link.
+    if (!isRelayId(params.environmentId)) return;
     const service = selectedService(search, context.desktopHost);
     await requireAccount({
       queryClient: context.queryClient,

@@ -490,6 +490,7 @@ fn run_sigo(
 ) -> (i32, String, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sigo"));
     cmd.args(args)
+        .env("PATH", crate::path_with_fake_opener())
         .env("SIGO_STATE_DIR", state_dir)
         .env("HC_SOCKET", hc_socket)
         .env("SIGO_SERVICE_ORIGIN", "http://127.0.0.1:1")
