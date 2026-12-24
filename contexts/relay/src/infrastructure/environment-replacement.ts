@@ -173,8 +173,9 @@ export function findDuplicateOf(
   link: AccountEnvironment,
   links: AccountEnvironment[],
 ): string | undefined {
-  if (!link.originConflict || link.unlinking) return;
-  return findHolder(links.filter(({ origin }) => isSamePlace(origin, link.origin)))?.environmentId;
+  if (!link.originConflict) return;
+  const same = links.filter(({ origin }) => isSamePlace(origin, link.origin));
+  return (findHolder(same) ?? same.find(({ originConflict }) => !originConflict))?.environmentId;
 }
 
 function isSamePlace(a: EnvironmentOrigin | undefined, b: EnvironmentOrigin | undefined): boolean {

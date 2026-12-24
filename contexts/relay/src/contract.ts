@@ -299,7 +299,8 @@ export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
  * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
  * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
- * Linking either one again with `replaces` set to the generation of the other keeps only that one.
+ * Linking either one again with `replaces` set to the generation of the other keeps only that one. The mark stays while
+ * that is unfinished, and the same request continues it.
  * `updateBy` is the day (`2027-01-24`) by which a computer without an `origin` must run a newer Sigo; absent while the
  * Service has no day set.
  */

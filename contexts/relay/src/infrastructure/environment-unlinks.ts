@@ -1,6 +1,12 @@
 import { and, eq, or, sql } from "drizzle-orm";
 
-import { releasedLink, type RelayDatabase } from "./environment-places.ts";
+import {
+  hasPlace,
+  isAtPlace,
+  placeOf,
+  releasedLink,
+  type RelayDatabase,
+} from "./environment-places.ts";
 import { environmentLinks, linkGeneration } from "./schema.ts";
 
 /** Block admissions, close every linked generation, then release the links and their dependent rows. */
@@ -8,7 +14,7 @@ export async function unlinkAccountEnvironments(
   db: RelayDatabase,
   accountId: string,
   relay: {
-    fenceLink(environmentId: string, generation: string): Promise<void>;
+    fenceLink(environmentId: string, generation: string): Promise<unknown>;
     disconnectLink(environmentId: string, generation: string): Promise<void>;
   },
 ): Promise<void> {
@@ -87,19 +93,15 @@ export async function finishEnvironmentUnlink(
   environmentId: string,
   generation: string,
 ): Promise<void> {
+  const removedPlace = placeOf("removed");
   // Runs while the removed row is still there: it was in the way unless another link has the place already.
   const nextInConflict = sql`(
     select waiting.environment_id from ${environmentLinks} as removed
-    join ${environmentLinks} as waiting on waiting.account_id = removed.account_id
-      and waiting.origin_kind = removed.origin_kind and waiting.host_key = removed.host_key
-      and waiting.origin_label is removed.origin_label and waiting.origin_conflict and not waiting.unlinking
+    join ${environmentLinks} as waiting on ${isAtPlace("waiting", removedPlace)}
+      and waiting.origin_conflict and not waiting.unlinking
     where removed.account_id = ${accountId} and removed.environment_id = ${environmentId} and removed.unlinking
       and not exists (
-        select 1 from ${environmentLinks} as holder
-        where holder.account_id = removed.account_id
-          and holder.origin_kind = removed.origin_kind and holder.host_key = removed.host_key
-          and holder.origin_label is removed.origin_label
-          and not holder.origin_conflict and not holder.unlinking
+        select 1 from ${environmentLinks} as holder where ${hasPlace("holder", removedPlace)}
       )
     order by waiting.linked_at limit 1
   )`;

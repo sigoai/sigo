@@ -20,9 +20,28 @@ export interface LinkNames {
   userName: string | null;
 }
 
+/** The name that the user gave a link, or null while it shows its default name. */
+function chosenName(names: LinkNames): string | null {
+  // A name without a reported one was written before the two were separate. It can be a rename, so it stays.
+  return names.userName ?? (names.defaultName === null ? names.name : null);
+}
+
 /**
- * The names of a link after its daemon reports `reported`. `current` is the link so far, or the link that this one
- * replaces; `taken` holds the names of the other computers in the Account.
+ * The names of a link that takes the place of `replaced`: a name that the user chose carries over, except to a link
+ * that has one of its own. A link that is not in the list yet has no names and starts from those of `replaced`.
+ */
+function namesAfterReplacement(
+  own: LinkNames | undefined,
+  replaced: LinkNames | undefined,
+): LinkNames | undefined {
+  if (!own || !replaced) return own ?? replaced;
+  const inherited = chosenName(own) === null ? chosenName(replaced) : null;
+  if (inherited === null) return own;
+  return { name: replaced.name, defaultName: own.defaultName, userName: inherited };
+}
+
+/**
+ * The names of a link after its daemon reports `reported`. `current` comes from {@link readLinkNames}; `taken` holds the names of the other computers in the Account.
  */
 export function namesAfterReport(
   current: LinkNames | undefined,
@@ -30,9 +49,7 @@ export function namesAfterReport(
   taken: readonly string[],
 ): LinkNames {
   const defaultName = reported ?? current?.defaultName ?? null;
-  // A name without a reported one was written before the two were separate. It can be a rename, so it stays.
-  const userName =
-    current?.userName ?? (current?.defaultName == null ? current?.name : null) ?? null;
+  const userName = current ? chosenName(current) : null;
   const unchanged = userName !== null || defaultName === current?.defaultName;
   // Two links from before names were unique can share one.
   if (unchanged && current?.name != null && !taken.includes(current.name))
@@ -67,15 +84,15 @@ function truncate(value: string, length: number): string {
 }
 
 /**
- * The names of the link itself and of the other computers in its Account. A link that is `replaced` counts as neither
- * of the others, and a new link starts from its names.
+ * The names that a link has so far, including what it takes over from a link that is `replaced`, and the names of the
+ * other computers in its Account. `ownName` is what the row itself shows, for {@link linkNameColumns}.
  */
 export async function readLinkNames(
   db: RelayDatabase,
   accountId: string,
   environmentId: string,
   replaced?: string,
-): Promise<{ current: LinkNames | undefined; taken: string[] }> {
+): Promise<{ ownName: string | null; current: LinkNames | undefined; taken: string[] }> {
   const rows = await db
     .select({
       environmentId: environmentLinks.environmentId,
@@ -85,20 +102,30 @@ export async function readLinkNames(
     })
     .from(environmentLinks)
     .where(eq(environmentLinks.accountId, accountId));
-  const current =
-    rows.find((row) => row.environmentId === environmentId) ??
-    rows.find((row) => row.environmentId === replaced);
+  const own = rows.find((row) => row.environmentId === environmentId);
   return {
-    current: current && {
-      name: current.name,
-      defaultName: current.defaultName,
-      userName: current.userName,
-    },
+    ownName: own?.name ?? null,
+    current: namesAfterReplacement(
+      own,
+      rows.find((row) => row.environmentId === replaced),
+    ),
     taken: rows.flatMap((row) =>
       row.environmentId === environmentId || row.environmentId === replaced || row.name === null
         ? []
         : [row.name],
     ),
+  };
+}
+
+/** Writes `names` to an existing row, unless the user renamed it after `ownName` was read. */
+export function linkNameColumns(
+  ownName: string | null,
+  names: LinkNames,
+): { name: SQL; defaultName: string | null; userName: SQL } {
+  return {
+    name: sql`case when ${environmentLinks.name} is ${ownName} then ${names.name} else ${environmentLinks.name} end`,
+    defaultName: names.defaultName,
+    userName: sql`coalesce(${environmentLinks.userName}, ${names.userName})`,
   };
 }
 
