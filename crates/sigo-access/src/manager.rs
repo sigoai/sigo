@@ -238,6 +238,14 @@ impl AccessManager {
         Ok(removed)
     }
 
+    /// Ends the trust of a device that signs itself out, as `revoke_device` does, without keeping it
+    /// out: adding it again needs what a new device needs.
+    pub(crate) fn sign_out_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
+        let removed = self.store.sign_out_device(device_id)?;
+        self.after_revoked(device_id);
+        Ok(removed)
+    }
+
     /// Revokes `device_id` ONLY if it is currently a trusted device (Local owner semantics).
     pub fn revoke_known_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {
         let removed = self.store.revoke_known_device(device_id)?;

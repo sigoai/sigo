@@ -930,11 +930,12 @@ fn label_and_verification_helpers_match_wire_contract() {
 }
 
 /// Signing out ends the device's own trust (ADR-0098): the computer answers the call, and the same
-/// key can neither keep using this channel nor enroll again.
+/// key can no longer use this channel. It is a stranger then, which has to be approved again.
 #[tokio::test]
 async fn a_trusted_device_can_end_its_own_trust() {
     let dir = temp_state_dir("sigo-access-self-revoke");
-    trust_new_devices(&dir);
+    let offline = OfflineAccess::new(Config::new(&dir));
+    offline.set_policy(AccessPolicy::Trust).unwrap();
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::linked(
         "env-test",
@@ -985,19 +986,84 @@ async fn a_trusted_device_can_end_its_own_trust() {
         .is_err()
     );
 
-    let (rpc, _session, retry) = relay_session(router, id);
-    let refused = rpc
-        .unary::<_, RedeemAddDeviceCodeResponse>(
+    assert_eq!(access.check_device_trust(&id), DeviceTrust::Untrusted);
+
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    let (rpc, _session, retry) = relay_session(router, id.clone());
+    let mut again = enroll(access.issue_add_device_code().unwrap().code);
+    again.supports_approval = true;
+    let asked: RedeemAddDeviceCodeResponse = rpc
+        .unary(
             device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
-            &enroll(access.issue_add_device_code().unwrap().code),
+            &again,
             RpcCallOptions::default(),
         )
         .await
-        .unwrap_err();
+        .unwrap();
+    assert!(!asked.trusted, "the same key needs a new approval");
+    assert!(asked.approval.is_some());
+    assert!(!access.is_trusted(&id));
+    task.abort();
+    retry.abort();
+}
+
+/// Only the device itself leaves without a trace: one that another device revoked stays out.
+#[tokio::test]
+async fn a_device_that_another_one_revoked_stays_revoked() {
+    let dir = temp_state_dir("sigo-access-other-revoke");
+    trust_new_devices(&dir);
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "https://example.com",
+        "owner",
+    ));
+    let access = manager(&dir, clock, env);
+    let router = Arc::new(
+        RpcRouter::new(DaemonAuthorizer::new(access.clone(), false)).with_service(
+            DeviceAccessServiceServer::new(DeviceAccess::new(access.clone())),
+        ),
+    );
+    let (owner, lost) = (device_id('a'), device_id('b'));
+    let enroll = async |rpc: &RpcClient| {
+        rpc.unary::<_, RedeemAddDeviceCodeResponse>(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &RedeemAddDeviceCodeRequest {
+                code: access.issue_add_device_code().unwrap().code,
+                device: None,
+                supports_approval: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+    };
+    let revoke_lost = async |rpc: &RpcClient| {
+        rpc.unary::<_, RevokeDeviceResponse>(
+            device_access_service::methods::REVOKE_DEVICE,
+            &RevokeDeviceRequest {
+                device_id: lost.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+    };
+    let (owner_rpc, _owner_session, owner_task) = relay_session(Arc::clone(&router), owner);
+    let (lost_rpc, _lost_session, lost_task) = relay_session(Arc::clone(&router), lost.clone());
+    assert!(enroll(&owner_rpc).await.unwrap().trusted);
+    assert!(enroll(&lost_rpc).await.unwrap().trusted);
+
+    assert!(revoke_lost(&owner_rpc).await.unwrap().revoked);
+    assert_eq!(access.check_device_trust(&lost), DeviceTrust::Revoked);
+    // Signing out afterwards does not lift it, and neither does asking again.
+    assert!(revoke_lost(&lost_rpc).await.is_err());
+    let (retry_rpc, _retry_session, retry_task) = relay_session(router, lost.clone());
+    let refused = enroll(&retry_rpc).await.unwrap_err();
     assert!(matches!(
         refused,
         RpcError::Status { domain_code, .. } if domain_code == codes::DEVICE_REVOKED
     ));
-    task.abort();
-    retry.abort();
+    assert_eq!(access.check_device_trust(&lost), DeviceTrust::Revoked);
+    for task in [owner_task, lost_task, retry_task] {
+        task.abort();
+    }
 }

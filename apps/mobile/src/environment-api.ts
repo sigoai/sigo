@@ -204,8 +204,10 @@ export async function replyInboxRequest(
   input: QuickReplySend,
   signal: AbortSignal,
   canSend?: () => boolean,
+  /** Names the question that was on screen (`promptIdentity`). */
+  question?: string,
 ) {
-  return replyProtoInbox(inboxWriteRpc(environment, canSend), request, input, signal);
+  return replyProtoInbox(inboxWriteRpc(environment, canSend), request, input, signal, question);
 }
 
 export async function decideOperationApproval(

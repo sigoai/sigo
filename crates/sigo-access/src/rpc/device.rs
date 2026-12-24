@@ -232,10 +232,10 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
 
     fn revoke_device(
         &self,
-        _caller: TrustedRelayCtx,
+        caller: TrustedRelayCtx,
         request: RevokeDeviceRequest,
     ) -> impl Future<Output = Result<RevokeDeviceResponse, Trailer>> + Send {
-        std::future::ready(self.revoke_device_now(&request))
+        std::future::ready(self.revoke_device_now(&caller, &request))
     }
 
     fn logout(
@@ -342,11 +342,17 @@ impl DeviceAccess {
 
     fn revoke_device_now(
         &self,
+        caller: &TrustedRelayCtx,
         request: &RevokeDeviceRequest,
     ) -> Result<RevokeDeviceResponse, Trailer> {
-        // A device may name itself: signing out ends its own trust (ADR-0098).
         let device_id = require_device_id(&request.device_id)?;
-        self.access.revoke_device(&device_id).map_err(internal)?;
+        // A device may name itself: signing out ends its own trust (ADR-0098).
+        if caller.device().device_id == device_id {
+            self.access.sign_out_device(&device_id)
+        } else {
+            self.access.revoke_device(&device_id)
+        }
+        .map_err(internal)?;
         Ok(RevokeDeviceResponse { revoked: true })
     }
 
