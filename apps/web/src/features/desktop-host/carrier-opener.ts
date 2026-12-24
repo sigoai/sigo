@@ -151,6 +151,7 @@ export function createDesktopCarrierEnvironmentClient(
     access: undefined,
     connection: undefined,
     rpc: rpcSession.rpc,
+    connectedRpc: rpcSession.rpc,
     channel: () => Promise.reject(directChannelDisabledError()),
     backgroundChannel: () => Promise.reject(directChannelDisabledError()),
     prewarm() {

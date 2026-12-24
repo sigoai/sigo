@@ -499,7 +499,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     assert_eq!(inferred_out, expected_local);
 
     // 5. `--open` uses Desktop on macOS. Where Desktop is missing the browser is next, and this
-    //    computer has no account, so the CLI says what to do and opens nothing.
+    //    computer has no account and nobody is signed in, so the CLI says what to do and opens nothing.
     let opened = root.join("opened");
     let mut open_env = env.clone();
     open_env.push(("SIGO_TEST_OPENED", opened.to_string_lossy().into_owned()));
@@ -531,6 +531,13 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
         assert_eq!(failed["error"]["code"], json!("sign_in_required"));
         assert_eq!(failed["error"]["next"], json!("sigo login"));
     }
+    // Signed in, the missing step is the link.
+    let mut signed_in = open_env.clone();
+    signed_in.push(("SIGO_TOKEN", "a-token".to_owned()));
+    let (code, out, _) = run_sigo(&signed_in, &["open", "--web", "--json"], None, None);
+    assert_eq!(code, 4, "{out}");
+    let failed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(failed["error"]["next"], json!("sigo computer link"));
     let launches = fs::read_to_string(&opened).unwrap_or_default();
     assert!(!launches.contains("http"), "{launches}");
 

@@ -202,6 +202,22 @@ test("a computer of another account names the account, and switching it keeps th
   expect(back.searchParams.get("space")).toBe("alpha");
 });
 
+test("a computer that is linked again opens without a reload", async ({ page }) => {
+  await signInAs(page, site.service, owner.sessionToken);
+  // The account does not list the computer until it is linked again.
+  const list = "**/v1/account/environments";
+  await page.route(list, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), environments: [] } });
+  });
+  await page.goto(place());
+  const refused = page.getByRole("heading", { name: "This computer is not in your account" });
+  await expect(refused).toBeVisible({ timeout: 20_000 });
+  await page.unroute(list);
+  await expect(page.getByLabel("Verification code")).toBeVisible({ timeout: 30_000 });
+  await expect(refused).toBeHidden();
+});
+
 test("a broken link says so, and a foreign return address is not followed", async ({ page }) => {
   await signInAs(page, site.service, owner.sessionToken);
   const service = `service=${encodeURIComponent(site.service.origin.origin)}`;

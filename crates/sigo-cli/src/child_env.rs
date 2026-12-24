@@ -138,8 +138,11 @@ pub enum Launch {
     Opened,
     /// Nothing on this computer opens the link, or the launcher is missing.
     Refused,
-    TimedOut,
+    /// It runs on. `xdg-open` stays in front of a browser that it had to start.
+    StillRunning,
 }
+
+const LAUNCH_WAIT: Duration = Duration::from_secs(5);
 
 /// Runs the system launcher (`open` on macOS, `xdg-open` on Linux) with `SIGO_TOKEN` stripped.
 pub async fn launch_url(args: &[&str]) -> Launch {
@@ -152,29 +155,33 @@ pub async fn launch_url(args: &[&str]) -> Launch {
     };
 
     let mut cmd = tokio::process::Command::new(command);
+    cmd.args(args);
+    run_launcher(cmd, LAUNCH_WAIT).await
+}
+
+/// Waits up to `wait` for the launcher and never ends it: the browser may be its child.
+async fn run_launcher(mut cmd: tokio::process::Command, wait: Duration) -> Launch {
     sanitize_tokio_command(&mut cmd);
-    cmd.args(args)
-        .stdin(Stdio::null())
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Ctrl-C in this terminal must not reach that browser.
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     let Ok(mut child) = cmd.spawn() else {
         return Launch::Refused;
     };
-
-    match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+    match tokio::time::timeout(wait, child.wait()).await {
         Ok(Ok(status)) if status.success() => Launch::Opened,
         Ok(_) => Launch::Refused,
-        Err(_) => {
-            let _ = child.kill().await;
-            Launch::TimedOut
-        }
+        Err(_) => Launch::StillRunning,
     }
 }
 
 /// Opens an address in the default browser.
 pub async fn launch_browser(url: &str) -> bool {
-    launch_url(&[url]).await == Launch::Opened
+    launch_url(&[url]).await != Launch::Refused
 }
 
 #[cfg(test)]
@@ -211,6 +218,25 @@ mod tests {
                 .unwrap()
                 .ends_with("|kept")
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_launcher_that_runs_on_is_not_ended() {
+        let done = std::env::temp_dir().join(format!("sigo-launcher-{}", Uuid::new_v4()));
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 0.5; : >\"$1\"", "_"]).arg(&done);
+        let launch = run_launcher(cmd, Duration::from_millis(10)).await;
+        assert_eq!(launch, Launch::StillRunning);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !done.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the launcher was ended"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        fs::remove_file(&done).unwrap();
     }
 
     #[cfg(unix)]
