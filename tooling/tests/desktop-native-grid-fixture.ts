@@ -3,14 +3,10 @@ import { expect } from "@playwright/test";
 import type { ProbeReading } from "./core-fixture.ts";
 import type { NativeDesktopClient } from "./desktop-native-fixture.ts";
 
-/**
- * Waits for mounted panes and real PTYs to agree on a stable grid. Panes must also be on screen and
- * drawn, unless `rendered` is false.
- */
+/** Waits for mounted panes and real PTYs to agree on a stable, rendered grid. */
 export async function waitForStablePaneGrids(
   client: NativeDesktopClient,
   panes: readonly { paneId: string; probe: () => Promise<ProbeReading> }[],
-  { rendered = true }: { readonly rendered?: boolean } = {},
 ): Promise<ProbeReading[]> {
   let readings: ProbeReading[] = [];
   let previous = "";
@@ -27,8 +23,9 @@ export async function waitForStablePaneGrids(
         if (
           !samples.every(
             ({ metrics, reading }) =>
-              (!rendered ||
-                (metrics.visible && metrics.renderThreadAlive && metrics.renderCount > 0)) &&
+              metrics.visible &&
+              metrics.renderThreadAlive &&
+              metrics.renderCount > 0 &&
               metrics.cols === reading.grid[0] &&
               metrics.rows === reading.grid[1],
           )
