@@ -243,7 +243,7 @@ impl PeerIdentityPort for StoreIdentity {
             service_origin: snapshot.service_origin,
             account_id: snapshot.account_id.parse().ok()?,
             linked_at: UnixMs(snapshot.linked_at),
-            unlinked_at: snapshot.unlinked_at.map(UnixMs),
+            unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
             identity_pkcs8: snapshot.identity_pkcs8,
         })
     }
