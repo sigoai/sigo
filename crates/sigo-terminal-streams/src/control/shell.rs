@@ -83,6 +83,7 @@ enum Command {
         automatic: bool,
         reply: oneshot::Sender<Result<(), InputRejection>>,
     },
+    Insert(Insert),
     Resize {
         viewer: ViewerId,
         epoch: u32,
@@ -145,6 +146,7 @@ impl TerminalControl {
             grid_tx,
             grid_reads: 0,
             holder_size: None,
+            inserts: Vec::new(),
             reported_grid: None,
             tasks: tasks.clone(),
         };
@@ -277,6 +279,26 @@ impl TerminalControl {
         .unwrap_or(Err(InputRejection::Unavailable))
     }
 
+    /// Writes `data` at the cursor, but never inside an open text paste: it waits for the paste's end,
+    /// and is refused when the lease ends first. Dropping the future withdraws it.
+    pub(crate) async fn insert(
+        &self,
+        viewer: ViewerId,
+        epoch: u32,
+        data: Vec<u8>,
+    ) -> Result<(), InputRejection> {
+        let (reply, rx) = oneshot::channel();
+        let insert = Insert {
+            viewer,
+            epoch,
+            data,
+            reply,
+        };
+        self.request(Command::Insert(insert), rx)
+            .await
+            .unwrap_or(Err(InputRejection::Unavailable))
+    }
+
     /// Core reported a new PTY size, whoever asked for it.
     pub(crate) async fn pty_resized(&self, grid: TerminalGrid) {
         let _ = self.tx.send(Command::PtyResized { grid }).await;
@@ -355,6 +377,14 @@ fn unavailable_record(mount_id: u32, take_id: u32, take: TakeResult) -> Downstre
 const CORRECTION_RETRY: Duration = Duration::from_secs(1);
 const MAX_CORRECTION_RETRY: Duration = Duration::from_secs(30);
 
+/// A path that is written once no paste is open.
+struct Insert {
+    viewer: ViewerId,
+    epoch: u32,
+    data: Vec<u8>,
+    reply: oneshot::Sender<Result<(), InputRejection>>,
+}
+
 struct PendingTake {
     mount_id: u32,
     take_id: u32,
@@ -409,6 +439,8 @@ struct ControlActor {
     holder_size: Option<HolderSize>,
     /// The latest size core reported for the PTY.
     reported_grid: Option<TerminalGrid>,
+    /// In the order they came.
+    inserts: Vec<Insert>,
     tasks: TaskTracker,
 }
 
@@ -447,12 +479,37 @@ impl ControlActor {
                     }
                 }
             }
+            self.write_inserts();
             if self.core.is_idle() && self.takes.is_empty() && self.grid_reads == 0 {
                 on_idle();
                 break;
             }
         }
         self.core.shut_down();
+    }
+
+    /// Writes the waiting paths, unless their lease ended or a paste is open.
+    fn write_inserts(&mut self) {
+        for insert in std::mem::take(&mut self.inserts) {
+            if insert.reply.is_closed() {
+                continue;
+            }
+            let Insert {
+                viewer,
+                epoch,
+                data,
+                ..
+            } = &insert;
+            let result = match self.core.holds(*viewer, *epoch) {
+                Ok(()) if self.core.is_pasting() => {
+                    self.inserts.push(insert);
+                    continue;
+                }
+                Ok(()) => self.core.input(*viewer, *epoch, data, false),
+                Err(rejection) => Err(rejection),
+            };
+            let _ = insert.reply.send(result);
+        }
     }
 
     /// Returns `false` when the actor must stop.
@@ -529,6 +586,7 @@ impl ControlActor {
             } => {
                 let _ = reply.send(self.core.input(viewer, epoch, &data, automatic));
             }
+            Command::Insert(insert) => self.inserts.push(insert),
             Command::Resize {
                 viewer,
                 epoch,
@@ -818,8 +876,8 @@ impl ControlActor {
             let Some(runtime) = self.runtimes.get(&viewer.id) else {
                 continue;
             };
-            if broadcast.cancel_files {
-                runtime.images.lock_unpoisoned().cancel_files();
+            if broadcast.cancel_uploads {
+                runtime.images.lock_unpoisoned().cancel_uploads();
             }
             if broadcast.exclude == Some(viewer.id) {
                 continue;

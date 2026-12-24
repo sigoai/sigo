@@ -5,7 +5,7 @@
 //! - Platform-aware shell argument quoting for landed image paths.
 //! - Chunked transfer to local `herdr-core` (`terminal.put_begin`/`put_chunk`/`put_finish`/`put_abort`)
 //!   and buffered transfer to `hc machine` targets (`terminal.put` with 30s timeout).
-//! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_files, dispose.
+//! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_uploads, dispose.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -340,6 +340,8 @@ pub(crate) struct LandingChunk {
 /// Callbacks injected by the terminal records mount for settling pastes and writing paths.
 pub(crate) trait MountLandingCallbacks: Send + Sync + 'static {
     fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    /// Writes a path at the cursor, after a text paste that is still open. Dropping the future
+    /// before that withdraws the path.
     fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
     fn reply_paste(&self, paste_id: u32, result: PasteResult);
     fn reply_file(&self, paste_id: u32, status: FileUploadStatus);
@@ -475,18 +477,11 @@ impl MountImages {
         }
     }
 
-    /// Cancel all in-flight `file_upload` transfers (on hide or control epoch change).
-    pub(crate) fn cancel_files(&mut self) {
-        let ids: Vec<u32> = self
-            .transfers
-            .iter()
-            .filter(|(_, t)| t.is_file_upload && !t.tx.is_closed())
-            .map(|(id, _)| *id)
-            .collect();
-        for id in ids {
-            if let Some(t) = self.transfers.remove(&id) {
-                Self::stop_transfer(t, true);
-            }
+    /// The pane was hidden or control changed: every upload ends, and its client hears about it. A
+    /// path that is written already stays, and its upload is over.
+    pub(crate) fn cancel_uploads(&mut self) {
+        for (_, transfer) in self.transfers.drain() {
+            Self::stop_transfer(transfer, true);
         }
     }
 
@@ -812,7 +807,20 @@ async fn run_transfer_worker(
                 } else {
                     argument
                 };
-                let result = if callbacks.write(epoch, text.as_bytes()).await {
+                let written = tokio::select! {
+                    biased;
+                    written = callbacks.write(epoch, text.as_bytes()) => written,
+                    _ = &mut cancel_rx => {
+                        // A mount that ended has nobody to tell.
+                        let told = std::iter::from_fn(|| rx.try_recv().ok())
+                            .any(|msg| matches!(msg, WorkerMsg::Cancel { reply_rejected: true }));
+                        if !told {
+                            return;
+                        }
+                        false
+                    }
+                };
+                let result = if written {
                     PasteResult::Done
                 } else {
                     PasteResult::Rejected
@@ -872,6 +880,17 @@ mod tests {
                 machine_name: "machine".to_owned(),
             }),
         }
+    }
+
+    #[tokio::test]
+    async fn hiding_the_pane_ends_an_image_upload() {
+        let (tx, mut replies) = mpsc::unbounded_channel();
+        let mut images = MountImages::new(Arc::new(Replies(tx)), TaskTracker::new());
+        images.receive(first_chunk(1, 5), Some(machine_route()));
+        images.cancel_uploads();
+        let reply = tokio::time::timeout(Duration::from_secs(5), replies.recv()).await;
+        assert_eq!(reply, Ok(Some((1, PasteResult::Rejected))));
+        assert!(images.transfers.is_empty());
     }
 
     #[tokio::test]

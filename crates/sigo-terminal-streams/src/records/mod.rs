@@ -130,7 +130,7 @@ impl MountLandingCallbacks for MountCallbacksImpl {
         let bytes = bytes.to_vec();
         Box::pin(async move {
             match control {
-                Some(control) => control.input(viewer, epoch, &bytes, false).await.is_ok(),
+                Some(control) => control.insert(viewer, epoch, bytes).await.is_ok(),
                 None => false,
             }
         })
@@ -582,7 +582,7 @@ impl TerminalStreams {
                         if visible {
                             m.visibility_notify.notify_one();
                         } else {
-                            m.images.lock_unpoisoned().cancel_files();
+                            m.images.lock_unpoisoned().cancel_uploads();
                             if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id)
                             {
                                 state.focused_mount_id.store(0, Ordering::Relaxed);

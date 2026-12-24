@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use herdr_client::types::Display as CoreDisplay;
 use sigo_records::records::{
-    ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult,
-    TakeResult, TerminalGrid, TerminalReference,
+    ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
+    InputRejection, PasteResult, TakeResult, TerminalGrid, TerminalReference,
 };
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
@@ -34,6 +34,7 @@ struct Counters {
     attaches: AtomicUsize,
     resizes: AtomicUsize,
     inputs: AtomicUsize,
+    written: StdMutex<Vec<u8>>,
     open: AtomicUsize,
     /// How many times core will not say what the PTY's grid is.
     silent_reads: AtomicUsize,
@@ -46,6 +47,7 @@ impl Default for Counters {
             attaches: AtomicUsize::new(0),
             resizes: AtomicUsize::new(0),
             inputs: AtomicUsize::new(0),
+            written: StdMutex::new(Vec::new()),
             open: AtomicUsize::new(0),
             silent_reads: AtomicUsize::new(0),
             pty: StdMutex::new(UNCONTROLLED),
@@ -76,7 +78,8 @@ impl AttachTerminal for FakeAttach {
 struct FakeIo(Arc<Counters>);
 
 impl DynLeaseIo for FakeIo {
-    fn input(&self, _data: &[u8], _automatic: bool) -> bool {
+    fn input(&self, data: &[u8], _automatic: bool) -> bool {
+        self.0.written.lock().unwrap().extend_from_slice(data);
         self.0.inputs.fetch_add(1, Ordering::SeqCst);
         true
     }
@@ -634,4 +637,38 @@ async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
         TakeResult::Taken
     );
     std::fs::remove_dir_all(state_dir).unwrap();
+}
+
+/// An image's path must not become a part of the text that the user is pasting.
+#[tokio::test(start_paused = true)]
+async fn a_path_waits_for_the_end_of_an_open_paste() {
+    let h = Harness::new();
+    let _records = h.mount(1, desktop()).await;
+    let attach = Box::new(FakeAttach(Arc::clone(&h.counters)));
+    let taken = h.control.take(control_take(1, false, DESKTOP_GRID, attach));
+    let (TakeResult::Taken, DownstreamRecord::Control { epoch, .. }) = taken.await else {
+        panic!("the only viewer gets control");
+    };
+    let holder = ViewerId(1);
+    let input = |data: &'static [u8]| h.control.input(holder, epoch, data, false);
+    let written = || String::from_utf8(h.counters.written.lock().unwrap().clone()).unwrap();
+
+    input(b"\x1b[200~one").await.unwrap();
+    let mut path = Box::pin(h.control.insert(holder, epoch, b"'/a.png'".to_vec()));
+    let mut withdrawn = Box::pin(h.control.insert(holder, epoch, b"'/b.png'".to_vec()));
+    let wait = Duration::from_millis(10);
+    assert!(tokio::time::timeout(wait, &mut path).await.is_err());
+    assert!(tokio::time::timeout(wait, &mut withdrawn).await.is_err());
+    drop(withdrawn);
+    input(b"two\x1b[201~").await.unwrap();
+    path.await.unwrap();
+    input(b"x").await.unwrap();
+    assert_eq!(written(), "\x1b[200~onetwo\x1b[201~'/a.png'x");
+
+    input(b"\x1b[200~three").await.unwrap();
+    let mut path = Box::pin(h.control.insert(holder, epoch, b"'/c.png'".to_vec()));
+    assert!(tokio::time::timeout(wait, &mut path).await.is_err());
+    h.control.leave(holder, Departure::Unmounted).await;
+    assert_eq!(path.await, Err(InputRejection::NotHeld));
+    assert!(!written().contains("c.png"));
 }
