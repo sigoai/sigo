@@ -61,11 +61,12 @@ function ReplyPre({ children }: ExtraProps & { children?: ReactNode }) {
 const REPLY_CLASS = [
   "flex min-w-0 flex-col gap-4 text-body-xl wrap-break-word text-pretty text-fg",
   "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-1.5 [&_:is(h1,h2,h3,h4,h5,h6)]:-mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:text-body-xl [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold",
+  "[&_:is(p,ol,ul,blockquote,hr)]:m-0 [&_p]:text-inherit",
   "[&_:is(ol,ul)]:pl-5 [&_li+li]:mt-1 [&_ol]:list-decimal [&_ul]:list-disc",
-  "[&_table]:text-body-lg [&_td]:py-2 [&_td]:pr-4 [&_th]:pr-4 [&_th]:pb-2 [&_th]:text-body [&_th]:font-medium [&_th]:text-fg-muted",
+  "[&_table]:m-0 [&_table]:table-auto [&_table]:text-body-lg [&_:is(td,th)]:border-0 [&_:is(td,th)]:pl-0 [&_:is(td,th)]:pr-4 [&_td]:py-2",
+  "[&_th]:bg-transparent [&_th]:pt-0 [&_th]:pb-2 [&_th]:text-body [&_th]:font-medium [&_th]:text-fg-muted",
   "[&_tr]:border-t-[0.5px] [&_tr]:border-line [&_thead_tr]:border-t-0",
   "[&_blockquote]:pl-5 [&_blockquote]:text-fg-muted [&_blockquote]:italic",
-  "[&_.file-peek-md-pre]:mb-0 [&_.file-peek-md-pre]:text-body [&_.file-peek-md-pre]:leading-5 [&_.file-peek-md-pre]:shadow-none",
 ].join(" ");
 
 const COMPONENTS: Components = {
@@ -79,6 +80,14 @@ const COMPONENTS: Components = {
     </code>
   ),
   table: ReplyTable,
+  // Plain elements: Streamdown draws its own frames and gaps around these.
+  thead: "thead",
+  tbody: "tbody",
+  tr: "tr",
+  th: "th",
+  td: "td",
+  blockquote: "blockquote",
+  hr: "hr",
   p: "p",
   strong: "strong",
   em: "em",
