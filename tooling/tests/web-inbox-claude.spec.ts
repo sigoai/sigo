@@ -13,6 +13,7 @@ import {
   type WebChatAgent,
 } from "./web-chat-agent.ts";
 import { sidebarOf } from "./web-shell-page.ts";
+import { space, writeSpaces } from "./web-spaces.ts";
 import { openTerminal } from "./web-terminal-page.ts";
 
 // Claude Code answered on the first page of the browser workbench (SIGO-1281). Its options are read from the
@@ -73,6 +74,13 @@ async function openHome(browser: Browser) {
   return page;
 }
 
+/** Starts an agent in a Space: the Inbox leaves out terminals that are in none. */
+async function startAgent(...args: Parameters<typeof core.agent>) {
+  const agent = core.agent(...args);
+  await writeSpaces(core.socketPath, [space("work", agent.address)]);
+  return agent;
+}
+
 const ask = (id: string, question: string, options: readonly string[]) =>
   agentRecord(id, {
     type: "tool_use",
@@ -92,7 +100,11 @@ const ask = (id: string, question: string, options: readonly string[]) =>
 
 test("a permission of Claude Code is answered on the first page", async ({ browser }) => {
   const token = "00000000-0000-4000-9000-000000000001";
-  const agent = core.agent([userRecord("u1", "Test it")], "--label", `sigo.claude-chat=${token}`);
+  const agent = await startAgent(
+    [userRecord("u1", "Test it")],
+    "--label",
+    `sigo.claude-chat=${token}`,
+  );
   const page = await openHome(browser);
   const reports = join(linked.env.SIGO_STATE_DIR!, "codex-chat");
   mkdirSync(reports, { recursive: true });
@@ -119,7 +131,7 @@ test("a permission of Claude Code is answered on the first page", async ({ brows
 test("an answer never reaches another question that came up within the same request", async ({
   browser,
 }) => {
-  const agent = core.agent([userRecord("u1", "Release it")]);
+  const agent = await startAgent([userRecord("u1", "Release it")]);
   const page = await openHome(browser);
   agent.append(ask("ask1", "Which branch?", ["main", "release"]));
   agent.report(`blocked:kind=question:msg=${SAID}`);
@@ -143,7 +155,7 @@ test("an answer never reaches another question that came up within the same requ
 });
 
 test("a question answered in another browser says so before it leaves", async ({ browser }) => {
-  const agent = core.agent([userRecord("u1", "Name it")]);
+  const agent = await startAgent([userRecord("u1", "Name it")]);
   const page = await openHome(browser);
   const other = await openPage(browser);
   await openTerminal(other, agent.address);
