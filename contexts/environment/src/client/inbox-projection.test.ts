@@ -302,4 +302,57 @@ describe("AccountInboxStore cache port", () => {
     expect(vps?.inbox).toBeUndefined();
     store.dispose();
   });
+
+  test("asks a computer that refused again by itself, and shows its Inbox once it answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const streams = new FakeStreams();
+      const refusal = new Error("update");
+      const follow = vi.fn(streams.follow);
+      const store = new AccountInboxStore<FakeInbox>(
+        follow,
+        (error) => (error === refusal ? "update" : undefined),
+        10,
+        undefined,
+        60_000,
+      );
+      store.resume();
+      store.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
+      streams.push("vps", refusal);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.snapshot()[0]?.refused).toBe("update");
+      expect(follow).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(follow).toHaveBeenCalledTimes(2);
+      expect(store.snapshot()[0]?.refused).toBe("update");
+      streams.push("vps", refusal);
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(follow).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(follow).toHaveBeenCalledTimes(3);
+
+      streams.push("vps", { items: ["Metrics API"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.snapshot()[0]).toMatchObject({ connected: true, refused: undefined });
+      store.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("saves a quiet connected computer again on request", async () => {
+    const cache = { load: vi.fn(), save: vi.fn(), remove: vi.fn() };
+    const streams = new FakeStreams();
+    const store = new AccountInboxStore<FakeInbox>(streams.follow, () => undefined, 10, cache);
+    store.resume();
+    store.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
+    store.renewCache();
+    expect(cache.save).not.toHaveBeenCalled();
+    streams.push("vps", { items: [] });
+    await tick();
+    store.renewCache();
+    expect(cache.save).toHaveBeenCalledTimes(2);
+    store.dispose();
+  });
 });

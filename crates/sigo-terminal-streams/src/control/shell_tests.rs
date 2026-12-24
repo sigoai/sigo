@@ -170,6 +170,7 @@ fn mounting(
         id: ViewerId(id),
         client,
         holder,
+        connection: id,
         visible: true,
     };
     let runtime = ViewerRuntime {
@@ -342,7 +343,10 @@ async fn a_returning_client_resumes_while_its_old_connection_is_still_open() {
     );
     let (result, stated) = h.take_stating(2, true, PHONE_GRID).await;
     assert_eq!((result, stated), (TakeResult::Taken, Some(PHONE_GRID)));
-    assert!(matches!(last_owner(&mut old), Some(ControlOwner::Other(_))));
+    assert!(matches!(
+        last_owner(&mut old),
+        Some(ControlOwner::Other { .. })
+    ));
 
     // The Host daemon notices the old channel later; the new one keeps control.
     h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
@@ -504,6 +508,69 @@ async fn a_refused_attach_that_moved_the_pty_is_reported_to_the_holder() {
 async fn a_correction_core_did_not_answer_is_read_again() {
     let (stated, pty) = stated_after_a_refused_attach(3).await;
     assert_eq!(stated, Some(pty), "the holder must learn where its PTY is");
+}
+
+/// The sizes a holder was told about, each with the resize it follows.
+fn sizes_told(rx: &mut mpsc::UnboundedReceiver<DownstreamRecord>) -> Vec<(u32, u16)> {
+    let mut told = Vec::new();
+    while let Ok(record) = rx.try_recv() {
+        if let DownstreamRecord::Moved { seq, cols, .. } = record {
+            told.push((seq, cols));
+        }
+    }
+    told
+}
+
+const fn wide(cols: u16) -> TerminalGrid {
+    TerminalGrid { cols, rows: 40 }
+}
+
+/// Core merges and delays the sizes it reports, so 110, 120, 110 can arrive as one 110.
+#[tokio::test(start_paused = true)]
+async fn a_holder_is_told_only_about_sizes_it_did_not_ask_for() {
+    let h = Harness::new();
+    let mut records = h.mount(1, desktop()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    let settle = || tokio::time::sleep(Duration::from_millis(1));
+
+    // A size from before the take trails in.
+    h.control.pty_resized(PHONE_GRID).await;
+    settle().await;
+    assert_eq!(sizes_told(&mut records), []);
+
+    for (seq, cols) in [(1, 110), (2, 120), (3, 110)] {
+        assert!(h.control.resize(ViewerId(1), 2, seq, wide(cols)).await);
+    }
+    for echo in [120, 110] {
+        h.control.pty_resized(wide(echo)).await;
+        settle().await;
+    }
+    assert_eq!(sizes_told(&mut records), [], "they are its own");
+
+    for theirs in [71, 72] {
+        *h.counters.pty.lock().unwrap() = wide(theirs);
+        h.control.pty_resized(wide(theirs)).await;
+        settle().await;
+    }
+    assert_eq!(sizes_told(&mut records), [(3, 71), (3, 72)]);
+
+    // The other program leaves, and core gives the PTY back.
+    *h.counters.pty.lock().unwrap() = wide(110);
+    h.control.pty_resized(wide(110)).await;
+    settle().await;
+    assert_eq!(sizes_told(&mut records), [(3, 110)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_size_that_core_did_not_state_is_read_again() {
+    let h = Harness::new();
+    let mut records = h.mount(1, desktop()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    h.counters.silent_reads.store(2, Ordering::SeqCst);
+    *h.counters.pty.lock().unwrap() = PHONE_GRID;
+    h.control.pty_resized(PHONE_GRID).await;
+    tokio::time::sleep(Duration::from_mins(1)).await;
+    assert_eq!(sizes_told(&mut records), [(0, PHONE_GRID.cols)]);
 }
 
 #[tokio::test(start_paused = true)]

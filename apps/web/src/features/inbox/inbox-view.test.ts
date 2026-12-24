@@ -2,6 +2,7 @@ import { NO_INBOX_MARK, type InboxEntry, type OperationApproval } from "@sigo/te
 import { expect, test } from "vitest";
 
 import { accountInboxView, inboxEntryOf, type AccountComputerInbox } from "./inbox-view.ts";
+import { followedComputers } from "./inbox-view.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 
@@ -147,4 +148,12 @@ test("one terminal's entry is found on its own computer only", () => {
   const reference = { environmentId: "vps", coreId: "core", terminalId: "t1" };
   expect(inboxEntryOf(inboxes, reference)?.reference).toEqual(reference);
   expect(inboxEntryOf(inboxes, { ...reference, terminalId: "t2" })).toBeUndefined();
+});
+
+test("a cloud computer, and one that may be one, is followed only while it is in front", () => {
+  const trusted = ["mac", "cloud"];
+  expect([...followedComputers(trusted, ["cloud"], undefined)]).toEqual(["mac"]);
+  expect([...followedComputers(trusted, ["cloud"], "cloud")]).toEqual(["mac", "cloud"]);
+  expect([...followedComputers(trusted, undefined, undefined)]).toEqual([]);
+  expect([...followedComputers(trusted, undefined, "mac")]).toEqual(["mac"]);
 });

@@ -148,6 +148,7 @@ function makeRelayClient(
             throw new Error("Unexpected topic subscription.");
           },
           followInbox: () => () => {},
+          followStatus: () => () => {},
           approvalStatus,
           cancelApproval: async () => {},
           protoSession() {

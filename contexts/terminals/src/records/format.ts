@@ -14,7 +14,8 @@ import type { TerminalReference } from "../reference.ts";
 //   0x02 unmount     mountId u32
 //   0x03 visibility  mountId u32, visible u8 (0/1)
 //   0x04 take        mountId u32, takeId u32 (>=1, client-assigned), cols u16, rows u16 -- combines take control and RESIZE into one record
-//   0x05 resize      mountId u32, epoch u32, cols u16, rows u16 -- resize while already holding input control
+//   0x05 resize      mountId u32, epoch u32, seq u32 (>=1, counts this mount's resizes since its last take), cols u16, rows u16 -- resize
+//                    while already holding input control
 //   0x06 input       mountId u32, epoch u32, seq u32 (>=1, client-incremented per mount), bytes (1..64 KiB) -- every record receives a receipt
 //   0x07 image       mountId u32, pasteId u32, epoch u32, seq u32 (same sequence space as input), type u8,
 //                    flags u8 (bit0 last chunk, bit1 bracketed paste), total u32, offset u32, bytes (1..32 KiB)
@@ -41,7 +42,7 @@ import type { TerminalReference } from "../reference.ts";
 //   0x44 output      mountId u32, raw core bytes (1..64 KiB)
 //   0x45 size        mountId u32, cols u16, rows u16 -- PTY dimensions
 //   0x46 control     mountId u32, epoch u32 (server-assigned monotonically per mount), takeId u32 (0 = not a take reply), take u8, stated u8, [cols u16, rows u16 when stated],
-//                    owner u8, [holder when owner=other], viewers u8 + holder * n
+//                    owner u8, [sameDevice u8, holder when owner=other], viewers u8 + holder * n
 //                    holder = kind u8 (1 computer, 2 device) [device: name u16 byte length, 0xffff for null, + UTF-8]
 //   0x47 paste       mountId u32, pasteId u32, result u8 (1 written, 2 not written, 3 unsupported, 4 invalid format, 5 upload or disk write failed,
 //                    6 path returned by target machine cannot be pasted)
@@ -52,6 +53,8 @@ import type { TerminalReference } from "../reference.ts";
 //   0x4a timestamped receipt: same fields as accepted 0x49, followed by core socket write time in epoch ms (f64).
 
 //   0x4c resume_started: mountId u32, stream ID str16, byte offset f64, snapshot u8. Subsequent output bytes advance the offset.
+//   0x4d moved       mountId u32, seq u32, cols u16, rows u16 -- the holder's PTY has a size the holder did not ask for, or has its own size
+//                    again; true after the holder's resize `seq` (0 = none since its take)
 //   0x4b file_uploaded mountId u32, pasteId u32, result u8, [received u32 when progress or path str16 when done].
 
 /**
@@ -69,7 +72,8 @@ import type { TerminalReference } from "../reference.ts";
  *   and a guarded `take { resume: true }` reclaims it (ADR-0095).
  * - 9: `control` states the PTY's actual grid: always when it answers a granted take, and in an unsolicited record when the
  *   holder's PTY moved. A guarded take no longer resizes; the holder compares the stated grid with its own. Every mount
- *   names its running client, so a returning client is told apart from another client of the same device.
+ *   names its running client, so a returning client is told apart from another client of the same device. `moved` tells a
+ *   holder that something else resized its PTY; `size` alone cannot, because core merges and delays the sizes it reports.
  */
 export const TERMINAL_RECORDS_VERSION = 9;
 /**
@@ -212,7 +216,7 @@ export type UpstreamRecord =
   | { kind: "unmount"; mountId: number }
   | { kind: "visibility"; mountId: number; visible: boolean }
   | { kind: "take"; mountId: number; takeId: number; cols: number; rows: number; resume?: true }
-  | { kind: "resize"; mountId: number; epoch: number; cols: number; rows: number }
+  | { kind: "resize"; mountId: number; epoch: number; seq: number; cols: number; rows: number }
   | { kind: "input"; mountId: number; epoch: number; seq: number; data: Uint8Array; trace?: true }
   | {
       kind: "image";
@@ -259,7 +263,11 @@ export type ControlRecord = {
   /** The PTY's actual grid as core confirmed it: always present on `taken`, never on a refused take. */
   grid?: { cols: number; rows: number };
   viewers: ControlHolder[];
-} & ({ owner: "none" | "self" } | { owner: "other"; holder: ControlHolder });
+} & (
+  | { owner: "none" | "self" }
+  /** `sameDevice`: the holder is another running client of this device, such as a second tab of this browser. */
+  | { owner: "other"; holder: ControlHolder; sameDevice: boolean }
+);
 
 export const FILE_UPLOAD_STATUSES = [
   "progress",
@@ -280,6 +288,7 @@ export type DownstreamRecord =
   | { kind: "unmounted"; mountId: number; reason: UnmountReason }
   | { kind: "output"; mountId: number; data: Uint8Array }
   | { kind: "size"; mountId: number; cols: number; rows: number }
+  | { kind: "moved"; mountId: number; seq: number; cols: number; rows: number }
   | ControlRecord
   | { kind: "paste"; mountId: number; pasteId: number; result: PasteResult }
   | ({ kind: "file_uploaded"; mountId: number; pasteId: number } & FileUploadStatus)

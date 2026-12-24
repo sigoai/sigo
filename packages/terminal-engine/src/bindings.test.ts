@@ -52,6 +52,7 @@ it("corrects a stated grid, and resumes after the Host daemon stopped", () => {
   expect(machine.control(7, 1, "taken", 200, 120, "self")).toContainEqual({
     kind: "resize",
     epoch: 7,
+    seq: 1,
     cols: 80,
     rows: 24,
   });
@@ -67,9 +68,9 @@ it("reclaims a size another viewer changed only when the user types", () => {
   machine.resized(80, 24, 10, 20);
   machine.mounted();
   machine.control(7, 1, "taken", 80, 24, "self");
-  expect(machine.ptyResized(200, 120)).toEqual([]);
+  expect(machine.ptyMoved(0, 200, 120)).toEqual([]);
   expect(machine.input(encode("a"))).toEqual([
-    { kind: "resize", epoch: 7, cols: 80, rows: 24 },
+    { kind: "resize", epoch: 7, seq: 1, cols: 80, rows: 24 },
     expect.objectContaining({ kind: "input" }),
   ]);
   machine.free();

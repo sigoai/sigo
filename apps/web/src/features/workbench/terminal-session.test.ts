@@ -42,8 +42,14 @@ const engine = vi.hoisted(() => ({
   state: "observing",
   /** The machine has no room for more input before it has control. */
   full: false,
+  /** The machine asks for the control it had before the stream was lost. */
+  resumes: false,
   surface: undefined as unknown as { measured: (grid: object) => void },
   input: undefined as unknown as TerminalInputOptions,
+  interaction: undefined as unknown as {
+    type: (bytes: Uint8Array) => void;
+    point: (bytes: Uint8Array) => void;
+  },
 }));
 
 // The machine's rules are tested in Rust. This one mounts, records what it is told, and counts the
@@ -58,14 +64,16 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
       return [{ kind: "mount", visible }];
     };
     remount = () => [{ kind: "mount", visible: true }];
-    mounted = () => [];
+    mounted = () =>
+      engine.resumes ? [{ kind: "take", takeId: 7, cols: 80, rows: 24, resume: true }] : [];
     control = (...args: unknown[]) => this.#tell("control", args);
     resized = (...args: unknown[]) => this.#tell("resized", args);
-    ptyResized = (...args: unknown[]) => this.#tell("ptyResized", args);
+    ptyMoved = (...args: unknown[]) => this.#tell("ptyMoved", args);
     input = (...args: unknown[]) => {
       this.#tell("input", args);
       return engine.full ? [{ kind: "inputRefused" }] : [];
     };
+    pointerInput = (...args: unknown[]) => this.#tell("pointerInput", args);
     take = (...args: unknown[]) => this.#tell("take", args);
     get state() {
       return { kind: engine.state };
@@ -104,6 +112,17 @@ vi.mock("./terminal-surface.ts", () => ({
     dispose() {
       engine.liveSurfaces -= 1;
     }
+  },
+}));
+vi.mock("./terminal-interaction.ts", () => ({
+  TerminalInteraction: class {
+    search = {};
+    constructor(options: typeof engine.interaction) {
+      engine.interaction = options;
+    }
+    screen() {}
+    typed() {}
+    dispose() {}
   },
 }));
 vi.mock("./terminal-input.ts", async (original) => ({
@@ -166,7 +185,10 @@ class InProcessWorker extends EventTarget {
 
 function createTerminal() {
   return {
-    write() {},
+    writeCounting: () => 0,
+    setCellSize() {},
+    encodeMouse: () => new Uint8Array([7]),
+    search: () => ({ total: 0, matches: [] }),
     resize() {},
     takeScreen: () => ({
       info: new Uint32Array(INFO_WORDS),
@@ -198,6 +220,7 @@ function setup() {
   const ports: MessagePort[] = [];
   const client = {
     channel: vi.fn<() => Promise<unknown>>(async () => ({
+      followStatus: () => () => {},
       openTerminalRecords() {
         const { port1, port2: peer } = new MessageChannel();
         ports.push(port1, peer);
@@ -264,6 +287,7 @@ beforeEach(() => {
   engine.seen = [];
   engine.state = "observing";
   engine.full = false;
+  engine.resumes = false;
   InProcessWorker.parser = deferred();
   InProcessWorker.parser.promise.catch(() => {});
   InProcessWorker.all = [];
@@ -344,7 +368,7 @@ test("text typed before a connection that failed is not typed later, and the pag
   // The text comes back from the Worker first.
   await new Promise((resolve) => setTimeout(resolve, 20));
   channel.reject(new Error("offline"));
-  await vi.waitFor(() => expect(session.store.getState().inputCutOff).toBe(true));
+  await vi.waitFor(() => expect(session.store.getState().notSent).toBe(true));
   await live();
   expect(engine.told.filter(([event]) => event === "input")).toEqual([]);
 });
@@ -371,11 +395,11 @@ test("signing out while the page reconnects leaves nothing behind", async () => 
   InProcessWorker.parser.resolve();
   const { live, detach, link, client } = setup();
   const stream = await live();
-  // Sign-out revokes the channel first; the page replaces the client and unmounts right after.
+  // Sign-out closes the channel first; the page replaces the client and unmounts right after.
   const nextChannel = deferred<unknown>();
   client.channel.mockImplementation(() => nextChannel.promise);
-  stream.peer.postMessage({ kind: "error", error: "revoked" }, []);
-  await vi.waitFor(() => expect(link()).toEqual({ kind: "connecting" }));
+  stream.peer.postMessage({ kind: "error", error: "closed" }, []);
+  await vi.waitFor(() => expect(link()).toEqual({ kind: "lost" }));
   await vi.waitFor(() => expect(client.channel).toHaveBeenCalledTimes(2));
   detach();
   const openTerminalRecords = vi.fn<() => MessagePort>();
@@ -383,6 +407,65 @@ test("signing out while the page reconnects leaves nothing behind", async () => 
   await vi.waitFor(() => expect(InProcessWorker.all[0]?.closed).toBe(true));
   expect(openTerminalRecords).not.toHaveBeenCalled();
   expect(engine).toMatchObject({ liveMachines: 0, liveSurfaces: 0 });
+});
+
+test("what is typed while disconnected is dropped, and the first key after the return is sent", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, streams, client, session, link } = setup();
+  const stream = await live();
+  const nextChannel = deferred<unknown>();
+  const { channel } = client;
+  const open = channel.getMockImplementation();
+  channel.mockImplementationOnce(() => nextChannel.promise);
+  stream.peer.postMessage({ kind: "error", error: "closed" }, []);
+  await vi.waitFor(() => expect(link()).toEqual({ kind: "lost" }));
+  engine.told = [];
+  engine.input.typed({ kind: "text", text: "rm" });
+  engine.input.entered();
+  await vi.waitFor(() => expect(session.store.getState().notSent).toBe(true));
+  nextChannel.resolve(await open?.());
+  await vi.waitFor(() => expect(streams).toHaveLength(2));
+  const [, second] = streams;
+  second?.peer.postMessage({ kind: "open" }, []);
+  second?.send({ kind: "hello", version: TERMINAL_RECORDS_VERSION, maxRecordBytes: 65_600 });
+  await vi.waitFor(() => expect(second?.sent).toHaveLength(1));
+  second?.send({ kind: "mounted", mountId: 2 });
+  await vi.waitFor(() => expect(link()).toEqual({ kind: "live" }));
+  expect(engine.told).toEqual([]);
+
+  engine.input.typed({ kind: "text", text: "l" });
+  await vi.waitFor(() => expect(engine.told).toEqual([["input", new TextEncoder().encode("l")]]));
+  expect(session.store.getState().notSent).toBe(false);
+});
+
+test("the pane says that it restores control until the computer has answered", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  engine.resumes = true;
+  const { live, session } = setup();
+  const stream = await live();
+  const state = () => session.store.getState();
+  expect(state().restoring).toBe(true);
+  const holder = { owner: "other", holder: { kind: "device", name: "Chrome" } } as const;
+  const control = { ...holder, kind: "control", mountId: 1, epoch: 1 } as const;
+  // Its own old connection, or another tab: the daemon says it is this browser.
+  stream.send({ ...control, viewers: [], takeId: 0, take: "none", sameDevice: true });
+  await vi.waitFor(() => expect(state().holder).toBe("Another tab of this browser"));
+  expect(state().restoring).toBe(true);
+  stream.send({ ...control, viewers: [], takeId: 7, take: "conflict", sameDevice: false });
+  await vi.waitFor(() => expect(state()).toMatchObject({ restoring: false, holder: "Chrome" }));
+});
+
+test("a computer that removed this browser stops the pane instead of being asked again", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, link, client } = setup();
+  const stream = await live();
+  stream.peer.postMessage({ kind: "error", error: "revoked" }, []);
+  await vi.waitFor(() => expect(link()).toEqual({ kind: "stopped", problem: "refused" }));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(client.channel).toHaveBeenCalledTimes(1);
 });
 
 test("input that does not fit while control is taken tells the user", async () => {
@@ -423,7 +506,7 @@ test("a click and typing reach the machine; sizes and control reach it in order"
   engine.input.typed({ kind: "text", text: "" });
   engine.input.typed({ kind: "paste", text: "p" });
   await vi.waitFor(() => expect(engine.told).toHaveLength(4));
-  stream.send({ kind: "size", mountId: 1, cols: 90, rows: 30 });
+  stream.send({ kind: "moved", mountId: 1, seq: 0, cols: 90, rows: 30 });
   stream.send({
     kind: "control",
     mountId: 1,
@@ -441,7 +524,7 @@ test("a click and typing reach the machine; sizes and control reach it in order"
     ["take"],
     ["input", bytes("\u4f60\u597d")],
     ["input", bytes("p")],
-    ["ptyResized", 90, 30],
+    ["ptyMoved", 0, 90, 30],
     ["control", 4, 1, "taken", 90, 30, "self", undefined],
   ]);
 });
@@ -462,7 +545,7 @@ test("another device that takes over is named, for 10 s as the one that just typ
       viewers: [],
       ...(owner === "self"
         ? { owner }
-        : { owner, holder: { id: "phone", kind: "device", name: "iPhone" } }),
+        : { owner, holder: { kind: "device", name: "iPhone" }, sameDevice: false }),
     });
   // Who had control before this page came did not just type.
   control(1, "other");
@@ -549,4 +632,18 @@ test("a paste that was cut off is ended before the next typing, and the page say
     expect(engine.told.filter(([event]) => event === "input")).toHaveLength(1),
   );
   expect(engine.told.at(-1)).toEqual(["input", end]);
+});
+
+test("a mouse press takes control like typing, and other reports only follow it", async () => {
+  const { live } = setup();
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  await live();
+  engine.told = [];
+  engine.interaction.type(Uint8Array.of(7));
+  engine.interaction.point(Uint8Array.of(8));
+  expect(engine.told).toEqual([
+    ["input", Uint8Array.of(7)],
+    ["pointerInput", Uint8Array.of(8)],
+  ]);
 });

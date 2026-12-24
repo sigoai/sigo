@@ -22,6 +22,7 @@ import {
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
+import { readFocusedPane } from "../environment/terminal-place.ts";
 import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { useWebAccessState } from "../security/access-scopes.ts";
@@ -54,6 +55,7 @@ function pageInFront(
   params: ReturnType<typeof useShellAddress>["params"],
   search: RouteSearch,
   environmentId: string | undefined,
+  focusedTerminal: string | undefined,
 ): PageInFront {
   if (search.workspaces) return { kind: "workspaces" };
   if (search.explainers) return { kind: "explainers" };
@@ -67,7 +69,8 @@ function pageInFront(
   return {
     kind: "computer",
     environmentId,
-    terminal,
+    terminal:
+      space && focusedTerminal ? { coreId: space.coreId, terminalId: focusedTerminal } : terminal,
     space,
     computer: !terminal && !botId && !space,
   };
@@ -152,7 +155,10 @@ function ShellFrame({
 }) {
   const { params, search, environmentId } = useShellAddress();
   const href = useLocation({ select: (location) => location.href });
-  const inFront = pageInFront(params, search, environmentId);
+  const focusedTerminal = useLocation({
+    select: ({ state }) => readFocusedPane(state)?.terminalId,
+  });
+  const inFront = pageInFront(params, search, environmentId, focusedTerminal);
   const visited = useVisitedComputers(inFront);
   const opened = environmentId && visited.includes(environmentId) ? environmentId : undefined;
   const list = useQuery(accountEnvironmentsQuery(service));
@@ -165,7 +171,6 @@ function ShellFrame({
     service,
     computers,
     trusted,
-    visited,
     answering: known ? environmentId : undefined,
   });
 

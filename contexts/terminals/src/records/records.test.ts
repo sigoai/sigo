@@ -73,7 +73,7 @@ const upstream: UpstreamRecord[] = [
   { kind: "unmount", mountId: 1 },
   { kind: "visibility", mountId: 7, visible: false },
   { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 },
-  { kind: "resize", mountId: 1, epoch: 3, cols: 80, rows: 24 },
+  { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 80, rows: 24 },
   {
     kind: "input",
     mountId: 1,
@@ -117,6 +117,7 @@ const downstream: DownstreamRecord[] = [
   { kind: "unmounted", mountId: 4, reason: "terminal_ended" },
   { kind: "output", mountId: 4, data: Uint8Array.from({ length: 256 }, (_, index) => index) },
   { kind: "size", mountId: 4, cols: 200, rows: 50 },
+  { kind: "moved", mountId: 4, seq: 0, cols: 200, rows: 50 },
   { kind: "control", mountId: 4, epoch: 1, takeId: 0, take: "none", owner: "none", viewers: [] },
   {
     kind: "control",
@@ -136,6 +137,7 @@ const downstream: DownstreamRecord[] = [
     take: "conflict",
     owner: "other",
     holder: { kind: "device", name: null },
+    sameDevice: true,
     viewers: [],
   },
   { kind: "paste", mountId: 4, pasteId: 5, result: "unsupported" },
@@ -474,11 +476,12 @@ describe("非法输入一律失败，不跳过继续", () => {
     ["被拒的回执没有原因", "down", "0b000000 49 01000000 01000000 02 00"],
     ["拒绝原因越界", "down", "0b000000 49 01000000 01000000 02 06"],
     ["回执序号为 0", "down", "0b000000 49 01000000 00000000 01 00"],
+    ["resize seq 0", "up", "11000000 05 01000000 01000000 00000000 5000 1800"],
     ["接管 takeId 为 0", "up", "0d000000 04 01000000 00000000 5000 1800"],
     // control: takeId is 0 yet carries a non-none take result.
     ["无 takeId 的接管结果", "down", "10000000 46 01000000 01000000 00000000 01 00 00"],
-    // control: owner is other without a holder (next byte is viewers count 0, read as holder kind 0).
-    ["持有者种类越界", "down", "10000000 46 01000000 01000000 00000000 00 02 00"],
+    // control: owner is other without a holder (the byte after sameDevice is viewers count 0, read as holder kind 0).
+    ["持有者种类越界", "down", "11000000 46 01000000 01000000 00000000 00 02 00 00"],
   ] as const)("越界：%s", (_name, direction, wire) => {
     expect(failure(() => decodeTerminalRecords(bytes(wire), direction))).toBe("out_of_range");
   });

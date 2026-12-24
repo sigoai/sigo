@@ -11,6 +11,8 @@ import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./acc
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { sidebarOf } from "./web-shell-page.ts";
+import { focusedPane, openTerminal, screen } from "./web-terminal-page.ts";
 
 // Links to a computer, a Space and a terminal (ADR-0098, SIGO-1283), as the CLI opens them and as a
 // person pastes them. The Service has its own origin, as a self-hosted one does, and the browser
@@ -28,15 +30,34 @@ let owner: TestAccount;
 let core: Awaited<ReturnType<typeof startCore>>;
 let computer: LinkedEnvironment;
 let env: NodeJS.ProcessEnv;
+/** Two terminals in one tab of the Space `beta`, and one that no Space shows. */
+let left: string;
+let right: string;
+let loose: string;
 
 test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-links-");
   opened = join(root, "opened");
   core = await startCore(join(root, "core"), "link-probe");
+  const { runChild } = core;
+  if (!runChild) throw new Error("The real core starts terminals.");
+  const start = (name: string) =>
+    runChild(null, name, ["sh", "-c", `echo THIS-IS-${name}; exec sleep 3600`]);
+  [left, right, loose] = [start("left"), start("right"), start("loose")];
   const { version } = (await layoutRpc(core.socketPath, "doc.get")).result as { version: number };
-  const pane = { id: "alpha-pane", type: "block", content: { terminal: "t7" } };
+  const pane = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+  const split = {
+    id: "row",
+    type: "row",
+    children: [pane("p-left", left), pane("p-right", right)],
+  };
   const spaces = [
-    { id: "alpha", name: "alpha", tabs: [{ id: "alpha-tab", name: "Shell", root: pane }] },
+    {
+      id: "alpha",
+      name: "alpha",
+      tabs: [{ id: "alpha-tab", name: "Shell", root: pane("alpha-pane", "t7") }],
+    },
+    { id: "beta", name: "beta", tabs: [{ id: "beta-tab", name: "Both", root: split }] },
   ];
   await layoutRpc(core.socketPath, "doc.set", { version, value: { spaces } });
   site = await startAccountSite({ persistRoot: join(root, "service"), github, email: "recording" });
@@ -130,11 +151,11 @@ test("a terminal link from the CLI survives signing in, approval and a refresh",
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
   await approve(page);
   await observing(page);
-  expect(new URL(page.url()).pathname).toBe(new URL(link).pathname);
+  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
 
   await page.reload();
   await observing(page);
-  expect(new URL(page.url()).pathname).toBe(new URL(link).pathname);
+  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
 
   // The same browser follows the other links without another request.
   await page.goto(openedLink("space", "open", "alpha", "--web"));
@@ -169,7 +190,52 @@ test("a link to a terminal that is gone offers the open ones and loads no termin
   });
   expect(wasm).toEqual([]);
   await page.getByRole("link", { name: "Show open terminals" }).click();
-  await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(4);
+});
+
+test("a link to a terminal of a split opens its tab on that terminal, and a refresh keeps it", async ({
+  page,
+}) => {
+  await signInAs(page, site.service, owner.sessionToken);
+  await page.goto(site.entry);
+  await page.goto(openedLink("terminal", "view", right, "--web"));
+  await approve(page);
+  const tab = page.getByRole("tab", { selected: true });
+  await expect(tab).toHaveAttribute("id", "layout-tab-beta-tab", { timeout: 20_000 });
+  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect
+    .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
+    .toContain("THIS-IS-right");
+  await page.reload();
+  await expect
+    .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
+    .toContain("THIS-IS-right");
+
+  // The terminal that the person chooses here is the one that a refresh and the back button show.
+  await page.locator('[data-pane-id="p-left"] h1').click();
+  await expect.poll(() => screen(focusedPane(page))).toContain("THIS-IS-left");
+  await page.reload();
+  await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
+
+  // The address of the terminal is not left behind as a step of its own: back leads to the list.
+  await page.goto(place());
+  await openTerminal(page, right);
+  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect
+    .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
+    .toContain("THIS-IS-right");
+  await page.goBack();
+  await expect(page.getByRole("list", { name: "Terminals" })).toBeVisible();
+
+  // A terminal that no Space shows has its own page.
+  const alone = openedLink("terminal", "view", loose, "--web");
+  await page.goto(alone);
+  await expect.poll(() => screen(page), { timeout: 20_000 }).toContain("THIS-IS-loose");
+  expect(new URL(page.url()).pathname).toBe(new URL(alone).pathname);
 });
 
 test("a computer of another account names the account, and switching it keeps the link", async ({

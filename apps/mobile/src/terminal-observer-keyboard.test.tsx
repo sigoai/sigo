@@ -325,6 +325,7 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     channel.input.mockClear();
     const theirs = { cols: 100, rows: 30 };
     act(() => stream.push({ kind: "resize", ...theirs }));
+    act(() => stream.push({ kind: "moved", ...theirs }));
     await flush();
     act(() =>
       byTestID(renderer, "native-terminal").props.onResize({

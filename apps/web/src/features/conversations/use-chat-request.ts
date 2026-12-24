@@ -4,6 +4,7 @@ import {
   chatAsked,
   chatPrompt,
   chatPromptKeys,
+  promptIdentity,
   type ChatPrompt,
 } from "@sigo/conversations/headless";
 import {
@@ -31,6 +32,8 @@ interface Card {
   readonly request?: InboxRequest | undefined;
   /** What the agent's adapter knows of the request (decision 0131), kept so a settled card still names the answer. */
   readonly prompt: ChatPrompt;
+  /** Names the exact question: an agent can ask again within one Inbox request. Absent while only Inbox knows of it. */
+  readonly identity?: string | undefined;
   /** The question is only the terminal's title (no prompt text), such as Codex's `Action Required | …`. */
   readonly titled?: boolean | undefined;
 }
@@ -48,6 +51,15 @@ export interface ChatRequestState {
   readonly onAnswer: (picks: readonly (readonly string[])[]) => void;
 }
 
+/** One question, or it cannot be told: the options can arrive after the request, and leave before it does. */
+function sameQuestion(a: Card | undefined, b: Card | undefined): boolean {
+  return (
+    a !== undefined &&
+    a.key === b?.key &&
+    (a.identity === undefined || b.identity === undefined || a.identity === b.identity)
+  );
+}
+
 function settle(card: Card, settled: RequestSettled | undefined): Shown | undefined {
   return settled && { phase: "settled", card, settled };
 }
@@ -57,6 +69,7 @@ async function sendKey(
   client: Pick<EnvironmentClient, "rpc">,
   request: InboxRequest,
   input: QuickReplySend,
+  identity: string | undefined,
 ): Promise<
   | { sent: true }
   | { sent: false; forbidden: true }
@@ -64,7 +77,7 @@ async function sendKey(
   | undefined
 > {
   try {
-    const result = await replyProtoInbox(client.rpc, request, input);
+    const result = await replyProtoInbox(client.rpc, request, input, undefined, identity);
     if (result.status === "sent") return { sent: true };
     return { sent: false, settled: settledFrom(result) };
   } catch (error) {
@@ -74,9 +87,9 @@ async function sendKey(
 }
 
 /** A question the agent did not stop for, keyed by its message; none once this device answered it. */
-function askedCard(prompt: ChatPrompt | undefined, answered: string | undefined): Card | undefined {
+function askedCard(prompt: ChatPrompt | undefined, answered: Card | undefined): Card | undefined {
   const key = prompt?.asked === undefined ? undefined : JSON.stringify(["asked", prompt.asked]);
-  return prompt && key !== undefined && key !== answered ? { key, prompt } : undefined;
+  return prompt && key !== undefined && key !== answered?.key ? { key, prompt } : undefined;
 }
 
 /**
@@ -99,15 +112,19 @@ export function useChatRequest(
   onOutcome?: (outcome: "sent" | ConversationAnswerFailure) => void,
 ): ChatRequestState {
   const [shown, setShown] = useState<Shown>();
-  // Request keys: the reply in flight (taps wait for it), and the last one this device delivered (that card just leaves).
-  const [sending, setSending] = useState<string>();
-  const [answered, setAnswered] = useState<string>();
+  // Questions: the reply in flight (taps wait for it), and the last one this device delivered (that card just leaves).
+  const [sending, setSending] = useState<Card>();
+  const [answered, setAnswered] = useState<Card>();
+  const waiting = enabled && entry?.state === "needs_you" ? entry.request : undefined;
+  const prompt =
+    waiting && entry && chatPrompt(entries, { ...entry, blockedAt: waiting.blockedAt });
   const live: Card | undefined =
-    enabled && entry?.state === "needs_you" && entry.request
+    waiting && prompt && entry
       ? {
-          key: requestKey(entry.request),
-          request: entry.request,
-          prompt: chatPrompt(entries, { ...entry, blockedAt: entry.request.blockedAt }),
+          key: requestKey(waiting),
+          request: waiting,
+          prompt,
+          identity: promptIdentity(prompt),
           titled: !entry.message,
         }
       : askedCard(
@@ -117,7 +134,7 @@ export function useChatRequest(
 
   // Follow the Inbox while rendering: a new request shows at once; one that went away is checked unless this device answered it.
   // A request known to be settled stays settled even if the Inbox has not caught up yet.
-  const settledHere = shown?.phase === "settled" && shown.card.key === live?.key;
+  const settledHere = shown?.phase === "settled" && sameQuestion(shown.card, live);
   if (
     live &&
     !settledHere &&
@@ -129,13 +146,13 @@ export function useChatRequest(
     setShown({ phase: "live", card: live });
   } else if (!live && shown?.phase === "live") {
     // Only an Inbox request can be asked who answered it.
-    const ask = enabled && answered !== shown.card.key && shown.card.request;
+    const ask = enabled && !sameQuestion(answered, shown.card) && shown.card.request;
     setShown(ask ? { phase: "checking", card: shown.card } : undefined);
   }
 
   // A reply of ours in flight answers the question itself.
   const checking =
-    shown?.phase === "checking" && sending !== shown.card.key ? shown.card : undefined;
+    shown?.phase === "checking" && !sameQuestion(sending, shown.card) ? shown.card : undefined;
   useEffect(() => {
     const request = checking?.request;
     if (!checking || !request) return;
@@ -212,12 +229,12 @@ export function useChatRequest(
     if (!request) {
       const asked = card.prompt.asked;
       if (asked === undefined || !answer) return;
-      setSending(card.key);
+      setSending(card);
       void answer(asked, keys).then((outcome) => {
         setSending(undefined);
         // Answered, or closed already: either way it leaves. Codex holds an answer until its next step, so the
         // conversation can show the question open a while longer.
-        if (outcome === "sent" || outcome === "stale") setAnswered(card.key);
+        if (outcome === "sent" || outcome === "stale") setAnswered(card);
         onOutcome?.(outcome);
       });
       return;
@@ -225,16 +242,17 @@ export function useChatRequest(
     // One key goes as a key, which every computer takes; several as a sequence (decision 0141).
     const input = keys.length === 1 && keys[0] !== undefined ? keyInput(keys[0]) : keysInput(keys);
     if (!input) return;
-    setSending(card.key);
-    void sendKey(client, request, input).then((outcome) => {
+    setSending(card);
+    void sendKey(client, request, input, card.identity).then((outcome) => {
       setSending(undefined);
       if (outcome?.sent) {
-        setAnswered(card.key);
+        setAnswered(card);
         onOutcome?.("sent");
       } else if (!outcome) onOutcome?.("unknown");
       else if ("forbidden" in outcome) onOutcome?.("forbidden");
       setShown((current) => {
-        if (current?.card.key !== card.key || current.phase === "settled") return current;
+        if (!current || !sameQuestion(current.card, card) || current.phase === "settled")
+          return current;
         // Someone else answered first: the settled card is the feedback (decision 0092).
         if (outcome && !outcome.sent && "settled" in outcome)
           return settle(current.card, outcome.settled);
@@ -249,13 +267,14 @@ export function useChatRequest(
     start: _start,
     next: _next,
     submit: _submit,
-    ...prompt
+    source: _source,
+    ...content
   } = shown?.card.prompt ?? { question: "" };
   const shownTail =
     shown && bare(shown.card) && tail?.key === shown.card.key ? tail.lines : undefined;
   return {
     request: shown && {
-      ...prompt,
+      ...content,
       // A title says which session waits, not what it asks; the terminal's lines say that.
       ...(shownTail && shown.card.titled && { question: "" }),
       ...(shownTail && { tail: shownTail }),

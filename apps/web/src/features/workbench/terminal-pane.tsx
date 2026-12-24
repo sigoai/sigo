@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
+  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -12,11 +13,18 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import { isApple, isForwardedHostKey, terminalKeyPolicy } from "../keyboard/shortcuts.ts";
+import {
+  isApple,
+  isForwardedHostKey,
+  terminalKeyPolicy,
+  useShortcut,
+} from "../keyboard/shortcuts.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
 import type { KeyPolicy } from "./terminal-input.ts";
+import type { WaitCause } from "./terminal-reconnect.ts";
+import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem, TerminalSessionState } from "./terminal-session-state.ts";
 import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import type { TerminalLook } from "./terminal-surface.ts";
@@ -38,6 +46,12 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
     title: "This terminal has ended",
     detail: "Its program exited on the computer. Choose another terminal.",
     retry: false,
+  },
+  refused: {
+    title: "This browser lost access to this computer",
+    detail:
+      "The computer removed this browser, or it is no longer in your account. Open My computers to connect it again. Your program is still running.",
+    retry: true,
   },
   unavailable: {
     title: "This terminal is not available",
@@ -101,16 +115,31 @@ const keys: KeyPolicy = {
     matchesTerminalExit(event, readTerminalExit("web") ?? DESKTOP_TERMINAL_EXIT),
 };
 
-function linkStatus({ link, controlled }: TerminalSessionState): string | undefined {
-  if (link.kind === "stopped") return undefined;
+const WAITING: Record<WaitCause, string> = {
+  unknown: "Reconnecting…",
+  offline: "Computer offline",
+  approval: "Waiting for approval on the computer",
+};
+
+function linkStatus({ link, controlled, restoring }: TerminalSessionState): string | undefined {
+  if (link.kind === "stopped" || link.kind === "lost") return undefined;
+  if (link.kind === "reconnecting") return WAITING[link.cause];
   if (link.kind === "connecting") return "Connecting…";
   if (link.kind === "paused") return "Paused while this page is hidden";
+  if (restoring) return "Restoring control…";
   return controlled ? undefined : "Observing";
 }
 
-function holderNote({ holder, justTyped }: TerminalSessionState): string | undefined {
-  if (!holder) return undefined;
+function holderNote(state: TerminalSessionState): string | undefined {
+  const { holder, justTyped, link, restoring } = state;
+  // Who types while this page is away is unknown, and its own lost connection is nobody else.
+  if (!holder || restoring || link.kind !== "live") return undefined;
   return justTyped ? `${holder} just typed` : `${holder} has control`;
+}
+
+function lostInputNote({ inputCutOff, notSent }: TerminalSessionState): string | undefined {
+  if (notSent) return "Typed while disconnected, not sent";
+  return inputCutOff ? "Your last input was cut off" : undefined;
 }
 
 /** The capsules of the TerminalViewport board: the edge of the history, and the way back. */
@@ -150,6 +179,10 @@ export interface TerminalPaneSlots {
   readonly actions?: ReactNode;
   /** False for a pane behind the tab in front: it stays connected and gives up control. */
   readonly shown?: boolean;
+  /** False for a pane beside the focused one: coming back into view does not give it the keyboard. */
+  readonly focused?: boolean;
+  /** A divider is moving: the program gets the new size when it stops. */
+  readonly held?: boolean;
   /** The person just created this terminal: it takes the keyboard and control. */
   readonly fresh?: boolean;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
@@ -162,13 +195,17 @@ function TerminalView({
   actions,
   overlay,
   shown = true,
+  focused = true,
+  held = false,
   fresh = false,
 }: { session: TerminalSession; title: string } & TerminalPaneSlots) {
-  const { attach, setShown } = session;
+  const { attach, setShown, setHeld } = session;
   const link = useStore(session.store, (state) => state.link);
   const status = useStore(session.store, linkStatus);
   const note = useStore(session.store, holderNote);
-  const cutOff = useStore(session.store, (state) => state.inputCutOff);
+  const lostInput = useStore(session.store, lostInputNote);
+  const search = useStore(session.store, (state) => state.search);
+  const section = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -179,25 +216,48 @@ function TerminalView({
     if (fresh) input.current?.focus({ preventScroll: true });
   }, [fresh]);
   useEffect(() => {
-    if (setShown(shown)) input.current?.focus({ preventScroll: true });
-  }, [setShown, shown]);
+    if (setShown(shown) && focused) input.current?.focus({ preventScroll: true });
+  }, [setShown, shown, focused]);
+  useEffect(() => setHeld(held), [setHeld, held]);
+  const retryNow = () => {
+    session.retry();
+    // The button goes away; the keys belong to the terminal.
+    input.current?.focus({ preventScroll: true });
+  };
+  useShortcut("terminal-search", () => search?.open(), {
+    available: shown && search !== undefined,
+    viewport: section,
+  });
   return (
     <section
+      ref={section}
       aria-label={title}
       data-slot="terminal-page"
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
     >
       <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
-        <h1 className="m-0 min-w-0 truncate text-body font-semibold">{title}</h1>
+        <h1
+          className={cn(
+            "m-0 min-w-0 truncate text-body font-semibold",
+            !focused && "text-fg-muted",
+          )}
+        >
+          {title}
+        </h1>
         {status && (
           <span role="status" className="flex-none text-label text-fg-muted">
             {status}
           </span>
         )}
         {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
-        {cutOff && (
+        {link.kind === "reconnecting" && (
+          <Button type="button" variant="secondary" size="small" onClick={retryNow}>
+            Retry now
+          </Button>
+        )}
+        {lostInput && (
           <span role="status" className="flex-none text-label text-fg-muted">
-            Your last input was cut off
+            {lostInput}
           </span>
         )}
         {actions && <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>}
@@ -230,6 +290,12 @@ function TerminalView({
               className="pointer-events-none absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-nowrap text-transparent caret-transparent opacity-0 outline-none"
             />
             <ViewportCapsules session={session} />
+            {search && (
+              <TerminalSearchBar
+                search={search}
+                onClosed={() => input.current?.focus({ preventScroll: true })}
+              />
+            )}
           </div>
         </div>
         {overlay && <div className="absolute inset-0 flex flex-col bg-surface-card">{overlay}</div>}

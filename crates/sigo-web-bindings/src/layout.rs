@@ -36,7 +36,7 @@ export interface RestoreClosed {
 "#;
 
 /// Plain JavaScript data, through JSON.
-fn data(value: &serde_json::Value) -> JsValue {
+pub(crate) fn data(value: &serde_json::Value) -> JsValue {
     // `serde_json` writes valid JSON, so parsing it cannot fail.
     JSON::parse(&value.to_string()).unwrap_or(JsValue::UNDEFINED)
 }

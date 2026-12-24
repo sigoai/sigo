@@ -124,7 +124,7 @@ impl TerminalStreams {
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
                     hs.stream_id.clone(),
-                    "local".to_owned(),
+                    hs.resume_scope.clone(),
                     reference,
                     PathBuf::from(&core.socket_path),
                     session.clone(),
@@ -136,6 +136,7 @@ impl TerminalStreams {
                     hs.pty_created_ms,
                     grids.grid.cols,
                     grids.grid.rows,
+                    None,
                 );
                 self.schedule_detach_grace(&shared);
                 self.inner
@@ -260,6 +261,7 @@ impl TerminalStreams {
                 last_evicted_cols: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.cols)),
                 last_evicted_rows: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.rows)),
                 control,
+                resume_scope: stream.resume_scope.clone(),
             });
         }
 

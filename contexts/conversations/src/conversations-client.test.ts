@@ -563,7 +563,8 @@ describe("conversations client", () => {
     connections[1].message(
       JSON.stringify({ id: reopened.id, op: "opened", conversationId: SESSION, entries: [] }),
     );
-    expect(states).toEqual(["loading", "open", "open"]);
+    // The drop is told once: the conversation is open but offline until it opens again.
+    expect(states).toEqual(["loading", "open", "open", "open"]);
 
     // A shutdown end reconnects too; only lost access or a protocol error closes for good.
     connections[1].message(JSON.stringify({ id: 0, op: "end", reason: "shutdown" }));

@@ -8,7 +8,6 @@ import type { StyleProp, ViewStyle } from "react-native";
 import type { ChannelControl, TerminalChannel } from "./terminal-channel.ts";
 import type { TerminalMeter } from "./terminal-metrics.ts";
 import { decodeObserverFrame, decodeObserverGrid } from "./terminal-observer-frame.ts";
-import type { HeldPtyGrid } from "./terminal-pty-grid.ts";
 
 export interface GridMetrics extends TerminalGrid {
   cellWidth: number;
@@ -110,7 +109,8 @@ export interface Viewer {
   heldEpoch?: number;
   /** The size this holder last asked for, or the Host daemon stated. */
   targetGrid?: TerminalGrid;
-  readonly pty: HeldPtyGrid;
+  /** The size something else gave this holder's PTY. Layout changes then wait for the user's attention (ADR-0016). */
+  movedPty?: TerminalGrid | undefined;
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
@@ -199,4 +199,12 @@ export const initialViewport = { width: 160, height: 96 };
 
 export function fitsGrid(current: TerminalGrid | undefined, grid: TerminalGrid) {
   return current?.cols === grid.cols && current.rows === grid.rows;
+}
+
+/** Forgets that something else resized the PTY once the layout has reached that size too. */
+export function adoptMovedPty(connection: Viewer, grid: TerminalGrid): void {
+  const { movedPty } = connection;
+  if (movedPty?.cols !== grid.cols || movedPty.rows !== grid.rows) return;
+  connection.targetGrid = grid;
+  delete connection.movedPty;
 }

@@ -38,6 +38,7 @@ const fake = vi.hoisted(() => ({
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
+  agentWorking: vi.fn(),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
   answer: vi.fn(async (): Promise<string> => "sent"),
   commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
@@ -74,6 +75,7 @@ vi.mock("./conversations-channel.ts", () => {
       return () => fake.listeners.delete(listener);
     },
     getState: () => fake.state,
+    agentWorking: fake.agentWorking,
     send: fake.send,
     uploadImage: fake.upload,
     stop: fake.stop,
@@ -777,4 +779,37 @@ test("shows draft confirmation modal on has_draft with Replace and send and Open
     renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
   ).toHaveLength(0);
   await act(async () => renderer.unmount());
+});
+
+test("a dropped connection keeps the conversation, says it is not live, and takes no message", async () => {
+  fake.inbox = {
+    entries: [entry(reference, { state: "in_progress", request: null })],
+    fallback: null,
+  };
+  const renderer = await screen();
+  const open: ConversationState = {
+    status: "open",
+    conversationId: "c1",
+    entries: [{ kind: "user", id: "u1", text: "ship it" }],
+    older: "available",
+  };
+  const offlineNote = () =>
+    renderer.container.queryAll((node) => node.props.testID === "chat-offline-snapshot");
+  await act(async () => setState(open));
+  expect(offlineNote()).toHaveLength(0);
+  expect(thread(renderer).props.onStop).toBeTypeOf("function");
+  expect(fake.agentWorking).toHaveBeenLastCalledWith(reference, true);
+
+  await act(async () => setState({ ...open, offline: true }));
+  expect(offlineNote()).toHaveLength(1);
+  const { props } = thread(renderer);
+  expect(props.entries).toContainEqual(expect.objectContaining({ text: "ship it" }));
+  // The thread draws no message field over an offline snapshot.
+  expect(props.offlineSnapshot).toBe(true);
+  const { onStop, onLoadOlder, listCommands, readImage, attach } = props;
+  expect([onStop, onLoadOlder, listCommands, readImage, attach]).toEqual(Array(5).fill(undefined));
+
+  await act(async () => setState(open));
+  expect(offlineNote()).toHaveLength(0);
+  expect(thread(renderer).props.offlineSnapshot).toBe(false);
 });

@@ -34,8 +34,8 @@ export function ApprovalRequests({
   now: number;
   pending: boolean;
   failed: boolean;
-  onApprove: (deviceId: string) => void;
-  onDeny: (deviceId: string) => void;
+  onApprove: (request: PendingApproval) => void;
+  onDeny: (request: PendingApproval) => void;
   className?: string | undefined;
 }) {
   if (requests.length === 0 && !failed) return null;
@@ -73,8 +73,8 @@ export function ApprovalBanner({
   request: PendingApproval;
   now: number;
   pending: boolean;
-  onApprove: (deviceId: string) => void;
-  onDeny: (deviceId: string) => void;
+  onApprove: (request: PendingApproval) => void;
+  onDeny: (request: PendingApproval) => void;
 }) {
   const name = request.name ?? "Unnamed device";
   const kind = request.kind ? KIND_LABELS[request.kind].toLowerCase() : "device";
@@ -96,7 +96,7 @@ export function ApprovalBanner({
         variant="secondary"
         size="small"
         disabled={pending}
-        onClick={() => onDeny(request.deviceId)}
+        onClick={() => onDeny(request)}
       >
         Deny
       </Button>
@@ -105,7 +105,7 @@ export function ApprovalBanner({
         variant="primary"
         size="small"
         disabled={pending}
-        onClick={() => onApprove(request.deviceId)}
+        onClick={() => onApprove(request)}
       >
         Approve
       </Button>

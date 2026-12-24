@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import { RequestCard } from "./request-card.tsx";
@@ -57,7 +58,7 @@ describe("RequestCard", () => {
     );
   });
 
-  test("options mode: one row per option, the first marked as focused, and a press sends its key", () => {
+  test("options mode: one row per option, none standing out, and a press sends its key", () => {
     const onKey = vi.fn();
     render(
       <RequestCard
@@ -82,6 +83,7 @@ describe("RequestCard", () => {
     expect(first).toHaveAccessibleName("1 Mark as unverified, advance to done");
     expect(first).toHaveAttribute("tabindex", "0");
     expect(second).toHaveAttribute("tabindex", "-1");
+    expect(first?.className).toBe(second?.className);
     fireEvent.click(
       screen.getByRole("button", { name: "2 Wait for me to finish testing on Android" }),
     );
@@ -89,6 +91,7 @@ describe("RequestCard", () => {
   });
 
   test("options mode: arrows move the focus around the rows and 1-9 pick the nth option", () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
     const onKey = vi.fn();
     render(
       <RequestCard
@@ -113,9 +116,38 @@ describe("RequestCard", () => {
     fireEvent.keyDown(first!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(second);
     fireEvent.keyDown(second!, { key: "1" });
+    expect(onKey).not.toHaveBeenCalled(); // Meant for what was here before (rule A6).
+    clock.mockReturnValue(1_600);
+    fireEvent.keyDown(second!, { key: "1", repeat: true });
+    expect(onKey).not.toHaveBeenCalled();
+    fireEvent.keyDown(second!, { key: "1" });
     expect(onKey).toHaveBeenCalledExactlyOnceWith("1");
     fireEvent.keyDown(second!, { key: "9" });
     expect(onKey).toHaveBeenCalledOnce();
+    clock.mockRestore();
+  });
+
+  test("Enter picks an option only after the arrows moved to it (rule A6)", async () => {
+    const user = userEvent.setup();
+    const onKey = vi.fn();
+    render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Next step?"
+        options={[
+          { key: "1", text: "Advance" },
+          { key: "2", text: "Wait" },
+        ]}
+        onKey={onKey}
+        onTerminal={vi.fn()}
+      />,
+    );
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(onKey).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onKey).toHaveBeenCalledExactlyOnceWith("2");
   });
 
   test("a digit picks the option with that key, never one answered by esc in its place (decision 0131)", () => {
@@ -141,7 +173,7 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenCalledExactlyOnceWith("esc");
   });
 
-  test("the first option takes the keyboard only when it is already in the same thread", () => {
+  test("a request that arrives takes the keyboard from nothing, in its thread or elsewhere (decision 0186)", () => {
     function Page({ asking }: { asking: boolean }) {
       return (
         <>
@@ -163,16 +195,16 @@ describe("RequestCard", () => {
       );
     }
     const { rerender } = render(<Page asking={false} />);
-    // A pane in the background leaves the keyboard where it is.
     const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
     elsewhere.focus();
     rerender(<Page asking />);
     expect(document.activeElement).toBe(elsewhere);
 
     rerender(<Page asking={false} />);
-    screen.getByRole("textbox", { name: "Draft" }).focus();
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    draft.focus();
     rerender(<Page asking />);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "1 Advance" }));
+    expect(document.activeElement).toBe(draft);
   });
 
   test("question mode: the tool's header before the wait, descriptions under labels, Other reply opens the terminal (decision 0119)", () => {
@@ -201,6 +233,7 @@ describe("RequestCard", () => {
     expect(onKey).toHaveBeenLastCalledWith("1");
     fireEvent.click(screen.getByRole("button", { name: /Other reply/ }));
     expect(onTerminal).toHaveBeenCalledOnce();
+    vi.spyOn(performance, "now").mockReturnValueOnce(performance.now() + 600);
     fireEvent.keyDown(first, { key: "3" });
     expect(onTerminal).toHaveBeenCalledTimes(2);
     expect(onKey).toHaveBeenCalledOnce();

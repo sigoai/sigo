@@ -3,6 +3,8 @@ import { CELL_WORDS, CURSOR, EXTRA_WORDS, INFO } from "@sigo/terminal-vt/layout"
 
 import type { TerminalScreen, TerminalWindow } from "./terminal-port.ts";
 
+/** The window as the Worker counts lines: 0 is the oldest one kept. */
+type ComposedScreen = Omit<TerminalScreen, "first" | "numbering" | "output">;
 type ScreenSource = Pick<VtTerminal, "takeScreen" | "history">;
 
 /** Builds the page's window over history and screen, sending only changed rows where it can. */
@@ -10,14 +12,18 @@ export class ScreenComposer {
   /** The window's place on the screen when it last held screen rows only. */
   #sent: string | undefined;
   readonly #used = new UsedRows();
+  /** Someone else may have taken the screen's change marks. */
+  #marksLost = false;
 
   /** Send every row next time. */
   reset(): void {
     this.#sent = undefined;
+    this.#marksLost = true;
   }
 
-  take(source: ScreenSource, window: TerminalWindow): TerminalScreen {
-    const changes = source.takeScreen();
+  take(source: ScreenSource, window: TerminalWindow): ComposedScreen {
+    const changes = source.takeScreen(this.#marksLost);
+    this.#marksLost = false;
     const cols = changes.info[INFO.cols] ?? 0;
     const screenRows = changes.info[INFO.rows] ?? 0;
     const scrollback = changes.info[INFO.scrollback] ?? 0;

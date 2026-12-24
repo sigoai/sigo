@@ -53,6 +53,17 @@ pub enum ChannelGrantResult {
     ServiceUnavailable,
 }
 
+/// What a person decided about a device that waits for approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalDecision<'a> {
+    /// Approves only the request whose code the person compared.
+    Approve {
+        code: &'a str,
+        expires_at: UnixMs,
+    },
+    Deny,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalDecisionResult {
     Decided,
@@ -335,17 +346,21 @@ impl AccessManager {
         &self,
         acting_device_id: &DeviceId,
         target_device_id: &DeviceId,
-        approve: bool,
+        decision: ApprovalDecision<'_>,
     ) -> ApprovalDecisionResult {
-        if !approve {
+        let ApprovalDecision::Approve { code, expires_at } = decision else {
             return match self.store.deny(target_device_id) {
                 Ok(true) => ApprovalDecisionResult::Decided,
                 _ => ApprovalDecisionResult::UnknownRequest,
             };
-        }
+        };
         let Some(pending) = self.store.pending_approval_link(target_device_id) else {
             return ApprovalDecisionResult::UnknownRequest;
         };
+        // The device may have asked again since the person compared its code.
+        if pending.code != code || pending.expires_at != expires_at {
+            return ApprovalDecisionResult::UnknownRequest;
+        }
         let Some(linked) = self.environment.active_link() else {
             return ApprovalDecisionResult::UnknownRequest;
         };

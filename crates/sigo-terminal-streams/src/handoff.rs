@@ -18,8 +18,9 @@ use crate::resume_ring::SizeEvent;
 pub use sigo_host_core::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 
 /// Current handoff file format version. Version 2 records who held control so the next Host
-/// daemon can wait for them under a Control grace (ADR-0095).
-pub const HANDOFF_FORMAT_VERSION: u32 = 2;
+/// daemon can wait for them under a Control grace (ADR-0095). Version 3 records whose resume cursor
+/// each stream serves, so a Trusted device continues its output too.
+pub const HANDOFF_FORMAT_VERSION: u32 = 3;
 
 #[derive(Clone, PartialEq, Eq, Message)]
 pub struct HandoffCredit {
@@ -123,6 +124,9 @@ pub struct HandoffStream {
     /// Who held control when the restart began; absent when nobody did.
     #[prost(message, optional, tag = "20")]
     pub control: Option<HandoffControl>,
+    /// Whose resume cursors this stream serves.
+    #[prost(string, tag = "21")]
+    pub resume_scope: String,
 }
 
 /// The client that held a terminal's control across a planned restart.

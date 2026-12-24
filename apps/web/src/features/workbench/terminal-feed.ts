@@ -1,4 +1,5 @@
 import type { VtTerminal } from "@sigo/terminal-engine/parser";
+import { INFO } from "@sigo/terminal-vt/layout";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecord,
@@ -15,8 +16,10 @@ import {
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
 import { InputUplink } from "./input-uplink.ts";
+import { ProgramClipboard } from "./program-clipboard.ts";
 import { ScreenComposer } from "./screen-composer.ts";
 import type { TypedInput } from "./terminal-input.ts";
+import { readLines } from "./terminal-lines.ts";
 import type {
   RecordAction,
   TerminalWindow,
@@ -26,15 +29,23 @@ import type {
 
 export type FeedTerminal = Pick<
   VtTerminal,
-  | "write"
+  | "writeCounting"
   | "resize"
+  | "setCellSize"
   | "encodeKey"
+  | "encodeMouse"
   | "inputModes"
   | "takeScreen"
   | "history"
+  | "search"
   | "takeAnswers"
   | "takeEvents"
   | "free"
+>;
+
+type Command<Kind extends TerminalWorkerCommand["kind"]> = Extract<
+  TerminalWorkerCommand,
+  { kind: Kind }
 >;
 
 interface FeedOptions {
@@ -102,9 +113,19 @@ export class TerminalFeed {
   #mountId = 0;
   #cursor: TerminalResumeCursor | undefined;
   #hasOutput = false;
+  /** Lines held before the output was sent again; the computer may hold fewer now. */
+  #heldBefore = 0;
+  #held = 0;
   #window: TerminalWindow | undefined;
   #changed = false;
   #drawing = false;
+  /** The lines dropped so far: the number of the oldest one kept. */
+  #dropped = 0;
+  /** What gives every line another number when it changes. */
+  #numbered = "";
+  #numbering = 0;
+  #output = 0;
+  readonly #clipboard = new ProgramClipboard();
   readonly #uplink: InputUplink;
 
   constructor(options: FeedOptions) {
@@ -127,6 +148,15 @@ export class TerminalFeed {
         return;
       case "type":
         this.#type(command.input);
+        return;
+      case "mouse":
+        this.#mouse(command);
+        return;
+      case "lines":
+        this.#lines(command);
+        return;
+      case "search":
+        this.#search(command);
         return;
       case "window":
         this.#window = command.window;
@@ -155,10 +185,7 @@ export class TerminalFeed {
     transport?.close();
   }
 
-  #open(
-    port: MessagePort,
-    { reference, clientInstance }: Extract<TerminalWorkerCommand, { kind: "open" }>,
-  ): void {
+  #open(port: MessagePort, { reference, clientInstance }: Command<"open">): void {
     this.#disconnect();
     this.#reference = reference;
     this.#clientInstance = clientInstance;
@@ -189,6 +216,34 @@ export class TerminalFeed {
   #type(input: TypedInput): void {
     const key = input.kind === "key" ? this.#terminal.encodeKey(input.press) : NO_BYTES;
     this.#options.post({ kind: "typed", input, key, modes: this.#terminal.inputModes() });
+  }
+
+  #mouse({ report, press, cellWidth, cellHeight }: Command<"mouse">): void {
+    this.#terminal.setCellSize(cellWidth, cellHeight);
+    const bytes = this.#terminal.encodeMouse(report);
+    if (bytes.byteLength > 0) this.#options.post({ kind: "mouse", bytes, press });
+  }
+
+  #lines({ id, first, last, whole }: Command<"lines">): void {
+    const dropped = this.#dropped;
+    const read = readLines(this.#terminal, { first: first - dropped, last: last - dropped, whole });
+    this.#composer.reset();
+    const lines = { ...read, top: read.top + dropped };
+    this.#options.post({ kind: "lines", id, lines }, [lines.cells.buffer, lines.extras.buffer]);
+  }
+
+  #search({ id, query, caseSensitive, limit }: Command<"search">): void {
+    const { total, matches } = this.#terminal.search(query, { caseSensitive, limit });
+    const packed = Uint32Array.from(
+      matches.flatMap(({ start, end }) => [
+        start.y + this.#dropped,
+        start.x,
+        end.y + this.#dropped,
+        end.x,
+      ]),
+    );
+    const found = { total, matches: packed };
+    this.#options.post({ kind: "matches", id, found }, [packed.buffer]);
   }
 
   #send(action: RecordAction): void {
@@ -224,14 +279,20 @@ export class TerminalFeed {
         this.#grid = { cols: record.cols, rows: record.rows };
         this.#terminal.resize(record.cols, record.rows);
         this.#changed = true;
-        return this.#options.post({ kind: "size", ...this.#grid });
+        return;
+      case "moved": {
+        const { seq, cols, rows } = record;
+        return this.#options.post({ kind: "moved", seq, cols, rows });
+      }
       case "input_receipt":
+        if (record.result === "accepted") this.#clipboard.answered();
         return this.#uplink.receipt(
           record.seq,
           record.result === "accepted" || record.reason === "outcome_unknown",
         );
       case "resume_started":
         this.#cursor = { id: record.id, offset: record.offset };
+        this.#clipboard.replaying();
         if (record.snapshot && this.#hasOutput) this.#restart();
         return;
       case "output":
@@ -244,29 +305,52 @@ export class TerminalFeed {
   /** The computer no longer has the bytes after our cursor and sends the whole output again. */
   #restart(): void {
     this.#uplink.outputReplayed();
+    this.#heldBefore = Math.max(this.#heldBefore, this.#held);
     this.#terminal.free();
     this.#terminal = this.#options.createTerminal(this.#grid.cols, this.#grid.rows);
     this.#composer.reset();
     this.#hasOutput = false;
+    this.#dropped = 0;
+    this.#numbered = "";
   }
 
   #write(data: Uint8Array): void {
-    this.#terminal.write(data);
+    this.#dropped += this.#terminal.writeCounting(data);
+    this.#output += 1;
     this.#uplink.output(data);
     if (this.#cursor) this.#cursor.offset += data.byteLength;
     this.#hasOutput = true;
     this.#changed = true;
     // These answer programs that ask for images, which this browser does not show.
     this.#terminal.takeAnswers();
-    this.#terminal.takeEvents();
+    const text = this.#clipboard.output(this.#terminal.takeEvents(), performance.now());
+    if (text !== undefined) this.#options.post({ kind: "copied", text });
   }
 
   #show(): void {
     if (!this.#window || !this.#changed || !this.#hasOutput || this.#drawing) return;
     this.#changed = false;
     this.#drawing = true;
-    const screen = this.#composer.take(this.#terminal, this.#window);
-    const { info, rows, cells, extras } = screen.update;
+    const first = this.#dropped;
+    const { top } = this.#window;
+    const composed = this.#composer.take(this.#terminal, {
+      ...this.#window,
+      top: top === "latest" ? top : Math.max(0, top - first),
+    });
+    const { info, rows, cells, extras } = composed.update;
+    const numbered = `${info[INFO.cols]}:${info[INFO.altScreen]}`;
+    if (numbered !== this.#numbered) this.#numbering += 1;
+    this.#numbered = numbered;
+    this.#held = composed.total;
+    if (composed.total >= this.#heldBefore) this.#heldBefore = 0;
+    const screen = {
+      ...composed,
+      trimmed: composed.trimmed || this.#heldBefore > 0,
+      top: composed.top + first,
+      first,
+      numbering: this.#numbering,
+      output: this.#output,
+    };
     this.#options.post({ kind: "screen", screen }, [
       info.buffer,
       rows.buffer,

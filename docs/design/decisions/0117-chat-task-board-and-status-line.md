@@ -9,6 +9,8 @@ date: 2026-12-11
 
 > Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): no option takes the focus when a question arrives.
 
+> Amended by [0186](./0186-web-request-leaves-the-keyboard-to-a-writer.md) (2026-12-24, Web): a request never takes the keyboard.
+
 > Partly superseded by [0169](./0169-one-main-line-and-home.md) (2026-12-22, desktop): short options leave the message field and become buttons above it. Long options, the task board and the status line stay.
 
 > 2026-12-11, decided by the owner after trying three prototypes that borrow from the Claude app, Claude Code and Codex. The owner picked the "everything in the stream, task board at the bottom" variant, with the task board modelled on the Claude app's.

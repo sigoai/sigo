@@ -148,7 +148,7 @@ export function ApprovalRequests({
   now: number;
   pending: boolean;
   failed: boolean;
-  onDecide: (deviceId: string, decision: "approve" | "deny") => void;
+  onDecide: (request: PendingApproval, decision: "approve" | "deny") => void;
 }) {
   if (requests.length === 0 && !failed) return null;
   return (
@@ -189,17 +189,13 @@ export function ApprovalRequests({
                   full
                   variant="outline"
                   disabled={pending}
-                  onPress={() => onDecide(request.deviceId, "deny")}
+                  onPress={() => onDecide(request, "deny")}
                 >
                   Deny
                 </Button>
               </View>
               <View className="flex-1">
-                <Button
-                  full
-                  disabled={pending}
-                  onPress={() => onDecide(request.deviceId, "approve")}
-                >
+                <Button full disabled={pending} onPress={() => onDecide(request, "approve")}>
                   Approve
                 </Button>
               </View>

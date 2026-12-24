@@ -86,8 +86,12 @@ enum Command {
     Resize {
         viewer: ViewerId,
         epoch: u32,
+        seq: u32,
         grid: TerminalGrid,
         reply: oneshot::Sender<bool>,
+    },
+    PtyResized {
+        grid: TerminalGrid,
     },
     Take {
         take: ControlTake,
@@ -107,7 +111,7 @@ enum Command {
 /// What a control actor reports to its registry.
 pub(crate) struct ActorHooks {
     /// Runs when active control goes to another client or program, before the take that
-    /// moved it is answered.
+    /// moved it is answered, and when the end of a lease ended a paste.
     pub(crate) on_control: Box<dyn Fn(&LastControl) + Send>,
     /// Runs once when the actor exits because the group became idle.
     pub(crate) on_idle: Box<dyn FnOnce() + Send>,
@@ -140,6 +144,8 @@ impl TerminalControl {
             attach_tx,
             grid_tx,
             grid_reads: 0,
+            holder_size: None,
+            reported_grid: None,
             tasks: tasks.clone(),
         };
         tasks.spawn(actor.run(rx, attach_rx, grid_rx, on_idle));
@@ -271,12 +277,24 @@ impl TerminalControl {
         .unwrap_or(Err(InputRejection::Unavailable))
     }
 
-    pub(crate) async fn resize(&self, viewer: ViewerId, epoch: u32, grid: TerminalGrid) -> bool {
+    /// Core reported a new PTY size, whoever asked for it.
+    pub(crate) async fn pty_resized(&self, grid: TerminalGrid) {
+        let _ = self.tx.send(Command::PtyResized { grid }).await;
+    }
+
+    pub(crate) async fn resize(
+        &self,
+        viewer: ViewerId,
+        epoch: u32,
+        seq: u32,
+        grid: TerminalGrid,
+    ) -> bool {
         let (reply, rx) = oneshot::channel();
         self.request(
             Command::Resize {
                 viewer,
                 epoch,
+                seq,
                 grid,
                 reply,
             },
@@ -350,6 +368,26 @@ enum GridRead {
     /// Tells the holder where its PTY is after another viewer's attach disturbed it. A read that
     /// core did not answer is repeated after `retry` for as long as the holder holds control.
     Correction { retry: Duration },
+    /// Finds out whether the size core reported is one the holder asked for.
+    Size {
+        epoch: u32,
+        seq: u32,
+        retry: Duration,
+    },
+}
+
+/// The size the active holder's PTY has as far as the holder knows. Core merges and delays the
+/// sizes it reports, so a reported size alone does not tell whose resize it was. A read does: core
+/// answers it after every resize this daemon sent before.
+struct HolderSize {
+    /// The epoch of the holder's take.
+    epoch: u32,
+    /// The holder's last resize since that take.
+    seq: u32,
+    grid: TerminalGrid,
+    reading: bool,
+    /// Core reported another size during the read.
+    again: bool,
 }
 
 /// The PTY's grid as core reported it, for the viewer that held the lease when it was read.
@@ -368,6 +406,9 @@ struct ControlActor {
     attach_tx: mpsc::UnboundedSender<(TakeToken, Option<BoxLeaseIo>)>,
     grid_tx: mpsc::UnboundedSender<GridReport>,
     grid_reads: usize,
+    holder_size: Option<HolderSize>,
+    /// The latest size core reported for the PTY.
+    reported_grid: Option<TerminalGrid>,
     tasks: TaskTracker,
 }
 
@@ -392,12 +433,16 @@ impl ControlActor {
                 Some(report) = grid_rx.recv() => self.finish_grid_read(report),
                 command = rx.recv() => {
                     let Some(command) = command else { break };
-                    if !self.handle(command) {
+                    let running = self.handle(command);
+                    // Before anyone can read it back: the end of a lease can change it too.
+                    self.report_control();
+                    if !running {
                         break;
                     }
                 }
                 () = sleep_until(deadline), if deadline.is_some() => {
                     if let Some(broadcast) = self.core.tick(now()) {
+                        self.report_control();
                         self.broadcast(broadcast);
                     }
                 }
@@ -487,10 +532,23 @@ impl ControlActor {
             Command::Resize {
                 viewer,
                 epoch,
+                seq,
                 grid,
                 reply,
             } => {
-                let _ = reply.send(self.core.resize(viewer, epoch, grid));
+                let accepted = self.core.resize(viewer, epoch, grid);
+                if accepted
+                    && let Some(size) = self.holder_size.as_mut()
+                    && size.epoch == epoch
+                {
+                    size.seq = seq;
+                    size.grid = grid;
+                }
+                let _ = reply.send(accepted);
+            }
+            Command::PtyResized { grid } => {
+                self.reported_grid = Some(grid);
+                self.check_holder_size();
             }
             Command::Take { take, reply } => self.begin_take(take, reply),
             Command::IsObservedByDevice { reply } => {
@@ -501,6 +559,7 @@ impl ControlActor {
             }
             Command::Shutdown { reply } => {
                 self.core.shut_down();
+                self.report_control();
                 let _ = reply.send(());
                 return false;
             }
@@ -571,12 +630,7 @@ impl ControlActor {
 
     /// Answers a refused take at once, and a granted one after core confirmed the PTY's grid.
     fn answer_take(&mut self, viewer: ViewerId, pending: PendingTake, outcome: TakeOutcome) {
-        if let Some(last) = self.core.last_control()
-            && self.reported_control.as_ref() != Some(last)
-        {
-            (self.on_control)(last);
-            self.reported_control = Some(last.clone());
-        }
+        self.report_control();
         if outcome.result == TakeResult::Taken {
             self.read_grid(viewer, GridRead::Take(pending), Duration::ZERO);
         } else {
@@ -584,6 +638,15 @@ impl ControlActor {
         }
         if let Some(broadcast) = outcome.broadcast {
             self.broadcast(broadcast);
+        }
+    }
+
+    fn report_control(&mut self) {
+        if let Some(last) = self.core.last_control()
+            && self.reported_control.as_ref() != Some(last)
+        {
+            (self.on_control)(last);
+            self.reported_control = Some(last.clone());
         }
     }
 
@@ -616,6 +679,18 @@ impl ControlActor {
                 let outcome = self.core.settle_take(viewer, grid);
                 let stated = grid.filter(|_| outcome.result == TakeResult::Taken);
                 self.reply_take(viewer, pending, outcome.result, stated);
+                if let Some(grid) = stated
+                    && self.core.active_viewer() == Some(viewer)
+                {
+                    self.holder_size = Some(HolderSize {
+                        epoch: self.core.epoch(),
+                        seq: 0,
+                        grid,
+                        reading: false,
+                        again: false,
+                    });
+                    self.check_holder_size();
+                }
                 if let Some(broadcast) = outcome.broadcast {
                     self.broadcast(broadcast);
                 }
@@ -634,6 +709,9 @@ impl ControlActor {
                     };
                     self.read_grid(viewer, next, retry);
                 } else if let Some(runtime) = self.runtimes.get(&viewer) {
+                    if let (Some(size), Some(grid)) = (self.holder_size.as_mut(), grid) {
+                        size.grid = grid;
+                    }
                     let record = self.core.control_record(
                         viewer,
                         runtime.mount_id,
@@ -644,6 +722,81 @@ impl ControlActor {
                     let _ = runtime.control_tx.send(record);
                 }
             }
+            GridRead::Size { epoch, seq, retry } => {
+                self.finish_size_read(viewer, epoch, seq, retry, grid);
+            }
+        }
+    }
+
+    /// Reads the PTY's size when core reported one that the holder does not know.
+    fn check_holder_size(&mut self) {
+        let epoch = self.core.epoch();
+        let (Some(viewer), Some(size)) = (self.core.active_viewer(), self.holder_size.as_mut())
+        else {
+            return;
+        };
+        if size.epoch != epoch {
+            return;
+        }
+        if size.reading {
+            size.again = true;
+            return;
+        }
+        if self.reported_grid.is_none_or(|grid| grid == size.grid) {
+            return;
+        }
+        size.reading = true;
+        let read = GridRead::Size {
+            epoch,
+            seq: size.seq,
+            retry: CORRECTION_RETRY,
+        };
+        self.read_grid(viewer, read, Duration::ZERO);
+    }
+
+    fn finish_size_read(
+        &mut self,
+        viewer: ViewerId,
+        epoch: u32,
+        seq: u32,
+        retry: Duration,
+        grid: Option<TerminalGrid>,
+    ) {
+        if self.core.active_viewer() != Some(viewer) || self.core.epoch() != epoch {
+            return;
+        }
+        let Some(size) = self.holder_size.as_mut().filter(|size| size.epoch == epoch) else {
+            return;
+        };
+        let Some(grid) = grid else {
+            let read = GridRead::Size {
+                epoch,
+                seq: size.seq,
+                retry: (retry * 2).min(MAX_CORRECTION_RETRY),
+            };
+            self.read_grid(viewer, read, retry);
+            return;
+        };
+        size.reading = false;
+        let again = std::mem::take(&mut size.again);
+        if size.seq != seq {
+            // The holder resized meanwhile, so the answer is about an older size.
+            self.check_holder_size();
+            return;
+        }
+        if grid != size.grid {
+            size.grid = grid;
+            if let Some(runtime) = self.runtimes.get(&viewer) {
+                let _ = runtime.control_tx.send(DownstreamRecord::Moved {
+                    mount_id: runtime.mount_id,
+                    seq,
+                    cols: grid.cols,
+                    rows: grid.rows,
+                });
+            }
+        }
+        if again {
+            self.check_holder_size();
         }
     }
 

@@ -103,7 +103,10 @@ function access(computer: LinkedEnvironment) {
   const listed = runSigoCapture(computer.env, ["device", "list", "--json"]);
   expect(listed.code, listed.output).toBe(0);
   return z
-    .object({ pending: z.array(z.object({ deviceId: z.string(), code: z.string() })) })
+    .object({
+      devices: z.array(z.object({ id: z.string() })),
+      pending: z.array(z.object({ deviceId: z.string(), code: z.string() })),
+    })
     .parse(JSON.parse(listed.stdout));
 }
 
@@ -182,7 +185,7 @@ test("agents of every trusted computer appear live, and one is answered on the f
   await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
   await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
   await card(page, "delta").getByRole("button", { name: "Open in terminal" }).click();
-  await expect(page).toHaveURL(new RegExp(`/terminals/[^/]+/${addresses.get("delta")}`));
+  await expect(page).toHaveURL(/layoutTab=delta-tab/);
   tell("delta", "working");
   await page.context().close();
 });
@@ -218,8 +221,16 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await expect(group(first, "Needs you")).toContainText("gamma");
 
   await row(first, "gamma").click();
-  await expect(first).toHaveURL(new RegExp(`/terminals/[^/]+/${addresses.get("gamma")}`));
+  await expect(first).toHaveURL(/layoutTab=gamma-tab/);
   await expect(row(first, "gamma")).toHaveAttribute("aria-current", "page");
+  // Another row of the same Space changes the tab: the page, and what it is connected to, stay.
+  const spacePage = first.locator('[data-slot="space-page"]');
+  await spacePage.evaluate((element) => Reflect.set(element, "__sameSpace", true));
+  await row(first, "beta").click();
+  await expect(first).toHaveURL(/layoutTab=beta-tab/);
+  await expect(row(first, "beta")).toHaveAttribute("aria-current", "page");
+  await expect(row(first, "gamma")).not.toHaveAttribute("aria-current", "page");
+  expect(await spacePage.evaluate((element) => Reflect.get(element, "__sameSpace"))).toBe(true);
   tell("gamma", "working");
   await first.context().close();
   await second.context().close();
@@ -253,8 +264,31 @@ test("a new browser is approved from the first page after comparing its code", a
   await expect(
     newcomer.locator('[data-slot="computer-surface"][data-connected="true"]'),
   ).toBeVisible({ timeout: 30_000 });
+  // What was decided keeps its place and says how it ended until the person leaves the page.
+  const decided = page.getByRole("listitem", { name: /^New device on / });
+  await expect(decided).toContainText("Approved");
   await expect(request).toHaveCount(0);
+  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
   await newcomer.context().close();
+  await page.context().close();
+});
+
+test("a browser with a key and a copy, but no trust any more, shows no agents and asks for nothing", async ({
+  browser,
+}) => {
+  const before = new Set(access(attic).devices.map(({ id }) => id));
+  const page = await openBrowser(browser);
+  const mine = access(attic).devices.find(({ id }) => !before.has(id));
+  await page.goto("about:blank");
+  expect((await runDevicesAsync(attic.env, "revoke", mine!.id.slice(0, 12))).code).toBe(0);
+
+  await page.goto(site.entry);
+  await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  await expect(inboxOf(page).getByText("It no longer trusts this browser")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(inboxOf(page).getByText("delta")).toHaveCount(0);
+  expect(access(attic).pending).toEqual([]);
   await page.context().close();
 });
 

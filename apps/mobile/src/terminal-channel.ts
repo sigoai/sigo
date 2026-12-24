@@ -47,6 +47,8 @@ export type ChannelEvent =
   | ({ kind: "control" } & ChannelControl)
   | ({ kind: "resume_started"; snapshot: boolean } & TerminalResumeCursor)
   | { kind: "resize"; cols: number; rows: number }
+  /** The PTY has a size that something else gave it after this holder's last `resize`, or this holder's size again. */
+  | { kind: "moved"; cols: number; rows: number }
   | { kind: "data"; data: Uint8Array };
 
 /** Take control failed: `conflict` means another device just took control (epoch changed); `unavailable` means the terminal or core cannot take right now. */
@@ -160,6 +162,8 @@ export async function openTerminalChannel(
   }
   const uplink = new MountUplink<Sending>(MOUNT_ID);
   const takes = new Map<number, Deferred<ChannelControl>>();
+  /** Resizes sent since the last take. */
+  let resizes = 0;
   const pastes = new Map<number, Deferred<PasteResult>>();
 
   function close() {
@@ -254,6 +258,11 @@ export async function openTerminalChannel(
           case "size":
             yield { kind: "resize", cols: record.cols, rows: record.rows };
             break;
+          case "moved":
+            // A resize or take on its way replaces the size that this record is about.
+            if (record.seq === resizes && !takes.size)
+              yield { kind: "moved", cols: record.cols, rows: record.rows };
+            break;
           case "control": {
             const control = controlOf(record);
             const answer = uplink.control(record);
@@ -297,6 +306,7 @@ export async function openTerminalChannel(
       const record = uplink.take(grid);
       const pending = deferred<ChannelControl>();
       if (record.kind === "take") takes.set(record.takeId, pending);
+      resizes = 0;
       await send(resume ? { ...record, resume } : record);
       return pending.promise;
     },
@@ -311,7 +321,15 @@ export async function openTerminalChannel(
       return input.pending.promise;
     },
     resize(epoch, grid) {
-      return send({ kind: "resize", mountId: MOUNT_ID, epoch, cols: grid.cols, rows: grid.rows });
+      resizes += 1;
+      return send({
+        kind: "resize",
+        mountId: MOUNT_ID,
+        epoch,
+        seq: resizes,
+        cols: grid.cols,
+        rows: grid.rows,
+      });
     },
     setVisible(next) {
       if (!closed)

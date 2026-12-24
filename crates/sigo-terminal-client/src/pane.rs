@@ -12,14 +12,15 @@ use sigo_records::records::{
     PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
     TerminalResumeCursor, UnmountReason, UpstreamRecord,
 };
+use sigo_terminal_input::selection::{line_span, word_span};
 use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
     ViewerPresence,
 };
 use sigo_vt::{
-    KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState, ScrollbackConfig,
-    Terminal, TerminalEvent as VtEvent,
+    InputModes, KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState,
+    ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -42,19 +43,19 @@ use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
-use crate::selection::{
-    AbsCellPos, SelectionMode, SelectionState, extract_selection_text, word_bounds_in_row,
-};
+use crate::selection::{AbsCellPos, SelectionMode, SelectionState, VtRows, extract_selection_text};
 use crate::types::{
     AboveViewportRow, KeyboardAccessMode, KittyImageUpload, PaneAccessibilitySnapshot,
     PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
     TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
 };
-use crate::wheel::{InputModes, WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
+use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
+/// A search reads the whole history, so output refreshes it at most this often.
+const SEARCH_REFRESH_MS: u64 = 200;
 /// Local VT size until the layout measures the pane. Never sent to the Host daemon.
 const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
@@ -126,13 +127,14 @@ pub struct TerminalPane {
     input_refused: AtomicBool,
     tracker: TaskTracker,
     shutdown: CancellationToken,
-    pending_redraw_token: Arc<AtomicU64>,
+    pending_redraw_token: Arc<AtomicU32>,
     core: Mutex<PaneCore>,
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
     visible: AtomicBool,
     focused: AtomicBool,
     input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
+    search_refresh_pending: AtomicBool,
     /// Main-thread wheel routing and accumulation. Never held together with a wait on `core`.
     wheel: Mutex<WheelState>,
     /// Local scrollback rows requested by the wheel, applied once per rendered frame.
@@ -238,7 +240,7 @@ impl TerminalPane {
             input_refused: AtomicBool::new(false),
             tracker,
             shutdown,
-            pending_redraw_token: Arc::new(AtomicU64::new(0)),
+            pending_redraw_token: Arc::new(AtomicU32::new(0)),
             core: Mutex::new(PaneCore {
                 vt,
                 scrollback_config: config.scrollback,
@@ -274,6 +276,7 @@ impl TerminalPane {
             focused: AtomicBool::new(config.focused),
             input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
+            search_refresh_pending: AtomicBool::new(false),
             wheel: Mutex::new(wheel),
             pending_scroll: PendingScroll::default(),
             dirty_generation: AtomicU64::new(1),
@@ -284,8 +287,11 @@ impl TerminalPane {
             view_model_tx,
             typed_tx: watch::Sender::new(0),
         };
-        pane.sync_wheel_context_locked(&pane.lock_core());
-        pane.dispatch_actions(actions);
+        {
+            let core = pane.lock_core();
+            pane.sync_wheel_context_locked(&core);
+            pane.dispatch_locked(&core, actions);
+        }
         Ok(pane)
     }
 
@@ -427,15 +433,14 @@ impl TerminalPane {
 
     /// Updates upstream protocol visibility (`UpstreamRecord::Visibility`).
     pub fn set_upstream_visible(&self, visible: bool) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core
                 .machine
                 .transition(TerminalEvent::VisibilityChanged { visible });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Updates keyboard focus state (drives Gate 7 focus QoS in `sigo-native`).
@@ -461,13 +466,12 @@ impl TerminalPane {
 
     /// Explicitly requests write control (`Take`) if currently `Observing`.
     pub fn request_take(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::TakeRequested);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Alias for [`Self::request_take`]: explicitly takes write control from `Observing`.
@@ -492,13 +496,12 @@ impl TerminalPane {
     /// (`DP-075`).
     pub fn leave_view(&self) {
         self.visible.store(false, Ordering::Release);
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::LeaveView);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Updates the Remote machine target flag (`DP-087`, `DP-089`, `DP-099`, `DP-100`).
@@ -590,7 +593,7 @@ impl TerminalPane {
         if self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
-        let (encoded, snapped, actions) = {
+        let (encoded, snapped) = {
             let mut core = self.lock_core();
             let encoded = {
                 let PaneCore {
@@ -613,10 +616,10 @@ impl TerminalPane {
                 .machine
                 .transition(TerminalEvent::UserInput { data: encoded });
             self.publish_view_model_locked(&core);
-            (len, snapped, actions)
+            self.dispatch_locked(&core, actions);
+            (len, snapped)
         };
         self.record_typed();
-        self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -660,7 +663,7 @@ impl TerminalPane {
         self.input_bytes
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         self.pending_key_echo.store(true, Ordering::Release);
-        let (snapped, actions) = {
+        let snapped = {
             let mut core = self.lock_core();
             let snapped = self.snap_to_bottom_locked(&mut core);
             if snapped {
@@ -670,9 +673,9 @@ impl TerminalPane {
                 data: bytes.to_vec(),
             });
             self.publish_view_model_locked(&core);
-            (snapped, actions)
+            self.dispatch_locked(&core, actions);
+            snapped
         };
-        self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -707,7 +710,10 @@ impl TerminalPane {
             data: text.as_bytes().to_vec(),
         });
         // A held pane sends the input at once, after its own size if another viewer moved the PTY.
-        for record in actions.into_iter().filter_map(|a| self.upstream_record(a)) {
+        for record in actions
+            .into_iter()
+            .filter_map(|a| self.upstream_record(&core, a))
+        {
             if tx.send(record).is_err() {
                 return PendingTextSubmission::Disconnected;
             }
@@ -750,7 +756,7 @@ impl TerminalPane {
             )));
         }
         let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
-        let (epoch, bracketed, take_actions) = {
+        let (epoch, bracketed) = {
             let mut core = self.lock_core();
             let take_actions = if core.machine.state().label() == "Observing" {
                 core.machine.transition(TerminalEvent::TakeRequested)
@@ -758,9 +764,9 @@ impl TerminalPane {
                 Vec::new()
             };
             let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, core.vt_modes.modes.bracketed_paste(), take_actions)
+            self.dispatch_locked(&core, take_actions);
+            (epoch, core.vt_modes.modes.bracketed_paste())
         };
-        self.dispatch_actions(take_actions);
         let records = build_image_paste_records(
             self.mount_id,
             paste_id,
@@ -797,7 +803,7 @@ impl TerminalPane {
         insert_path_on_done: bool,
     ) -> Result<u32, TerminalClientError> {
         let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
-        let (epoch, take_actions) = {
+        let epoch = {
             let mut core = self.lock_core();
             let take_actions = if core.machine.state().label() == "Observing" {
                 core.machine.transition(TerminalEvent::TakeRequested)
@@ -808,9 +814,9 @@ impl TerminalPane {
                 core.pending_file_insert_ids.insert(paste_id);
             }
             let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, take_actions)
+            self.dispatch_locked(&core, take_actions);
+            epoch
         };
-        self.dispatch_actions(take_actions);
         let records = build_file_upload_records(
             self.mount_id,
             paste_id,
@@ -853,48 +859,37 @@ impl TerminalPane {
     /// Triggers one row-shrink and restore `SIGWINCH` cycle on a controlled PTY (`DP-082`).
     /// Returns `true` if the cycle was dispatched, `false` if not controlled or `rows <= 1`.
     pub fn trigger_redraw(&self) -> bool {
-        let (epoch, cols, rows) = {
-            let core = self.lock_core();
-            let Some(epoch) = core.machine.state().epoch() else {
-                return false;
-            };
-            let grid = core.vt_grid;
-            if grid.rows <= 1 {
-                return false;
-            }
-            (epoch, grid.cols, grid.rows)
+        let mut core = self.lock_core();
+        let mut resizes = core
+            .machine
+            .transition(TerminalEvent::RedrawRequested)
+            .into_iter()
+            .filter_map(|action| self.upstream_record(&core, action));
+        let (Some(shorter), Some(restored)) = (resizes.next(), resizes.next()) else {
+            return false;
         };
-        let shrunk_rows = rows - 1;
-        let token = (u64::from(epoch) << 32) | (u64::from(cols) << 16) | u64::from(shrunk_rows);
-        self.pending_redraw_token.store(token, Ordering::Release);
+        let UpstreamRecord::Resize { seq, .. } = shorter else {
+            return false;
+        };
+        self.pending_redraw_token.store(seq, Ordering::Release);
         let upstream_tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let _ = upstream_tx.send(UpstreamRecord::Resize {
-            mount_id: self.mount_id,
-            epoch,
-            cols,
-            rows: shrunk_rows,
-        });
+        let _ = upstream_tx.send(shorter);
+        drop(core);
         let pending = Arc::clone(&self.pending_redraw_token);
         let shutdown = self.shutdown.clone();
-        let mount_id = self.mount_id;
         drop(self.tracker.spawn(async move {
             tokio::select! {
                 () = shutdown.cancelled() => {}
                 () = tokio::time::sleep(Duration::from_millis(REDRAW_RESTORE_MS)) => {
                     if pending
-                        .compare_exchange(token, 0, Ordering::AcqRel, Ordering::Acquire)
+                        .compare_exchange(seq, 0, Ordering::AcqRel, Ordering::Acquire)
                         .is_ok()
                     {
-                        let _ = upstream_tx.send(UpstreamRecord::Resize {
-                            mount_id,
-                            epoch,
-                            cols,
-                            rows,
-                        });
+                        let _ = upstream_tx.send(restored);
                     }
                 }
             }
@@ -999,39 +994,19 @@ impl TerminalPane {
             let mut core = self.lock_core();
             let sb = core.vt.scrollbar();
             let abs_row = sb.offset.saturating_add(u64::from(row));
+            let pos = AbsCellPos { abs_row, col };
             match mode {
                 SelectionMode::Word => {
-                    let bounds = core.vt.capture(false).ok().map(|state| {
-                        let cells = state.row_cells_decoded(row);
-                        word_bounds_in_row(&cells, col)
-                    });
-                    core.next_capture = CaptureScope::Full;
-                    let (start_col, end_col) = bounds.unwrap_or((col, col));
-                    core.selection.begin_span(
-                        AbsCellPos {
-                            abs_row,
-                            col: start_col,
-                        },
-                        AbsCellPos {
-                            abs_row,
-                            col: end_col,
-                        },
-                        SelectionMode::Word,
-                    );
+                    let (start, end) = word_span(&mut VtRows::new(&mut core.vt), pos);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Line => {
                     let last_col = core.vt_grid.cols.saturating_sub(1);
-                    core.selection.begin_span(
-                        AbsCellPos { abs_row, col: 0 },
-                        AbsCellPos {
-                            abs_row,
-                            col: last_col,
-                        },
-                        SelectionMode::Line,
-                    );
+                    let (start, end) = line_span(&mut VtRows::new(&mut core.vt), abs_row, last_col);
+                    core.selection.begin_span(start, end, mode);
                 }
                 SelectionMode::Char | SelectionMode::Rectangle => {
-                    core.selection.begin(AbsCellPos { abs_row, col }, mode);
+                    core.selection.begin(pos, mode);
                 }
             }
             core.next_capture = CaptureScope::Full;
@@ -1387,14 +1362,13 @@ impl TerminalPane {
 
     /// Resizes the local VT grid and sends `Resize` + `Cell` upstream (presize-aware).
     pub fn resize(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
-        self.pending_redraw_token.store(0, Ordering::Release);
         let cols = cols.max(1);
         let rows = rows.max(1);
         let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
             width: cell_width_px,
             height: cell_height_px,
         });
-        let actions = {
+        {
             let mut core = self.lock_core();
             let _ = core.vt.resize(
                 cols,
@@ -1402,6 +1376,10 @@ impl TerminalPane {
                 u32::from(cell_width_px),
                 u32::from(cell_height_px),
             );
+            if core.vt_grid != GridSize::new(cols, rows) {
+                // The new size replaces the one that a redraw still has to restore.
+                self.pending_redraw_token.store(0, Ordering::Release);
+            }
             core.vt_grid = GridSize::new(cols, rows);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1413,9 +1391,8 @@ impl TerminalPane {
                 cell,
             });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
         self.mark_dirty_and_wake();
     }
 
@@ -1428,7 +1405,7 @@ impl TerminalPane {
             width: cell_width_px,
             height: cell_height_px,
         });
-        let actions = {
+        {
             let mut core = self.lock_core();
             if !core.machine.is_observing() {
                 return;
@@ -1438,19 +1415,18 @@ impl TerminalPane {
                 cell,
             });
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
     /// appearance reaches programs such as Codex. Repeating the same colors sends nothing.
     pub fn set_default_colors(&self, colors: DefaultColors) {
-        let actions = self
-            .lock_core()
+        let mut core = self.lock_core();
+        let actions = core
             .machine
             .transition(TerminalEvent::DefaultColorsChanged { colors });
-        self.dispatch_actions(actions);
+        self.dispatch_locked(&core, actions);
     }
 
     /// Captures the current VT [`RenderState`] under lock for GPU scene building (`sigo-native`).
@@ -1551,7 +1527,7 @@ impl TerminalPane {
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
-            let vt_modes = InputModes::from_state(&state);
+            let vt_modes = state.input_modes();
             let trimmed = state.scrollback_trimmed;
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
@@ -1699,7 +1675,7 @@ impl TerminalPane {
         }
         self.output_bytes
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-        let reply_actions = {
+        {
             let mut core = self.lock_core();
             core.resume.on_output_bytes(bytes.len());
             let scrollback_before = core.scrollback.snapshot();
@@ -1739,7 +1715,7 @@ impl TerminalPane {
                 (
                     state.cursor.password_input,
                     state.placements.len(),
-                    InputModes::from_state(&state),
+                    state.input_modes(),
                     state.scrollback_trimmed,
                 )
             });
@@ -1770,10 +1746,42 @@ impl TerminalPane {
             if vm_changed {
                 self.publish_view_model_locked(&core);
             }
-            actions
-        };
-        if !reply_actions.is_empty() {
-            self.dispatch_actions(reply_actions);
+            self.dispatch_locked(&core, actions);
+        }
+        self.mark_dirty_and_wake();
+    }
+
+    /// Brings the matches of an open search up to date with new output, without moving the viewport.
+    pub(crate) fn schedule_search_refresh(self: &Arc<Self>) {
+        if !self.lock_core().search.is_active()
+            || self.search_refresh_pending.swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        let pane = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
+        drop(self.tracker.spawn(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = tokio::time::sleep(Duration::from_millis(SEARCH_REFRESH_MS)) => {
+                    if let Some(pane) = pane.upgrade() {
+                        pane.refresh_search();
+                    }
+                }
+            }
+        }));
+    }
+
+    fn refresh_search(&self) {
+        self.search_refresh_pending.store(false, Ordering::Release);
+        {
+            let mut core = self.lock_core();
+            let PaneCore { vt, search, .. } = &mut *core;
+            if let Err(error) = search.refresh(vt) {
+                tracing::warn!(%error, "terminal search did not refresh");
+            }
+            core.next_capture = CaptureScope::Full;
+            self.publish_view_model_locked(&core);
         }
         self.mark_dirty_and_wake();
     }
@@ -1802,7 +1810,7 @@ impl TerminalPane {
 
     pub(crate) fn reattach_and_remount(&self, new_tx: mpsc::UnboundedSender<UpstreamRecord>) {
         self.pending_redraw_token.store(0, Ordering::Release);
-        let actions = {
+        {
             let mut core = self.lock_core();
             *self
                 .upstream_tx
@@ -1812,28 +1820,27 @@ impl TerminalPane {
             core.unmounted_reason = None;
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     pub(crate) fn on_mounted(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::MountedAck);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
-    /// The PTY changed size. Never resizes it back: that waits for the user (ADR-0016).
-    pub(crate) fn on_pty_resized(&self, grid: GridSize) {
-        let actions = self
-            .lock_core()
+    /// The PTY has a size this pane did not ask for after its resize `seq`. Never resizes it back:
+    /// that waits for the user (ADR-0016).
+    pub(crate) fn on_pty_moved(&self, seq: u32, grid: GridSize) {
+        let mut core = self.lock_core();
+        let actions = core
             .machine
-            .transition(TerminalEvent::PtyResized { grid });
-        self.dispatch_actions(actions);
+            .transition(TerminalEvent::PtyMoved { seq, grid });
+        self.dispatch_locked(&core, actions);
     }
 
     pub(crate) fn on_control(
@@ -1851,7 +1858,7 @@ impl TerminalPane {
         let take_outcome = map_take_result(take);
         let lease_owner = map_control_owner(owner);
         let mapped_viewers = map_control_holders(viewers);
-        let (actions, changed) = {
+        let changed = {
             let mut core = self.lock_core();
             let before = core.machine.state().label();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
@@ -1865,9 +1872,9 @@ impl TerminalPane {
                 viewers: mapped_viewers,
             });
             self.publish_view_model_locked(&core);
-            (actions, core.machine.state().label() != before)
+            self.dispatch_locked(&core, actions);
+            core.machine.state().label() != before
         };
-        self.dispatch_actions(actions);
         if changed {
             // The render loop only measures a viewport it lays out while the pane observes. It must
             // look again to send that grid now that the pane holds control.
@@ -1927,13 +1934,12 @@ impl TerminalPane {
     }
 
     pub(crate) fn send_unmount(&self) {
-        let actions = {
+        {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::UnmountRequested);
             self.publish_view_model_locked(&core);
-            actions
-        };
-        self.dispatch_actions(actions);
+            self.dispatch_locked(&core, actions);
+        }
     }
 
     /// Sends pointer-derived report bytes (wheel, hover, drag, release). Unlike typed input it never
@@ -1942,17 +1948,15 @@ impl TerminalPane {
         if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return;
         }
-        let actions = self
-            .lock_core()
-            .machine
-            .transition(TerminalEvent::PointerInput {
-                data: bytes.to_vec(),
-            });
+        let mut core = self.lock_core();
+        let actions = core.machine.transition(TerminalEvent::PointerInput {
+            data: bytes.to_vec(),
+        });
         if !actions.is_empty() {
             self.input_bytes
                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         }
-        self.dispatch_actions(actions);
+        self.dispatch_locked(&core, actions);
     }
 
     /// Snaps scrollback to the live bottom, discarding wheel motion not yet applied.
@@ -2046,38 +2050,32 @@ impl TerminalPane {
         }
     }
 
-    fn dispatch_actions(&self, actions: Vec<TerminalAction>) {
+    /// Sends the machine's actions before the pane's lock is released, so records of two threads
+    /// leave in the order the machine decided them. Sending never waits.
+    fn dispatch_locked(&self, core: &PaneCore, actions: Vec<TerminalAction>) {
         let tx = self
             .upstream_tx
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for action in actions {
-            if let Some(record) = self.upstream_record(action) {
+            if let Some(record) = self.upstream_record(core, action) {
                 let _ = tx.send(record);
             }
         }
     }
 
     /// The record for one action, or `None` for an outcome that only this client shows.
-    fn upstream_record(&self, action: TerminalAction) -> Option<UpstreamRecord> {
+    fn upstream_record(&self, core: &PaneCore, action: TerminalAction) -> Option<UpstreamRecord> {
         Some(match action {
-            TerminalAction::SendMount { visible } => {
-                let mode = self
-                    .core
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .resume
-                    .mount_mode();
-                UpstreamRecord::Mount {
-                    mount_id: self.mount_id,
-                    client: this_client(),
-                    visible,
-                    screen_only: false,
-                    reference: self.address.to_record_reference(),
-                    mode,
-                }
-            }
+            TerminalAction::SendMount { visible } => UpstreamRecord::Mount {
+                mount_id: self.mount_id,
+                client: this_client(),
+                visible,
+                screen_only: false,
+                reference: self.address.to_record_reference(),
+                mode: core.resume.mount_mode(),
+            },
             TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
                 mount_id: self.mount_id,
                 visible,
@@ -2093,9 +2091,10 @@ impl TerminalPane {
                 rows: grid.rows,
                 resume,
             },
-            TerminalAction::SendResize { epoch, grid } => UpstreamRecord::Resize {
+            TerminalAction::SendResize { epoch, seq, grid } => UpstreamRecord::Resize {
                 mount_id: self.mount_id,
                 epoch,
+                seq,
                 cols: grid.cols,
                 rows: grid.rows,
             },
@@ -2178,7 +2177,7 @@ impl TerminalPane {
 /// Reads modes from a terminal that has not been rendered yet (construction, fresh snapshot).
 fn read_input_modes(vt: &mut Terminal) -> InputModes {
     vt.capture(true)
-        .map(|state| InputModes::from_state(&state))
+        .map(|state| state.input_modes())
         .unwrap_or_default()
 }
 

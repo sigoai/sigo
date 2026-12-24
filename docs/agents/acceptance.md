@@ -238,6 +238,12 @@ SIGO_TEST_HC="$(command -v hc)" pnpm test
 SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 ```
 
+Tests tagged `@long` wait for real minutes, such as a tab that stays hidden for five. They run only in the `long` project, which exists only with `SIGO_TEST_LONG=1`:
+
+```sh
+SIGO_TEST_LONG=1 SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=long
+```
+
 Always distinguish between:
 
 - **Real core**: launches an actual `hc server` with real PTYs and terminal catalog.

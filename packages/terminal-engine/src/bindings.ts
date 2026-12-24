@@ -6,14 +6,26 @@ export type {
   ClosedPlace,
   CloseNotice,
   ControlState,
+  DividerMove,
   LayoutScene,
   LeaseOwner,
+  PaneDrop,
+  PaneDropTarget,
   PhysicalKey,
+  PointerRules,
   RendererBackend,
+  SearchMatches,
+  SplitDivider,
+  SplitGeometry,
+  SplitRect,
+  SplitSizes,
   TakeOutcome,
   TerminalAction,
+  TerminalLink,
   TerminalMachine,
   TerminalRenderer,
+  TerminalSelection,
+  WheelOutcome,
 } from "../wasm/sigo_web_bindings.js";
 
 /** The input rules shared with Desktop. */
@@ -22,8 +34,22 @@ export type InputRules = Pick<
   "encodeTextPaste" | "lineEditBytes" | "physicalKey" | "routeKey" | "routeText"
 >;
 
+/** Where the panes and dividers of a tab are, shared with Desktop. */
+export type SplitRules = Pick<Glue, "DividerMove" | "paneDrop" | "solveSplits">;
+
 export type Bindings = InputRules &
-  Pick<Glue, "LayoutScene" | "TerminalMachine" | "TerminalRenderer">;
+  SplitRules &
+  Pick<
+    Glue,
+    | "LayoutScene"
+    | "PointerRules"
+    | "SearchMatches"
+    | "TerminalMachine"
+    | "TerminalRenderer"
+    | "TerminalSelection"
+    | "linkAt"
+    | "maxLoadedMatches"
+  >;
 
 let loading: Promise<Bindings> | undefined;
 

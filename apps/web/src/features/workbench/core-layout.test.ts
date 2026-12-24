@@ -135,7 +135,7 @@ afterEach(() => {
 test("the program of a closed tab ends only when its notice goes", async () => {
   const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "b" });
-  await layout.closeTab({ spaceId: "s", tabId: "b" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "b" }, NAMES);
 
   expect(tabIds()).toEqual(["a"]);
   expect(layout.store.getState().fronts).toEqual({ s: "a" });
@@ -150,7 +150,7 @@ test("the program of a closed tab ends only when its notice goes", async () => {
 test("undo brings the same tab back in front, and its program runs on", async () => {
   const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   await expect(layout.undo()).resolves.toEqual({ spaceId: "s", tabId: "a" });
 
   expect(tabIds()).toEqual(["a", "b"]);
@@ -162,7 +162,7 @@ test("undo brings the same tab back in front, and its program runs on", async ()
 
 test("a program does not end while its undo is on the way", async () => {
   const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   computer.meanwhile = () => new Promise((resolve) => void setTimeout(resolve, 8_000));
   const undone = layout.undo();
   await vi.advanceTimersByTimeAsync(8_100);
@@ -173,7 +173,7 @@ test("a program does not end while its undo is on the way", async () => {
 
 test("an undo that failed can be tried again for the time of the notice", async () => {
   const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   computer.meanwhile = () => {
     throw new Error("offline");
   };
@@ -188,7 +188,7 @@ test("an undo that failed can be tried again for the time of the notice", async 
 test("the last tab closes its Space, and undo brings both back", async () => {
   const { layout, tabIds } = open(space("s", tab("a", "t1")), space("other", tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   expect(layout.store.getState().notice?.detail).toContain("sigo closed too");
   expect(tabIds()).toEqual(["b"]);
   await layout.undo();
@@ -197,12 +197,12 @@ test("the last tab closes its Space, and undo brings both back", async () => {
 
 test("a notice under the pointer stays, and the next one is not held by it", async () => {
   const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")));
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   layout.holdNotice(true);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(computer.ended).toEqual([]);
 
-  await layout.closeTab({ spaceId: "s", tabId: "b" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "b" }, NAMES);
   expect(layout.store.getState().notice?.text).toBe("Closed 2 terminals");
   await vi.advanceTimersByTimeAsync(5_100);
   expect(computer.ended).toEqual(["t1", "t2"]);
@@ -210,7 +210,7 @@ test("a notice under the pointer stays, and the next one is not held by it", asy
 
 test("a program that is shown again on another device is not ended", async () => {
   const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   layout.follow(computer.write([space("s", tab("b", "t2"), tab("again", "t1"))]));
   await vi.advanceTimersByTimeAsync(5_100);
   expect(computer.ended).toEqual([]);
@@ -219,7 +219,7 @@ test("a program that is shown again on another device is not ended", async () =>
 test("a program that did not end is reported", async () => {
   const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
   computer.refusesToEnd = true;
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   await vi.advanceTimersByTimeAsync(5_100);
   expect(layout.store.getState().notice).toMatchObject({
     variant: "stuck",
@@ -232,7 +232,7 @@ test("an edit of another device meanwhile is kept, and an older layout changes n
   const old = computer.layout;
   computer.meanwhile = () =>
     void computer.write([space("s", tab("a", "t1"), tab("b", "t2"), tab("desktop", "t3"))]);
-  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await layout.close({ spaceId: "s", tabId: "a" }, NAMES);
   expect(tabIds()).toEqual(["b", "desktop"]);
   layout.follow(old);
   expect(tabIds()).toEqual(["b", "desktop"]);

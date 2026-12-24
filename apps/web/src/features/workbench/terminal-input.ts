@@ -3,6 +3,7 @@ import type { InputRules } from "@sigo/terminal-engine/bindings";
 import type { InputModes, KeyPress } from "@sigo/terminal-engine/parser";
 
 import { registerTerminalComposition } from "../keyboard/shortcuts.ts";
+import { isCopyChord } from "./terminal-copy.ts";
 
 /** The elements of one terminal in the page. The textarea is next to the scroll container. */
 export interface TerminalElements {
@@ -48,6 +49,8 @@ export interface TerminalInputOptions extends TerminalElements {
   readonly rules: Pick<InputRules, "physicalKey" | "routeKey" | "routeText">;
   readonly policy: KeyPolicy;
   readonly typed: (input: TypedInput) => void;
+  /** Copy the selected text. */
+  readonly copy: () => void;
   /** The composed text changed. Empty text means that nothing is composed. */
   readonly composing: (preedit: Preedit) => void;
   readonly focused: (focused: boolean) => void;
@@ -137,8 +140,17 @@ export class TerminalInput {
     this.focus();
   }
 
+  /** The browser has nothing to copy, and could open its developer tools instead. */
+  #copies(event: KeyboardEvent): boolean {
+    if (!isCopyChord(event, this.#options.policy.mac)) return false;
+    event.preventDefault();
+    this.#options.copy();
+    return true;
+  }
+
   #hostKeyDown(event: KeyboardEvent): void {
-    if (event.target !== this.#options.host || !matchesTerminalEntry(event)) return;
+    if (event.target !== this.#options.host || this.#copies(event)) return;
+    if (!matchesTerminalEntry(event)) return;
     event.preventDefault();
     this.#enter();
   }
@@ -175,6 +187,7 @@ export class TerminalInput {
     // macOS starts to compose an accent for a dead key, but Option can still be Alt there.
     const dead = event.key === "Dead";
     if (event.keyCode === 229 && !dead) return;
+    if (this.#copies(event)) return;
     if (policy.leaves(event)) {
       event.preventDefault();
       this.#options.host.focus({ preventScroll: true });
@@ -192,7 +205,7 @@ export class TerminalInput {
     const route =
       edit !== undefined || policy.forwarded(event) ? "key" : rules.routeKey(mods, false);
     if (route === "shortcut") return;
-    if (!policy.mac && isBrowserClipboardChord(event, mods)) return;
+    if (!policy.mac && isBrowserPasteChord(event, mods)) return;
     if (route === "text" && dead) return;
     if (route === "text" && isCharacter(event.key)) {
       this.#typing = press;
@@ -338,11 +351,9 @@ const MODIFIER_KEYS = new Set([
   "FnLock",
 ]);
 
-/** The browser itself copies and pastes with these outside macOS; the paste comes as an event. */
-function isBrowserClipboardChord(event: KeyboardEvent, mods: number): boolean {
-  const key = event.key.toLowerCase();
-  if (mods === MODS.control) return key === "v";
-  return mods === (MODS.control | MODS.shift) && (key === "v" || key === "c");
+/** The browser itself pastes with these outside macOS, and the text comes as an event. */
+function isBrowserPasteChord(event: KeyboardEvent, mods: number): boolean {
+  return (mods & ~MODS.shift) === MODS.control && event.key.toLowerCase() === "v";
 }
 
 /** A key names either itself ("ArrowUp") or the one character that it types. */

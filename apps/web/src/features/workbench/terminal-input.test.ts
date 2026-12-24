@@ -21,6 +21,7 @@ const options = {
   composing: vi.fn<TerminalInputOptions["composing"]>(),
   focused: vi.fn<TerminalInputOptions["focused"]>(),
   entered: vi.fn<TerminalInputOptions["entered"]>(),
+  copy: vi.fn<TerminalInputOptions["copy"]>(),
 };
 const policy = {
   mac: true,
@@ -214,13 +215,12 @@ test("Option as Alt sends a dead key, and its accent does not join the next lett
   expect(typed.slice(2)).toEqual(["text \u00e9", "text \u00ea"]);
 });
 
-test("outside macOS AltGr types its character and clipboard chords are the browser's", () => {
+test("outside macOS AltGr types its character and the paste chords are the browser's", () => {
   policy.mac = false;
   keyDown("@", { ctrlKey: true, altKey: true, modifierAltGraph: true });
   inserted("@");
   expect(keyDown("v", { ctrlKey: true }).defaultPrevented).toBe(false);
   expect(keyDown("V", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
-  expect(keyDown("C", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
   expect(typed).toEqual(["key 0:@"]);
   policy.mac = true;
   expect(keyDown("v", { ctrlKey: true }).defaultPrevented).toBe(true);
@@ -259,4 +259,16 @@ test("typed input becomes bytes with the program's modes", () => {
   expect(bytes({ kind: "key", press, edit: "line-start" }, 1)).toEqual([9]);
   expect(bytes({ kind: "paste", text: "p" })).toEqual([60, 112, 62]);
   expect(bytes({ kind: "text", text: "\u597d" })).toEqual([0xe5, 0xa5, 0xbd]);
+});
+
+test("the copy chord of each platform copies here, and Ctrl+C stays the program's", () => {
+  expect(keyDown("c", { metaKey: true }).defaultPrevented).toBe(true);
+  expect(options.copy).toHaveBeenCalledOnce();
+  policy.mac = false;
+  expect(keyDown("C", { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+  expect(options.copy).toHaveBeenCalledTimes(2);
+  expect(typed).toEqual([]);
+  keyDown("c", { ctrlKey: true });
+  expect(options.copy).toHaveBeenCalledTimes(2);
+  expect(typed).toEqual(["key 2:"]);
 });

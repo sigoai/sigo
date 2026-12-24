@@ -178,8 +178,8 @@ export function ComputerRouteBody() {
               request={request}
               now={now}
               pending={deviceActions.approve.isPending || deviceActions.deny.isPending}
-              onApprove={(deviceId) => deviceActions.approve.mutate(deviceId)}
-              onDeny={(deviceId) => deviceActions.deny.mutate(deviceId)}
+              onApprove={(request) => deviceActions.approve.mutate(request)}
+              onDeny={(request) => deviceActions.deny.mutate(request)}
             />
           ))}
         </div>
