@@ -319,14 +319,14 @@ test("a new page and a new sign-in return to the last place, and signing out for
     .getByRole("list", { name: "Terminals" })
     .getByRole("link", { name: "t7" })
     .click({ timeout: 20_000 });
-  await expect(page).toHaveURL(/\/terminals\/[^/]+\/t7/);
+  await expect(page).toHaveURL(/layoutTab=alpha-tab/);
   await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
     timeout: 20_000,
   });
 
   const reopened = await context.newPage();
   await reopened.goto(site.entry);
-  await expect(reopened).toHaveURL(/\/terminals\/[^/]+\/t7/);
+  await expect(reopened).toHaveURL(/layoutTab=alpha-tab/);
   await reopened.close();
 
   const ended = await site.service.fetch("/api/auth/sign-out", {
@@ -336,7 +336,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
   expect(ended.status).toBe(200);
   await page.goto(site.entry);
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(page).toHaveURL(/\/terminals\/[^/]+\/t7/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/layoutTab=alpha-tab/, { timeout: 20_000 });
 
   await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({

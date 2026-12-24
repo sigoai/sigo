@@ -27,6 +27,7 @@ import { TabStage, type PaneActions } from "./tab-stage.tsx";
 import { tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
+import { useFocusedPane } from "./use-focused-pane.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -113,6 +114,10 @@ function SpaceTabs({
   const { coreId } = core;
   const spaceId = space.id;
   const front = useFrontTab(layout, core, space);
+  useFocusedPane(
+    layout,
+    space.tabs.find(({ id }) => id === front),
+  );
   const recent = useRecentTabs(front);
   const focused = useStore(layout.store, (state) => state.focused);
   const tabGone = useLocation({ select: ({ state }) => state.tabGone === true });

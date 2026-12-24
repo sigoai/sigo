@@ -1,4 +1,5 @@
 import { chatAgentName } from "@sigo/conversations/headless";
+import { useStore } from "@sigo/state/react";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -101,9 +102,18 @@ export function AgentTerminalPane({
     client,
     reference,
     reported === undefined ? UNREPORTED : (reported?.agent ?? null),
+    reported === null ? null : reported?.state,
   );
-  // Kept while the terminal shows: a message can fail after the user left Chat.
-  const [notice, setNotice] = useState<ChatNotice>();
+  // Kept with the draft: a message can fail after the user left Chat or the page.
+  const { draftSlot } = chat;
+  const notice = useStore(
+    {
+      subscribe: draftSlot.subscribe,
+      getState: draftSlot.notice,
+      getInitialState: draftSlot.notice,
+    },
+    (current) => current,
+  );
   const [switched, setSwitched] = useState(false);
   return (
     <TerminalPane
@@ -136,7 +146,7 @@ export function AgentTerminalPane({
             reported={reported}
             focused={switched}
             notice={notice}
-            onNotice={setNotice}
+            onNotice={draftSlot.notify}
           />
         ) : undefined
       }

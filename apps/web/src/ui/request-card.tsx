@@ -7,6 +7,7 @@ import { ChatToolRow } from "./chat-tool-row.tsx";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { waitedLabel } from "./lib/waited.ts";
+import { isWriting } from "./lib/writing.ts";
 
 /** Request option emitted by core: `key` is the keystroke sent to the terminal (`1`, `2`, ...), `text` is the option label. */
 interface RequestOption {
@@ -269,8 +270,8 @@ function QuestionSteps({
 
 /**
  * The options as rows (decisions 0117, 0148). The focused one is marked with fill-hover; it starts on the first, and
- * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
- * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
+ * takes the keyboard when the request arrives while the keyboard is already in this thread and nobody is writing there
+ * (decision 0186), so a pane in the background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
  */
 function RequestOptions({
   options,
@@ -290,7 +291,7 @@ function RequestOptions({
   const rows = () => [...(group.current?.querySelectorAll("button") ?? [])];
   useEffect(() => {
     const thread = group.current?.closest("[data-slot=chat-thread]");
-    if (thread?.contains(document.activeElement)) rows()[0]?.focus();
+    if (thread?.contains(document.activeElement) && !isWriting(thread)) rows()[0]?.focus();
   }, []);
 
   function onKeyDown(event: React.KeyboardEvent) {

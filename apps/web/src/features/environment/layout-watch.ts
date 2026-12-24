@@ -1,6 +1,6 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import { queryKeys } from "@sigo/state/react";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
@@ -88,6 +88,22 @@ export function useFollowLayouts(client: EnvironmentClient, coreIds: readonly st
     });
     return () => lifetime.abort();
   }, [client, coreKey, queryClient]);
+}
+
+/** The layout of a core that this page read last, if it did. */
+export function readFollowedLayout(
+  queryClient: QueryClient,
+  client: EnvironmentClient,
+  coreId: string,
+): LayoutView | undefined {
+  // The key has all cores of the computer, so a core that came or went leaves older entries behind.
+  const queryKey = queryKeys.environment(environmentKey(client.target), "layouts");
+  return queryClient
+    .getQueryCache()
+    .findAll({ queryKey })
+    .toSorted((one, other) => other.state.dataUpdatedAt - one.state.dataUpdatedAt)
+    .map((query) => queryClient.getQueryData<FollowedLayouts>(query.queryKey)?.layouts?.[coreId])
+    .find((layout) => layout !== undefined);
 }
 
 /** The Spaces of these cores: live, or the last ones this browser saw; undefined before the first. */

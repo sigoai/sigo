@@ -41,9 +41,10 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 
 ### Where the focus is
 
-| #   | Rule                                                                                                                                                                                                | Check | Why                                                                                                                                         |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| A16 | What opens because it needs you has the focus on its card, never on a button in it: a tab, a Bot, Workspaces or Explainers. Opened for any other reason, a chat has the focus in its message field. |       | [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0179](../decisions/0179-tabs-on-top-places-and-agents.md) |
+| #   | Rule                                                                                                                                                                                                                             | Check | Why                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| A16 | What opens because it needs you has the focus on its card, never on a button in it: a tab, a Bot, Workspaces or Explainers. Opened for any other reason, a chat has the focus in its message field.                              |       | [0174](../decisions/0174-options-are-equal-and-answered-where-they-are-read.md), [0179](../decisions/0179-tabs-on-top-places-and-agents.md) |
+| A17 | On Web, a request that arrives in a chat leaves the keyboard to someone who is writing: the message field has text, is composing, or was typed in within the last 1.5 seconds. It shows, is announced, and the user moves to it. |       | [0186](../decisions/0186-web-request-leaves-the-keyboard-to-a-writer.md)                                                                    |
 
 ### Color
 
