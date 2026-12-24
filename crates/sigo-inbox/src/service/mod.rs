@@ -81,6 +81,7 @@ pub struct InboxService {
     access: Arc<dyn InboxAccessPort>,
     notifications: Arc<dyn InboxNotificationsPort>,
     screen: Arc<dyn ScreenPermissionPort>,
+    screen_read: Arc<watch::Sender<u64>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
@@ -116,6 +117,7 @@ impl InboxService {
             access,
             notifications,
             screen,
+            screen_read: Arc::new(watch::Sender::new(0)),
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
@@ -126,6 +128,17 @@ impl InboxService {
 
     fn subscribe_handoff(&self) -> watch::Receiver<u64> {
         self.handoff.subscribe()
+    }
+
+    fn subscribe_screen_read(&self) -> watch::Receiver<u64> {
+        self.screen_read.subscribe()
+    }
+
+    /// Makes the streams read questions from the screen again. The core reports no change when an agent asks again
+    /// within one request, so whoever finds another question tells everyone who may still show the earlier one.
+    fn note_screen_read(&self) {
+        self.screen_read
+            .send_modify(|reads| *reads = reads.wrapping_add(1));
     }
 
     fn subscribe_approvals(&self) -> watch::Receiver<u64> {

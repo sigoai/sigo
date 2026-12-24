@@ -357,6 +357,10 @@ impl ScreenPermissionPort for DaemonScreenPermissionPort {
             }
         }
     }
+
+    fn question_name(&self, asked: &sigo_protocol::conversations::v1::PermissionEntry) -> String {
+        sigo_conversations::question_name(asked)
+    }
 }
 
 /// Host-daemon owned Inbox stack wired with narrow ports.

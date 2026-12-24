@@ -1,6 +1,7 @@
 """An agent for the Web Inbox spec. It reads one command per line from <directory>/<name>.in and appends every byte
 typed into its terminal to <directory>/<name>.typed. `ask` draws the permission box of Antigravity, whose options the
-Host reads from the screen; the first key that answers it puts the agent back to work."""
+Host reads from the screen; the first key that answers it puts the agent back to work. After `chain`, that key draws
+another permission box instead, and the agent reports nothing: both questions share one request."""
 
 import base64
 import os
@@ -41,7 +42,7 @@ open(commands, "a").close()
 source = open(commands)
 draw(name)
 report("working")
-waiting = False
+waiting = chained = False
 while True:
     ready, _, _ = select.select([0], [], [], 0.05)
     if ready:
@@ -50,13 +51,17 @@ while True:
             break
         with open(typed, "ab") as record:
             record.write(data)
-        if waiting:
+        if chained:
+            chained = False
+            draw(ASK.replace("probe.txt", "second.txt"))
+        elif waiting:
             waiting = False
             draw("working")
             report("working")
     for command in source.read().split():
-        waiting = command in ("ask", "unclear")
-        if command == "ask":
+        waiting = command in ("ask", "chain", "unclear")
+        chained = command == "chain"
+        if command in ("ask", "chain"):
             draw(ASK)
             report("blocked", msg="Run this command?")
         elif command == "unclear":
