@@ -229,6 +229,7 @@ test("draws the conversation, its request card from the Inbox, and answers throu
     { kind: "key", key: "1" },
     expect.any(AbortSignal),
     undefined,
+    undefined,
   );
 });
 
@@ -640,8 +641,8 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
       entries: [
         {
           kind: "permission",
-          id: "agy-permission-1",
-          toolUseId: "agy-permission-1",
+          id: "screen-permission-1",
+          toolUseId: "screen-permission-1",
           question: "Run this command?",
           command: "touch probe.txt",
           options: [
@@ -689,6 +690,7 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
     { kind: "key", key: "4" },
     expect.any(AbortSignal),
     undefined,
+    expect.stringContaining('"Run this command?"'),
   );
 
   await act(async () => props.onKey("esc"));
@@ -698,6 +700,7 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
     { kind: "key", key: "esc" },
     expect.any(AbortSignal),
     undefined,
+    expect.stringContaining('"Run this command?"'),
   );
 
   // View-only refusal surfaces a clear reason on Mobile without warning about unknown delivery.

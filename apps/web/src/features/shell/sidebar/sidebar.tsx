@@ -7,6 +7,7 @@ import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/inde
 import { SigoMark } from "../../account/brand-icons.tsx";
 import { useCloudUsage } from "../../cloud/cloud-api.ts";
 import { rowKey } from "../../inbox/inbox-rows.tsx";
+import { webWorkbenchClosed } from "../../web-workbench-closed/web-workbench-closed.ts";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
 import { useInboxSection } from "./inbox-section.tsx";
@@ -61,6 +62,7 @@ export function Sidebar({
       ? rowKey({ environmentId: inFront.environmentId, ...terminal })
       : undefined,
   );
+  const closed = webWorkbenchClosed();
   return (
     <>
       <div data-slot="shell-left-anchor" className="workbench-sidebar-head">
@@ -78,22 +80,26 @@ export function Sidebar({
         <SearchButton onSearch={onSearch} />
       </div>
       <SplitSidebar
-        aria-label="Bots, Spaces and Inbox"
+        aria-label={closed ? "Bots and Inbox" : "Bots, Spaces and Inbox"}
         leading={botsSection}
-        top={{
-          slot: "sidebar-spaces",
-          title: "Spaces",
-          content: (
-            <ComputerList
-              service={service}
-              computers={computers}
-              onRetry={onRetryComputers}
-              visited={visited}
-              trusted={trusted}
-              inFront={inFront}
-            />
-          ),
-        }}
+        top={
+          closed
+            ? undefined
+            : {
+                slot: "sidebar-spaces",
+                title: "Spaces",
+                content: (
+                  <ComputerList
+                    service={service}
+                    computers={computers}
+                    onRetry={onRetryComputers}
+                    visited={visited}
+                    trusted={trusted}
+                    inFront={inFront}
+                  />
+                ),
+              }
+        }
         bottom={inbox}
       />
       <AccountRow
