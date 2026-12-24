@@ -363,11 +363,15 @@ async fn an_approval_names_the_request_whose_code_was_compared() {
     let acting = device_id('a');
     let issued = access.issue_add_device_code().unwrap();
     access.redeem_channel_ticket(&acting, &issued.code, None);
-    offline.set_policy(AccessPolicy::Approve).unwrap();
     let waiting = device_id('b');
-    let issued = access.issue_add_device_code().unwrap();
-    let label = validate_device_label("Phone", "phone");
-    access.redeem_channel_ticket(&waiting, &issued.code, label.as_ref());
+    rusqlite::Connection::open(dir.join("access.sqlite"))
+        .unwrap()
+        .execute(
+            "INSERT INTO pending_approvals (device_id, session_digest, code, requested_at, expires_at)
+             VALUES (?1, 'receipt', 'ABCD-2345', 5000000, 5600000)",
+            [waiting.as_str()],
+        )
+        .unwrap();
     let shown = offline.pending_approvals().remove(0);
 
     for (code, expires_at) in [

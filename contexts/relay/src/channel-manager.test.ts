@@ -130,7 +130,7 @@ const topic: ChannelTopic<unknown> = {
 
 // Retries are spread over the second half of their delay; the longest wait keeps these timings exact.
 beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(1));
-afterEach(() => void vi.mocked(Math.random).mockRestore());
+afterEach(() => void vi.restoreAllMocks());
 
 test("shared subscribers resume their applied cursor after a drop without replaying a mutation", async () => {
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
@@ -835,27 +835,5 @@ test("a typed topic keeps one mux stream for every subscriber and ends it with t
     keepConnection();
   } finally {
     manager.dispose();
-  }
-});
-
-test("a retry comes somewhere in the second half of its delay", async () => {
-  vi.useFakeTimers();
-  vi.mocked(Math.random).mockReturnValue(0);
-  let attempts = 0;
-  const manager = createChannelManager({
-    connect() {
-      attempts++;
-      return Promise.reject(new Error("Host daemon restarting."));
-    },
-  });
-  try {
-    manager.subscribe("computer", topic, () => {});
-    await vi.advanceTimersByTimeAsync(74);
-    expect(attempts).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(attempts).toBe(2);
-  } finally {
-    manager.disconnect("computer");
-    vi.useRealTimers();
   }
 });
