@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 use sigo_records::records::{
-    ChannelEndReason, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
-    InputReceiptResult, InputRejection, MountMode, PasteResult, RecordDecoder, RecordFailureCode,
-    TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType, TerminalReference,
-    TerminalResumeCursor, UnmountReason, UpstreamRecord, decode_downstream, decode_upstream,
-    encode_downstream, encode_upstream,
+    ChannelEndReason, ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord,
+    FileUploadStatus, InputReceiptResult, InputRejection, MountMode, PasteResult, RecordDecoder,
+    RecordFailureCode, TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType,
+    TerminalReference, TerminalResumeCursor, UnmountReason, UpstreamRecord, decode_downstream,
+    decode_upstream, encode_downstream, encode_upstream,
 };
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferenceParts, ReferenceResolution,
@@ -76,6 +76,7 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
             };
             UpstreamRecord::Mount {
                 mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+                client: ClientInstanceId(from_hex(v["clientInstance"].as_str()?).try_into().ok()?),
                 visible: v["visible"].as_bool()?,
                 screen_only: v
                     .get("screenOnly")

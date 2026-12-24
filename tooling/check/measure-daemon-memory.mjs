@@ -1,6 +1,7 @@
 // Rust Host daemon physical footprint (macOS `vmmap -summary`) / PSS (Linux `/proc/<pid>/smaps_rollup`)
 // memory benchmark enforcing ADR-0072 budgets (SIGO-829).
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -17,6 +18,8 @@ import {
   waitForProcessTreeSteadyIdle,
 } from "../tests/host-daemon-memory-benchmark-helpers.ts";
 import { connectProtoLocalDaemon } from "../tests/proto-backend/index.ts";
+
+const clientInstance = randomBytes(16).toString("hex");
 
 const KIB = 1024;
 
@@ -337,6 +340,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
             channel.send({
               kind: "mount",
               mountId,
+              clientInstance,
               visible: true,
               reference: { environmentId, coreId, terminalId: address },
               resume: {},
@@ -381,6 +385,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
           channel.send({
             kind: "mount",
             mountId: 1,
+            clientInstance,
             visible: true,
             reference: { environmentId, coreId, terminalId: firstFlood },
             resume: {},
@@ -397,6 +402,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
             channel.send({
               kind: "mount",
               mountId,
+              clientInstance,
               visible: true,
               reference: { environmentId, coreId, terminalId: address },
               resume: {},

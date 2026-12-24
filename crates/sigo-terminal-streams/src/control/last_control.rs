@@ -11,14 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
 
 use prost::Message;
-use sigo_records::records::TerminalReference;
+use sigo_records::records::{ClientInstanceId, TerminalReference};
 use sigo_types::sync::MutexExt;
 
-use super::{LastControl, PtyInstance};
+use super::{Client, LastControl, PtyInstance};
 use crate::handoff::HandoffController;
 
 const FILE: &str = "terminal-control.pb";
-const FORMAT_VERSION: u32 = 1;
+/// Version 2 adds the client instance.
+const FORMAT_VERSION: u32 = 2;
 /// The oldest entries go first; their holders then need the user's attention to take control.
 const MAX_TERMINALS: usize = 512;
 
@@ -46,18 +47,21 @@ struct LastControlEntry {
     pty_pid: u32,
     #[prost(uint64, tag = "7")]
     pty_created_ms: u64,
+    #[prost(bytes = "vec", tag = "8")]
+    client_instance: Vec<u8>,
 }
 
 impl LastControlEntry {
     /// `None` for a holder that can never return: such a terminal has no entry.
     fn new(terminal: &TerminalReference, last: &LastControl) -> Option<Self> {
         Some(Self {
-            controller: Some(HandoffController::from_id(&last.controller)?),
+            controller: Some(HandoffController::from_id(&last.client.caller)?),
             environment_id: terminal.environment_id.clone(),
             core_id: terminal.core_id.clone(),
             address: terminal.address.clone(),
             pty_pid: last.pty.map_or(0, |pty| pty.pid),
             pty_created_ms: last.pty.map_or(0, |pty| pty.created_ms),
+            client_instance: last.client.instance.0.to_vec(),
         })
     }
 
@@ -69,7 +73,10 @@ impl LastControlEntry {
 
     fn last_control(&self) -> Option<LastControl> {
         Some(LastControl {
-            controller: self.controller.as_ref()?.to_id(),
+            client: Client {
+                caller: self.controller.as_ref()?.to_id(),
+                instance: ClientInstanceId(self.client_instance.as_slice().try_into().ok()?),
+            },
             pty: (self.pty_pid != 0).then_some(PtyInstance {
                 pid: self.pty_pid,
                 created_ms: self.pty_created_ms,
@@ -171,9 +178,12 @@ mod tests {
         }
     }
 
-    fn held_by(controller: ControllerId) -> LastControl {
+    fn held_by(caller: ControllerId) -> LastControl {
         LastControl {
-            controller,
+            client: Client {
+                caller,
+                instance: ClientInstanceId([1; 16]),
+            },
             pty: Some(PtyInstance {
                 pid: 7,
                 created_ms: 70,

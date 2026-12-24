@@ -25,7 +25,7 @@ import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixtu
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { connectProtoLocalDaemon, isProtoTestBackend } from "./proto-backend/index.ts";
-import { openRecordsChannel } from "./records-channel.ts";
+import { clientInstance, openRecordsChannel } from "./records-channel.ts";
 
 async function requireRustProtoDaemon(): Promise<string> {
   const executable = compiledSigo();
@@ -268,7 +268,14 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
         coreId: coreId!,
         terminalId: "t7",
       };
-      channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+      channel.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference,
+        resume: {},
+      });
       await expect
         .poll(() => channel.records.find((r) => r.kind === "hello"), { timeout: 10_000 })
         .toMatchObject({ kind: "hello", version: TERMINAL_RECORDS_VERSION });

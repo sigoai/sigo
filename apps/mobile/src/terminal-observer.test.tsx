@@ -252,8 +252,8 @@ describe("TerminalObserver 断线保帧", () => {
       layoutTerminal(renderer);
       act(() => {
         first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
-        first.push(controlEvent("none"));
         first.push(resizeEvent);
+        first.push(controlEvent("none"));
         first.push(dataEvent);
       });
       await flush();
@@ -274,8 +274,8 @@ describe("TerminalObserver 断线保帧", () => {
       expect(channel.input).not.toHaveBeenCalled();
       act(() => {
         second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
-        second.push(controlEvent("none"));
         second.push(resizeEvent);
+        second.push(controlEvent("none"));
         second.push({ kind: "data", data: new TextEncoder().encode(" world") });
       });
       await flush();
@@ -326,8 +326,8 @@ describe("TerminalObserver 断线保帧", () => {
       layoutTerminal(renderer);
       act(() => {
         first.push({ kind: "resume_started", id: "stream", offset: 0, snapshot: true });
-        first.push(controlEvent("none"));
         first.push(resizeEvent);
+        first.push(controlEvent("none"));
         first.push(dataEvent);
       });
       await flush();
@@ -338,8 +338,8 @@ describe("TerminalObserver 断线保帧", () => {
       );
       act(() => {
         second.push({ kind: "resume_started", id: "stream", offset: 5, snapshot: false });
-        second.push(controlEvent("none"));
         second.push(resizeEvent);
+        second.push(controlEvent("none"));
         second.push(dataEvent);
       });
       await flush();
@@ -385,8 +385,8 @@ describe("TerminalObserver 断线保帧", () => {
       layoutTerminal(renderer);
       act(() => {
         first.push({ kind: "resume_started", id: "d1:s1:41:7", offset: 0, snapshot: true });
-        first.push(controlEvent("none"));
         first.push(resizeEvent);
+        first.push(controlEvent("none"));
         first.push(dataEvent);
       });
       await flush();
@@ -402,8 +402,8 @@ describe("TerminalObserver 断线保帧", () => {
 
       act(() => {
         second.push({ kind: "resume_started", id: "d2:s2:41:7", offset: 0, snapshot: true });
-        second.push(controlEvent("none"));
         second.push(resizeEvent);
+        second.push(controlEvent("none"));
         second.push(dataEvent);
       });
       await flush();

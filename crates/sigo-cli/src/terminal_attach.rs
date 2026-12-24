@@ -24,7 +24,7 @@ use sigo_host_core::{ATTACH_NOTICE_SENTINEL, LocalClientError, LocalDaemonClient
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::EnvironmentCatalog;
 use sigo_records::records::{
-    ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
+    ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
     MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
     TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
@@ -742,6 +742,8 @@ struct AttachState {
     cursor: Option<TerminalResumeCursor>,
     mounts: MountHistory,
     ready: bool,
+    /// This attach, the same on every connection it opens (ADR-0095).
+    client: ClientInstanceId,
     resume_control: bool,
     epoch: Option<u32>,
     sent_size: Option<TerminalGrid>,
@@ -762,6 +764,7 @@ impl AttachState {
             cursor: None,
             mounts: MountHistory::Never,
             ready: false,
+            client: ClientInstanceId(uuid::Uuid::new_v4().into_bytes()),
             resume_control: false,
             epoch: None,
             sent_size: None,
@@ -1267,6 +1270,7 @@ async fn run_single_connection(
                             saw_hello = true;
                             let mount = UpstreamRecord::Mount {
                                 mount_id: MOUNT_ID,
+                                client: state.client,
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),

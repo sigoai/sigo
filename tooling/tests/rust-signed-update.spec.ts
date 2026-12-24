@@ -57,7 +57,7 @@ function runSigoAsync(
 }
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
 import { localOwnerFetch } from "./local-environment.ts";
-import { openRecordsChannel } from "./records-channel.ts";
+import { clientInstance, openRecordsChannel } from "./records-channel.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 import { rustRuntimeStoreDir } from "./worker-upgrade-fixture.ts";
 
@@ -435,7 +435,14 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
 
     // 2. Mount live terminal on the rolled-back healthy v1.0.0 daemon, then perform a healthy signed upgrade to v1.1.0!
     const channel = await openRecordsChannel(origin, owner.cookie);
-    channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
+    channel.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      resume: {},
+    });
     await expect
       .poll(() => channel.records.find((r) => r.kind === "hello"), { timeout: 10_000 })
       .toMatchObject({ kind: "hello", version: TERMINAL_RECORDS_VERSION });
@@ -480,7 +487,14 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
     const owner2 = await localOwnerFetch(stateDir, origin);
     const resumed = await openRecordsChannel(origin, owner2.cookie);
     try {
-      resumed.send({ kind: "mount", mountId: 1, visible: true, reference, resume: { cursor } });
+      resumed.send({
+        kind: "mount",
+        mountId: 1,
+        clientInstance,
+        visible: true,
+        reference,
+        resume: { cursor },
+      });
       await expect
         .poll(() => resumed.records.find((r) => r.kind === "resume_started"), { timeout: 10_000 })
         .toMatchObject({ kind: "resume_started", mountId: 1, snapshot: false });

@@ -8,6 +8,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import type { ChannelControl, TerminalChannel } from "./terminal-channel.ts";
 import type { TerminalMeter } from "./terminal-metrics.ts";
 import { decodeObserverFrame, decodeObserverGrid } from "./terminal-observer-frame.ts";
+import type { HeldPtyGrid } from "./terminal-pty-grid.ts";
 
 export interface GridMetrics extends TerminalGrid {
   cellWidth: number;
@@ -107,7 +108,9 @@ export interface Viewer {
   control?: ChannelControl;
   /** Epoch from this view's take-control ack; attached to writes and must match control state to hold input control. */
   heldEpoch?: number;
+  /** The size this holder last asked for, or the Host daemon stated. */
   targetGrid?: TerminalGrid;
+  readonly pty: HeldPtyGrid;
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */

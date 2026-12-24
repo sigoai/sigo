@@ -8,6 +8,7 @@ import {
   type TerminalMachine,
 } from "@sigo/terminal-engine/bindings";
 import {
+  createClientInstanceId,
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   type ControlRecord,
   type TerminalReference,
@@ -16,6 +17,7 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import {
   TerminalInput,
@@ -30,6 +32,9 @@ import {
   type TerminalLook,
   type TerminalPosition,
 } from "./terminal-surface.ts";
+
+/** This page: it keeps two tabs of one browser apart when one returns to a terminal (ADR-0095). */
+const clientInstance = createClientInstanceId();
 
 /** Why the pane shows something else than a live screen. */
 export type TerminalProblem =
@@ -134,13 +139,6 @@ async function supportedBackend(): Promise<RendererBackend | undefined> {
 function unmountProblem(reason: UnmountReason): TerminalProblem {
   if (reason === "terminal_ended") return "ended";
   return reason === "limit" ? "limit" : "unavailable";
-}
-
-function holderName(record: ControlRecord): string | undefined {
-  if (record.owner !== "other") return undefined;
-  return record.holder.kind === "computer"
-    ? "This computer"
-    : (record.holder.name ?? "Another device");
 }
 
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
@@ -289,7 +287,9 @@ class TerminalConnection {
   }
 
   #send(actions: readonly TerminalAction[]): void {
-    if (actions.length > 0) this.#command({ kind: "send", actions });
+    const records = actions.filter((action) => action.kind !== "inputRefused");
+    if (records.length < actions.length) this.#update({ inputCutOff: true });
+    if (records.length > 0) this.#command({ kind: "send", actions: records });
   }
 
   /** Publish only real changes: this runs for every drawn screen. */
@@ -322,7 +322,7 @@ class TerminalConnection {
       const channel = await this.#client.channel();
       if (signal.aborted) return;
       const port = channel.openTerminalRecords(MAX_TERMINAL_RECORDS_MESSAGE_BYTES);
-      this.#command({ kind: "open", reference: this.#reference }, [port]);
+      this.#command({ kind: "open", reference: this.#reference, clientInstance }, [port]);
     } catch {
       if (!signal.aborted) this.#reconnect("closed");
     }

@@ -1,7 +1,7 @@
-import type { TerminalAction } from "@sigo/terminal-engine/bindings";
 import { expect, test } from "vitest";
 
 import { END_OF_PASTE, InputUplink } from "./input-uplink.ts";
+import type { RecordAction } from "./terminal-port.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const START = "\x1b[200~";
@@ -18,7 +18,7 @@ function setup() {
     programPastes: () => program.pastes,
   });
   let seq = 0;
-  const input = (text: string, epoch = 1): TerminalAction => ({
+  const input = (text: string, epoch = 1): RecordAction => ({
     kind: "input",
     epoch,
     seq: ++seq,
@@ -33,7 +33,7 @@ function loseControl({ uplink }: ReturnType<typeof setup>) {
   for (let seq = 2; seq <= 17; seq += 1) uplink.receipt(seq, false);
 }
 
-const take: TerminalAction = { kind: "take", takeId: 2, cols: 80, rows: 24, resume: false };
+const take: RecordAction = { kind: "take", takeId: 2, cols: 80, rows: 24, resume: false };
 
 /** A paste of 40 records, of which the program got the first. */
 function cutPaste() {

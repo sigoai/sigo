@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
@@ -289,6 +290,7 @@ describe("unix socket carrier and local proto daemon client", () => {
           {
             kind: "mount",
             mountId: 1,
+            clientInstance: randomBytes(16).toString("hex"),
             visible: true,
             reference: { environmentId: "local-test-env", coreId: "core-1", terminalId: "t7" },
           },

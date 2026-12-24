@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import {
+  createClientInstanceId,
   decodeDownstreamRecord,
   encodeTerminalRecords,
   terminalDirectorySchema,
@@ -26,6 +27,9 @@ import {
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
 // mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
+
+/** This test process as one running client. */
+export const clientInstance = createClientInstanceId();
 
 export interface RecordsChannel {
   records: DownstreamRecord[];
@@ -188,7 +192,7 @@ export async function takeFromOtherViewer(
   const channel = await openRecordsChannel(new URL(page.url()).origin, await pageCookie(page));
   try {
     channel.send(
-      { kind: "mount", mountId: 1, visible: true, reference },
+      { kind: "mount", mountId: 1, clientInstance, visible: true, reference },
       { kind: "take", mountId: 1, takeId: 1, ...grid },
     );
     return { control: await channel.control(1, 1), channel };
@@ -205,7 +209,7 @@ export async function takeFromOtherViewer(
 export async function watchControl(page: Page, address: string) {
   const reference = await referenceFor(page, address);
   const channel = await openRecordsChannel(new URL(page.url()).origin, await pageCookie(page));
-  channel.send({ kind: "mount", mountId: 1, visible: false, reference });
+  channel.send({ kind: "mount", mountId: 1, clientInstance, visible: false, reference });
   try {
     await channel.control(1, 0);
   } catch (error) {

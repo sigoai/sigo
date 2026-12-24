@@ -320,6 +320,35 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     await stop();
   });
 
+  it("reclaims its size with the next key after a viewer that is not a mount moved the PTY", async () => {
+    const { renderer, stream, stop } = await control();
+    channel.input.mockClear();
+    const theirs = { cols: 100, rows: 30 };
+    act(() => stream.push({ kind: "resize", ...theirs }));
+    await flush();
+    act(() =>
+      byTestID(renderer, "native-terminal").props.onResize({
+        nativeEvent: { ...theirs, cellWidth: 8, cellHeight: 16, pixel: 1 },
+      }),
+    );
+    // Neither the move nor a new layout is attention (ADR-0016).
+    layoutTerminal(renderer, 256, 80);
+    await settle();
+    expect(channel.resize).not.toHaveBeenCalled();
+
+    act(() => (byTestID(renderer, "terminal-composer").props.onSend as () => void)());
+    await flush();
+    expect(channel.resize).toHaveBeenCalledExactlyOnceWith(3, { cols: 32, rows: 5 });
+    expect(channel.input).toHaveBeenCalledTimes(1);
+    expect(channel.resize.mock.invocationCallOrder[0]).toBeLessThan(
+      channel.input.mock.invocationCallOrder[0]!,
+    );
+    act(() => stream.push({ kind: "resize", cols: 32, rows: 5 }));
+    await settle();
+    expect(channel.resize).toHaveBeenCalledTimes(1);
+    await stop();
+  });
+
   it("keeps the PTY size in the normal screen and bottom-aligns the viewport", async () => {
     const { keyboardUp, canvas, stop } = await control();
 

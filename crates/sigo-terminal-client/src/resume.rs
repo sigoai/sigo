@@ -1,4 +1,4 @@
-//! Seamless rev-7 `TerminalRecords` stream resume across Host daemon restart/reconnect
+//! Seamless `TerminalRecords` stream resume across Host daemon restart/reconnect
 //! (`MountMode::Resume(TerminalResumeCursor)`, ADR-0083, ADR-0087, DP-023, DP-024, DP-025, DP-030).
 //!
 //! Tracks each pane's byte-exact [`TerminalResumeCursor`] and drives in-place stream reattachment

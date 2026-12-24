@@ -1,4 +1,4 @@
-import type { TerminalAction } from "@sigo/terminal-engine/bindings";
+import type { RecordAction } from "./terminal-port.ts";
 
 /**
  * Input records sent before the computer has confirmed the first of them. The channel holds 128
@@ -12,7 +12,7 @@ const latin1 = new TextDecoder("latin1");
 /** Ends a paste that was cut off, as input for the control machine. */
 export const END_OF_PASTE: Uint8Array<ArrayBuffer> = new TextEncoder().encode(PASTE_END);
 
-type Input = Extract<TerminalAction, { kind: "input" }>;
+type Input = Extract<RecordAction, { kind: "input" }>;
 
 interface SentInput {
   readonly epoch: number;
@@ -26,10 +26,10 @@ interface SentInput {
  * Pasted text never holds ESC, so every marker in the input is a real one.
  */
 export class InputUplink {
-  readonly #transmit: (action: TerminalAction) => void;
+  readonly #transmit: (action: RecordAction) => void;
   readonly #lost: (openPaste: boolean) => void;
   readonly #programPastes: () => boolean;
-  #waiting: TerminalAction[] = [];
+  #waiting: RecordAction[] = [];
   readonly #unconfirmed = new Map<number, SentInput>();
   /** The end of the input sent so far: a marker can be split between two records. */
   #tail = "";
@@ -43,7 +43,7 @@ export class InputUplink {
   #replayed = false;
 
   constructor(options: {
-    transmit: (action: TerminalAction) => void;
+    transmit: (action: RecordAction) => void;
     lost: (openPaste: boolean) => void;
     /** The program asks for bracketed paste now. */
     programPastes: () => boolean;
@@ -53,7 +53,7 @@ export class InputUplink {
     this.#programPastes = options.programPastes;
   }
 
-  send(actions: readonly TerminalAction[]): void {
+  send(actions: readonly RecordAction[]): void {
     this.#waiting.push(...actions);
     this.#flush();
   }

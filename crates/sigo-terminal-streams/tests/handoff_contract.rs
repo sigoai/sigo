@@ -84,6 +84,7 @@ fn handoff_file_roundtrip_is_owner_only_and_deleted_on_take() {
                 })),
                 device_name: Some("Phone".to_owned()),
                 holder_is_device: true,
+                client_instance: vec![1; 16],
             }),
         }],
     };
