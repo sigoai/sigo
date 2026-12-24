@@ -10,21 +10,16 @@ import {
 
 import { thinScrollPointer } from "../lib/thin-scroll.ts";
 import { ReplyCodeBlock } from "./markdown-pre.tsx";
+import { rehypeHonestLinks, safeUrl } from "./reply-links.ts";
 
-const ALLOWED_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
-const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [];
+const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [rehypeHonestLinks];
 const REHYPE_OPTIONS = { allowDangerousHtml: false };
 const LINK_SAFETY = { enabled: false };
 const HIDDEN_ELEMENTS = ["img"];
 
 function safeLink(url: string, key: string, node: Readonly<{ tagName: string }>) {
   if (key !== "href" || node.tagName !== "a") return null;
-  try {
-    const parsed = new URL(url);
-    return ALLOWED_PROTOCOLS.has(parsed.protocol) ? parsed.href : null;
-  } catch {
-    return null;
-  }
+  return safeUrl(url)?.href ?? null;
 }
 
 function ReplyLink({
@@ -36,7 +31,7 @@ function ReplyLink({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-inherit underline decoration-fg-subtle underline-offset-3"
+      className="text-inherit underline decoration-fg-subtle underline-offset-3 [unicode-bidi:isolate]"
     >
       {children}
     </a>

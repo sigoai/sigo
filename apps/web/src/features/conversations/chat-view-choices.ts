@@ -1,7 +1,13 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
-// Which terminals the user reads as Chat, and with how much detail. Ids only, one list for each Service in
+import {
+  paletteAccountKey,
+  paletteOriginKey,
+  type PaletteAccount,
+} from "../preferences/palette-account.ts";
+
+// Which terminals the user reads as Chat, and with how much detail. Ids only, one list for each Service and account in
 // `localStorage`, newest last. An expired session keeps it; signing out clears it.
 
 const PREFIX = "sigo:chat-views:v1:";
@@ -28,11 +34,11 @@ const choicesSchema = z
   .max(MAX_CHAT_VIEWS);
 type Choices = z.infer<typeof choicesSchema>;
 
-const keyOf = (origin: string) => PREFIX + encodeURIComponent(origin);
+const keyOf = (account: PaletteAccount) => PREFIX + paletteAccountKey(account);
 
-function read(origin: string): Choices {
+function read(key: string): Choices {
   try {
-    const raw = localStorage.getItem(keyOf(origin));
+    const raw = localStorage.getItem(key);
     return (raw && choicesSchema.safeParse(JSON.parse(raw)).data) || [];
   } catch {
     // Unreadable storage or a damaged value holds no choice.
@@ -40,12 +46,26 @@ function read(origin: string): Choices {
   }
 }
 
-function write(origin: string, choices: Choices): void {
+function write(key: string, choices: Choices): void {
   try {
-    if (choices.length > 0) localStorage.setItem(keyOf(origin), JSON.stringify(choices));
-    else localStorage.removeItem(keyOf(origin));
+    if (choices.length > 0) localStorage.setItem(key, JSON.stringify(choices));
+    else localStorage.removeItem(key);
   } catch {
     // Without storage the next page starts in Terminal.
+  }
+}
+
+/** The lists of every account of a Service. */
+function keysOf(origin: string): string[] {
+  const prefix = PREFIX + paletteOriginKey(origin);
+  try {
+    return Array.from(
+      { length: localStorage.length },
+      (_, at) => localStorage.key(at) ?? "",
+    ).filter((key) => key.startsWith(prefix));
+  } catch {
+    // Unavailable storage holds nothing to remove.
+    return [];
   }
 }
 
@@ -58,32 +78,37 @@ function names({ terminal }: Choices[number], reference: TerminalReference): boo
   );
 }
 
-export function readChatView(origin: string, reference: TerminalReference): ChatViewChoice {
-  const found = read(origin).find((choice) => names(choice, reference));
+export function readChatView(
+  account: PaletteAccount,
+  reference: TerminalReference,
+): ChatViewChoice {
+  const found = read(keyOf(account)).find((choice) => names(choice, reference));
   return found ? { chat: found.chat, detailed: found.detailed } : DEFAULT;
 }
 
 export function recordChatView(
-  origin: string,
+  account: PaletteAccount,
   reference: TerminalReference,
   { chat, detailed }: ChatViewChoice,
 ): void {
-  const others = read(origin).filter((choice) => !names(choice, reference));
+  const key = keyOf(account);
+  const others = read(key).filter((choice) => !names(choice, reference));
   const { environmentId, coreId, terminalId } = reference;
   if (chat || detailed)
     others.push({ terminal: [environmentId, coreId, terminalId], chat, detailed });
-  write(origin, others.slice(-MAX_CHAT_VIEWS));
+  write(key, others.slice(-MAX_CHAT_VIEWS));
 }
 
-/** Signing out: the Service keeps no choice on this browser. */
+/** Signing out: no account of the Service keeps a choice on this browser. */
 export function clearChatViews(origin: string): void {
-  write(origin, []);
+  for (const key of keysOf(origin)) write(key, []);
 }
 
 /** Lost access to a computer: nothing here names it any more. */
 export function forgetComputerChatViews(origin: string, environmentId: string): void {
-  write(
-    origin,
-    read(origin).filter(({ terminal }) => terminal[0] !== environmentId),
-  );
+  for (const key of keysOf(origin))
+    write(
+      key,
+      read(key).filter(({ terminal }) => terminal[0] !== environmentId),
+    );
 }

@@ -125,6 +125,7 @@ export {
   type DraftGuardState,
   type UseDraftGuardOptions,
 } from "./use-draft-guard.ts";
+export { useAgentWorking } from "./use-agent-working.ts";
 export { useNeedsTerminalDetour } from "./use-needs-terminal-detour.ts";
 export { useOfflineConversation } from "./use-offline-conversation.ts";
 export { useQuestionSteps } from "./use-question-steps.ts";
