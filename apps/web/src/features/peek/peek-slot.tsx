@@ -1,5 +1,5 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 
 // What lies over the panes to be looked at (decisions 0081, 0083 and 0187). There is one at a time,
 // on every page of the shell: opening another one replaces it. It is never stored, because it names files.
@@ -78,20 +78,17 @@ export function PeekProvider({ children }: { children: ReactNode }) {
       else focusedPane()?.focus({ preventScroll: true });
     };
   }, [isOpen]);
-  const slot = useMemo<PeekSlot>(
-    () => ({
-      target,
-      open(next) {
-        if (!target) opener.current = document.activeElement;
-        setTarget(next);
-      },
-      close: () => setTarget(undefined),
-      closeThen(run) {
-        afterClose.current = run;
-        setTarget(undefined);
-      },
-    }),
-    [target],
-  );
+  const slot: PeekSlot = {
+    target,
+    open(next) {
+      if (!target) opener.current = document.activeElement;
+      setTarget(next);
+    },
+    close: () => setTarget(undefined),
+    closeThen(run) {
+      afterClose.current = run;
+      setTarget(undefined);
+    },
+  };
   return <PeekContext value={slot}>{children}</PeekContext>;
 }
