@@ -140,8 +140,8 @@ pub struct HandoffControl {
     /// Whether the holder appeared to other viewers as a Trusted device rather than the computer.
     #[prost(bool, tag = "4")]
     pub holder_is_device: bool,
-    /// The holder's `ClientInstanceId`. A Host daemon from before Terminal Records 9 leaves it out;
-    /// its holder then has no claim to return to, so the file keeps its version.
+    /// The holder's `ClientInstanceId`, in the file since version 3. Without a whole one the holder
+    /// has no claim to return to.
     #[prost(bytes = "vec", tag = "5")]
     pub client_instance: Vec<u8>,
 }
