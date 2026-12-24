@@ -10141,6 +10141,16 @@
       "status": "not-started"
     },
     {
+      "board": "TabLight",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/TabLight.tsx#TabLight"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
+    },
+    {
       "board": "StateMark",
       "state": {
         "platform": "desk",

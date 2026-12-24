@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brand · Light of the front tab</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The light of the front tab (decision 0187): two rows of dots in the 9px between the tab and its card, in the colors of the mark. It is as wide as the tab less 7px at each side, so it never reaches the tab beside it. It stands still; when another tab comes to the front it moves there in 240ms, at once with reduced motion -->
+<span class="{{themeClass}}" aria-hidden="true" style="display: block; width: 100%; height: 9px; pointer-events: none">
+  <svg width="100%" height="9" style="display: block; overflow: visible"><sc-for list="{{dots}}" as="p" hint-placeholder-count="60"><circle cx="{{p.x}}" cy="{{p.y}}" r="{{p.r}}" fill="{{p.c}}"></circle></sc-for></svg>
+</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"count":{"editor":null},"$preview":{"width":140,"height":9}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // count = dots in a row, one for each 3.7px of its width. The lower row is the larger, as light that falls on the card; both grow towards the middle and end in nothing
+    const theme = this.props.theme ?? 'dark', count = Number(this.props.count ?? 38);
+    // The colors of the mark (BrandColor), here from left to right, a little lighter in dark and deeper in light
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+    const stops = ['#5B63F0', '#8B5CF6', '#EC4899', '#22D3EE'].map(rgb), [toward, amount] = theme === 'light' ? [rgb('#111113'), 0.08] : [rgb('#FFFFFF'), 0.22];
+    const color = (t) => { const u = t * 3, i = Math.min(2, Math.floor(u)); return '#' + mix(mix(stops[i], stops[i + 1], u - i), toward, amount).map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); };
+    const dots = Array.from({ length: count }, (_, i) => (i + 0.5) / count).flatMap((t) => [[2.4, 0.95], [6.1, 1.6]].map(([y, most]) => ({ x: (t * 100).toFixed(2) + '%', y, r: (most * Math.sin(Math.PI * t) ** 0.8).toFixed(2), c: color(t) }))).filter((dot) => dot.r > 0.15);
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', dots };
+  }
+}
+</script>
+</body>
+</html>

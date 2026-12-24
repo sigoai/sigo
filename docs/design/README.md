@@ -30,7 +30,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 133 boards, 637 records, implemented 58, partial 383, not started 196; 47 computed from conformance, 590 hand-maintained.
+Coverage: 134 boards, 638 records, implemented 58, partial 384, not started 196; 47 computed from conformance, 591 hand-maintained.
 
 ### Foundations
 
@@ -703,6 +703,7 @@ Coverage: 133 boards, 637 records, implemented 58, partial 383, not started 196;
 | [Brand · EmptyArt picture of an empty page](./EmptyArt.dc.html) | shape=mark / terminal / computer | Desktop  | [EmptyArt](../../apps/desktop/src/ui/EmptyArt.tsx), fixture `desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx` | partial                    |
 |                                                                 | shape=folder / tasks / page      | Desktop  | [EmptyPage](../../apps/web/src/ui/patterns/empty-page.tsx), fixture `gallery:empty-page`                              | partial                    |
 |                                                                 | shape=power / design             | Desktop  | —                                                                                                                     | not started                |
+| [Brand · TabLight light of the front tab](./TabLight.dc.html)   | —                                | Desktop  | [TabLight](../../apps/desktop/src/ui/TabLight.tsx), fixture `desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx` | partial                    |
 
 <!-- design:boards:end -->
 

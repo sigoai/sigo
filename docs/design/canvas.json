@@ -979,6 +979,13 @@
       "x": 7240,
       "y": -2340
     },
+    "TabLight.dc.html": {
+      "h": 9,
+      "title": "Brand · TabLight light of the front tab",
+      "w": 140,
+      "x": 7820,
+      "y": -2340
+    },
     "StateMark.dc.html": {
       "h": 48,
       "title": "Component · StateMark what an agent is doing",
