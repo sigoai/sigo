@@ -15,7 +15,9 @@ use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
-use sigo_service_client::environment_origin::environment_link_message;
+use sigo_service_client::environment_origin::{
+    ReportedEnvironmentOrigin, environment_link_message,
+};
 use sigo_service_client::environments::{
     AccountEnvironment, EnvironmentLinkOutcome, EnvironmentLinkRequest,
     EnvironmentLinkStatusRequest, EnvironmentTakenReason,
@@ -63,6 +65,23 @@ pub(crate) struct ComputerView {
     pub(crate) last_seen_at: Option<String>,
     /// A `pnpm dev` instance or any other state directory than the default one.
     pub(crate) development: bool,
+}
+
+/// The name to link with. A development instance adds its label, the worktree, unless
+/// `SIGO_COMPUTER_NAME` already names it. A long computer name gives way to the label.
+fn link_name(name: String, origin: &ReportedEnvironmentOrigin) -> String {
+    match origin {
+        ReportedEnvironmentOrigin::Development { label, .. } if *label != name => {
+            let suffix = format!(" ({label})");
+            let room = MAX_COMPUTER_NAME_CHARS.saturating_sub(suffix.chars().count());
+            let short: String = name.chars().take(room).collect();
+            format!("{}{suffix}", short.trim_end())
+                .chars()
+                .take(MAX_COMPUTER_NAME_CHARS)
+                .collect()
+        }
+        _ => name,
+    }
 }
 
 /// What a list row says about the computer itself, after its connection.
@@ -1392,7 +1411,7 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let computer_name = resolve_computer_name();
+    let computer_name = link_name(resolve_computer_name(), &origin);
     let outcome = client
         .link_environment(
             bearer,
@@ -2099,5 +2118,30 @@ mod tests {
             )),
             ""
         );
+    }
+
+    #[test]
+    fn a_development_instance_links_with_its_worktree_in_its_name() {
+        let development = |label: &str| ReportedEnvironmentOrigin::Development {
+            host_key: "host".to_owned(),
+            label: label.to_owned(),
+        };
+        let name = || "MacBook Pro".to_owned();
+        assert_eq!(
+            link_name(name(), &development("feat-sigo-13")),
+            "MacBook Pro (feat-sigo-13)"
+        );
+        // `SIGO_COMPUTER_NAME` is both the name and the label.
+        assert_eq!(
+            link_name(name(), &development("MacBook Pro")),
+            "MacBook Pro"
+        );
+        let installed = ReportedEnvironmentOrigin::Installed {
+            host_key: "host".to_owned(),
+        };
+        assert_eq!(link_name(name(), &installed), "MacBook Pro");
+        let long = link_name("x".repeat(64), &development("feat-sigo-13"));
+        assert_eq!(long.chars().count(), 64);
+        assert!(long.ends_with(" (feat-sigo-13)"));
     }
 }
