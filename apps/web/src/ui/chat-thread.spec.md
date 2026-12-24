@@ -82,7 +82,7 @@ Code also takes data hardcoded on the board: `entries`, `request`, `onSend`, and
 
 The empty state's data is also hardcoded on the board: `agent` is the agent's identifier (`status.app`) for its mark (the generic Agent mark when unknown), and `where` is the folder and branch; the Chat view passes the terminal's cwd and its worktree branch.
 
-`onSend` is optional: without it the thread is read-only and the composer is not rendered. When `onSend` returns a promise that resolves `false`, the message did not go out and the composer gets the text back (unless something new was typed). Each send brings a scrolled-up list back to the latest; decision 0091 only bars the list from moving on its own.
+`onSend` is optional: without it the thread is read-only and the composer is not rendered. When `onSend` returns a promise that resolves `false`, the message did not go out and the composer gets the text back (ahead of anything typed since, on its own line). Each send brings a scrolled-up list back to the latest; decision 0091 only bars the list from moving on its own.
 
 The pane's Chat view types each message into the same terminal as one paste plus Enter (ADR-0012, SIGO-491). Core refuses it while the agent waits on a request, so a message never lands in a prompt; the toast says to answer the request first. A message with control characters other than newline and tab is refused by the channel. Sending never resizes the PTY: when nobody holds the terminal the sender takes input ownership, as a Quick reply does; when a viewer holds it (this device or another), its lease and size stay and the message goes through without moving ownership. ADR-0012 has the sender acquire ownership in that case too; that gap stays until ADR-0004 folds in the Chat exception.
 

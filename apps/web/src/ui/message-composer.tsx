@@ -9,6 +9,7 @@ import {
   COMPOSER_SLOT_CLASS,
   COMPOSER_TEXT_CLASS,
 } from "./lib/composer-look.ts";
+import { isComposingKey } from "./lib/composing-key.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 
@@ -68,7 +69,7 @@ function MessageComposer({
     updateDraft("");
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
     event.preventDefault();
     send();
   }

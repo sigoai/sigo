@@ -1,3 +1,5 @@
+export { createChatDrafts, type ChatDrafts, type ChatDraftSlot } from "./chat-drafts.ts";
+export type { ChatNotice } from "./chat-notice.tsx";
 export {
   ChatBackgroundStartRow,
   ChatBackgroundStrip,

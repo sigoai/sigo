@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ChatCommand, ChatFileMatch } from "./chat-composer-pickers.tsx";
 import { ChatComposer } from "./chat-composer.tsx";
+import { createChatDrafts } from "./chat-drafts.ts";
 
 const FILES: ChatFileMatch[] = [
   {
@@ -135,14 +136,18 @@ describe("ChatComposer images", () => {
     expect(attachImage).toHaveBeenCalledOnce();
     expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
     expect(screen.getByRole("img", { name: "Pasted image 1, uploading" })).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Uploading 1 image · sends when it finishes",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^Uploading 1 image$/);
     fireEvent.change(input, { target: { value: "fix this" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Uploading 1 image. It is sent when that is done.",
+    );
+    // Pressing again while it waits does not send the image a second time.
+    fireEvent.keyDown(input, { key: "Enter" });
     await finish("'/tmp/sigo-chat.png'");
     await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/sigo-chat.png' fix this"));
+    expect(onSend).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: /attached/ })).toBeNull();
     expect(input.value).toBe("");
   });
@@ -156,6 +161,37 @@ describe("ChatComposer images", () => {
     fireEvent.paste(input, { clipboardData: { files: [png()] } });
     await finish(undefined);
     expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  test("a message waiting for an image that fails comes back instead of going out without it", async () => {
+    const { input, onSend, finish } = renderWithImages();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    fireEvent.change(input, { target: { value: "what is wrong here?" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("");
+    await finish(undefined);
+    await waitFor(() => expect(input.value).toBe("what is wrong here?"));
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  test("a message goes out without an image the user removed while it waited", async () => {
+    const { input, onSend, finish } = renderWithImages();
+    fireEvent.paste(input, { clipboardData: { files: [png()] } });
+    fireEvent.change(input, { target: { value: "never mind the picture" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 1" }));
+    await finish("'/tmp/late.png'");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("never mind the picture"));
+  });
+
+  test("Enter that ends a composition does not send, also when only its key code says so", () => {
+    const { input, onSend } = renderWithImages();
+    fireEvent.change(input, { target: { value: "\u4f60\u597d" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("\u4f60\u597d");
   });
 
   test("clicking a thumbnail opens the image full size, and Esc closes it", async () => {
@@ -218,12 +254,13 @@ describe("ChatComposer long pastes", () => {
   });
 });
 
-describe("ChatComposer draftKey", () => {
+describe("ChatComposer draftSlot", () => {
+  const drafts = createChatDrafts();
   const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
 
   test("a draft and its long pastes come back when a composer for the same conversation mounts again", () => {
     const onSend = vi.fn();
-    const first = render(<ChatComposer onSend={onSend} draftKey="pane-a" />);
+    const first = render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-a")} />);
     const log = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n");
     fireEvent.change(field(), { target: { value: "See " } });
     field().setSelectionRange(4, 4);
@@ -231,11 +268,11 @@ describe("ChatComposer draftKey", () => {
     first.unmount();
 
     // Another conversation starts empty.
-    const other = render(<ChatComposer onSend={onSend} draftKey="pane-b" />);
+    const other = render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-b")} />);
     expect(field().value).toBe("");
     other.unmount();
 
-    render(<ChatComposer onSend={onSend} draftKey="pane-a" />);
+    render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-a")} />);
     expect(field().value).toBe("See [Pasted text #1 +12 lines]");
     fireEvent.keyDown(field(), { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith(`See ${log}`);
@@ -255,7 +292,11 @@ describe("ChatComposer draftKey", () => {
     );
     const png = () => new File([new Uint8Array([1])], "shot.png", { type: "image/png" });
     const first = render(
-      <ChatComposer onSend={vi.fn()} attachImage={attachImage} draftKey="pane-images" />,
+      <ChatComposer
+        onSend={vi.fn()}
+        attachImage={attachImage}
+        draftSlot={drafts.slot("pane-images")}
+      />,
     );
     fireEvent.paste(field(), { clipboardData: { files: [png()] } });
     await act(async () => uploads[0]?.("'/tmp/kept.png'"));
@@ -266,18 +307,59 @@ describe("ChatComposer draftKey", () => {
     expect(revoke).toHaveBeenCalledOnce();
 
     const onSend = vi.fn();
-    render(<ChatComposer onSend={onSend} attachImage={attachImage} draftKey="pane-images" />);
+    render(
+      <ChatComposer
+        onSend={onSend}
+        attachImage={attachImage}
+        draftSlot={drafts.slot("pane-images")}
+      />,
+    );
     expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
     fireEvent.keyDown(field(), { key: "Enter" });
     await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/kept.png'"));
   });
 
   test("a sent draft is not kept", () => {
-    const first = render(<ChatComposer onSend={vi.fn()} draftKey="pane-sent" />);
+    const first = render(<ChatComposer onSend={vi.fn()} draftSlot={drafts.slot("pane-sent")} />);
     fireEvent.change(field(), { target: { value: "hello" } });
     fireEvent.keyDown(field(), { key: "Enter" });
     first.unmount();
-    render(<ChatComposer onSend={vi.fn()} draftKey="pane-sent" />);
+    render(<ChatComposer onSend={vi.fn()} draftSlot={drafts.slot("pane-sent")} />);
+    expect(field().value).toBe("");
+  });
+
+  test("a message that did not go out comes back after its composer left the screen", async () => {
+    let refuse: (sent: boolean) => void = () => undefined;
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => (refuse = resolve)));
+    const first = render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-back")} />);
+    fireEvent.change(field(), { target: { value: "hello" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    first.unmount();
+    await act(async () => refuse(false));
+    const second = render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-back")} />);
+    expect(field().value).toBe("hello");
+
+    // The next composer is on screen already when the answer comes.
+    fireEvent.keyDown(field(), { key: "Enter" });
+    second.unmount();
+    render(<ChatComposer onSend={onSend} draftSlot={drafts.slot("pane-back")} />);
+    fireEvent.change(field(), { target: { value: "and then" } });
+    await act(async () => refuse(false));
+    expect(field().value).toBe("hello\nand then");
+  });
+
+  test("signing out leaves no draft, not even one that comes back later", async () => {
+    let refuse: (sent: boolean) => void = () => undefined;
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => (refuse = resolve)));
+    const account = createChatDrafts();
+    const first = render(<ChatComposer onSend={onSend} draftSlot={account.slot("a")} />);
+    fireEvent.change(field(), { target: { value: "secret plan" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    fireEvent.change(field(), { target: { value: "more" } });
+    first.unmount();
+    account.dispose();
+    await act(async () => refuse(false));
+    render(<ChatComposer onSend={onSend} draftSlot={account.slot("a")} />);
     expect(field().value).toBe("");
   });
 });

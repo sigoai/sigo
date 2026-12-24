@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
-import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
+import { ReplyMarkdown } from "./reply-markdown.tsx";
 
 const reply = [
   "# Checkout summary",
@@ -26,7 +26,7 @@ const reply = [
 ].join("\n");
 
 test.each([false, true])("renders safe Markdown (live=%s)", (live) => {
-  const { container } = render(<BotReplyMarkdown text={reply} live={live} />);
+  const { container } = render(<ReplyMarkdown text={reply} live={live} />);
   expect(screen.getByRole("heading", { name: "Checkout summary" })).toBeVisible();
   expect(screen.getByRole("listitem")).toHaveTextContent("Fixed the pointerup handler.");
   expect(screen.getByText("Fixed").closest("strong")).toBeVisible();
@@ -52,12 +52,23 @@ test.each([false, true])("renders safe Markdown (live=%s)", (live) => {
   expect(screen.getAllByRole("link")).toHaveLength(3);
   expect(screen.getByText("bad scheme")).toBeVisible();
   expect(screen.getByText("relative")).toBeVisible();
-  expect(container.querySelector("img, button, iframe")).toBeNull();
+  expect(container.querySelector("img, iframe")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Raw button" })).toBeNull();
 });
 
 test("keeps unfinished fenced source visible as code", () => {
-  const { rerender } = render(<BotReplyMarkdown live text={"```ts\nconst value = 1"} />);
+  const { rerender } = render(<ReplyMarkdown live text={"```ts\nconst value = 1"} />);
   expect(screen.getByText("const value = 1").closest("pre")).toBeVisible();
-  rerender(<BotReplyMarkdown live text={"```ts\nconst value = 1;\n```"} />);
+  rerender(<ReplyMarkdown live text={"```ts\nconst value = 1;\n```"} />);
   expect(screen.getByText("const value = 1;").closest("pre")).toBeVisible();
+});
+
+test("copies a code block's own text and says so", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<ReplyMarkdown text={"Run:\n\n```sh\npnpm check\npnpm test\n```"} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeVisible());
+  expect(writeText).toHaveBeenCalledWith("pnpm check\npnpm test");
+  vi.unstubAllGlobals();
 });

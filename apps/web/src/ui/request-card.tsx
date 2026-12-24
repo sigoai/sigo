@@ -141,7 +141,9 @@ function RequestCard({
       className={cn("flex flex-col gap-2 font-sans text-fg", className)}
     >
       <WaitingLine parts={[header, "Waiting for reply", waited]} />
-      {question && <p className="m-0 px-1 text-body-xl leading-5.5 font-medium">{question}</p>}
+      {question && (
+        <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg">{question}</p>
+      )}
       {tool && <ChatToolRow tool={tool} />}
       {inTerminal ? (
         <>
@@ -230,7 +232,7 @@ function QuestionSteps({
       <WaitingLine
         parts={[current.header, `${step + 1} of ${questions.length}`, "Waiting for reply", waited]}
       />
-      <p className="m-0 px-1 text-body-xl leading-5.5 font-medium">{current.question}</p>
+      <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg">{current.question}</p>
       <RequestOptions
         key={step}
         options={current.options}
