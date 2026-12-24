@@ -757,13 +757,8 @@ async fn sign_out_ends_device_trust_first_and_names_unreached_computers_until_di
     let view = h.client.view_model();
     assert_eq!(view.phase, AccountPhase::SignedOut);
     assert_eq!(view.unreached_computers, ["Studio"]);
-    assert!(
-        h.client
-            .dismiss_unreached_computers()
-            .await
-            .unreached_computers
-            .is_empty()
-    );
+    let dismissed = h.client.dismiss_unreached_computers().await;
+    assert_eq!(dismissed.unreached_computers, Vec::<String>::new());
 }
 
 #[tokio::test]
