@@ -51,13 +51,24 @@ vi.mock("../../modules/device-key/index.ts", () => {
   };
 });
 
+const secure = vi.hoisted(() => ({ items: new Map<string, string>(), failWrites: false }));
+vi.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  getItemAsync: async (key: string) => secure.items.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => {
+    if (secure.failWrites) throw new Error("SecureStore unavailable");
+    secure.items.set(key, value);
+  },
+}));
+
 vi.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   digestStringAsync: async (_algorithm: string, value: string) =>
     createHash("sha256").update(value).digest("hex"),
 }));
 
-const { deleteDevice, loadDevice, loadOrCreateDevice } = await import("./device-key.ts");
+const { deleteDevice, deviceKeyEnvironments, deviceScope, loadDevice, loadOrCreateDevice } =
+  await import("./device-key.ts");
 
 function verifies(key: object, message: Uint8Array, signature: Uint8Array) {
   const publicKey = createPublicKey({ key: { ...key }, format: "jwk" });
@@ -68,6 +79,8 @@ const SCOPE = "relay:https://sigo.example|env-1";
 
 beforeEach(() => {
   native.keys.clear();
+  secure.items.clear();
+  secure.failWrites = false;
   native.report = { level: "secureEnclave", privateKeyExportable: false };
   native.overridePublicKey = undefined;
   native.overrideDerSignature = undefined;
@@ -103,6 +116,34 @@ describe("硬件设备钥", () => {
     expect((await loadDevice("relay:https://sigo.example|env-2"))?.key).toEqual(other.key);
     expect((await loadOrCreateDevice(SCOPE)).key).not.toEqual(first.key);
     await expect(deleteDevice("relay:https://sigo.example|missing")).resolves.toBeUndefined();
+  });
+
+  test("the app knows which computers it holds keys for, per Service and without asking anyone", async () => {
+    const service = "https://sigo.example";
+    const other = "https://sigo.example:8443";
+    await Promise.all([
+      loadOrCreateDevice(deviceScope(service, "studio")),
+      loadOrCreateDevice(deviceScope(service, "laptop")),
+      loadOrCreateDevice(deviceScope(other, "studio")),
+    ]);
+    expect((await deviceKeyEnvironments(service)).toSorted()).toEqual(["laptop", "studio"]);
+
+    // A key made before the app kept this record joins it on its next use.
+    secure.items.clear();
+    await loadDevice(deviceScope(service, "studio"));
+    await loadDevice(deviceScope(service, "never-opened"));
+    expect(await deviceKeyEnvironments(service)).toEqual(["studio"]);
+
+    await deleteDevice(deviceScope(service, "studio"));
+    expect(await deviceKeyEnvironments(service)).toEqual([]);
+  });
+
+  test("a key that cannot be recorded is not created, so sign-out never misses one", async () => {
+    secure.failWrites = true;
+    await expect(loadOrCreateDevice(deviceScope("https://sigo.example", "new"))).rejects.toThrow(
+      "SecureStore unavailable",
+    );
+    expect(native.keys.size).toBe(0);
   });
 
   test("没有设备钥时 loadDevice 不会新建", async () => {

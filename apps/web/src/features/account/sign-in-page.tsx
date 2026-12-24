@@ -21,6 +21,7 @@ import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.
 import { leaveApp } from "./page-location.ts";
 import { selectedService } from "./service-choice.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
+import { useSignOut } from "./sign-out.ts";
 
 // Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
 
@@ -86,6 +87,12 @@ export function SignInPage({
   const queryClient = useQueryClient();
   const [useAnotherAccount, setUseAnotherAccount] = useState(false);
   const [continueError, setContinueError] = useState<"expired" | "failed" | undefined>(undefined);
+  const [unreached, setUnreached] = useState<readonly string[]>();
+  // The next sign-in replaces this browser's session, so leaving the account signs out of it.
+  const leaveAccount = useSignOut(service, (names) => {
+    setUnreached(names);
+    setUseAnotherAccount(true);
+  });
 
   const metadata = useQuery({
     queryKey: ["service-metadata", service.origin],
@@ -124,6 +131,7 @@ export function SignInPage({
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
   const lastUsedProvider = useLastUsedProvider(service);
+  const notTold = unreached ?? (typeof notice === "object" ? notice.unreached : []);
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
       <header data-layout="plain">
@@ -145,9 +153,14 @@ export function SignInPage({
               </AlertDescription>
             </Alert>
           )}
-          {typeof notice === "object" && (
+          {notTold.length > 0 && (
             <Alert role="status">
-              <AlertDescription>{unreachedComputersMessage(notice.unreached)}</AlertDescription>
+              <AlertDescription>{unreachedComputersMessage(notTold)}</AlertDescription>
+            </Alert>
+          )}
+          {leaveAccount.isError && (
+            <Alert variant="destructive">
+              <AlertDescription>Could not sign out. Try again.</AlertDescription>
             </Alert>
           )}
           {notice === "sign-in-failed" && (
@@ -202,6 +215,7 @@ export function SignInPage({
                   variant="primary"
                   size="large"
                   loading={authorize.isPending}
+                  disabled={leaveAccount.isPending}
                   leftIcon={
                     <AccountAvatar
                       name={signedInSession.user.name}
@@ -218,11 +232,12 @@ export function SignInPage({
                   type="button"
                   variant="secondary"
                   size="large"
+                  loading={leaveAccount.isPending}
                   disabled={authorize.isPending}
                   className="text-body-lg font-medium"
                   onClick={() => {
                     setContinueError(undefined);
-                    setUseAnotherAccount(true);
+                    leaveAccount.mutate();
                   }}
                 >
                   Use another account

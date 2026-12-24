@@ -51,11 +51,11 @@ pub(crate) struct TakeRequest {
     pub(crate) viewer: ViewerId,
     /// The viewer's measured grid.
     pub(crate) grid: TerminalGrid,
-    /// A reconnect take: never preempts and never resizes.
+    /// A reconnect take: never preempts, and resizes only a PTY that is not at `grid`.
     pub(crate) resume: bool,
     /// The program currently running in the terminal.
     pub(crate) pty: Option<PtyInstance>,
-    /// The terminal's current grid, used when a resume needs a fresh core attach.
+    /// The PTY's actual grid, or `None` when unknown.
     pub(crate) current_grid: Option<TerminalGrid>,
     pub(crate) display: CoreDisplay,
 }
@@ -113,7 +113,7 @@ enum Lease<Io> {
         deadline: Instant,
         io: Io,
     },
-    /// Control held before a Host daemon restart; the holder reattaches without resizing.
+    /// Control held before a Host daemon restart; the holder reattaches at its own grid.
     Reclaimable {
         controller: ControllerId,
         holder: ControlHolder,
@@ -170,8 +170,8 @@ enum Plan {
 enum InPlace {
     Conflict,
     ReuseHidden,
-    ReuseVisible { resize: bool },
-    ReclaimGraced { resize: bool },
+    ReuseVisible,
+    ReclaimGraced,
 }
 
 /// Pure control state for one terminal.
@@ -347,7 +347,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
     /// Completes a take after its core attach; `io` is `None` when the attach failed. The take is
     /// planned again against the current state, because anything may have happened meanwhile.
     pub(crate) fn finish_take(&mut self, token: TakeToken, io: Option<Io>) -> TakeOutcome {
-        let Some(request) = self.pending.remove(&token) else {
+        let Some(mut request) = self.pending.remove(&token) else {
             if let Some(io) = io {
                 io.close();
             }
@@ -356,6 +356,8 @@ impl<Io: LeaseIo> ControlCore<Io> {
         let Some(mut io) = io else {
             return TakeOutcome::quiet(TakeResult::Unavailable);
         };
+        // The PTY may have been resized while the attach was in flight.
+        request.current_grid = None;
         match self.plan(&request) {
             None => {
                 io.close();
@@ -579,43 +581,40 @@ impl<Io: LeaseIo> ControlCore<Io> {
         }
         let mine = &viewer.controller;
         let resume = request.resume;
-        let resume_grid = request.current_grid.unwrap_or(request.grid);
-        let attach = |grid| Plan::Attach {
+        let attach = Plan::Attach {
             visible: true,
-            grid,
+            grid: request.grid,
         };
         Some(match &self.lease {
             Some(Lease::Held { viewer, .. }) if *viewer == request.viewer => {
-                Plan::InPlace(InPlace::ReuseVisible { resize: !resume })
+                Plan::InPlace(InPlace::ReuseVisible)
             }
             Some(Lease::Graced {
                 controller, pty, ..
             }) if controller == mine => {
                 if *pty == request.pty {
-                    Plan::InPlace(InPlace::ReclaimGraced { resize: !resume })
+                    Plan::InPlace(InPlace::ReclaimGraced)
                 } else if resume {
                     Plan::InPlace(InPlace::Conflict)
                 } else {
-                    attach(request.grid)
+                    attach
                 }
             }
             Some(Lease::Reclaimable {
                 controller, pty, ..
             }) if controller == mine => {
-                if *pty == request.pty {
-                    attach(if resume { resume_grid } else { request.grid })
-                } else if resume {
+                if resume && *pty != request.pty {
                     Plan::InPlace(InPlace::Conflict)
                 } else {
-                    attach(request.grid)
+                    attach
                 }
             }
             Some(Lease::Held {
                 suspended: true, ..
             })
-            | None => attach(if resume { resume_grid } else { request.grid }),
+            | None => attach,
             Some(_) if resume => Plan::InPlace(InPlace::Conflict),
-            Some(_) => attach(request.grid),
+            Some(_) => attach,
         })
     }
 
@@ -656,7 +655,9 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 self.lease_display(&request.display);
                 TakeOutcome::quiet(TakeResult::Taken)
             }
-            InPlace::ReuseVisible { resize } | InPlace::ReclaimGraced { resize } => {
+            InPlace::ReuseVisible | InPlace::ReclaimGraced => {
+                // `Taken` tells the viewer that the PTY is at its grid.
+                let resize = !request.resume || request.current_grid != Some(request.grid);
                 if resize && !self.resize_lease(request.grid) {
                     self.fail_lease(true);
                     return TakeOutcome {
@@ -667,7 +668,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                         }),
                     };
                 }
-                if matches!(plan, InPlace::ReclaimGraced { .. }) {
+                if matches!(plan, InPlace::ReclaimGraced) {
                     self.reclaim(request.viewer);
                 } else if let Some(Lease::Held { suspended, .. }) = self.lease.as_mut() {
                     *suspended = false;

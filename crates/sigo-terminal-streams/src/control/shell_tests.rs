@@ -18,18 +18,50 @@ use super::super::{CONTROL_GRACE, ControllerId, Departure, PtyInstance};
 use super::{ControlTake, TerminalControl, ViewerRuntime};
 use crate::terminal_images::{MountImages, MountLandingCallbacks};
 
-#[derive(Default)]
+/// The size `herdr-core` gives a PTY once nobody controls it.
+const UNCONTROLLED: TerminalGrid = TerminalGrid {
+    cols: 200,
+    rows: 120,
+};
+const DESKTOP_GRID: TerminalGrid = TerminalGrid {
+    cols: 120,
+    rows: 40,
+};
+const PHONE_GRID: TerminalGrid = TerminalGrid { cols: 60, rows: 20 };
+
+/// A fake core terminal: its PTY size, and what crossed the control channel.
 struct Counters {
     attaches: AtomicUsize,
     resizes: AtomicUsize,
+    inputs: AtomicUsize,
     open: AtomicUsize,
+    pty: StdMutex<TerminalGrid>,
+}
+
+impl Default for Counters {
+    fn default() -> Self {
+        Self {
+            attaches: AtomicUsize::new(0),
+            resizes: AtomicUsize::new(0),
+            inputs: AtomicUsize::new(0),
+            open: AtomicUsize::new(0),
+            pty: StdMutex::new(UNCONTROLLED),
+        }
+    }
+}
+
+impl Counters {
+    fn pty(&self) -> TerminalGrid {
+        *self.pty.lock().unwrap()
+    }
 }
 
 struct FakeAttach(Arc<Counters>);
 
 impl AttachTerminal for FakeAttach {
-    fn attach(self: Box<Self>, _grid: TerminalGrid, _display: CoreDisplay) -> AttachFuture {
+    fn attach(self: Box<Self>, grid: TerminalGrid, _display: CoreDisplay) -> AttachFuture {
         Box::pin(async move {
+            *self.0.pty.lock().unwrap() = grid;
             self.0.attaches.fetch_add(1, Ordering::SeqCst);
             self.0.open.fetch_add(1, Ordering::SeqCst);
             let io: BoxLeaseIo = Box::new(FakeIo(Arc::clone(&self.0)));
@@ -42,10 +74,12 @@ struct FakeIo(Arc<Counters>);
 
 impl DynLeaseIo for FakeIo {
     fn input(&self, _data: &[u8], _automatic: bool) -> bool {
+        self.0.inputs.fetch_add(1, Ordering::SeqCst);
         true
     }
 
-    fn resize(&self, _grid: TerminalGrid) -> bool {
+    fn resize(&self, grid: TerminalGrid) -> bool {
+        *self.0.pty.lock().unwrap() = grid;
         self.0.resizes.fetch_add(1, Ordering::SeqCst);
         true
     }
@@ -53,7 +87,9 @@ impl DynLeaseIo for FakeIo {
     fn apply_display(&mut self, _display: &CoreDisplay) {}
 
     fn close(self: Box<Self>) {
-        self.0.open.fetch_sub(1, Ordering::SeqCst);
+        if self.0.open.fetch_sub(1, Ordering::SeqCst) == 1 {
+            *self.0.pty.lock().unwrap() = UNCONTROLLED;
+        }
     }
 }
 
@@ -152,18 +188,19 @@ impl Harness {
     }
 
     async fn take(&self, id: u64, resume: bool) -> TakeResult {
+        self.take_at(id, resume, DESKTOP_GRID).await
+    }
+
+    async fn take_at(&self, id: u64, resume: bool, grid: TerminalGrid) -> TakeResult {
         self.control
             .take(ControlTake {
                 viewer: ViewerId(id),
                 mount_id: u32::try_from(id).unwrap_or(0),
                 take_id: 1,
-                grid: TerminalGrid {
-                    cols: 120,
-                    rows: 40,
-                },
+                grid,
                 resume,
                 pty: Some(PTY),
-                current_grid: None,
+                current_grid: Some(self.counters.pty()),
                 display: CoreDisplay::default(),
                 attach: Box::new(FakeAttach(Arc::clone(&self.counters))),
             })
@@ -195,8 +232,48 @@ async fn desktop_reconnect_inside_grace_keeps_the_writer_and_size() {
 
     assert_eq!(h.counters.attaches.load(Ordering::SeqCst), 1);
     assert_eq!(h.counters.resizes.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.inputs.load(Ordering::SeqCst), 0);
+    assert_eq!(h.counters.pty(), DESKTOP_GRID);
     assert_eq!(h.counters.open.load(Ordering::SeqCst), 1);
     assert!(!h.idle.load(Ordering::SeqCst));
+}
+
+#[tokio::test(start_paused = true)]
+async fn desktop_reconnect_after_grace_returns_the_pty_to_its_size() {
+    let h = Harness::new();
+    // An observer keeps the group, and its epoch, alive past the grace.
+    let _phone = h.mount(9, phone()).await;
+    let _first = h.mount(1, desktop()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
+
+    tokio::time::sleep(CONTROL_GRACE + Duration::from_millis(1)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(h.counters.pty(), UNCONTROLLED);
+
+    let _second = h.mount(2, desktop()).await;
+    assert_eq!(h.take(2, true).await, TakeResult::Taken);
+    assert_eq!(h.counters.pty(), DESKTOP_GRID);
+    assert_eq!(h.counters.inputs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn phone_that_took_over_keeps_control_and_size_when_desktop_returns() {
+    let h = Harness::new();
+    let _phone = h.mount(2, phone()).await;
+    let _desktop = h.mount(1, desktop()).await;
+    assert_eq!(h.take(1, false).await, TakeResult::Taken);
+    h.control.leave(ViewerId(1), Departure::ChannelClosed).await;
+    assert_eq!(h.take_at(2, false, PHONE_GRID).await, TakeResult::Taken);
+
+    for (id, wait) in [(3, CONTROL_GRACE / 2), (4, CONTROL_GRACE)] {
+        tokio::time::sleep(wait).await;
+        let mut returned = h.mount(id, desktop()).await;
+        assert_eq!(h.take(id, true).await, TakeResult::Conflict);
+        assert_eq!(h.counters.pty(), PHONE_GRID);
+        assert_eq!(h.counters.resizes.load(Ordering::SeqCst), 0);
+        assert_eq!(last_owner(&mut returned), None, "nothing changed for it");
+    }
 }
 
 #[tokio::test(start_paused = true)]

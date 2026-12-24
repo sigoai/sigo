@@ -113,7 +113,7 @@ pub enum ControlState {
     /// Mounted and viewing output without holding write control (`Observing`).
     Observing { other_holder: Option<String> },
     /// `Take` control request is in flight with presize grid dimensions. A `resume` take is a
-    /// returning holder's guarded reconnect take; it never preempts or resizes (ADR-0095).
+    /// returning holder's guarded reconnect take; it never preempts (ADR-0095).
     Taking {
         take_id: u32,
         grid: GridSize,
@@ -233,8 +233,8 @@ pub enum TerminalAction {
     SendMount { visible: bool },
     /// Send `UpstreamRecord::Visibility`.
     SendVisibility { visible: bool },
-    /// Send `UpstreamRecord::Take`. A resume take carries the grid the PTY already has and never
-    /// preempts or resizes (ADR-0095).
+    /// Send `UpstreamRecord::Take`. The Host daemon answers `Taken` only once the PTY is at `grid`;
+    /// a resume take never preempts and leaves a PTY already at `grid` untouched (ADR-0095).
     SendTake {
         take_id: u32,
         grid: GridSize,
@@ -262,11 +262,8 @@ enum TakeIntent {
     /// User attention (opening the pane, typing, Take control) waits for the mount or a measured
     /// grid.
     Attention,
-    /// This pane held control when its records stream ended; the PTY was at `grid` and `cell`.
-    Resume {
-        grid: GridSize,
-        cell: Option<CellSize>,
-    },
+    /// This pane held control when its records stream ended; the PTY had `cell` metrics.
+    Resume { cell: Option<CellSize> },
 }
 
 /// Pure sans-IO state machine for one mounted terminal pane.
@@ -585,8 +582,8 @@ impl TerminalMachine {
                             _ => None,
                         };
                         self.state = ControlState::Controlled { epoch };
-                        // The take left the PTY at `took_at`; follow the viewport only if it
-                        // moved meanwhile, so a resume sends no resize at all.
+                        // `Taken` confirms the PTY is at `took_at`; follow the viewport only if it
+                        // moved since the take was sent.
                         if let (Some(took_at), Some(grid)) = (took_at, self.grid)
                             && grid != took_at
                         {
@@ -653,7 +650,7 @@ impl TerminalMachine {
         self.clear_mount();
         self.pending_cell = match self.intent {
             // The PTY kept the cell metrics it had; report only a change.
-            TakeIntent::Resume { cell, .. } => self.cell.filter(|c| Some(*c) != cell),
+            TakeIntent::Resume { cell } => self.cell.filter(|c| Some(*c) != cell),
             TakeIntent::Observe | TakeIntent::Attention => self.cell,
         };
         self.last_take_outcome = TakeOutcome::None;
@@ -668,19 +665,11 @@ impl TerminalMachine {
     fn end_stream(&mut self) {
         match self.state {
             ControlState::Controlled { .. } => {
-                if let Some(grid) = self.grid {
-                    self.intent = TakeIntent::Resume {
-                        grid,
-                        cell: self.cell,
-                    };
-                }
+                self.intent = TakeIntent::Resume { cell: self.cell };
             }
-            ControlState::Taking { grid, resume, .. } => {
+            ControlState::Taking { resume, .. } => {
                 self.intent = if resume {
-                    TakeIntent::Resume {
-                        grid,
-                        cell: self.cell,
-                    }
+                    TakeIntent::Resume { cell: self.cell }
                 } else {
                     // The attention take was never confirmed; its input is dropped below.
                     TakeIntent::Observe
@@ -707,9 +696,11 @@ impl TerminalMachine {
         }
         match self.intent {
             TakeIntent::Observe => {}
-            TakeIntent::Resume { grid, .. } => {
+            TakeIntent::Resume { .. } => {
                 self.intent = TakeIntent::Observe;
-                if self.visible {
+                if let Some(grid) = self.grid
+                    && self.visible
+                {
                     self.emit_take(grid, true, actions);
                 }
             }
@@ -1204,7 +1195,7 @@ mod tests {
             machine.transition(TerminalEvent::MountedAck),
             vec![TerminalAction::SendTake {
                 take_id: 2,
-                grid: GridSize::new(100, 30),
+                grid: GridSize::new(120, 40),
                 resume: true,
             }]
         );
@@ -1215,10 +1206,7 @@ mod tests {
                 take: TakeOutcome::Taken,
                 owner: LeaseOwner::SelfOwned,
             }),
-            vec![TerminalAction::SendResize {
-                epoch: 3,
-                grid: GridSize::new(120, 40),
-            }]
+            Vec::<TerminalAction>::new()
         );
     }
 
