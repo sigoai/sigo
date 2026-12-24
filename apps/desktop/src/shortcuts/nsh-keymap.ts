@@ -3,6 +3,8 @@
 import { desktopMenuOf } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
+  desktopDefaultChords,
+  desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
   isShortcutId,
@@ -11,7 +13,7 @@ import {
   keyboardPreferencesSchema,
   resolveShortcutBindings,
   shortcutTriggerLabel,
-  TERMINAL_EDIT_SHORTCUTS,
+  triggerFromDefault,
   type Binding,
   type DesktopCommandId,
   type EffectiveShortcutBindings,
@@ -20,10 +22,15 @@ import {
   type ShortcutId,
   type ShortcutTrigger,
 } from "@sigo/keymap";
-import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
+import type { LayoutShellSnapshot, NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
-import { desktopCommandTitle, isUnsupportedDesktopCommand } from "./desktop-command-routing.ts";
+import {
+  DESKTOP_SHORTCUT_IDS,
+  desktopCommandTitle,
+  desktopCommandUnavailableReason,
+} from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   host: "desktop",
@@ -238,6 +245,14 @@ export function shortcutTriggerToNshKeystroke(trigger: ShortcutTrigger): string 
   return keystroke;
 }
 
+/** The catalog keys of `action` as NSH keystrokes, for a fixed key bound outside the Command table. */
+export function defaultNshKeystrokes(action: ShortcutId): readonly string[] {
+  return desktopDefaultChords(action, "macos").flatMap((chord) => {
+    const trigger = triggerFromDefault(chord);
+    return (trigger && shortcutTriggerToNshKeystroke(trigger)) ?? [];
+  });
+}
+
 export interface NshKeymapSpec {
   readonly action: DesktopCommandId;
   readonly keystroke: string;
@@ -291,7 +306,7 @@ export function resolveDesktopBindings(
 ): EffectiveShortcutBindings {
   return resolveShortcutBindings(
     MACOS_DESKTOP_ENVIRONMENT,
-    [...DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS],
+    DESKTOP_SHORTCUT_IDS,
     preferences.bindings,
   );
 }
@@ -308,7 +323,7 @@ export function buildNshKeymapSpecs(
   for (const binding of effective.bindings) {
     if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
     const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
-    if (!action || isUnsupportedDesktopCommand(action)) continue;
+    if (!action) continue;
     const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
     if (!keystroke || seenKeystrokes.has(keystroke)) continue;
     seenKeystrokes.add(keystroke);
@@ -325,6 +340,28 @@ export function buildNshKeymapSpecs(
     });
   }
   return specs;
+}
+
+/**
+ * The page zoom a pressed binding asks for while Web content is visible. A binding that fires in
+ * every focus (`"always"`) keeps its own command, because a terminal may have the keyboard.
+ */
+export function pageZoomForBinding(
+  spec: Pick<NshKeymapSpec, "keystroke" | "when">,
+): DesktopPageZoom | undefined {
+  if (spec.when === "always") return undefined;
+  const parts = spec.keystroke.split("+");
+  const key = parts.at(-1) ?? "";
+  return desktopPageZoomAction(
+    {
+      key: key === "plus" ? "+" : key,
+      altKey: parts.includes("alt"),
+      ctrlKey: parts.includes("ctrl"),
+      metaKey: parts.includes("cmd"),
+      shiftKey: parts.includes("shift"),
+    },
+    true,
+  );
 }
 
 /** Line-editing chords only a focused terminal takes; NSH never binds them, so text fields keep them. */
@@ -362,9 +399,11 @@ export function buildTerminalPassKeystrokes(
 export interface DesktopMenuContext {
   readonly sidebarCollapsed: boolean;
   readonly paletteOpen: boolean;
-  readonly hasActiveSpace: boolean;
-  readonly hasFocusedPane: boolean;
-  readonly hasFocusedTerminal: boolean;
+  readonly layout: LayoutShellSnapshot | undefined;
+  /** Scratch has the keyboard, so the pane zoom acts on it. */
+  readonly scratchFocused?: boolean;
+  /** The focused terminal has a ready Explainer. */
+  readonly explainerReady?: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
   readonly scratch?: ScratchMenuState;
@@ -402,12 +441,9 @@ export function buildDesktopMenuItems(
       action === "search-spaces" ||
       action === "keyboard-settings";
     const enabled =
-      !isUnsupportedDesktopCommand(action) &&
       (!context.paletteOpen || paletteEntry) &&
-      (action !== "new-terminal" || context.hasActiveSpace) &&
-      (action !== "new-tab" || context.hasActiveSpace) &&
-      (action !== "close-pane" || context.hasFocusedPane) &&
-      (!action.startsWith("split-") || context.hasFocusedTerminal) &&
+      (desktopCommandUnavailableReason(action, context.layout, context.explainerReady) === null ||
+        (action === "toggle-pane-zoom" && context.scratchFocused === true)) &&
       (!scratchToggle || scratch.open || scratch.canOpen);
     const statusDot =
       scratchToggle &&
@@ -433,12 +469,6 @@ export function buildDesktopMenuItems(
 }
 
 export function toRegisteredBindingVm(spec: NshKeymapSpec): RegisteredKeyBindingVm {
-  return {
-    action: spec.action,
-    keystroke: spec.keystroke,
-    when: spec.when,
-    repeat: spec.repeat,
-    scope: spec.scope,
-    label: spec.label,
-  };
+  const { action, keystroke, when, repeat, scope, label } = spec;
+  return { action, keystroke, when, repeat, scope, label };
 }

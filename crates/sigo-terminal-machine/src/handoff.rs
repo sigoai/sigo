@@ -19,6 +19,10 @@ pub const HANDOFF_DWELL_MS: u64 = 30_000;
 /// Duration a handoff entry stays active after leaving the computer (2 h).
 pub const HANDOFF_TTL_MS: u64 = 2 * 60 * 60 * 1000;
 
+/// System idle time that counts as having left the computer (5 min); a screen lock counts at once.
+/// Same value as `HANDOFF_IDLE_MS` in `contexts/terminals/src/handoff.ts`.
+pub const HANDOFF_IDLE_MS: u64 = 5 * 60 * 1000;
+
 /// Target terminal eligible for Desktop handoff.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HandoffTarget {
@@ -83,6 +87,17 @@ impl HandoffPhase {
         matches!(self, Self::AwayNoHandoff { .. } | Self::Surfaced { .. })
     }
 
+    /// Returns when the user left the computer, or `None` while present.
+    #[must_use]
+    pub const fn away_since_ms(&self) -> Option<u64> {
+        match self {
+            Self::AwayNoHandoff { away_since_ms, .. } | Self::Surfaced { away_since_ms, .. } => {
+                Some(*away_since_ms)
+            }
+            Self::Idle | Self::Focusing { .. } => None,
+        }
+    }
+
     /// Returns the active handoff entry, if surfaced.
     #[must_use]
     pub fn entry(&self) -> Option<&HandoffEntry> {
@@ -111,9 +126,9 @@ pub enum HandoffEvent {
         target: Option<HandoffTarget>,
         at_ms: u64,
     },
-    /// Computer screen locked or user went idle/away.
+    /// The user left: the screen locked, the computer slept, or it went idle.
     ScreenLocked { at_ms: u64 },
-    /// User unlocked screen or returned to the computer.
+    /// The user came back: unlocked the screen or used the computer again.
     ScreenUnlocked { at_ms: u64 },
     /// A paired remote device (e.g., phone) opened `(core_id, terminal_id)`.
     RemoteOpened {

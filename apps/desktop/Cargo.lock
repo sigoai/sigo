@@ -5732,6 +5732,7 @@ dependencies = [
 name = "sigo-shell-client"
 version = "0.1.0"
 dependencies = [
+ "imara-diff",
  "serde",
  "serde_json",
  "sigo-environment-client",
@@ -5741,6 +5742,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "url",
 ]
 
 [[package]]

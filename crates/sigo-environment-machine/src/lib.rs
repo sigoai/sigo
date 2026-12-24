@@ -21,8 +21,8 @@ use core::time::Duration;
 use sigo_types::time::UnixMs;
 
 pub use crate::core_health::{
-    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
-    CoreHealthPhase, CorePowerPhase, DirectorySyncState,
+    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthKind,
+    CoreHealthMachine, CoreHealthPhase, CorePowerPhase, DirectorySyncState,
 };
 pub use crate::daemon::{
     ComputerServicePhase, DaemonAction, DaemonEvent, DaemonHolder, ManagedDaemonMachine,
@@ -226,6 +226,8 @@ pub struct EnvironmentMachine {
     planned_restart: bool,
     power_suspended: bool,
     consecutive_failures: u32,
+    /// How often the peer refused this version since the last successful `Hello`.
+    version_refusals: u32,
 }
 
 impl EnvironmentMachine {
@@ -240,6 +242,7 @@ impl EnvironmentMachine {
             planned_restart: false,
             power_suspended: false,
             consecutive_failures: 0,
+            version_refusals: 0,
         }
     }
 
@@ -346,6 +349,7 @@ impl EnvironmentMachine {
                     self.ever_connected = true;
                     self.planned_restart = false;
                     self.consecutive_failures = 0;
+                    self.version_refusals = 0;
                     let generation = self.generation;
                     self.state = ConnectionState::Connected {
                         generation,
@@ -385,6 +389,14 @@ impl EnvironmentMachine {
                     self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
                 }
                 ConnectionState::Connecting { attempt } => {
+                    self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
+                }
+                // The peer that refused this version is gone, so it may come back updated. Each
+                // refusal waits longer, for a peer that hangs up right after it refuses.
+                ConnectionState::Failed {
+                    reason: DisconnectReason::ProtocolMismatch,
+                } => {
+                    let attempt = self.version_refusals;
                     self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
                 }
                 ConnectionState::Disconnected
@@ -517,6 +529,9 @@ impl EnvironmentMachine {
                 will_retry: false,
             });
             return;
+        }
+        if reason == DisconnectReason::ProtocolMismatch {
+            self.version_refusals = self.version_refusals.saturating_add(1);
         }
         if !reason.is_retryable() {
             self.planned_restart = false;
@@ -683,6 +698,45 @@ mod tests {
                 reason: DisconnectReason::PermissionDenied,
             }
         );
+    }
+
+    #[test]
+    fn a_peer_that_refused_the_version_is_tried_again_only_after_it_leaves() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig {
+            initial_ms: 100,
+            max_ms: 1_000,
+            max_jitter_percent: 0,
+        });
+        let refused = ConnectionEvent::ConnectFailed {
+            reason: DisconnectReason::ProtocolMismatch,
+        };
+        let left = ConnectionEvent::ChannelClosed {
+            reason: DisconnectReason::TransportClosed,
+        };
+        let now = UnixMs(0);
+        let mut waits = Vec::new();
+        let _ = machine.transition(ConnectionEvent::ConnectRequested, now, 0);
+        for _ in 0..4 {
+            let _ = machine.transition(ConnectionEvent::TransportOpened, now, 0);
+            assert!(
+                !machine
+                    .transition(refused.clone(), now, 0)
+                    .iter()
+                    .any(|action| matches!(action, ConnectionAction::ScheduleRetry { .. }))
+            );
+            assert_eq!(
+                machine.transition(ConnectionEvent::RetryTimerElapsed, now, 0),
+                []
+            );
+            for action in machine.transition(left.clone(), now, 0) {
+                if let ConnectionAction::ScheduleRetry { at, .. } = action {
+                    waits.push(at.0);
+                }
+            }
+            let _ = machine.transition(ConnectionEvent::RetryTimerElapsed, now, 0);
+        }
+        // A peer that hangs up right after it refuses is not tried in a tight loop.
+        assert_eq!(waits, [200, 400, 800, 1_000]);
     }
 
     #[test]

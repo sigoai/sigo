@@ -3,7 +3,7 @@
 # Web · Home page (WebHome)
 
 - Source: [WebHome.dc.html](../WebHome.dc.html)
-- Source hash: `sha256:e2f0ead79ceba98b`
+- Source hash: `sha256:2501113f7f70015a`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
 - Preview size: 1440 × 4760

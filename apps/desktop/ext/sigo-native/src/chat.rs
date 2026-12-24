@@ -14,12 +14,11 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_conversation_client::{
-    AnswerPermissionOutcome, ConversationSession, ConversationSessionOptions, ConversationSnapshot,
-    ConversationTarget, ConversationTransportPort, EnvironmentConversationTransport,
-    LoadOlderOutcome, SendMessageOutcome, SetConfigOutcome, StopTurnOutcome,
-};
-use sigo_environment_client::{
-    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+    AgentLimits, AnswerFailureKind, AnswerPermissionOutcome, ConfigFailureKind,
+    ConversationSession, ConversationSessionOptions, ConversationSnapshot, ConversationTarget,
+    ConversationTransportPort, EnvironmentConversationTransport, ImageFailureKind,
+    LoadOlderOutcome, SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopFailureKind,
+    StopTurnOutcome, UploadImageOutcome,
 };
 use tokio::sync::watch;
 
@@ -70,41 +69,6 @@ struct ChatControllerInner {
     view_modes_tx: watch::Sender<ChatViewModesSnapshot>,
     next_session_id: AtomicU64,
     view_mode_revision: AtomicU64,
-}
-
-/// JSON-serializable result returned from `SigoChat.decideOperationApproval`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OperationApprovalDecisionResult {
-    pub id: String,
-    pub action: String,
-    pub agent: String,
-    pub target: String,
-    pub state: String,
-    pub decided_by: Option<String>,
-}
-
-impl From<OperationApprovalInfo> for OperationApprovalDecisionResult {
-    fn from(info: OperationApprovalInfo) -> Self {
-        let state = match info.state {
-            OperationApprovalStateKind::Pending => "pending",
-            OperationApprovalStateKind::Executing => "executing",
-            OperationApprovalStateKind::Approved => "approved",
-            OperationApprovalStateKind::Declined => "declined",
-            OperationApprovalStateKind::Expired => "expired",
-            OperationApprovalStateKind::Unavailable => "unavailable",
-            OperationApprovalStateKind::OutcomeUnknown => "outcome_unknown",
-            OperationApprovalStateKind::Unspecified => "unspecified",
-        };
-        Self {
-            id: info.id,
-            action: info.action,
-            agent: info.agent,
-            target: info.target,
-            state: String::from(state),
-            decided_by: info.decided_by,
-        }
-    }
 }
 
 /// Process-wide native Chat controller owned by `CompositionRoot`.
@@ -408,12 +372,11 @@ impl ChatController {
         session_or_pane: &str,
         text: String,
         replace_draft: bool,
-    ) -> Result<SendMessageOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .send_message(text, replace_draft)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    ) -> SendMessageOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return SendMessageOutcome::Failed(SendFailureKind::NotOpen.into());
+        };
+        rec.session.send_message(text, replace_draft).await
     }
 
     /// Answers an active permission or question prompt (hybrid Inbox/Conversation routing).
@@ -423,45 +386,19 @@ impl ChatController {
         entry_id: String,
         keys: Vec<String>,
         label: Option<String>,
-    ) -> Result<AnswerPermissionOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .answer_permission(entry_id, keys, label)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
-    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
-    pub async fn decide_operation_approval(
-        &self,
-        request_id: String,
-        raw_decision: &str,
-    ) -> Result<OperationApprovalDecisionResult, ShellError> {
-        let decision = parse_operation_approval_decision(raw_decision)?;
-        let trimmed = request_id.trim();
-        if trimmed.is_empty() {
-            return Err(ShellError::InvalidIntent(String::from(
-                "missing operation approval request_id",
-            )));
-        }
-        let connected = self.inner.workbench.connected_core().ok_or_else(|| {
-            ShellError::Workbench(String::from("local environment not connected"))
-        })?;
-        connected
-            .env
-            .decide_operation_approval(trimmed, decision)
-            .await
-            .map(OperationApprovalDecisionResult::from)
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    ) -> AnswerPermissionOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return AnswerPermissionOutcome::Failed(AnswerFailureKind::NotOpen.into());
+        };
+        rec.session.answer_permission(entry_id, keys, label).await
     }
 
     /// Requests stopping the agent's active turn.
-    pub async fn stop_turn(&self, session_or_pane: &str) -> Result<StopTurnOutcome, ShellError> {
-        let rec = self.resolve_session(session_or_pane)?;
-        rec.session
-            .stop_turn()
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    pub async fn stop_turn(&self, session_or_pane: &str) -> StopTurnOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return StopTurnOutcome::Failed(StopFailureKind::NotOpen.into());
+        };
+        rec.session.stop_turn().await
     }
 
     /// Loads an older page of transcript entries.
@@ -479,12 +416,53 @@ impl ChatController {
         session_or_pane: &str,
         config_id: String,
         value: String,
-    ) -> Result<SetConfigOutcome, ShellError> {
+    ) -> SetConfigOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return SetConfigOutcome::Failed(ConfigFailureKind::NotOpen.into());
+        };
+        rec.session.set_config(config_id, value).await
+    }
+
+    /// Uploads an image for a message to the terminal's computer.
+    pub async fn upload_image(
+        &self,
+        session_or_pane: &str,
+        upload_id: String,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> UploadImageOutcome {
+        let Ok(rec) = self.resolve_session(session_or_pane) else {
+            return UploadImageOutcome::Failed(ImageFailureKind::NotOpen.into());
+        };
+        rec.session.upload_image(upload_id, media_type, bytes).await
+    }
+
+    /// Cancels an upload that has not finished; a closed session has none.
+    pub fn cancel_image(&self, session_or_pane: &str, upload_id: String) {
+        if let Ok(rec) = self.resolve_session(session_or_pane) {
+            rec.session.cancel_image(upload_id);
+        }
+    }
+
+    /// Reads what the terminal's agent last reported about its limits (ADR-0053).
+    pub async fn read_agent_limits(
+        &self,
+        session_or_pane: &str,
+    ) -> Result<Option<AgentLimits>, ShellError> {
         let rec = self.resolve_session(session_or_pane)?;
         rec.session
-            .set_config(config_id, value)
+            .read_agent_limits()
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Reads the next message that the terminal's agent suggests now (decision 0127).
+    pub async fn read_suggestion(
+        &self,
+        session_or_pane: &str,
+    ) -> Result<Option<String>, ShellError> {
+        let rec = self.resolve_session(session_or_pane)?;
+        Ok(rec.session.read_suggestion().await)
     }
 
     /// Clears a `HasDraft` conflict banner without sending.
@@ -708,18 +686,6 @@ impl ChatController {
     }
 }
 
-fn parse_operation_approval_decision(
-    raw: &str,
-) -> Result<OperationApprovalDecisionKind, ShellError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "approve" | "approved" => Ok(OperationApprovalDecisionKind::Approve),
-        "decline" | "declined" | "deny" => Ok(OperationApprovalDecisionKind::Decline),
-        other => Err(ShellError::InvalidIntent(format!(
-            "unsupported operation approval decision '{other}' (expected 'approve' or 'decline')"
-        ))),
-    }
-}
-
 fn infer_agent_name(label: &str) -> String {
     let lower = label.to_ascii_lowercase();
     if lower.contains("codex") {
@@ -829,10 +795,7 @@ pub async fn handle_automation_method(
                 .get("replaceDraft")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            let outcome = chat
-                .send_message(&key, text, replace_draft)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.send_message(&key, text, replace_draft).await;
             Ok(json!({ "outcome": outcome }))
         }
         "chat.answerPermission" => {
@@ -849,29 +812,12 @@ pub async fn handle_automation_method(
                 })
                 .unwrap_or_default();
             let label = opt_str("label");
-            let outcome = chat
-                .answer_permission(&key, entry_id, keys, label)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.answer_permission(&key, entry_id, keys, label).await;
             Ok(json!(outcome))
-        }
-        "chat.decideOperationApproval" => {
-            let request_id =
-                opt_str("requestId").ok_or_else(|| (-32602, String::from("missing requestId")))?;
-            let decision =
-                opt_str("decision").ok_or_else(|| (-32602, String::from("missing decision")))?;
-            let approval = chat
-                .decide_operation_approval(request_id, &decision)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!(approval))
         }
         "chat.stopTurn" => {
             let key = target_key()?;
-            let outcome = chat
-                .stop_turn(&key)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.stop_turn(&key).await;
             Ok(json!(outcome))
         }
         "chat.loadOlder" => {
@@ -887,10 +833,7 @@ pub async fn handle_automation_method(
             let config_id =
                 opt_str("configId").ok_or_else(|| (-32602, String::from("missing configId")))?;
             let value = opt_str("value").ok_or_else(|| (-32602, String::from("missing value")))?;
-            let outcome = chat
-                .set_config(&key, config_id, value)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
+            let outcome = chat.set_config(&key, config_id, value).await;
             Ok(json!(outcome))
         }
         "chat.clearDraftConflict" => {
@@ -997,17 +940,6 @@ mod tests {
         // Invalid view mode is rejected with typed error.
         let err = controller.set_pane_view_mode("pane-0", Some("t1"), "invalid");
         assert!(err.is_err());
-
-        // Operation approval decision parsing accepts approve/decline and rejects invalid inputs.
-        assert_eq!(
-            parse_operation_approval_decision("approve").unwrap(),
-            OperationApprovalDecisionKind::Approve
-        );
-        assert_eq!(
-            parse_operation_approval_decision("decline").unwrap(),
-            OperationApprovalDecisionKind::Decline
-        );
-        assert!(parse_operation_approval_decision("maybe").is_err());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

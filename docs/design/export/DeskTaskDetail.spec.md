@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:ff8e76edb7bc0699`
+- Source hash: `sha256:ccf92672b9da3d81`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900

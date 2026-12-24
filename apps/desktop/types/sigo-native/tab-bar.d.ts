@@ -21,6 +21,8 @@ export interface TabItemSliceVm {
 
 export interface TabBarSliceVm {
   readonly environmentId: string;
+  /** The core of every terminal in `tabs`; terminal IDs repeat across cores. */
+  readonly coreId: string;
   readonly spaceId: string;
   readonly spaceName: string;
   readonly tabs: readonly TabItemSliceVm[];

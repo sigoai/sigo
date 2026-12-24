@@ -55,6 +55,7 @@ function resolveIconName(value: string): IconName {
     case "terminal":
     case "inbox":
     case "sparkles":
+    case "target":
       return value;
     default:
       return "command";
@@ -102,8 +103,12 @@ export function PaletteRow(props: PaletteRowProps) {
     <View
       testID={`palette-row-${props.row.id}`}
       role="option"
-      accessibilityLabel={props.row.fullTitle}
-      accessibilityState={{ selected: props.selected }}
+      accessibilityLabel={
+        props.row.disabled && props.row.meta
+          ? `${props.row.fullTitle}, ${props.row.meta}`
+          : props.row.fullTitle
+      }
+      accessibilityState={{ selected: props.selected, disabled: props.row.disabled }}
       class={`h-[40px] flex-row items-center gap-3 px-3 rounded-(--radius-row) corner-squircle cursor-default select-none ${
         props.selected ? "bg-fill-selected" : "hover:bg-fill-hover"
       }`}

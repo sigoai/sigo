@@ -98,7 +98,7 @@ async function readBoot(): Promise<{ theme: "dark" | "light"; undo: UndoVariant 
 const boot = await readBoot();
 setColorScheme(boot.theme);
 
-const base = makeFixtureLayoutSnapshot(boot.theme, false, false, true);
+const base = makeFixtureLayoutSnapshot(boot.theme, false, true);
 const layout = signal<LayoutShellSnapshot>({
   ...base,
   undoToast: TOAST_BY_VARIANT[boot.undo],

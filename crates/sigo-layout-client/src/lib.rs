@@ -10,6 +10,7 @@ mod naming;
 mod port;
 mod proto_edge;
 mod types;
+mod watch_hub;
 
 pub use client::{LayoutClient, LayoutSceneView};
 pub use naming::{
@@ -23,12 +24,13 @@ pub use sigo_layout_machine::{
     DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, DividerDragSession, LayoutIntent, LayoutModel,
     MIN_PANE_SIZE, MovePaneTarget, MovePaneZone, NewWorktreeSpec, OUTER_DROP_EDGE_BAND,
     PANE_DRAG_START_THRESHOLD, PANE_EDGE_DROP_FRACTION, PANE_GAP, PaneContent, PaneDropQuery,
-    PaneDropTarget, PaneNode, PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame,
-    ResolvedDropZone, SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, SpaceModel,
-    SplitAxis, SplitChildSize, SplitDirection, SplitNode, StageRect, StageSize, TabModel,
-    TerminalLaunch, ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics,
-    compute_drop_highlight_rect, drag_exceeds_threshold, hit_test_divider, hit_test_pane,
-    minimum_stage_size, presize_grid_from_rect, resolve_pane_drop_zone, solve_layout_geometry,
+    PaneDropTarget, PaneNode, PaneResizeDivider, PaneResizeSave, PaneResizeSession, PaneResizeStop,
+    PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, ResolvedDropZone, SolvedDividerRect,
+    SolvedLayoutGeometry, SolvedPaneRect, SpaceModel, SplitAxis, SplitChildSize, SplitDirection,
+    SplitNode, StageRect, StageSize, TabModel, TerminalLaunch, ThemeMode, UndoToastState,
+    VersionedLayoutDocument, WindowChromeMetrics, compute_drop_highlight_rect,
+    drag_exceeds_threshold, hit_test_divider, hit_test_pane, minimum_stage_size,
+    presize_grid_from_rect, resolve_pane_drop_zone, solve_layout_geometry,
     solve_layout_geometry_with_overrides,
 };
 pub use types::{
@@ -37,3 +39,4 @@ pub use types::{
     RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation, SpaceRepositoryInfo,
     VerifiedCreatePlacement,
 };
+pub use watch_hub::{CoreLayout, CoreLayouts, LayoutWatchHub};

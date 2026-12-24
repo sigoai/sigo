@@ -1,4 +1,15 @@
-import { type Accessor, computed, type Point, signal, Text, View, type ViewRef } from "nsh";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type Point,
+  type Signal,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import { Input } from "nsh/base";
 
 import {
@@ -14,14 +25,23 @@ import {
   StateMark,
   Tooltip,
 } from "../ui/index.ts";
-import type { SidebarRow } from "./sidebar-row.ts";
+import { rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
+
+/** The row a command elsewhere is about: it scrolls into view, and may take the keyboard. */
+export interface RevealedRow {
+  readonly key: string;
+  readonly focus: boolean;
+}
 
 export interface SidebarTreeRowProps {
   readonly row: Accessor<SidebarRow>;
   readonly renaming: Accessor<boolean>;
+  /** The row clears it once it has come into view. */
+  readonly revealed: Signal<RevealedRow | null>;
   readonly onOpen: (row: SidebarRow) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
+  readonly onRetry: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, at: Point, view: ViewRef | null) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
   readonly onCancelRename: () => void;
@@ -170,6 +190,14 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
   const view = signal<ViewRef | null>(null);
   const row = props.row;
+  effect(() => {
+    const target = props.revealed();
+    const node = view();
+    if (!node || target?.key !== untracked(row).key) return;
+    node.reveal({ vertical: "nearest" });
+    if (target.focus) node.focus();
+    untracked(() => props.revealed.set(null));
+  });
   const selected = computed(() => row().selected);
   const level = computed(() => row().level);
   const computer = computed(() => isComputer(row()));
@@ -177,6 +205,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
   );
+  const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
 
   return (
     <View
@@ -191,7 +220,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
         ...(row().expanded !== null && { expanded: row().expanded === true }),
       }}
       tooltip={<Tooltip>{() => row().tip}</Tooltip>}
-      class={`relative shrink-0 pr-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none ${
+      class={`relative shrink-0 pr-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${
         selected() ? "bg-fill-selected" : "hover:bg-fill-hover"
       }`}
       style={{
@@ -207,9 +236,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       }}
       onKeyDown={(event) => {
         if (props.renaming()) return;
-        if (event.key === "Enter" || event.key === " ") props.onOpen(row());
-        else if (event.key === "ArrowRight") props.onFold(row(), true);
-        else if (event.key === "ArrowLeft") props.onFold(row(), false);
+        const action = rowKeyAction(event.key);
+        if (action === "open") props.onOpen(row());
+        else if (action) props.onFold(row(), action === "unfold");
       }}
       onContextMenu={(event) => props.onMenu(row(), event.pagePosition, view())}
     >
@@ -241,7 +270,23 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </View>
         )
       }
-      {() => (showAdd() && !computer() ? null : <RowEnd row={row} />)}
+      {() => ((showAdd() && !computer()) || showRetry() ? null : <RowEnd row={row} />)}
+      {() =>
+        showRetry() ? (
+          <View class="-mr-1.5">
+            <IconButton
+              testID={`sidebar-retry-${row().key}`}
+              icon="refresh-cw"
+              size="sm"
+              iconSize="sm"
+              tone="subtle"
+              accessibilityLabel={row().retryLabel}
+              tooltip={<Tooltip>{() => row().retryLabel}</Tooltip>}
+              onPress={() => props.onRetry(row())}
+            />
+          </View>
+        ) : null
+      }
       {() =>
         showAdd() ? (
           <View class={row().expanded === null ? "-mr-1.5" : "-ml-1.5 -mr-[7px]"}>
@@ -251,6 +296,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
               size="sm"
               iconSize="sm"
               tone="subtle"
+              disabled={row().addOff}
               accessibilityLabel={row().addLabel}
               tooltip={<Tooltip>{() => row().addLabel}</Tooltip>}
               onPress={() => props.onAdd(row())}

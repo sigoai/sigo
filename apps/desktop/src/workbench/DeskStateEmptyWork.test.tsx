@@ -21,3 +21,14 @@ test("a load shows its shape after 300ms, and after 10 seconds it says so and of
   await app.wait(1_100);
   expect(app.shows(long)).toBe(true);
 });
+
+test("the files of a computer that is away stay beside the empty page after a restart", async () => {
+  const app = await open("./DeskStateEmptyWork.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    platform: "macos",
+    storage: { sigo_fixture_kept_files: "1" },
+  });
+  await app.waitFor("vps-tokyo is offline");
+  expect(app.shows("AGENTS.md")).toBe(true);
+});

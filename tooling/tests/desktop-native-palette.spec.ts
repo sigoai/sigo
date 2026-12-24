@@ -1,11 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { layoutRpc, startCore } from "./core-fixture.ts";
+import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { clickView, expectCopied, expectViewVisible, typeInto } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Command palette E2E parity suite (SIGO-1057, ADR-0087).
@@ -574,5 +575,171 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     expect(ctrlJOutcome.action).toBe("palette-next-item");
     expect(ctrlJOutcome.snapshot.paletteOpen).toBe(true);
     expect(ctrlJOutcome.snapshot.paletteSelectedId).not.toBe(beforeCtrlJ.paletteSelectedId);
+  });
+
+  /** Two Spaces: `alpha` in front with two panes side by side, and `beta` in its own folder. */
+  async function startActionsApp() {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for a real isolated herdr-core.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    root = realpathSync(mkdtempSync("/tmp/sigo-n1197-"));
+    const betaFolder = join(root, "beta");
+    mkdirSync(betaFolder);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    const socket = join(root, "herdr-core", "default.sock");
+    core = await startCore(join(root, "core"), "palette-front", socket, {
+      extraTerminals: ["palette-beside", { name: "palette-beta", cwd: betaFolder }],
+    });
+    const [beside, beta] = core.extraAddresses;
+    const tab = (id: string, children: unknown[]) => ({
+      id,
+      name: "Main",
+      root: { type: "row", id, children },
+    });
+    const written = await layoutRpc(socket, "doc.set", {
+      version: 0,
+      value: {
+        spaces: [
+          {
+            id: "sp-alpha",
+            name: "alpha",
+            folder: root,
+            tabs: [
+              tab("tb-alpha", [
+                block("p-front", "t7", "Front shell"),
+                block("p-beside", beside!, "Beside shell"),
+              ]),
+            ],
+          },
+          {
+            id: "sp-beta",
+            name: "beta",
+            folder: betaFolder,
+            tabs: [tab("tb-beta", [block("p-beta", beta!, "Beta shell")])],
+          },
+        ],
+      },
+    });
+    expect(written.result).toEqual({ version: 1 });
+
+    session = await launchNativeDesktop(join(root, "desktop"), {
+      coreSocket: socket,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin!, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = session;
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 20_000 })
+      .toBe("sp-alpha");
+    await client.layoutDispatchIntent({ type: "focusPane", paneId: "p-front" });
+    const environmentId = (await client.daemonHello()).daemon!.environmentId;
+    return { client, socket, beside: beside!, betaFolder, environmentId };
+  }
+
+  /** Opens the palette and searches for the row `id`. The first result is the chosen one. */
+  async function choosePaletteRow(query: string, id: string) {
+    const { client } = session!;
+    await client.call("shortcuts.openPalette", { scope: "" });
+    await typeInto(client, "command-palette-input", query);
+    await expect.poll(async () => (await getShortcutsSnapshot(session!)).paletteQuery).toBe(query);
+    await expectViewVisible(client, `palette-row-${id}`);
+  }
+
+  /** Sends a real key to the palette's search field, which has the keyboard. */
+  async function pressInPalette(key: { text: string; keyCode: number; command?: boolean }) {
+    await expect
+      .poll(() =>
+        session!.client.call("test.window.keyDown", {
+          windowPaneId: "p-front",
+          expectedPaneId: "textInput",
+          throughApplication: true,
+          ...key,
+        }),
+      )
+      .toEqual({ firstResponderPaneId: "textInput" });
+  }
+
+  async function runPaletteAction(actionId: string) {
+    await pressInPalette({ text: "k", keyCode: 40, command: true });
+    await expectViewVisible(session!.client, `palette-action-${actionId}`);
+    await clickView(session!.client, `palette-action-${actionId}`);
+    await expect.poll(async () => (await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);
+  }
+
+  test("Close pane in Actions closes the pane of the chosen terminal and keeps the terminal", async () => {
+    const { client, socket, beside, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
+    const panes = async () => {
+      const { stagePanes, focusedPaneId } = await client.layoutSnapshot();
+      return { panes: stagePanes?.map(({ paneId }) => paneId), focusedPaneId };
+    };
+    await expect
+      .poll(panes, { timeout: 15_000 })
+      .toEqual({ panes: ["p-front", "p-beside"], focusedPaneId: "p-front" });
+
+    await choosePaletteRow("Beside shell", `terminal:${environmentId}:${coreId}:${beside}`);
+    await runPaletteAction("terminal.close");
+
+    await expect.poll(panes).toEqual({ panes: ["p-front"], focusedPaneId: "p-front" });
+    const kept = await coreRpc(socket, "terminal.get", { terminal: beside });
+    expect(kept.result).toBeTruthy();
+  });
+
+  test("Enter on a Computer unfolds its Spaces in the sidebar", async () => {
+    const { client, environmentId } = await startActionsApp();
+    const row = `sidebar-row-computer:${environmentId}`;
+    const { coreId } = await client.layoutSnapshot();
+    const space = `sidebar-row-space:${environmentId}:${coreId}:sp-beta`;
+    const visible = async () =>
+      z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
+    await expectViewVisible(client, space);
+    await clickView(client, row);
+    await expect.poll(visible).not.toContain(space);
+
+    // The sidebar calls it `This computer`; the palette finds it by its name.
+    const { computers } = z
+      .object({ computers: z.array(z.object({ name: z.string() })) })
+      .parse(await client.call("computers.snapshot"));
+    await choosePaletteRow(computers[0]!.name, `computer:${environmentId}`);
+    await pressInPalette({ text: "\r", keyCode: 36 });
+    await expectViewVisible(client, space);
+    expect((await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);
+  });
+
+  test("the Space someone came from is first in Recent, and the one in front is not listed", async () => {
+    const { client, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
+    const alpha = `space:${environmentId}:${coreId}:sp-alpha`;
+    const beta = `space:${environmentId}:${coreId}:sp-beta`;
+    await clickView(client, `sidebar-row-${beta}`);
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
+      .toBe("sp-beta");
+    await client.call("shortcuts.openPalette", { scope: "" });
+    await expectViewVisible(client, `palette-row-${alpha}`);
+    const visible = async () =>
+      z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
+    expect(await visible()).not.toContain(`palette-row-${beta}`);
+
+    // Going back swaps the two and adds no second row.
+    await client.call("shortcuts.closePalette");
+    await clickView(client, `sidebar-row-${alpha}`);
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
+      .toBe("sp-alpha");
+    await client.call("shortcuts.openPalette", { scope: "" });
+    await expectViewVisible(client, `palette-row-${beta}`);
+    const ids = await visible();
+    expect(ids.filter((id) => id === `palette-row-${beta}`).length).toBe(1);
+    expect(ids).not.toContain(`palette-row-${alpha}`);
+  });
+
+  test("Copy path in Actions puts the folder of the chosen Space on the clipboard", async () => {
+    const { client, betaFolder, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
+    await choosePaletteRow("beta", `space:${environmentId}:${coreId}:sp-beta`);
+    await expectCopied(() => runPaletteAction("space.copy-path"), betaFolder);
+    expect((await client.layoutSnapshot()).activeSpaceId).toBe("sp-alpha");
   });
 });

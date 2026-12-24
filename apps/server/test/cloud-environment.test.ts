@@ -507,7 +507,7 @@ describe("CloudEnvironmentDO lifecycle, CloudRuntimeLedger, and zero-wake snapsh
                   headers: {
                     Location: "/preview/app/aabbccddeeff001122334455/pay",
                     "Set-Cookie":
-                      "sigo_preview_aabbccddeeff001122334455=secret_val; HttpOnly; SameSite=Lax; Path=/preview/app/aabbccddeeff001122334455/; Max-Age=900",
+                      "sigo_preview_aabbccddeeff001122334455=secret_val; HttpOnly; SameSite=Lax; Path=/preview/app/aabbccddeeff001122334455/",
                   },
                   bodyBase64: "",
                 }),

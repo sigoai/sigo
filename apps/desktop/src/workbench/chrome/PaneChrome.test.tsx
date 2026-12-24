@@ -33,7 +33,7 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
 
   // Rename happens in place, and Escape keeps the old name.
   await app.press("id:pane-title-button-p1");
-  await app.press("id:btn-select-rename-menu");
+  await app.press("id:btn-select-rename-pane");
   await app.waitFor("id:pane-rename-input-p1");
   await app.keyboard.press("Escape");
   expect(app.shows("id:pane-rename-input-p1")).toBe(false);
@@ -87,6 +87,80 @@ test("bars inside a pane say what happens to it", async () => {
   await app.press("id:btn-p1-offline");
   expect(app.shows("id:pane-offline-bar-p1")).toBe(true);
   expect(app.shows("id:pane-offline-retry-p1")).toBe(true);
+});
+
+test("an operation that needs approval is answered below the terminal, once at a time", async () => {
+  const decided: unknown[][] = [];
+  let state = "";
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+    modules: {
+      "sigo-native": {
+        "SigoInbox.decideOperationApproval": (...args: unknown[]) => {
+          decided.push(args);
+          return state;
+        },
+      },
+    },
+  });
+  expect(app.shows("id:pane-approval-bar-p1")).toBe(false);
+  await app.press("id:btn-p1-approval");
+  await app.waitFor("codex asks for approval");
+  expect(app.shows("id:pane-approval-bar-p2")).toBe(false);
+
+  // Nobody knows whether this one arrived, so the person is told and can look.
+  await app.press("id:pane-approval-approve-p1");
+  await app.waitFor("Could not confirm the decision. Check the Request before trying again.");
+  state = "declined";
+  await app.press("id:pane-approval-decline-p1");
+  await app.waitUntil(() => decided.length === 2);
+  expect(decided.map(([, id, decision]) => [id, decision])).toEqual([
+    ["operation-1", "approve"],
+    ["operation-1", "decline"],
+  ]);
+
+  // The computer has to be there for an answer.
+  await app.press("id:btn-p1-offline");
+  expect(app.shows("id:pane-approval-bar-p1")).toBe(false);
+});
+
+test("the search field steps through matches with its fixed keys", async () => {
+  const steps: string[] = [];
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+    modules: {
+      "sigo-native": {
+        "SigoShell.dispatch": (intent: string) => {
+          if (intent.includes("navigatePaneSearch")) steps.push(intent);
+          return null;
+        },
+      },
+    },
+  });
+  const next = '{"type":"navigatePaneSearch","direction":1,"paneId":"p1"}';
+  const previous = '{"type":"navigatePaneSearch","direction":-1,"paneId":"p1"}';
+  const press = async (key: string) => {
+    steps.length = 0;
+    await app.keyboard.press(key);
+    return [...steps];
+  };
+
+  expect(await press("cmd+g")).toEqual([]);
+  await app.press("id:btn-p1-search");
+  await app.waitFor("id:terminal-search-p1");
+  expect(await press("enter")).toEqual([next]);
+  expect(await press("shift+enter")).toEqual([previous]);
+  expect(await press("cmd+g")).toEqual([next]);
+  expect(await press("shift+cmd+g")).toEqual([previous]);
+
+  await app.press("id:btn-p1-search");
+  await app.waitUntil(() => !app.shows("id:terminal-search-p1"));
+  expect(await press("cmd+g")).toEqual([]);
+  expect(await press("shift+enter")).toEqual([]);
 });
 
 test("mounted terminal panes share the card background across focus, solo, and appearance changes", async () => {
@@ -172,6 +246,90 @@ test("terminal keyboard status follows attachment and control while preserving t
   await app.press("id:btn-p1-keyboard-status");
   expect(app.shows(status)).toBe(false);
   expect(app.layout(surface)).toEqual(frame);
+});
+
+test("Resize mode puts Cancel and Save in the title row of its pane alone", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", { width: 1120, height: 560 });
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
+
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("Resizing")).toBe(true);
+  expect(app.shows("Cancel")).toBe(true);
+  expect(app.shows("id:pane-resize-save-p1")).toBe(true);
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(false);
+  expect(app.shows("id:pane-resize-save-p2")).toBe(false);
+
+  // At its smallest width only the keys fit.
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("esc")).toBe(true);
+  expect(app.shows("Cancel")).toBe(false);
+  expect(app.shows("Resizing")).toBe(false);
+
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("id:pane-resize-save-p1")).toBe(false);
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
+});
+
+test("a worktree list that cannot be read says so", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    modules: {
+      "sigo-native": {
+        "SigoLayout.dispatch": () => Promise.reject(new Error("not a repository")),
+      },
+    },
+  });
+  await app.press("id:pane-title-button-p1");
+  await app.press("id:btn-select-new-worktree");
+  await app.waitFor("Could not list the worktrees of this Space");
+  await app.waitFor("not a repository");
+});
+
+test("the top of terminal history says whether older output was dropped, clear of the other overlays", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  const notice = "id:terminal-history-boundary-p1";
+  const bottomOf = (selector: string) => {
+    const box = app.layout(selector);
+    return box ? box.y + box.height : Number.NaN;
+  };
+  const surface = app.layout("id:pane-surface-p1");
+  expect(app.shows(notice)).toBe(false);
+
+  await app.press("id:btn-p1-history-earliest");
+  expect(app.shows("Earliest available output")).toBe(true);
+  expect(app.accessibility(notice)).toMatchObject({
+    role: "status",
+    name: "Earliest available output",
+  });
+  expect(app.layout("id:pane-surface-p1")).toEqual(surface);
+
+  await app.press("id:btn-p1-history-trimmed");
+  expect(app.shows("Earlier output exceeded retention limit")).toBe(true);
+  expect(app.shows("Earliest available output")).toBe(false);
+
+  // An open search bar and the keyboard status capsule stay readable above the notice.
+  await app.press("id:btn-p1-search");
+  expect(app.layout(notice)!.y).toBeGreaterThanOrEqual(bottomOf("id:terminal-search-p1"));
+  await app.press("id:btn-p1-search");
+  await app.press("id:btn-p1-keyboard-status");
+  expect(app.shows("id:terminal-pane-keyboard-status-p1")).toBe(true);
+  expect(app.layout(notice)!.y).toBeGreaterThanOrEqual(
+    bottomOf("id:terminal-pane-keyboard-status-p1"),
+  );
+
+  // Leaving the top hides it, and so does a program on the alternate screen.
+  await app.press("id:btn-p1-scrollback");
+  expect(app.shows(notice)).toBe(false);
+  await app.press("id:btn-p1-history-earliest");
+  expect(app.shows(notice)).toBe(true);
+  await app.press("id:btn-p1-alternate-screen");
+  expect(app.shows(notice)).toBe(false);
+  expect(app.shows("id:terminal-scroll-latest-p1")).toBe(false);
 });
 
 test("a pane that gets another terminal tells its surface which one is mounted", async () => {

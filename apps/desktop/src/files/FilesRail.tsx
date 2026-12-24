@@ -1,24 +1,50 @@
-import { type Accessor, Clipboard, computed, type Point, Text, View } from "nsh";
-import { type FilesRailSliceVm, SigoFiles } from "sigo-native";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type InputRef,
+  type Point,
+  signal,
+  View,
+  type ViewRef,
+} from "nsh";
+import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { List, popupMenu } from "../ui/index.ts";
-import { buildFileContextMenuItems } from "./file-helpers.ts";
+import { copyText, popupMenu } from "../ui/index.ts";
+import { buildFileContextMenuItems, type FileContextMenuInput } from "./file-helpers.ts";
+import {
+  absolutePath,
+  type FilesNavigation,
+  nativeFilesNavigation,
+  peekFile,
+} from "./files-navigation.ts";
+import { FilesOfflineNotice } from "./FilesOfflineNotice.tsx";
 import { FilesRailHeader } from "./FilesRailHeader.tsx";
-import { renderFilesChangeRow, renderFilesTreeRow } from "./FilesRailRows.tsx";
+import { FilesRailList } from "./FilesRailList.tsx";
+import { openInEditor, revealInFinder } from "./local-file-actions.ts";
+import { insertPath, openAsPane } from "./terminal-actions.ts";
 
 export interface FilesRailProps {
   readonly slice: Accessor<FilesRailSliceVm>;
+  /** File Peek, which follows the selection while it is open. */
+  readonly peek?: Accessor<FilePeekSliceVm> | undefined;
+  readonly navigation?: FilesNavigation;
+  readonly onRetry?: () => void;
   readonly onSelectTab?: (tab: "files" | "changes") => void;
-  readonly onToggleDir?: (path: string) => void;
-  readonly onOpenFile?: (path: string, mode?: "file" | "diff") => void;
   readonly onTogglePin?: () => void;
   readonly onSetFilter?: (open: boolean, query: string) => void;
-  readonly onSelectPath?: (path: string | null) => void;
-  readonly onInsertPath?: (path: string) => void;
+  /** Terminal that `Insert path` goes to, `null` when there is none. */
+  readonly insertTarget: Accessor<string | null>;
+  /** Gives the keyboard to that terminal, so the next key goes on with the command there. */
+  readonly onFocusTerminal: () => void;
   readonly skipNativeMenuPopup?: boolean;
+  /** File or folder that the offline notice refuses from the start, for the `refused` board state. */
+  readonly initialRefusedFile?: string | undefined;
 }
 
-const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6] as const;
+function copy(text: string): void {
+  void copyText(text, "the path");
+}
 
 /**
  * Files rail inside its own card (`DeskFiles.dc.html`, decisions 0081, 0133, 0134, 0159 and 0168,
@@ -29,7 +55,29 @@ export function FilesRail(props: FilesRailProps) {
   const isFilesTab = computed(() => activeTab() === "files");
   const isChangesTab = computed(() => activeTab() === "changes");
   const filterOpen = computed(() => props.slice().filterOpen);
-  const selectedPath = computed(() => props.slice().selectedPath);
+  const refusedFile = signal<string | null>(props.initialRefusedFile ?? null);
+  const go = props.navigation ?? nativeFilesNavigation;
+  const refuseOffline = (path: string) => refusedFile.set(path.split("/").at(-1) ?? path);
+  const navigation: FilesNavigation = {
+    ...go,
+    toggleDir: (path) => {
+      const { offline, entries } = props.slice();
+      const row = offline ? entries.find((entry) => entry.path === path) : undefined;
+      if (row && !row.listed) refuseOffline(path);
+      else go.toggleDir(path);
+    },
+    refuseOffline,
+  };
+  // Another Space, or a computer that is back, makes the refusal outdated.
+  const offlineSpace = computed(() => (props.slice().offline ? props.slice().spaceId : null));
+  let refusedIn = offlineSpace();
+  effect(() => {
+    if (offlineSpace() === refusedIn) return;
+    refusedIn = offlineSpace();
+    refusedFile.set(null);
+  });
+  const list = signal<ViewRef | undefined>(undefined);
+  const filterInput = signal<InputRef | undefined>(undefined);
 
   const selectTab = (tab: "files" | "changes") => {
     if (props.onSelectTab) {
@@ -38,43 +86,6 @@ export function FilesRail(props: FilesRailProps) {
     }
     try {
       SigoFiles.setRailTab(tab);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
-  };
-
-  const toggleDir = (path: string) => {
-    if (props.onToggleDir) {
-      props.onToggleDir(path);
-      return;
-    }
-    try {
-      SigoFiles.toggleDir(path);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
-  };
-
-  const openFile = (path: string, mode?: "file" | "diff") => {
-    if (props.slice().offline) return;
-    if (props.onOpenFile) {
-      props.onOpenFile(path, mode);
-      return;
-    }
-    try {
-      SigoFiles.openFilePeek(path, mode ?? null);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
-  };
-
-  const selectPath = (path: string | null) => {
-    if (props.onSelectPath) {
-      props.onSelectPath(path);
-      return;
-    }
-    try {
-      SigoFiles.selectPath(path);
     } catch {
       // Non-fatal in standalone fixtures.
     }
@@ -92,6 +103,18 @@ export function FilesRail(props: FilesRailProps) {
     }
   };
 
+  const retry = () => {
+    if (props.onRetry) {
+      props.onRetry();
+      return;
+    }
+    try {
+      SigoFiles.setRailOpen(true, props.slice().spaceId);
+    } catch {
+      // Non-fatal in standalone fixtures.
+    }
+  };
+
   const setFilter = (open: boolean, query: string) => {
     if (props.onSetFilter) {
       props.onSetFilter(open, query);
@@ -104,32 +127,28 @@ export function FilesRail(props: FilesRailProps) {
     }
   };
 
-  const openRowMenu = (path: string, at?: Point) => {
+  const closeFilter = () => {
+    setFilter(false, "");
+    list()?.focus();
+  };
+
+  const openRowMenu = (path: string, kind: FileContextMenuInput["kind"], at: Point | undefined) => {
     const snap = props.slice();
-    const fullPath =
-      snap.rootPath.length > 0 ? `${snap.rootPath.replace(/\/$/, "")}/${path}` : path;
+    const fullPath = absolutePath(snap, path);
     const items = buildFileContextMenuItems({
-      path,
+      kind,
       isLocal: snap.isLocal,
-      onPeek: () => openFile(path, isChangesTab() ? "diff" : "file"),
-      ...(props.onInsertPath ? { onInsertPath: () => props.onInsertPath!(path) } : {}),
-      onCopyPath: () => {
-        void Clipboard.writeText(fullPath).catch(() => {
-          // Non-fatal in headless tests.
-        });
+      offline: snap.offline,
+      insertTarget: props.insertTarget(),
+      onPeek: () => peekFile(props.slice(), path, navigation),
+      onOpenAsPane: () => void openAsPane(snap, fullPath),
+      onInsertPath: () => {
+        if (insertPath(snap, fullPath)) props.onFocusTerminal();
       },
-      onCopyRelativePath: () => {
-        void Clipboard.writeText(path).catch(() => {
-          // Non-fatal in headless tests.
-        });
-      },
-      onRevealInFinder: () => {
-        try {
-          SigoFiles.revealInFinder(fullPath);
-        } catch {
-          // Non-fatal in standalone fixtures.
-        }
-      },
+      onCopyPath: () => copy(fullPath),
+      onCopyRelativePath: () => copy(path),
+      onOpenExternally: () => openInEditor(fullPath),
+      onRevealInFinder: () => revealInFinder(fullPath),
     });
     void popupMenu(items, {
       menuId: `files-row-menu-${path}`,
@@ -138,50 +157,12 @@ export function FilesRail(props: FilesRailProps) {
     });
   };
 
-  const handleKeyDown = (event: { readonly key: string }) => {
-    if (event.key === "Escape") {
-      if (filterOpen()) {
-        setFilter(false, "");
-      }
-      return;
-    }
-    if (event.key === "/" && !filterOpen()) {
-      setFilter(true, "");
-      return;
-    }
-    const snap = props.slice();
-    const rows = isFilesTab() ? snap.entries : snap.changes;
-    if (rows.length === 0) return;
-    const idx = rows.findIndex((r) => r.path === snap.selectedPath);
-    if (event.key === "ArrowDown") {
-      const next = rows[Math.min(rows.length - 1, idx + 1)];
-      if (next) selectPath(next.path);
-    } else if (event.key === "ArrowUp") {
-      const prev = rows[Math.max(0, idx <= 0 ? 0 : idx - 1)];
-      if (prev) selectPath(prev.path);
-    } else if ((event.key === "Enter" || event.key === " ") && idx >= 0) {
-      if (isFilesTab()) {
-        const row = snap.entries[idx];
-        if (!row) return;
-        if (row.isDirectory) {
-          toggleDir(row.path);
-        } else {
-          openFile(row.path, "file");
-        }
-      } else {
-        const row = snap.changes[idx];
-        if (row) openFile(row.path, "diff");
-      }
-    }
-  };
-
   return (
     <View
       testID="desk-files-rail"
       role="region"
       accessibilityLabel="Files"
       class="flex-1 h-full flex-col pl-1 pr-2 pb-2 overflow-hidden"
-      onKeyDown={handleKeyDown}
     >
       <FilesRailHeader
         slice={props.slice}
@@ -193,101 +174,28 @@ export function FilesRail(props: FilesRailProps) {
           setFilter(!filterOpen(), filterOpen() ? "" : props.slice().filterQuery)
         }
         onFilterChange={(query) => setFilter(true, query)}
+        onCloseFilter={closeFilter}
+        filterRef={(input) => filterInput.set(input)}
         onTogglePin={togglePin}
+        onRetry={retry}
       />
 
-      {() =>
-        isFilesTab() ? (
-          props.slice().loading && props.slice().entries.length === 0 ? (
-            <View
-              testID="files-loading-skeleton"
-              role="status"
-              accessibilityLabel="Loading files"
-              class="flex-1 flex-col gap-2 px-3 pt-2"
-            >
-              <Each of={SKELETON_ROWS} key={(idx) => `skel-${idx}`}>
-                {(idx) => (
-                  <View
-                    class="h-[14px] rounded-(--radius-row) bg-fill-regular"
-                    style={{ width: idx() % 2 === 0 ? "72%" : "54%" }}
-                  />
-                )}
-              </Each>
-            </View>
-          ) : (
-            <List
-              testID="files-tree-list"
-              each={props.slice().entries}
-              keyExtractor={(item) => item?.path ?? ""}
-              estimatedItemSize={29}
-              class="flex-1 pl-1 pt-0.5"
-            >
-              {(item) => {
-                const row = item();
-                if (!row) return null;
-                return renderFilesTreeRow({
-                  item: row,
-                  selected: selectedPath() === row.path,
-                  onPress: () => {
-                    selectPath(row.path);
-                    if (row.isDirectory) {
-                      toggleDir(row.path);
-                    } else {
-                      openFile(row.path, "file");
-                    }
-                  },
-                  onContextMenu: (point) => {
-                    selectPath(row.path);
-                    openRowMenu(row.path, point);
-                  },
-                });
-              }}
-            </List>
-          )
-        ) : null
-      }
+      <FilesRailList
+        ref={(view) => list.set(view)}
+        slice={props.slice}
+        {...(props.peek && { peek: props.peek })}
+        navigation={navigation}
+        onOpenAsPane={(path) => void openAsPane(props.slice(), absolutePath(props.slice(), path))}
+        onCopyPath={(path) => copy(absolutePath(props.slice(), path))}
+        onOpenFilter={() => {
+          if (filterOpen()) filterInput()?.focus();
+          else setFilter(true, "");
+        }}
+        onCloseFilter={closeFilter}
+        onRowMenu={openRowMenu}
+      />
 
-      {() =>
-        isChangesTab() ? (
-          <View testID="files-changes-view" class="flex-1 flex-col overflow-hidden">
-            <View class="h-[28px] shrink-0 px-3 flex-row items-center gap-2">
-              <Text class="flex-1 text-(--text-label) text-fg-subtle select-none">
-                {`${props.slice().changesFileCount} files · relative to HEAD`}
-              </Text>
-              <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
-                {`+${props.slice().changesAdded}`}
-              </Text>
-              <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
-                {`-${props.slice().changesRemoved}`}
-              </Text>
-            </View>
-            <List
-              testID="files-changes-list"
-              each={props.slice().changes}
-              keyExtractor={(item) => item?.path ?? ""}
-              estimatedItemSize={45}
-              class="flex-1 pl-1 pt-0.5"
-            >
-              {(item) => {
-                const row = item();
-                if (!row) return null;
-                return renderFilesChangeRow({
-                  item: row,
-                  selected: selectedPath() === row.path,
-                  onPress: () => {
-                    selectPath(row.path);
-                    openFile(row.path, "diff");
-                  },
-                  onContextMenu: (point) => {
-                    selectPath(row.path);
-                    openRowMenu(row.path, point);
-                  },
-                });
-              }}
-            </List>
-          </View>
-        ) : null
-      }
+      <FilesOfflineNotice slice={props.slice} refusedFile={refusedFile} />
     </View>
   );
 }

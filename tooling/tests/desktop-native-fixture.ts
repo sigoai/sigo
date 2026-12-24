@@ -2,15 +2,20 @@
 // Unix-socket automation endpoint (`sigo.automation.v1`, ADR-0087 section 7).
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
 import { waitForProcessesExit } from "./core-fixture.ts";
-import { layoutSnapshotSchema, type LayoutShellSnapshot } from "./desktop-native-layout-schemas.ts";
+import { ensureAutomationAppBinary } from "./desktop-native-app-binaries.ts";
+import {
+  layoutSnapshotSchema,
+  type LayoutShellSnapshot,
+  sidebarChromeSchema,
+  type SidebarChromeSnapshot,
+} from "./desktop-native-layout-schemas.ts";
 import {
   accountJwtSummarySchema,
   accountSnapshotSchema,
@@ -58,18 +63,9 @@ import {
   type WindowSizeSnapshot,
 } from "./desktop-native-schemas.ts";
 
+export * from "./desktop-native-app-binaries.ts";
 export * from "./desktop-native-layout-schemas.ts";
 export * from "./desktop-native-schemas.ts";
-
-const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const AUTOMATION_APP_BINARY = join(
-  REPO_ROOT,
-  "apps/desktop/.nsh/out/automation/Sigo.app/Contents/MacOS/Sigo",
-);
-const RELEASE_APP_BINARY = join(
-  REPO_ROOT,
-  "apps/desktop/.nsh/out/release/Sigo.app/Contents/MacOS/Sigo",
-);
 
 const rpcErrorSchema = z.object({
   code: z.number(),
@@ -107,39 +103,6 @@ export interface NativeDesktopLaunchOptions {
   readonly serviceOrigin?: string;
   /** Startup timeout waiting for the automation socket to become ready. */
   readonly launchTimeoutMs?: number;
-}
-
-export function ensureAutomationAppBinary(): string {
-  const configured = process.env.SIGO_TEST_NATIVE_DESKTOP_APP?.trim();
-  if (configured) {
-    if (!existsSync(configured)) {
-      throw new Error(`SIGO_TEST_NATIVE_DESKTOP_APP does not exist: ${configured}`);
-    }
-    return configured;
-  }
-  if (!existsSync(AUTOMATION_APP_BINARY)) {
-    execFileSync("pnpm", ["--filter", "@sigo/desktop", "package:automation"], {
-      cwd: REPO_ROOT,
-      stdio: "inherit",
-    });
-  }
-  if (!existsSync(AUTOMATION_APP_BINARY)) {
-    throw new Error(`Expected automation app binary at ${AUTOMATION_APP_BINARY}`);
-  }
-  return AUTOMATION_APP_BINARY;
-}
-
-export function ensureReleaseAppBinary(): string {
-  if (!existsSync(RELEASE_APP_BINARY)) {
-    execFileSync("pnpm", ["--filter", "@sigo/desktop", "package:mac"], {
-      cwd: REPO_ROOT,
-      stdio: "inherit",
-    });
-  }
-  if (!existsSync(RELEASE_APP_BINARY)) {
-    throw new Error(`Expected release app binary at ${RELEASE_APP_BINARY}`);
-  }
-  return RELEASE_APP_BINARY;
 }
 
 export class NativeDesktopClient {
@@ -222,6 +185,14 @@ export class NativeDesktopClient {
       .object({ ok: z.literal(true), snapshot: layoutSnapshotSchema })
       .parse(await this.call("layout.dispatchIntent", { intent }));
     return result.snapshot;
+  }
+
+  async sidebarChrome(): Promise<SidebarChromeSnapshot> {
+    return sidebarChromeSchema.parse(await this.call("sidebarChrome.snapshot"));
+  }
+
+  async toggleSidebar(): Promise<SidebarChromeSnapshot> {
+    return sidebarChromeSchema.parse(await this.call("sidebarChrome.toggleSidebar"));
   }
 
   async layoutClipboard(): Promise<string> {
@@ -513,6 +484,11 @@ export class NativeDesktopClient {
     return windowLifecycleSnapshotSchema.parse(await this.call("window.lifecycle"));
   }
 
+  /** Replaces the real focus state of the main window from now on. */
+  async windowSetForeground(foreground: boolean): Promise<void> {
+    await this.call("window.setForeground", { foreground });
+  }
+
   async windowMinimize(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.minimize"));
   }
@@ -703,6 +679,29 @@ export class NativeDesktopClient {
     return result.pid;
   }
 
+  /** `WKWebView.pageZoom` of the live view; null while there is none. */
+  async webviewPageZoom(): Promise<number | null> {
+    const result = z
+      .object({ pageZoom: z.number().nullable() })
+      .parse(await this.call("webview.pageZoom"));
+    return result.pageZoom;
+  }
+
+  /** Whether an application menu item is enabled; `choose` also runs it. Null when it is absent. */
+  async applicationMenuItem(path: readonly string[], choose = false): Promise<boolean | null> {
+    const result = z
+      .object({ enabled: z.boolean().nullable() })
+      .parse(await this.call("test.applicationMenu.item", { path, choose }));
+    return result.enabled;
+  }
+
+  /** Every native alert Sigo showed, oldest first. */
+  async alerts() {
+    return z
+      .object({ alerts: z.array(z.object({ title: z.string(), description: z.string() })) })
+      .parse(await this.call("test.alert.list")).alerts;
+  }
+
   async webviewState(): Promise<WebSurfaceSnapshot> {
     return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
   }
@@ -774,6 +773,11 @@ export interface NativeDesktopSession {
   readonly pid: number;
   readonly socketPath: string;
   readonly keychainFile: string;
+  /**
+   * System idle time in seconds, as the app sees it. Absent at launch, which reads as active, so
+   * the state of the Mac running the test never counts.
+   */
+  readonly idleSecondsFile: string;
   readonly client: NativeDesktopClient;
   readonly logs: () => string;
   close(): Promise<void>;
@@ -817,6 +821,7 @@ export async function launchNativeDesktop(
   const executablePath = options.executablePath ?? ensureAutomationAppBinary();
   const socketPath = join(root, "automation.sock");
   const keychainFile = join(root, "test-keychain.json");
+  const idleSecondsFile = join(root, "idle-seconds");
   const token = randomBytes(16).toString("hex");
 
   const isolatedEnv = Object.fromEntries(
@@ -834,6 +839,7 @@ export async function launchNativeDesktop(
       SIGO_AUTOMATION_TOKEN: token,
       SIGO_TEST_KEYCHAIN_FILE: keychainFile,
       SIGO_TEST_REDUCED_MOTION: "1",
+      SIGO_TEST_IDLE_SECONDS_FILE: idleSecondsFile,
       ...(options.coreSocket && { HC_SOCKET: options.coreSocket }),
       ...(options.serviceOrigin
         ? { SIGO_SERVICE_ORIGIN: options.serviceOrigin }
@@ -894,6 +900,7 @@ export async function launchNativeDesktop(
     pid,
     socketPath,
     keychainFile,
+    idleSecondsFile,
     client,
     logs: () => output,
     async close() {

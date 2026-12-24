@@ -13,7 +13,7 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 - `options` / `question`: header (`Waiting for reply`), question (15/22 medium), plain 32px option rows with 20px mono keycaps and optional descriptions, plus `Cancel (Esc)` and `Other reply...`. At most three answers of at most 28 characters without a description are a row of capsule buttons instead (`isShortRequest`, decision 0169); a command or diff stays above them. Options all look the same and none has the focus: the arrow keys move to one, and only then does `⏎` pick it. Keys are shown only while they work (decision 0174).
 - `terminal`: plain hint with `Open in terminal` secondary capsule button.
 - `settled`: check-circle icon (`status-done`), answered header, muted question, and chosen label.
-- `approval` / `approval-expired` / `approval-unavailable`: inner `surface-card` frame with `Agent` / `From` / `Target` metadata and `Decline` / `Approve` capsule buttons routed to `SigoChat.decideOperationApproval` (`InboxService/DecideOperationApproval`).
+- `approval` / `approval-expired` / `approval-unavailable`: inner `surface-card` frame with `Agent` / `From` / `Target` metadata and `Decline` / `Approve` capsule buttons routed to `SigoInbox.decideOperationApproval` (`InboxService/DecideOperationApproval`).
 
 ## Variants
 

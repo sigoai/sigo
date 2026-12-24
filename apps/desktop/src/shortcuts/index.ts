@@ -5,14 +5,17 @@ export {
   type DesktopShortcutsBootstrapProps,
 } from "./DesktopShortcutsBootstrap.tsx";
 export {
+  handleTargetedCommand,
   registerComponentCommand,
+  requestTargetedCommand,
   runComponentCommand,
   type ComponentCommandHandler,
   type ComponentCommandId,
+  type TargetedCommandId,
 } from "./command-handlers.ts";
 export {
   desktopCommandTitle,
-  isUnsupportedDesktopCommand,
+  desktopCommandUnavailableReason,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
   type TerminalCreationRoute,

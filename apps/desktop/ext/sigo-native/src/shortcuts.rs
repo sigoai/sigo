@@ -5,7 +5,7 @@
 //! terminal pane re-renders. Contains zero `unsafe` code and zero `sigo-protocol` types.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,9 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::page_zoom::PageZoom;
 use crate::scratch::ScratchController;
+use crate::sidebar_chrome::SidebarChromeController;
 use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
 
@@ -64,6 +66,12 @@ pub enum ShortcutError {
     /// Downstream layout or terminal dispatch failed.
     #[error("shortcut action dispatch failed: {0}")]
     Dispatch(String),
+}
+
+impl From<std::io::Error> for ShortcutError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Persistence(err.to_string())
+    }
 }
 
 /// One live native macOS menu item synchronized from `@sigo/commands` + `@sigo/keymap`.
@@ -144,7 +152,6 @@ pub struct ShortcutsSnapshot {
     pub scratch_open: bool,
     pub new_terminal_dialog_open: bool,
     pub new_terminal_target_space_id: String,
-    pub page_zoom_steps: i32,
     pub diagnostic_open: bool,
     pub diagnostic_focused: bool,
     pub diagnostic_context: String,
@@ -185,7 +192,6 @@ impl Default for ShortcutsSnapshot {
             scratch_open: false,
             new_terminal_dialog_open: false,
             new_terminal_target_space_id: String::new(),
-            page_zoom_steps: 0,
             diagnostic_open: false,
             diagnostic_focused: false,
             diagnostic_context: String::from("terminal-input"),
@@ -341,6 +347,7 @@ pub struct ShortcutsController {
     inner: Arc<RwLock<ShortcutsInner>>,
     tx: watch::Sender<ShortcutsSnapshot>,
     scratch: Arc<RwLock<Option<ScratchController>>>,
+    sidebar_chrome: Arc<OnceLock<SidebarChromeController>>,
     terminal_commands_tx: watch::Sender<TerminalCommandQueue>,
 }
 
@@ -375,6 +382,7 @@ impl ShortcutsController {
             })),
             tx,
             scratch: Arc::new(RwLock::new(None)),
+            sidebar_chrome: Arc::new(OnceLock::new()),
             terminal_commands_tx: watch::Sender::new(TerminalCommandQueue::default()),
         }
     }
@@ -385,6 +393,11 @@ impl ShortcutsController {
         if let Ok(mut guard) = self.scratch.write() {
             *guard = Some(scratch);
         }
+    }
+
+    /// Attaches the owner of the sidebar, which `toggle-sidebar` changes.
+    pub fn attach_sidebar_chrome(&self, sidebar_chrome: SidebarChromeController) {
+        let _ = self.sidebar_chrome.set(sidebar_chrome);
     }
 
     fn scratch_owns_focus(&self) -> Option<ScratchController> {
@@ -415,14 +428,16 @@ impl ShortcutsController {
     }
 
     /// Decides what a focused native terminal does with `keystroke` (canonical NSH order).
+    /// `search_open`: that terminal's search is open.
     #[must_use]
-    pub fn terminal_key_route(&self, keystroke: &str) -> TerminalKeyRoute {
+    pub fn terminal_key_route(&self, keystroke: &str, search_open: bool) -> TerminalKeyRoute {
         let guard = self
             .inner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         resolve_terminal_key(
             keystroke,
+            search_open,
             &guard.snapshot.registered_bindings,
             &guard.snapshot.terminal_pass_chords,
         )
@@ -502,7 +517,7 @@ impl ShortcutsController {
 
     /// Writes the current keyboard preferences to a file the user chose.
     pub fn export_preferences(&self, path: &Path) -> Result<(), ShortcutError> {
-        write_private_file(path, &self.snapshot().preferences_json)
+        Ok(write_private_file(path, &self.snapshot().preferences_json)?)
     }
 
     /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
@@ -776,18 +791,6 @@ impl ShortcutsController {
         })
     }
 
-    /// Steps desktop page zoom outside terminal viewport and outside diagnostic focus (`DP-117`).
-    pub fn step_page_zoom(&self, delta: i32) -> ShortcutsSnapshot {
-        self.commit(|inner| {
-            if delta == 0 {
-                inner.snapshot.page_zoom_steps = 0;
-            } else {
-                inner.snapshot.page_zoom_steps =
-                    inner.snapshot.page_zoom_steps.saturating_add(delta);
-            }
-        })
-    }
-
     /// Dismisses the New Terminal dialog state.
     pub fn close_new_terminal_dialog(&self) -> ShortcutsSnapshot {
         self.set_new_terminal_dialog_state(false, "")
@@ -796,7 +799,7 @@ impl ShortcutsController {
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id`.
     ///
     /// Opening without a target Space is a no-op so the sidebar `+`, native menu, and Command
-    /// palette `New terminal...` entries never open a dialog that cannot create a terminal.
+    /// palette `New terminal` entries never open a dialog that cannot create a terminal.
     pub fn set_new_terminal_dialog_state(
         &self,
         open: bool,
@@ -989,22 +992,7 @@ impl ShortcutsController {
             }
         }
 
-        // 5. Desktop page zoom outside terminal viewport and outside diagnostic (`DP-117`).
-        if event.focus != "terminal"
-            && let Some(delta) = macos_page_zoom_delta(&event)
-        {
-            let updated = self.step_page_zoom(delta);
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("host"),
-                action: String::from("page-zoom"),
-                keystroke,
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            });
-        }
-
-        // 6. Match against live registered NSH `keymap.bind(...)` entries.
+        // 5. Match against live registered NSH `keymap.bind(...)` entries.
         let is_editing = matches!(
             event.focus.as_str(),
             "editor" | "textInput" | "webviewEditor" | "paletteSearch"
@@ -1050,7 +1038,7 @@ impl ShortcutsController {
             });
         }
 
-        // 7. Editor focus keeps non-matching / `notEditing` keys (e.g. TipTap `Cmd+B` bold, Gate 4).
+        // 6. Editor focus keeps non-matching / `notEditing` keys (e.g. TipTap `Cmd+B` bold, Gate 4).
         if is_editing {
             return Ok(KeyDispatchOutcome {
                 handled_by: String::from("editor"),
@@ -1062,7 +1050,7 @@ impl ShortcutsController {
             });
         }
 
-        // 8. Terminal focus: pass unbound or explicitly passed-to-terminal chords straight through
+        // 7. Terminal focus: pass unbound or explicitly passed-to-terminal chords straight through
         //    canonical `sigo-vt::KeyEncoder` into the real `herdr-core` PTY (`DP-114`).
         if event.focus == "terminal" {
             let target_pane = event
@@ -1123,6 +1111,7 @@ impl ShortcutsController {
                 if !target_space.is_empty() {
                     let _ = layout
                         .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
                             space_id: target_space.clone(),
                         })
                         .await
@@ -1376,6 +1365,7 @@ impl ShortcutsController {
             if layout_snap.spaces.iter().any(|s| s.id == selected) {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                        target: None,
                         space_id: selected.clone(),
                     })
                     .await
@@ -1429,7 +1419,7 @@ impl ShortcutsController {
                 )
             } else if is_macos_reserved_keystroke(keystroke)
                 || (snap.diagnostic_context != "terminal-input"
-                    && macos_page_zoom_delta(event).is_some())
+                    && PageZoom::from_keystroke(keystroke).is_some())
             {
                 (String::from("host"), String::from("Handled by host"), false)
             } else if let Some(binding) = snap
@@ -1499,10 +1489,9 @@ impl ShortcutsController {
                 Ok(true)
             }
             "toggle-sidebar" => {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::ToggleSidebar)
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+                if let Some(sidebar_chrome) = self.sidebar_chrome.get() {
+                    sidebar_chrome.toggle_sidebar();
+                }
                 Ok(true)
             }
             "toggle-scratch" => {
@@ -1533,7 +1522,10 @@ impl ShortcutsController {
                     && next.active_space_id != created
                 {
                     next = layout
-                        .dispatch_intent_async(LayoutShellIntent::SelectSpace { space_id: created })
+                        .dispatch_intent_async(LayoutShellIntent::SelectSpace {
+                            target: None,
+                            space_id: created,
+                        })
                         .await
                         .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 }
@@ -1543,6 +1535,7 @@ impl ShortcutsController {
             "new-tab" => {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::CreateTab {
+                        target: None,
                         space_id: None,
                         command: None,
                         name: None,
@@ -1649,9 +1642,16 @@ impl ShortcutsController {
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)
             }
+            "insert-file" => {
+                let _ = layout
+                    .dispatch_intent_async(LayoutShellIntent::InsertFile { pane_id: None })
+                    .await
+                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+                Ok(true)
+            }
             "copy-terminal-id" => {
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId)
+                    .dispatch_intent_async(LayoutShellIntent::CopyTerminalId { terminal_id: None })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)
@@ -1859,19 +1859,6 @@ fn event_to_canonical_keystroke(event: &ShortcutKeyEvent) -> String {
     };
     out.push_str(&key);
     normalize_keystroke(&out)
-}
-
-fn macos_page_zoom_delta(event: &ShortcutKeyEvent) -> Option<i32> {
-    if !event.meta || event.ctrl || event.alt {
-        return None;
-    }
-    match event.key.as_str() {
-        "+" => Some(1),
-        "=" if !event.shift => Some(1),
-        "-" if !event.shift => Some(-1),
-        "0" if !event.shift => Some(0),
-        _ => None,
-    }
 }
 
 fn find_matching_binding(
@@ -2122,27 +2109,19 @@ fn load_json_object(path: &Path) -> Option<String> {
     validate_json_object(&raw, "persisted palette data").ok()
 }
 
-fn write_private_file(path: &Path, content: &str) -> Result<(), ShortcutError> {
+/// Replaces a `0600` file in one step, so a reader never sees half of it.
+pub(crate) fn write_private_file(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+        std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, content).map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+    std::fs::write(&tmp, content)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
     }
-    std::fs::rename(&tmp, path).map_err(|err| ShortcutError::Persistence(err.to_string()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
-    }
-    Ok(())
+    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -2354,7 +2333,7 @@ mod tests {
         assert!(!stale.executed);
         assert!(!controller.snapshot().new_terminal_dialog_open);
 
-        // Diagnostic focus records `Cmd+=` without zooming; leaving focus zooms once.
+        // Diagnostic focus records `Cmd+=` and clears the record on blur.
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
             focused: true,
@@ -2385,7 +2364,6 @@ mod tests {
             .unwrap();
         assert_eq!(diag_outcome.handled_by, "diagnostic");
         assert_eq!(diag_outcome.snapshot.diagnostic_last_owner, "host");
-        assert_eq!(diag_outcome.snapshot.page_zoom_steps, 0);
 
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
@@ -2397,28 +2375,6 @@ mod tests {
             last_executable: false,
         });
         assert_eq!(controller.snapshot().diagnostic_last_chord, "");
-
-        let zoomed = rt
-            .block_on(controller.dispatch_key_event(
-                ShortcutKeyEvent {
-                    phase: String::from("keyDown"),
-                    key: String::from("="),
-                    code: String::from("Equal"),
-                    ctrl: false,
-                    alt: false,
-                    shift: false,
-                    meta: true,
-                    repeat: false,
-                    composing: false,
-                    focus: String::from("settings"),
-                    pane_id: None,
-                },
-                &layout,
-                &workbench,
-            ))
-            .unwrap();
-        assert_eq!(zoomed.handled_by, "host");
-        assert_eq!(zoomed.snapshot.page_zoom_steps, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

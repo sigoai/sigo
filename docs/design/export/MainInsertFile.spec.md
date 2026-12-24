@@ -22,10 +22,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| step=menu | desktop | not-started | 0 |
-| step=localDrop | desktop | partial | 0 |
-| step=observingDrop | desktop | partial | 0 |
-| step=drop | desktop | partial | 0 |
+| step=menu | desktop | partial | 0 |
+| step=localDrop | desktop | not-started | 0 |
+| step=observingDrop | desktop | not-started | 0 |
+| step=drop | desktop | not-started | 0 |
 | step=uploading / done / batch / failed / unknown | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render MainInsertFile` into `docs/design/export/MainInsertFile/`, 2×, not committed):

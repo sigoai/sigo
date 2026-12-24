@@ -14,6 +14,7 @@ pub mod core_mgmt;
 pub mod daemon_host;
 pub mod files;
 pub mod inbox_handoff;
+mod live_preview;
 pub mod metrics;
 pub mod model_access;
 mod proto_edge;
@@ -42,7 +43,7 @@ pub use core_mgmt::{
     EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
-    ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo,
+    ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
@@ -53,11 +54,11 @@ pub use files::{
     FilesDiffMetaInfo, FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo,
     FilesFileKindInfo, FilesHelloInfo, FilesReadDiffResult, FilesReadFileMetaInfo,
     FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo,
-    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort,
-    FilesTerminalResolveModeInfo, FilesTerminalTarget, FilesTerminalTargetKind,
-    FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
-    FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
-    ResolveTerminalPathInfo,
+    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    FilesTerminalTargetKind, FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent,
+    FilesWatchEventKindInfo, FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo,
+    OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
@@ -67,6 +68,7 @@ pub use inbox_handoff::{
     InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
+pub use live_preview::{LivePreviewOffer, LivePreviewRenewal, LivePreviewTerminal};
 pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};
 pub use model_access::{
     CoalescedQuotaEventInfo, CodingPlanChoiceInfo, CodingPlanChoicesInfo,
@@ -82,7 +84,7 @@ pub use model_access::{
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
     BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
+    CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
     QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
     project_tray_status,
 };
@@ -92,7 +94,7 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{
@@ -101,8 +103,8 @@ pub use types::{
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, LocalProtocolMismatchInfo, PendingDeviceApprovalInfo,
-    RelayAccessInfo, RelayTarget, RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
+    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

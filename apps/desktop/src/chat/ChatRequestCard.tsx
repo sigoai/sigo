@@ -1,10 +1,17 @@
 import { type Accessor, Text, View, type ViewRef } from "nsh";
 import { DiffView } from "nsh/base";
 
+import {
+  ApprovalFacts,
+  ASK_FOR_ANOTHER_REQUEST,
+  type OperationApprovalDecision,
+  operationApprovalStatus,
+  type OperationApprovalVm,
+} from "../inbox/index.ts";
 import { bindOptionArrows } from "../shortcuts/answer-keys.ts";
 import { Button, CapsuleButton, Icon } from "../ui/index.ts";
 import { isShortRequest, isTerminalOnly, optionText } from "./next-step.ts";
-import type { OperationApprovalVm, PermissionPromptVm } from "./types.ts";
+import type { PermissionPromptVm } from "./types.ts";
 
 function patchHeight(patch: string): number {
   const lines = patch.split("\n").length;
@@ -18,7 +25,10 @@ export interface ChatRequestCardProps {
   /** Whether number and arrow keys answer now. Keys are shown only while they work. */
   readonly keysWork: Accessor<boolean>;
   readonly onAnswer: (entryId: string, keys: readonly string[], label: string) => void;
-  readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
+  readonly onDecideApproval?: (
+    approval: OperationApprovalVm,
+    decision: OperationApprovalDecision,
+  ) => void;
   readonly onOpenTerminal: () => void;
 }
 
@@ -52,18 +62,8 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
 
         if (approval) {
           const isOpen = approval.state === "pending";
-          const isExpired = approval.state === "expired";
-          const isUnavailable = approval.state === "unavailable";
+          const isOver = approval.state === "unavailable" || approval.state === "expired";
           const isSettled = approval.state === "approved" || approval.state === "declined";
-          const headText = isExpired
-            ? "Expired"
-            : isUnavailable
-              ? "Unavailable"
-              : isSettled
-                ? approval.state === "approved"
-                  ? `Approved${approval.decidedBy ? ` on ${approval.decidedBy}` : ""}`
-                  : `Declined${approval.decidedBy ? ` on ${approval.decidedBy}` : ""}`
-                : "Approval required";
 
           return (
             <View
@@ -79,24 +79,15 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                     tone={approval.state === "approved" ? "done" : "subtle"}
                   />
                 ) : null}
-                <Text class="text-(--text-label) font-medium text-fg-subtle">{headText}</Text>
+                <Text class="text-(--text-label) font-medium text-fg-subtle">
+                  {operationApprovalStatus(approval)}
+                </Text>
               </View>
 
               <Text class="text-(--text-body-xl) font-medium text-fg">{approval.action}</Text>
 
-              <View class="gap-1 px-1">
-                <View class="flex-row items-center gap-2">
-                  <Text class="w-[62px] text-(--text-label) text-fg-muted">Agent</Text>
-                  <Text class="text-(--text-label) text-fg">{approval.agent}</Text>
-                </View>
-                <View class="flex-row items-center gap-2">
-                  <Text class="w-[62px] text-(--text-label) text-fg-muted">From</Text>
-                  <Text class="text-(--text-label) text-fg">{approval.fromComputer}</Text>
-                </View>
-                <View class="flex-row items-center gap-2">
-                  <Text class="w-[62px] text-(--text-label) text-fg-muted">Target</Text>
-                  <Text class="text-(--text-label) text-fg">{approval.targetComputer}</Text>
-                </View>
+              <View class="px-1">
+                <ApprovalFacts approval={approval} />
               </View>
 
               {isOpen ? (
@@ -112,7 +103,7 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                     label="Decline"
                     accessibilityLabel="Decline operation approval"
                     class="rounded-(--radius-capsule)"
-                    onPress={() => props.onDecideApproval?.(approval.id, "decline")}
+                    onPress={() => props.onDecideApproval?.(approval, "decline")}
                   />
                   <Button
                     testID="chat-approval-approve"
@@ -122,14 +113,14 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                     label="Approve"
                     accessibilityLabel="Approve operation approval"
                     class="rounded-(--radius-capsule)"
-                    onPress={() => props.onDecideApproval?.(approval.id, "approve")}
+                    onPress={() => props.onDecideApproval?.(approval, "approve")}
                   />
                 </View>
               ) : null}
 
-              {isUnavailable ? (
+              {isOver ? (
                 <Text class="text-(--text-label) text-fg-subtle px-1">
-                  Ask the agent to submit another Request.
+                  {ASK_FOR_ANOTHER_REQUEST}
                 </Text>
               ) : null}
             </View>

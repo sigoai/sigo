@@ -44,9 +44,6 @@ export const shellSnapshotSchema = z.object({
   terminalFontSizePx: z.number().optional(),
   terminalOptionAsAlt: z.string().optional(),
   secureKeyboardEntry: z.boolean().optional(),
-  filePeekOpen: z.boolean().optional(),
-  filePeekPath: z.string().optional(),
-  filePeekCanOpenExternally: z.boolean().optional(),
   panes: z.array(paneSummarySchema),
 });
 
@@ -304,6 +301,7 @@ export const webSurfaceSnapshotSchema = z.object({
   theme: z.string(),
   resolvedTheme: z.string(),
   density: z.string(),
+  pageZoomPercent: z.number(),
   reducedMotion: z.boolean(),
   serviceOrigin: z.string(),
   accountId: z.string(),

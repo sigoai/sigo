@@ -48,9 +48,9 @@ body{margin:0}
                 <sc-if value="{{hasMarks}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.hasIcon}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.icon}}"></path></svg></sc-if></span></sc-if>
                 <span aria-hidden="true" style="{{r.dot}}"></span>
                 <span style="{{r.nameStyle}}">{{r.pre}}<span style="font-weight: 600">{{r.hit}}</span>{{r.post}}</span>
-                <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
+                <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: {{r.noteColor}}">{{r.matchPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
                 <sc-if value="{{r.hasTrail}}" hint-placeholder-val="{{ true }}"><span style="{{r.trailStyle}}">{{r.trail}}</span></sc-if>
-                <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; min-width: 22px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
+                <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; min-width: 22px; text-align: right; font-size: 12px; color: {{r.noteColor}}; font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
               </div>
             </sc-for>
           </div>
@@ -63,7 +63,7 @@ body{margin:0}
             <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: {{action.icoColor}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{action.icon}}"></path></svg></span>
             <sc-if value="{{action.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{action.dot}}"></span></sc-if>
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{action.verb}} “{{query}}”</span>
-            <sc-if value="{{action.hasTrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{action.trail}}</span></sc-if>
+            <sc-if value="{{action.hasTrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: {{action.noteColor}}">{{action.trail}}</span></sc-if>
           </div>
           <sc-if value="{{isFull}}" hint-placeholder-val="{{ false }}">
             <p style="margin: 0; padding: 0 8px 6px 32px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">500 labels is the most a Workspace can have. Delete or merge some first.</p>
@@ -170,13 +170,13 @@ class Component extends DCLogic {
       const n = countOf(name), partial = n > 0 && n < TOTAL;
       const effect = !active || merging || filtering ? '' : !selecting ? (rival ? 'Replaces ' + rival : '') : partial ? 'Adds to ' + (TOTAL - n) : n ? 'Removes from ' + n : '';
       const trail = filtering ? (NONE.includes(name) ? 'None of' : '') : effect || (o.similar ? 'Similar name' : o.match ? '' : selecting && n ? '' : group);
-      const [pre, hit, post] = split(name, o.hit);
+      const [pre, hit, post] = split(name, o.hit), noteColor = active ? 'var(--fg-muted)' : 'var(--fg-subtle)';
       const [matchPre, matchHit, matchPost] = split(o.match || '', o.hit);
       return { ...(active ? ACTIVE : {}), checked: merging ? undefined : partial ? 'mixed' : String(isOn), hasIcon: partial || (isOn && !single), icon: partial ? 'M4 8h8' : 'M3.5 8.5 6.5 11.5 12.5 4.5', hasCount: filtering || n > 0, count: filtering ? counts[name] ?? 0 : n + '/' + TOTAL, pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, trail, hasTrail: !!trail, about: LABELS[name][2],
         aria: name + (n ? ', on ' + n + ' of ' + TOTAL + ' Tasks' : '') + (group ? ', ' + group : '') + (single ? ', one per Task' : ''),
         mark: markOf(single, isOn, partial), dot: dot(color), style: rowBase + (active ? lit : ''),
         nameStyle: (o.match ? 'flex: none; max-width: 160px;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        trailStyle: 'flex: none; font-size: 12px; color: var(--fg-subtle);' };
+        trailStyle: 'flex: none; font-size: 12px; color: ' + noteColor + ';', noteColor };
     };
 
     const QUERY = { search: 'pay', 'search-group': 'type', create: 'Refunds', 'create-new': 'Subscriptions', restore: 'Refunds', full: 'Refunds' };
@@ -207,7 +207,7 @@ class Component extends DCLogic {
 
     // A new label takes the least used color, shown before it is made
     const actionOn = isNew;
-    const action = { verb: isRestore ? 'Restore' : 'Create', ...(actionOn ? ACTIVE : {}), disabled: String(isFull), hasDot: !isFull, hasTrail: isRestore, trail: 'Archived Nov 12',
+    const action = { verb: isRestore ? 'Restore' : 'Create', ...(actionOn ? ACTIVE : {}), disabled: String(isFull), hasDot: !isFull, hasTrail: isRestore, trail: 'Archived Nov 12', noteColor: actionOn ? 'var(--fg-muted)' : 'var(--fg-subtle)',
       icon: isRestore ? 'M2.500 8a5.500 5.500 0 1 0 1.700-4M2.500 2.500v3h3' : 'M8 3v10M3 8h10',
       dot: isRestore ? 'width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1.5px solid var(--label-yellow);' : dot('var(--label-yellow)'),
       icoColor: isFull ? 'var(--fg-disabled)' : 'var(--fg-muted)', style: rowBase + (actionOn ? lit : '') + (isFull ? ' color: var(--fg-disabled);' : '') };

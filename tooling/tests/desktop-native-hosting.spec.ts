@@ -31,6 +31,7 @@ import {
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { clickView, expectViewVisible, typeInto } from "./desktop-native-ui.ts";
 
 // Native NSH Desktop built-in `sigo-app://web/` origin, CSP, WKContentRuleList, and Web bundle
 // packaging E2E verification (ADR-0087 §5 & §7, SIGO-1061).
@@ -428,6 +429,59 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     expect(urlsAfterBlocked).not.toContain("file:///etc/passwd");
     expect(urlsAfterBlocked).not.toContain("sigo-app://evil/blocked");
     expect(await session.client.webviewEval("window.location.origin")).toBe("sigo-app://web");
+  });
+
+  test("a Project of the open Workspace is found in the palette and opens its page", async () => {
+    test.setTimeout(120_000);
+    root = mkdtempSync("/tmp/sigo-n1229-project-");
+    chmodSync(root, 0o700);
+    const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
+    service = (
+      await startLocalService({
+        webOrigin: "https://web.sigo.test",
+        github,
+        persistRoot: join(root, "miniflare"),
+      })
+    ).service;
+    session = await launchNativeDesktop(root, {
+      executablePath: ensureAutomationAppBinary(),
+      serviceOrigin: service.origin.origin,
+    });
+    const { client } = session;
+    await signInNativeDesktop(session, service, github);
+    const { token } = await client.accountMintJwt(false);
+    const created = await service.fetch("/v1/workspaces", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Payments Platform", key: "PAY", color: "tile-1" }),
+    });
+    expect(created.status).toBe(201);
+    const workspace = workspaceSchema.parse(await created.json());
+    const project = { id: crypto.randomUUID(), name: "Checkout refresh" };
+    await serviceMutate(service, token, workspace.id, CREATE_PROJECT_MUTATION, project);
+
+    await client.webviewOpenTab({
+      tabId: "ws-projects",
+      route: `/?workspaces=${encodeURIComponent(workspace.id)}&tab=projects`,
+      title: "Projects",
+    });
+    // The web surface mounts after the tab opens; until then evaluating in it is an error.
+    await expect(async () => {
+      expect(await client.webviewEval(`document.body.innerText.includes("Checkout refresh")`)).toBe(
+        true,
+      );
+    }).toPass({ timeout: 25_000 });
+
+    await client.call("shortcuts.openPalette", { scope: "" });
+    await typeInto(client, "command-palette-input", "Checkout");
+    await expectViewVisible(client, `palette-row-project:${project.id}`);
+    await clickView(client, `palette-row-project:${project.id}`);
+    // The address ends with the short id of the Project, which the server gives it.
+    await expect
+      .poll(async () => (await client.webviewState()).activeRoute, { timeout: 15_000 })
+      .toMatch(
+        new RegExp(`^/\\?workspaces=${workspace.id}&project=checkout-refresh-[0-9a-f]{12}$`),
+      );
   });
 
   test("DP-143 + DP-161 + DP-166: real Miniflare sigo-server + bundled sigo-app://web/ WKWebView persists Workspace Projects, Task moves, Task subtree recovery, and IndexedDB/Yjs across real Sigo.app restart", async () => {

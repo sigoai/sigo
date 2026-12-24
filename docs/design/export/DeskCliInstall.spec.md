@@ -3,7 +3,7 @@
 # Desktop · Install sigo command (DeskCliInstall)
 
 - Source: [DeskCliInstall.dc.html](../DeskCliInstall.dc.html)
-- Source hash: `sha256:02039ed9bf21429e`
+- Source hash: `sha256:40e468282db5cc88`
 - Page title: Desktop · Install the sigo command
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=menu | desktop | partial | 1 |
-| state=installed / error | desktop | partial | 1 |
+| state=menu | desktop | partial | 2 |
+| state=installed / error | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskCliInstall` into `docs/design/export/DeskCliInstall/`, 2×, not committed):
 

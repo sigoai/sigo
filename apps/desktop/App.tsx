@@ -4,12 +4,15 @@ import {
   SigoAccount,
   SigoComputer,
   SigoComputers,
+  SigoExplainerReady,
   SigoInbox,
   SigoLayout,
+  SigoLivePreview,
   SigoProjection,
   SigoScratch,
   SigoShell,
   SigoShortcuts,
+  SigoSidebarChrome,
   SigoUpdater,
   SigoWebSurface,
   SigoWindow,
@@ -17,13 +20,18 @@ import {
 
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
 import { DesktopShell } from "./src/DesktopShell.tsx";
+import { connectReadyExplainers } from "./src/explainer-ready/index.ts";
+import { LivePreviewWindows } from "./src/live-preview/index.ts";
 import { AgentNotifications } from "./src/notifications/index.ts";
+import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
+import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
+const sidebarChrome = await SigoSidebarChrome.snapshot();
 const tabBar = await SigoProjection.tabBar();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
@@ -41,6 +49,8 @@ const shortcuts = await SigoShortcuts.snapshot();
 const terminalCommands = await SigoShortcuts.terminalCommands();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
+const livePreviews = await SigoLivePreview.snapshot();
+connectReadyExplainers({ cards: await SigoExplainerReady.snapshot(), shortcuts });
 
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
@@ -90,7 +100,17 @@ mount(() => (
       shortcuts={shortcuts}
       layout={layout}
       scratch={scratch}
+      webSurface={webSurface}
+      sidebarChrome={sidebarChrome}
+      updater={updaterSnapshot}
       terminalCommands={terminalCommands}
+    />
+    <PaletteVisitRecorder
+      shortcuts={shortcuts}
+      layout={layout}
+      sidebarSpaces={sidebarSpaces}
+      webSurface={webSurface}
+      signedIn={() => account().phase === "signedIn"}
     />
     <NativeTrayBridge
       trayProjection={trayProjection}
@@ -98,6 +118,7 @@ mount(() => (
       onOpenWindow={openMainWindow}
       onOpenSettings={() => openSettings()}
     />
+    <UpdateHandoff layout={layout} webSurface={webSurface} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
     <Window
       id="main"
@@ -137,6 +158,7 @@ mount(() => (
             <DesktopShell
               snapshot={snapshot}
               windowChrome={windowChrome}
+              sidebarChrome={sidebarChrome}
               tabBar={tabBar}
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
@@ -179,6 +201,7 @@ mount(() => (
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
       onFront={() => mainInFrontSince.set(-1)}
     />
+    <LivePreviewWindows previews={livePreviews} onOpenMainWindow={openMainWindow} />
   </>
 ));
 

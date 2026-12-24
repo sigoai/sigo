@@ -4,7 +4,8 @@ import { Button as NshButton } from "nsh/base";
 import { AttentionDot } from "./AttentionDot.tsx";
 import { Icon, type IconName, type IconSize, type IconTone } from "./Icon.tsx";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+/** `link` reads as text inside a sentence or notice: no fill, height or padding of its own. */
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps {
@@ -29,12 +30,19 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   secondary: "bg-fill-regular text-fg hover:bg-fill-strong active:opacity-80 disabled:opacity-45",
   ghost: "bg-transparent text-fg hover:bg-fill-hover active:bg-fill-selected disabled:opacity-45",
   danger: "bg-danger text-fg-on-danger hover:opacity-90 active:opacity-80 disabled:opacity-45",
+  link: "bg-transparent text-accent hover:opacity-90 disabled:opacity-45",
 };
 
 const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
   sm: "h-[28px] px-3 gap-1 text-(--text-label) rounded-(--radius-row)",
   md: "h-[32px] px-3 gap-1.5 text-(--text-body) rounded-(--radius-row)",
   lg: "h-[38px] px-4 gap-2 text-(--text-body-lg) rounded-(--radius-card)",
+};
+
+const LINK_SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
+  sm: "gap-1 text-(--text-label) rounded-(--radius-inner)",
+  md: "gap-1.5 text-(--text-body) rounded-(--radius-inner)",
+  lg: "gap-2 text-(--text-body-lg) rounded-(--radius-inner)",
 };
 
 const ICON_SIZE_BY_BUTTON: Readonly<Record<ButtonSize, IconSize>> = {
@@ -48,6 +56,7 @@ const ICON_TONE_BY_VARIANT: Readonly<Record<ButtonVariant, IconTone>> = {
   secondary: "default",
   ghost: "muted",
   danger: "on-primary",
+  link: "accent",
 };
 
 /**
@@ -59,7 +68,8 @@ export function Button(props: ButtonProps) {
   const classes = () => {
     const base =
       "flex-row items-center justify-center font-medium corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-focus";
-    const parts = [base, VARIANT_CLASSES[variant()], SIZE_CLASSES[size()]];
+    const sizes = variant() === "link" ? LINK_SIZE_CLASSES : SIZE_CLASSES;
+    const parts = [base, VARIANT_CLASSES[variant()], sizes[size()]];
     if (props.class) parts.push(props.class);
     return parts.join(" ");
   };
@@ -83,7 +93,11 @@ export function Button(props: ButtonProps) {
           tone={ICON_TONE_BY_VARIANT[variant()]}
         />
       ) : null}
-      {props.label !== undefined ? <Text class="select-none">{props.label}</Text> : null}
+      {props.label !== undefined ? (
+        <Text class={variant() === "link" ? "underline select-none" : "select-none"}>
+          {props.label}
+        </Text>
+      ) : null}
       {props.children}
       {props.trailingIcon !== undefined ? (
         <Icon

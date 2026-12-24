@@ -1,11 +1,18 @@
 import type { ComputerGroupSliceVm, ScratchSnapshot } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
+import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-picker.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
-import { canEnd, type SidebarAgentTarget, type SidebarRowTarget } from "./sidebar-row.ts";
-import { formatOfflineDuration, isGitCheckoutSpace, worktreeOf } from "./spaces-model.ts";
+import type { SidebarRowTarget } from "./sidebar-row.ts";
+import { resolveSpacePath } from "./space-path.ts";
+import {
+  type ComputerUpdateNotice,
+  formatOfflineDuration,
+  isGitCheckoutSpace,
+  resolveComputerUpdate,
+  worktreeOf,
+} from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
 type MachineTarget = Extract<SidebarRowTarget, { kind: "machine" }>;
@@ -16,9 +23,80 @@ function footer(text: string): readonly DesktopMenuEntry[] {
   return text ? [{ type: "separator" }, { id: "footer", label: text, disabled: true }] : [];
 }
 
-/** Rows that are off because their computer cannot be reached say so (`DeskSidebarMenus`). */
-function unless(offline: boolean, onSelect: () => void) {
-  return offline ? { disabled: true, hint: "Offline" } : { onSelect };
+type MenuRow = Exclude<DesktopMenuEntry, null | undefined | false | { type: "separator" }>;
+
+/** A row that stays when it cannot be used, and then says why. */
+function row(
+  { label, onSelect, ...rest }: MenuRow & { readonly label: string },
+  unavailableReason: string | null,
+): DesktopMenuEntry {
+  return {
+    ...rest,
+    label: menuLabel(label, unavailableReason),
+    ...(unavailableReason === null ? { ...(onSelect && { onSelect }) } : { disabled: true }),
+  };
+}
+
+/** Why a computer cannot be used now, or `null` when it is online. */
+function computerUnavailableReason({ online, status }: ComputerGroupSliceVm): string | null {
+  if (online) return null;
+  switch (status.trim().toLowerCase()) {
+    case "update_computer":
+      return "Needs an update";
+    case "update_app":
+      return "Update Sigo first";
+    case "refused":
+      return "Unable to access";
+    case "pending_approval":
+      return "Approval required";
+    case "sleeping":
+    case "hibernated":
+      return "Sleeping";
+    case "waking":
+    case "starting":
+      return "Waking";
+    case "connecting":
+      return "Connecting";
+    default:
+      return "Offline";
+  }
+}
+
+/** Why a Space cannot be changed now, or `null` when it can. */
+function spaceUnavailableReason({ space, computer }: SpaceTarget): string | null {
+  return computerUnavailableReason(computer) ?? (space.online ? null : "Offline");
+}
+
+/** Why `New Space` cannot be used on a computer, or `null` when it can. */
+export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
+  const unavailable = computerUnavailableReason(computer);
+  if (unavailable) return unavailable;
+  return computer.canCreate ? null : "Unavailable";
+}
+
+/** What to do about a computer that this app is too old for, or that is too old itself. */
+function updateRows(
+  { side }: ComputerUpdateNotice,
+  { environmentId }: ComputerGroupSliceVm,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  return [
+    side === "app"
+      ? {
+          id: "computer-update-app",
+          label: "Update Sigo…",
+          icon: "settings",
+          onSelect: () => actions.openSettings("general"),
+        }
+      : null,
+    {
+      id: "computer-retry",
+      label: "Try again",
+      icon: "refresh-cw",
+      onSelect: () => actions.retryComputer(environmentId),
+    },
+    { type: "separator" },
+  ];
 }
 
 export function computerMenu(
@@ -26,15 +104,20 @@ export function computerMenu(
   actions: SidebarActions,
   options: { readonly serviceOrigin: string; readonly nowMs: number },
 ): readonly DesktopMenuEntry[] {
-  const { environmentId, isSelf, online } = computer;
+  const { environmentId, isSelf } = computer;
+  const update = resolveComputerUpdate(computer);
   return [
-    {
-      id: "computer-new-space",
-      label: "New Space",
-      icon: "plus",
-      shortcut: "mod+n",
-      ...unless(!online || !computer.canCreate, () => actions.createSpace(environmentId)),
-    },
+    ...(update ? updateRows(update, computer, actions) : []),
+    row(
+      {
+        id: "computer-new-space",
+        label: "New Space",
+        icon: "plus",
+        shortcut: "mod+n",
+        onSelect: () => actions.createSpace(environmentId),
+      },
+      newSpaceUnavailableReason(computer),
+    ),
     { type: "separator" },
     options.serviceOrigin
       ? {
@@ -47,13 +130,20 @@ export function computerMenu(
             ),
         }
       : null,
-    {
-      id: "computer-settings",
-      label: "Computer settings…",
-      icon: "settings",
-      onSelect: () => actions.openSettings(isSelf ? "general" : "devices"),
-    },
-    ...footer(online ? "" : formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)),
+    // Computer settings describe this computer only.
+    isSelf
+      ? {
+          id: "computer-settings",
+          label: "Computer settings…",
+          icon: "settings",
+          onSelect: () => actions.openSettings("general"),
+        }
+      : null,
+    ...footer(
+      computerUnavailableReason(computer) === "Offline"
+        ? formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)
+        : (update?.detail ?? ""),
+    ),
   ];
 }
 
@@ -79,12 +169,15 @@ export function machineMenu(
           icon: "refresh-cw",
           onSelect: options.onReconnect,
         },
-    {
-      id: "machine-new-space",
-      label: "New Space",
-      icon: "plus",
-      ...unless(!machine.online, () => actions.createSpace(machine.environmentId, machine.id)),
-    },
+    row(
+      {
+        id: "machine-new-space",
+        label: "New Space",
+        icon: "plus",
+        onSelect: () => actions.createSpace(machine.environmentId, machine.id),
+      },
+      machine.online ? null : "Offline",
+    ),
     { type: "separator" },
     {
       id: "machine-remove",
@@ -103,15 +196,16 @@ export function createPlaceMenu(
   actions: SidebarActions,
 ): readonly DesktopMenuEntry[] {
   return [
-    {
-      id: "place-new-space",
-      label: "New Space",
-      icon: "plus",
-      shortcut: "mod+n",
-      ...(computer?.online && computer.canCreate
-        ? { onSelect: () => actions.createSpace(computer.environmentId) }
-        : { disabled: true, hint: "Offline" }),
-    },
+    row(
+      {
+        id: "place-new-space",
+        label: "New Space",
+        icon: "plus",
+        shortcut: "mod+n",
+        ...(computer && { onSelect: () => actions.createSpace(computer.environmentId) }),
+      },
+      computer ? newSpaceUnavailableReason(computer) : "Offline",
+    ),
     {
       id: "place-new-computer",
       label: "New computer…",
@@ -121,25 +215,34 @@ export function createPlaceMenu(
   ];
 }
 
-/** `New worktree…` and `Open worktree…`, which both start from the Space. */
+/** `New worktree…` and `Open worktree…` of the Space, which does not have to be in front. */
 function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly DesktopMenuEntry[] {
-  if (!isGitCheckoutSpace(target.space)) return [];
-  const pick = (mode: "new" | "open") =>
-    unless(!target.computer.online, () =>
-      actions.openSpace(target.space.spaceId, () => actions.pickWorktree(mode)),
+  const { space } = target;
+  // The layout of a Remote machine does not say which repository a Space is in.
+  const reason =
+    spaceUnavailableReason(target) ??
+    (space.isRemoteMachine
+      ? "Not available on a Remote machine"
+      : isGitCheckoutSpace(space)
+        ? null
+        : "Not a Git repository");
+  const pick = (mode: WorktreePickerMode, label: string) =>
+    row(
+      {
+        id: `space-${mode}-worktree`,
+        label,
+        icon: "git-branch",
+        onSelect: () => actions.pickWorktree(mode, space),
+      },
+      reason,
     );
-  return [
-    { type: "separator" },
-    { id: "space-new-worktree", label: "New worktree…", icon: "git-branch", ...pick("new") },
-    { id: "space-open-worktree", label: "Open worktree…", icon: "git-branch", ...pick("open") },
-  ];
+  return [{ type: "separator" }, pick("new", "New worktree…"), pick("open", "Open worktree…")];
 }
 
 export function spaceMenu(
   target: SpaceTarget,
   actions: SidebarActions,
   options: {
-    readonly nowMs: number;
     readonly onRename: () => void;
     /** `null` when the row has no dots to change. */
     readonly onIcon: (() => void) | null;
@@ -148,28 +251,27 @@ export function spaceMenu(
   },
 ): readonly DesktopMenuEntry[] {
   const { space, computer } = target;
-  const path = (space.checkoutPath ?? space.folder).trim();
+  const path = resolveSpacePath(space);
   const behind = space.behind ?? 0;
   const branch = space.branch?.trim() ?? "";
   const commits = behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
   const checkout = worktreeOf(space, computer);
+  const reason = spaceUnavailableReason(target);
   const about = [checkout ? `Worktree of ${checkout}` : branch, behind > 0 ? commits : ""];
   return [
-    {
-      id: "space-rename",
-      label: "Rename",
-      icon: "pencil",
-      ...unless(!computer.online, options.onRename),
-    },
+    row(
+      { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
+      reason,
+    ),
     options.onIcon
       ? { id: "space-icon", label: "Icon…", icon: "grip", onSelect: options.onIcon }
       : null,
-    computer.isSelf && path
+    computer.isSelf && !space.isRemoteMachine && path
       ? {
           id: "space-open-in-finder",
           label: "Open in Finder",
           icon: "folder-open",
-          onSelect: () => actions.revealInFinder(path),
+          onSelect: () => actions.openInFinder(path),
         }
       : null,
     path
@@ -182,26 +284,21 @@ export function spaceMenu(
       : null,
     ...(checkout === null ? worktreeRows(target, actions) : []),
     { type: "separator" },
-    {
-      id: "space-close",
-      label: "Close Space",
-      icon: "x",
-      ...unless(!computer.online, options.onClose),
-    },
+    row({ id: "space-close", label: "Close Space", icon: "x", onSelect: options.onClose }, reason),
     checkout === null
       ? null
-      : {
-          id: "space-remove-worktree",
-          label: "Remove worktree…",
-          icon: "trash-2",
-          destructive: true,
-          ...unless(!computer.online, options.onRemoveWorktree),
-        },
-    ...footer(
-      computer.online
-        ? about.filter(Boolean).join(" · ")
-        : formatOfflineDuration(computer.lastSeenAtMs, options.nowMs),
-    ),
+      : row(
+          {
+            id: "space-remove-worktree",
+            label: "Remove worktree…",
+            icon: "trash-2",
+            destructive: true,
+            onSelect: options.onRemoveWorktree,
+          },
+          reason,
+        ),
+    // How long a computer is offline is a fact of the computer, and stands in its own menu.
+    ...footer(about.filter(Boolean).join(" · ")),
   ];
 }
 
@@ -214,7 +311,7 @@ export function createInSpaceMenu(
     readonly onOpenNewTerminal: () => void;
   },
 ): readonly DesktopMenuEntry[] {
-  const { spaceId } = target.space;
+  const { space } = target;
   const { scratch } = options;
   const scratchOff = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
   return [
@@ -223,124 +320,25 @@ export function createInSpaceMenu(
       label: "Terminal",
       icon: "terminal",
       shortcut: "mod+t",
-      onSelect: () => actions.createTerminal(spaceId),
+      onSelect: () => actions.createTerminal(space),
     },
     {
       id: "open-new-terminal-dialog",
       label: "New terminal…",
       icon: "square",
-      onSelect: () => actions.openSpace(spaceId, options.onOpenNewTerminal),
+      onSelect: () => actions.openSpace(space, options.onOpenNewTerminal),
     },
     {
       id: "create-scratch",
-      label: scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+      label: menuLabel(
+        scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+        scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
+      ),
       // The dot says that something still runs in the hidden Scratch, as in the View menu.
       icon: scratch?.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
-      ...(scratchOff
-        ? { disabled: true, hint: scratchDisabledHint(scratch.disabledReason) }
-        : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
+      ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
     },
     ...worktreeRows(target, actions),
-  ];
-}
-
-type Mark = Parameters<SidebarActions["markAgent"]>[2];
-
-/** What can be said about an agent. No row of these affects another (decision 0166). */
-export function markRows(
-  { coreId, terminalId, entry }: Pick<SidebarAgentTarget, "coreId" | "terminalId" | "entry">,
-  actions: Pick<SidebarActions, "markAgent">,
-): readonly DesktopMenuEntry[] {
-  if (!entry) return [];
-  const mark = (name: Mark) => () => actions.markAgent(coreId, terminalId, name);
-  return [
-    entry.pinned
-      ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
-      : { id: "agent-pin", label: "Pin", icon: "pin", onSelect: mark("pin") },
-    {
-      id: "agent-unread",
-      label: "Mark as unread",
-      icon: "check",
-      ...(entry.unread ? { disabled: true } : { onSelect: mark("unread") }),
-    },
-    entry.snoozed
-      ? {
-          id: "agent-unsnooze",
-          label: "Cancel reminder",
-          icon: "clock",
-          onSelect: mark("unsnooze"),
-        }
-      : { id: "agent-snooze", label: "Remind in 1 hour", icon: "clock", onSelect: mark("snooze") },
-    { type: "separator" },
-    {
-      id: "agent-mute",
-      label: entry.muted ? "Unmute" : "Mute (push only)",
-      icon: entry.muted ? "bell" : "bell-off",
-      onSelect: mark(entry.muted ? "unmute" : "mute"),
-    },
-  ];
-}
-
-/** An agent of the list (decision 0181). The menu of its tab has the same rows. */
-export function agentMenu(
-  target: SidebarAgentTarget,
-  actions: SidebarActions,
-  options: { readonly onRename: () => void; readonly onEnd: () => void },
-): readonly DesktopMenuEntry[] {
-  return [
-    target.placed
-      ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
-      : null,
-    ...markRows(target, actions),
-    ...(canEnd(target)
-      ? ([
-          { type: "separator" },
-          {
-            id: "agent-end",
-            label: "End…",
-            icon: "square",
-            destructive: true,
-            onSelect: options.onEnd,
-          },
-        ] satisfies DesktopMenuEntry[])
-      : []),
-  ];
-}
-
-/** The head of Done and Idle. What works or needs you is ended one by one. */
-export function agentGroupMenu(
-  group: Pick<SidebarAgentGroup, "state" | "members">,
-  actions: SidebarActions,
-  onEnd: (agents: readonly SidebarAgentTarget[]) => void,
-): readonly DesktopMenuEntry[] {
-  if (group.state !== "done" && group.state !== "idle") return [];
-  const unread = group.members.filter((agent) => agent.entry?.unread);
-  const ending = group.members.filter(canEnd);
-  return [
-    {
-      id: "group-read",
-      label: "Mark all as read",
-      icon: "check",
-      ...(unread.length > 0
-        ? {
-            onSelect: () => {
-              for (const agent of unread) actions.markAgent(agent.coreId, agent.terminalId, "read");
-            },
-          }
-        : { disabled: true }),
-    },
-    ...(ending.length > 0
-      ? ([
-          { type: "separator" },
-          {
-            id: "group-end",
-            label: ending.length === 1 ? "End…" : `End all ${ending.length}…`,
-            icon: "square",
-            destructive: true,
-            onSelect: () => onEnd(ending),
-          },
-        ] satisfies DesktopMenuEntry[])
-      : []),
   ];
 }
 

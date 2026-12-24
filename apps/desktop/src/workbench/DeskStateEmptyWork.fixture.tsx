@@ -10,8 +10,13 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { DeskStateEmptyWorkView, type EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
-import { makeFixtureLayoutSnapshot, makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import {
+  makeFixtureLayoutSnapshot,
+  makeFixtureSidebarChrome,
+  makeFixtureSidebarSpaces,
+} from "../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../shell/fixture-tabs.ts";
 
 /**
@@ -72,9 +77,6 @@ const shellSnap = signal<ShellSnapshot>({
   terminalCopyOnSelect: false,
   secureKeyboardEntry: false,
   secureKeyboardEntryManual: false,
-  filePeekOpen: false,
-  filePeekPath: "",
-  filePeekCanOpenExternally: false,
   panes: [],
 });
 
@@ -105,6 +107,7 @@ const emptySpace: SidebarSpaceSliceVm = {
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: false,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: inSpace ? "space-1" : "",
   computers: [
     {
@@ -166,6 +169,7 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedModules: [],
   openAtLogin: false,
   loginItemPolicy: "autoFollow",
+  loginItemIssue: "none",
   startedHidden: false,
   windowOpen: true,
   trayStatus: initialKind === "noCore" ? "Offline" : "Online",
@@ -174,13 +178,16 @@ const computerSnap = signal<ComputerSnapshot>({
 });
 
 const layout = signal({
-  ...makeFixtureLayoutSnapshot("dark", false, false, inSpace),
+  ...makeFixtureLayoutSnapshot("dark", false, inSpace),
   activeTabId: "",
   focusedPaneId: "",
   tabs: [],
   panes: [],
   stagePanes: [],
 });
+
+/** The Files card was open when Sigo closed, and its computer is away now. */
+const keptFiles = (await Storage.getItem("sigo_fixture_kept_files")) !== null;
 
 mount(() => (
   <Window
@@ -196,6 +203,10 @@ mount(() => (
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
+        {...(keptFiles && {
+          ...makeFixtureSidebarChrome({ filesRailOpen: true }),
+          filesRail: () => makeFixtureFilesRailSlice("offline"),
+        })}
         {...(isReady && { layout, tabBar: () => makeFixtureTabBar(0) })}
         {...(initialKind === "loadingLong" && {
           // Ten seconds are too long for a picture.

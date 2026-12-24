@@ -28,7 +28,7 @@ body{margin:0}
           <div role="{{menu.itemRole}}" aria-selected="{{m.on}}" aria-checked="{{m.checked}}" style="{{m.row}}">
             <sc-if value="{{m.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--fg-muted)"><path d="{{m.icon}}"></path></svg></sc-if>
             <span style="{{m.nameStyle}}">{{m.name}}</span>
-            <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span>
+            <span style="flex: 1; min-width: 0; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
             <sc-if value="{{m.check}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
           </div>
         </sc-for>
@@ -98,7 +98,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","plus","mention","command","skill","model","effort","permissions","usage"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"textSize":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","skill","model","effort","permissions","usage"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"textSize":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -114,7 +114,7 @@ class Component extends DCLogic {
 
     const row = (on) => 'min-height: 28px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px;' + (on ? ' background: var(--fill-strong);' : '');
     const mono = ' font-family: var(--font-mono); font-size: 12px;';
-    const item = (name, note, o = {}) => ({ name, note, icon: o.icon ?? '', on: String(!!o.on), check: !!o.check, checked: String(!!o.check), row: row(o.on) + (o.apart ? ' margin-top: 9px; box-shadow: 0 -4.5px 0 -4px var(--line-overlay-divider);' : ''), nameStyle: 'flex: none;' + (o.width ? ' width: ' + o.width + 'px;' : '') + (o.mono ? mono : '') });
+    const item = (name, note, o = {}) => ({ name, note, noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', icon: o.icon ?? '', on: String(!!o.on), check: !!o.check, checked: String(!!o.check), row: row(o.on) + (o.apart ? ' margin-top: 9px; box-shadow: 0 -4.5px 0 -4px var(--line-overlay-divider);' : ''), nameStyle: 'flex: none;' + (o.width ? ' width: ' + o.width + 'px;' : '') + (o.mono ? mono : '') });
     const fileIcon = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5';
     const make = (label, width, left, items, o = {}) => ({ label, title: o.title ? label : '', items, foot: o.foot ?? '', role: o.title ? 'menu' : o.role ?? 'listbox', itemRole: o.title ? 'menuitemradio' : o.role ? 'menuitem' : 'option',
       style: 'position: absolute; z-index: 5; left: ' + left + 'px; bottom: ' + (o.title ? '32px' : 'calc(100% + 6px)') + '; width: ' + (width ? width + 'px' : '100%') + '; max-width: 100%; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);' });
@@ -141,17 +141,19 @@ class Component extends DCLogic {
 
     const plain = (text) => ({ text, style: '' });
     const chip = (text) => ({ text, style: 'padding: 2px 6px; border-radius: var(--radius-inner); background: var(--fill-regular);' });
+    const withImages = state === 'image' || state === 'imageWaiting';
     const written = this.props.text ? [plain(this.props.text)] : {
       typing: [plain('Keep the app as it is and change the keymap. Then run check again, and tell me which shortcuts people have to learn anew, so I can write it in the release notes.')],
       queue: [plain('Also add it to the changelog when you are done.')],
       notSent: [plain('Also add it to the changelog when you are done.')],
-      image: [plain('The hint is cut off in '), chip('keymap-settings.tsx'), plain(', see the pictures')],
+      ...(withImages && { [state]: [plain('The hint is cut off in '), chip('keymap-settings.tsx'), plain(', see the pictures')] }),
       mention: [plain('Compare the menu with @keymap')], command: [plain('/')], skill: [plain((codex ? '$' : '/') + 'pl')]
     }[state] ?? null;
     const asks = { model: 'Model', effort: 'Effort', permissions: 'Permissions' };
     const setting = (name, label) => ({ setting: name, label, open: String(asks[state] === name), style: 'height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: ' + (asks[state] === name ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap;' });
     const settings = this.props.who ? [] : codex ? [setting('Model', 'GPT-6.1 Terra'), setting('Effort', 'xhigh'), setting('Permissions', 'Default permissions')] : [setting('Model', state === 'model' ? 'Sonnet' : 'Opus 5.5'), setting('Effort', 'High')];
-    const note = { image: 'Uploading 1 image. It is sent when that is done.', queue: 'Sent when ' + agentName + ' is done with this turn', notSent: 'Not sent. MacBook Pro did not reply.' }[state] ?? '';
+    // Before Send the note says only that images upload; after Send, that the message waits for them
+    const note = { image: 'Uploading 1 image', imageWaiting: 'Uploading 1 image. It is sent when that is done.', queue: 'Sent when ' + agentName + ' is done with this turn', notSent: 'Not sent. MacBook Pro did not reply.' }[state] ?? '';
     const round = 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule);';
     const bar = (n) => 'width: ' + n + '%; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted);';
     return {
@@ -159,7 +161,7 @@ class Component extends DCLogic {
       placeholder: this.props.placeholder ?? 'Message ' + agentName,
       menu: menus[state] ? menus[state]() : null, plusOpen: String(state === 'plus'),
       empty: !written, parts: written, settings, note, hasRow: settings.length > 0 || !!note,
-      images: state === 'image' ? [['Picture 1', true], ['Picture 2', false]].map(([label, busy]) => ({ label, busy, style: 'display: block; border-radius: var(--radius-row); background: var(--surface-ground);' + (busy ? ' opacity: .4;' : '') })) : null,
+      images: withImages ? [['Picture 1', true], ['Picture 2', false]].map(([label, busy]) => ({ label, busy, style: 'display: block; border-radius: var(--radius-row); background: var(--surface-ground);' + (busy ? ' opacity: .4;' : '') })) : null,
       canStop: working, canSend: !working || !!written, sendOff: String(!written || off),
       nearLimit: state === 'usage' ? '82% of this week used' : '',
       usage: state === 'usage' ? [{ name: '5 hours', used: '34%', resets: 'Starts again at 15:40', bar: bar(34) }, { name: 'This week', used: '82%', resets: 'Starts again on Monday, 9:00', bar: bar(82) }] : null,

@@ -4,8 +4,8 @@
 use std::collections::VecDeque;
 
 use sigo_environment_machine::{
-    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
-    CoreHealthPhase,
+    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthKind,
+    CoreHealthMachine, CoreHealthPhase,
 };
 use sigo_types::time::UnixMs;
 use tokio::sync::watch;
@@ -32,8 +32,7 @@ pub struct ClientConnectionLogEntry {
 /// Acyclic view-model snapshot of local core reachability and directory freshness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreHealthSnapshot {
-    /// `"connected"`, `"not_found"`, `"grace"`, `"reconnecting"`, or `"warning"`.
-    pub phase: &'static str,
+    pub phase: CoreHealthKind,
     /// `"fresh"`, `"syncing"`, or `"stale"`.
     pub directory_freshness: &'static str,
     /// `"idle"`, `"suspended"`, or `"probing"`.
@@ -51,12 +50,14 @@ pub struct CoreHealthSnapshot {
     /// Most recent error stage/code from the daemon's `LocalCoreStatus`, if any.
     pub last_error_stage: Option<String>,
     pub last_error_code: Option<String>,
+    /// When the phase is next due to advance without a new event, if it is.
+    pub next_tick_at: Option<UnixMs>,
 }
 
 impl Default for CoreHealthSnapshot {
     fn default() -> Self {
         Self {
-            phase: "connected",
+            phase: CoreHealthKind::Connected,
             directory_freshness: "fresh",
             power_state: "idle",
             input_allowed: true,
@@ -66,6 +67,7 @@ impl Default for CoreHealthSnapshot {
             selected_socket: None,
             last_error_stage: None,
             last_error_code: None,
+            next_tick_at: None,
         }
     }
 }
@@ -208,7 +210,9 @@ impl ReconnectTracker {
                 }
                 self.ingest_freshness(*freshness, now, generation);
             }
-            EnvironmentStreamEvent::Heartbeat { .. } | EnvironmentStreamEvent::CaughtUp { .. } => {}
+            EnvironmentStreamEvent::Heartbeat { .. }
+            | EnvironmentStreamEvent::CaughtUp { .. }
+            | EnvironmentStreamEvent::ExplainerReady(_) => {}
         }
     }
 
@@ -273,7 +277,7 @@ impl ReconnectTracker {
     fn publish(&self) {
         let phase = self.machine.phase();
         let snap = CoreHealthSnapshot {
-            phase: phase.label(),
+            phase: phase.kind(),
             directory_freshness: self.machine.directory_state().label(),
             power_state: self.machine.power_phase().label(),
             input_allowed: phase.input_allowed(),
@@ -283,6 +287,7 @@ impl ReconnectTracker {
             selected_socket: self.machine.selected_socket().map(str::to_owned),
             last_error_stage: self.last_error_stage.clone(),
             last_error_code: self.last_error_code.clone(),
+            next_tick_at: self.machine.next_tick_at(),
         };
         let _ = self.snapshot_tx.send_replace(snap);
     }
@@ -319,7 +324,7 @@ mod tests {
             1,
         );
         let snap = tracker.snapshot();
-        assert_eq!(snap.phase, "connected");
+        assert_eq!(snap.phase, CoreHealthKind::Connected);
         assert_eq!(snap.directory_freshness, "syncing");
         assert!(snap.input_allowed);
         assert!(!snap.shows_core_lost_warning);

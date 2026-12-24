@@ -14,6 +14,7 @@ use std::ptr;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use nsh_platform_macos::objc2::Message;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -42,11 +43,25 @@ pub(crate) fn register_surface(pane_id: &str, view: Retained<SigoPaneSurfaceView
     });
 }
 
-/// Unregisters a `SigoPaneSurfaceView` before its owning `PaneComponent` drops.
-pub(crate) fn unregister_surface(pane_id: &str) {
+/// Unregisters `view` before its owning `PaneComponent` drops.
+pub(crate) fn unregister_surface(pane_id: &str, view: &Retained<SigoPaneSurfaceView>) {
     LIVE_SURFACES.with(|cell| {
-        cell.borrow_mut().remove(pane_id);
+        remove_own(&mut cell.borrow_mut(), pane_id, view);
     });
+}
+
+/// Removes `view` from a registry keyed by `pane_id`, and leaves a newer view of the same pane.
+pub(crate) fn remove_own<T: Message>(
+    registry: &mut BTreeMap<String, Retained<T>>,
+    pane_id: &str,
+    view: &Retained<T>,
+) {
+    if registry
+        .get(pane_id)
+        .is_some_and(|current| ptr::eq(Retained::as_ptr(current), Retained::as_ptr(view)))
+    {
+        registry.remove(pane_id);
+    }
 }
 
 /// Performs a `CATransaction`-synchronized present on `surface` when `in_live_resize` is active.
@@ -271,5 +286,21 @@ fn resize_pane_slot_chain(
                 sub.setFrame(NSRect::new(sf.origin, NSSize::new(sw, sf.size.height)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_platform_macos::objc2_foundation::NSObject;
+
+    #[test]
+    fn a_replaced_view_leaves_the_registry_entry_of_the_next_one() {
+        let (replaced, current) = (NSObject::new(), NSObject::new());
+        let mut registry = BTreeMap::from([("p1".to_owned(), current.clone())]);
+        remove_own(&mut registry, "p1", &replaced);
+        assert!(registry.contains_key("p1"));
+        remove_own(&mut registry, "p1", &current);
+        assert!(registry.is_empty());
     }
 }

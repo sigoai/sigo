@@ -1,6 +1,9 @@
+import { DESKTOP_COMMAND_IDS, type ShortcutOverride, type ShortcutPress } from "@sigo/keymap";
 import { expect, test } from "nsh/test";
+import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildRustCommandInputs } from "../palette/palette-model.ts";
+import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   desktopCommandTitle,
@@ -12,9 +15,16 @@ import {
   buildNshKeymapSpecs,
   buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  pageZoomForBinding,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
+import { checkDesktopOverride } from "./override-check.ts";
+import {
+  type DiagnosticPreviewContext,
+  evaluateShortcutDiagnostic,
+  previewKeyboardBackupImport,
+} from "./shortcut-diagnostics.ts";
 
 test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
   expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
@@ -37,20 +47,18 @@ test("desktop command titles mark the dialog-opening new-terminal command", () =
   );
 });
 
-test("native application menu and Command palette expose New terminal...", () => {
+test("native application menu and Command palette expose New terminal…", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
 
   const menuItems = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: true,
-    hasFocusedPane: true,
-    hasFocusedTerminal: true,
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   });
   const menuNewTerminal = menuItems.find((item) => item.id === "new-terminal");
-  expect(menuNewTerminal?.title).toBe("New terminal...");
+  expect(menuNewTerminal?.title).toBe("New terminal…");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
   expect(menuNewTab?.title).toBe("New tab");
@@ -59,18 +67,16 @@ test("native application menu and Command palette expose New terminal...", () =>
   const disabledMenu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: false,
-    hasFocusedPane: false,
-    hasFocusedTerminal: false,
+    layout: makeFixtureLayoutSnapshot("dark", false, false),
     activeSpaceId: "",
     menuGeneration: 2,
   });
   expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
   expect(disabledMenu.find((item) => item.id === "split-right")?.enabled).toBe(false);
 
-  const paletteCommands = buildRustCommandInputs(undefined, effective, false);
+  const paletteCommands = buildRustCommandInputs(undefined, effective, false, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
-  expect(paletteNewTerminal?.title).toBe("New terminal...");
+  expect(paletteNewTerminal?.title).toBe("New terminal…");
   expect(paletteNewTerminal?.kind).toBe("command");
 });
 
@@ -79,9 +85,7 @@ test("native View menu Scratch item follows open state, availability, and hidden
   const base = {
     sidebarCollapsed: false,
     paletteOpen: false,
-    hasActiveSpace: true,
-    hasFocusedPane: true,
-    hasFocusedTerminal: true,
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   };
@@ -155,14 +159,121 @@ test("a saved key of a removed Command does not reset the other keys", () => {
   expect(parsed.bindings.map(({ action }) => action)).toEqual(["new-tab"]);
 });
 
-test("a Command without an implementation has no key and a disabled menu item", () => {
+test("every Command has a menu item and a palette row", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
-  const specs = buildNshKeymapSpecs(effective);
-  expect(specs.some((spec) => spec.action === "open-ready-explainer")).toBe(false);
-  const command = buildRustCommandInputs(undefined, effective, false).find(
-    ({ targetId }) => targetId === "open-ready-explainer",
+  const menu = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  }).map(({ id }) => id);
+  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+    ({ targetId }) => targetId,
   );
-  expect(command?.disabled).toBe(true);
+  expect(menu).toEqual([...DESKTOP_COMMAND_IDS]);
+  for (const id of ["rename-tab", "next-tab", "resize-split", "open-ready-explainer"]) {
+    expect(palette).toContain(id);
+  }
+});
+
+test("Open ready Explainer has its key and says why it is off without a ready Explainer", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  expect(
+    buildNshKeymapSpecs(effective).find((spec) => spec.keystroke === "shift+cmd+x")?.action,
+  ).toBe("open-ready-explainer");
+
+  const layout = makeFixtureLayoutSnapshot("dark", false, true);
+  const menuItem = (explainerReady: boolean) =>
+    buildDesktopMenuItems(effective, {
+      sidebarCollapsed: false,
+      paletteOpen: false,
+      layout,
+      explainerReady,
+      activeSpaceId: "sp-1",
+      menuGeneration: 1,
+    }).find(({ id }) => id === "open-ready-explainer");
+  const paletteReason = (explainerReady: boolean) =>
+    buildRustCommandInputs(layout, effective, false, false, explainerReady).find(
+      ({ targetId }) => targetId === "open-ready-explainer",
+    )?.unavailableReason;
+
+  expect(menuItem(false)?.enabled).toBe(false);
+  expect(paletteReason(false)).toBe("Requires a ready Explainer");
+  expect(menuItem(true)?.enabled).toBe(true);
+  expect(paletteReason(true)).toBe(null);
+});
+
+test("saved keys survive the removal of the Move tab Command", () => {
+  const trigger = { kind: "character", key: "y", modifiers: ["Meta", "Shift"] };
+  const preferences = parseDesktopKeyboardPreferences(
+    JSON.stringify({
+      ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+      autoCopy: true,
+      bindings: [
+        { action: "move-tab", kind: "bind", scope: "workbench", trigger },
+        { action: "new-terminal", kind: "bind", scope: "workbench", trigger },
+      ],
+    }),
+  );
+  expect(preferences.autoCopy).toBe(true);
+  const specs = buildNshKeymapSpecs(resolveDesktopBindings(preferences));
+  expect(specs.find((spec) => spec.keystroke === "shift+cmd+y")?.action).toBe("new-terminal");
+});
+
+test("the palette says what an unavailable Command needs", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const reasons = (layout: LayoutShellSnapshot) =>
+    new Map(
+      buildRustCommandInputs(layout, effective, false, false).map((command) => [
+        command.targetId,
+        command.unavailableReason,
+      ]),
+    );
+
+  const single = makeFixtureLayoutSnapshot("dark", false, true);
+  const alone = reasons({ ...single, closedHistoryLen: 0 });
+  expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
+  expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
+  expect(alone.get("resize-split")).toBe("Requires a resizable split");
+  expect(alone.get("next-tab")).toBe("Requires another tab to switch to");
+  expect(alone.get("select-tab-2")).toBe("Requires a tab at this position");
+  expect(alone.get("reopen-closed")).toBe("Nothing closed to reopen");
+  expect(alone.get("split-right")).toBe(null);
+  expect(alone.get("select-tab-1")).toBe(null);
+  expect(alone.get("command-palette")).toBe(null);
+
+  const [first] = single.panes;
+  const [firstTab] = single.tabs;
+  if (!first || !firstTab) throw new Error("the fixture has one pane");
+  const split = {
+    ...single,
+    closedHistoryLen: 1,
+    tabs: [{ ...firstTab, paneCount: 2 }],
+    panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
+    focusDirections: ["right" as const],
+  };
+  const beside = reasons(split);
+  expect(beside.get("focus-pane-right")).toBe(null);
+  expect(beside.get("focus-pane-left")).toBe("Requires a pane to the left");
+  expect(beside.get("focus-pane-down")).toBe("Requires a pane below");
+  expect(beside.get("toggle-pane-zoom")).toBe(null);
+  expect(beside.get("resize-split")).toBe(null);
+  const zoomed = reasons({ ...split, zoomedPaneId: "p1" });
+  expect(zoomed.get("resize-split")).toBe("Requires a resizable split");
+  expect(beside.get("reopen-closed")).toBe(null);
+  // Both terminals are in one tab.
+  expect(beside.get("select-tab-2")).toBe("Requires a tab at this position");
+  expect(beside.get("next-tab")).toBe("Requires another tab to switch to");
+  const tabs = reasons({ ...split, tabs: [firstTab, { ...firstTab, id: "tab-2" }] });
+  expect(tabs.get("select-tab-2")).toBe(null);
+  expect(tabs.get("next-tab")).toBe(null);
+
+  const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false));
+  expect(empty.get("split-right")).toBe("Requires an editable terminal pane");
+  expect(empty.get("new-tab")).toBe("Requires an available Space");
+  expect(empty.get("insert-file")).toBe("Requires an editable terminal pane");
+  expect(empty.get("copy-terminal-id")).toBe("No focused terminal pane or open Peek");
 });
 
 test("a component command runs in the component that owns the target", () => {
@@ -177,4 +288,134 @@ test("a component command runs in the component that owns the target", () => {
   dispose();
   expect(runComponentCommand("rename-pane")).toBe(false);
   disposeOther();
+});
+
+test("the default font chords zoom visible Web content", () => {
+  const specs = buildNshKeymapSpecs(resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES));
+  const zoomOf = (action: string) => [
+    ...new Set(specs.filter((spec) => spec.action === action).map(pageZoomForBinding)),
+  ];
+  expect(zoomOf("font-increase")).toEqual(["in"]);
+  expect(zoomOf("font-decrease")).toEqual(["out"]);
+  expect(zoomOf("font-reset")).toEqual(["reset"]);
+  expect(zoomOf("toggle-sidebar")).toEqual([undefined]);
+  // A binding that also fires in a focused terminal keeps its own command.
+  expect(pageZoomForBinding({ keystroke: "cmd+0", when: "always" })).toBe(undefined);
+});
+
+test("the menu bar and the palette agree on which Commands can run", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const enabled = (layout: LayoutShellSnapshot, scratchFocused = false) =>
+    buildDesktopMenuItems(effective, {
+      sidebarCollapsed: false,
+      paletteOpen: false,
+      layout,
+      scratchFocused,
+      activeSpaceId: layout.activeSpaceId,
+      menuGeneration: 1,
+    })
+      .filter((item) => item.enabled)
+      .map((item) => item.id);
+
+  const single = makeFixtureLayoutSnapshot("dark", false, true);
+  const none = makeFixtureLayoutSnapshot("dark", false, false);
+  for (const layout of [single, none]) {
+    expect(enabled(layout)).toEqual(
+      buildRustCommandInputs(layout, effective, false, false)
+        .filter((command) => command.unavailableReason === null)
+        .map((command) => command.targetId)
+        .filter((id) => DESKTOP_COMMAND_IDS.some((action) => action === id)),
+    );
+  }
+  expect(enabled(single)).not.toContain("resize-split");
+  expect(enabled(single)).toContain("split-right");
+  expect(enabled(none)).not.toContain("terminal-search");
+  // The search and the zoom act on what covers the panes.
+  const peeking = { ...none, peek: { ...none.peek, open: true } };
+  expect(enabled(peeking)).toContain("terminal-search");
+  expect(enabled(single)).not.toContain("toggle-pane-zoom");
+  expect(enabled(single, true)).toContain("toggle-pane-zoom");
+});
+
+test("a new key names every shortcut it takes from, also when programs use it", () => {
+  const key = (name: string) => ({ kind: "character", key: name, modifiers: ["Alt"] }) as const;
+  const bind = (action: "word-left" | "word-right", name: string): ShortcutOverride => ({
+    action,
+    scope: "terminal",
+    kind: "bind",
+    trigger: { ...key(name), modifiers: ["Alt"] },
+  });
+  const preferences = {
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ ...bind("word-right", "b"), allowProgramInput: true }],
+  };
+  expect(checkDesktopOverride(preferences, bind("word-left", "b"))).toEqual({
+    reason: "confirm-program-input",
+    clashes: ["word-right"],
+  });
+  expect(checkDesktopOverride(preferences, bind("word-left", "u"))).toEqual({
+    reason: "confirm-program-input",
+    clashes: [],
+  });
+  const lineStart = { kind: "named", key: "ArrowLeft", modifiers: ["Meta"] } as const;
+  expect(
+    checkDesktopOverride(preferences, {
+      action: "word-left",
+      scope: "terminal",
+      kind: "bind",
+      trigger: { ...lineStart, modifiers: ["Meta"] },
+    }),
+  ).toEqual({ reason: "conflict", clashes: ["line-start"] });
+});
+
+test("a keyboard backup keeps changed terminal editing keys", () => {
+  const preview = previewKeyboardBackupImport(
+    JSON.stringify({
+      ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+      bindings: [{ action: "word-left", scope: "terminal", kind: "unbound" }],
+    }),
+  );
+  expect(preview.unknownActions).toEqual([]);
+  expect(preview.preferences?.bindings.map(({ action }) => action)).toEqual(["word-left"]);
+});
+
+test("Test a shortcut names the keys that a terminal takes itself", () => {
+  const press = (key: string, held: Partial<ShortcutPress> = {}): ShortcutPress => ({
+    key,
+    code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ...held,
+  });
+  const say = (
+    pressed: ShortcutPress,
+    context: DiagnosticPreviewContext,
+    effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+  ) => {
+    const result = evaluateShortcutDiagnostic(pressed, context, effective);
+    return [result?.owner, result?.actionTitle, result?.executable];
+  };
+  const wordLeft = press("ArrowLeft", { altKey: true });
+  const nextMatch = press("g", { metaKey: true });
+
+  expect(say(wordLeft, "terminal-input")).toEqual(["app", "Move back one word", true]);
+  expect(say(wordLeft, "terminal-output")).toEqual(["app", "Move back one word", false]);
+  expect(say(nextMatch, "terminal-output")).toEqual(["app", "Next match", true]);
+  expect(say(nextMatch, "workbench")).toEqual(["app", "Next match", false]);
+  // Enter belongs to the program while the person types.
+  expect(say(press("Enter"), "terminal-output")).toEqual(["app", "Enter terminal input", true]);
+  expect(say(press("Enter"), "terminal-input")).toEqual(["terminal", "Passed to terminal", true]);
+
+  // A key that a person cleared goes to the program.
+  const cleared = resolveDesktopBindings({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ action: "word-left", scope: "terminal", kind: "unbound" }],
+  });
+  expect(say(wordLeft, "terminal-input", cleared)).toEqual([
+    "terminal",
+    "Passed to terminal",
+    true,
+  ]);
 });

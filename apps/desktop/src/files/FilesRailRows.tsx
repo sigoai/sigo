@@ -1,4 +1,4 @@
-import { type Point, Text, View } from "nsh";
+import { computed, effect, type Point, signal, Text, View, type ViewRef } from "nsh";
 import type { FilesChangeEntrySliceVm, FilesRailEntrySliceVm } from "sigo-native";
 
 import { Icon, StatusBadgeDot } from "../ui/index.ts";
@@ -15,39 +15,62 @@ function nameClass(item: FilesRailEntrySliceVm): string {
   return changeClass(item.gitStatus) ?? (item.isDirectory ? "text-fg-muted" : "text-fg");
 }
 
-export interface RenderTreeRowOptions {
+/** The list keeps a cell for another file, so the cell tells its view whenever it is the chosen one. */
+function useSelectedView(props: Pick<FilesTreeRowProps, "selected" | "onSelectedView">) {
+  const view = signal<ViewRef | undefined>(undefined);
+  effect(() => {
+    const shown = view();
+    if (props.selected && shown) props.onSelectedView(shown);
+  });
+  return (mounted: ViewRef) => view.set(mounted);
+}
+
+export interface FilesTreeRowProps {
   readonly item: FilesRailEntrySliceVm;
   readonly selected: boolean;
+  /** The view of the selected row, which the list names as its active one. */
+  readonly onSelectedView: (view: ViewRef) => void;
   readonly onPress: () => void;
   readonly onContextMenu: (point: Point) => void;
 }
 
-export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
-  const { item, selected } = opts;
-  const indentPx = 8 + item.depth * 16;
-  const markLabel = gitStatusLabel(item.gitStatus);
+/** A file or folder. Every read goes through `props`, because the list gives a cell other files. */
+export function FilesTreeRow(props: FilesTreeRowProps) {
+  const markLabel = computed(() => gitStatusLabel(props.item.gitStatus));
+  const setView = useSelectedView(props);
   return (
     <View
-      testID={`files-tree-row-${item.path}`}
-      role="button"
+      ref={setView}
+      testID={`files-tree-row-${props.item.path}`}
+      role="treeitem"
+      focusable={false}
+      accessibilityLevel={props.item.depth + 1}
+      accessibilityState={{
+        selected: props.selected,
+        ...(props.item.isDirectory && { expanded: props.item.expanded }),
+      }}
       accessibilityLabel={
-        item.isDirectory
-          ? `${item.name}, folder${item.expanded ? ", expanded" : ", collapsed"}`
-          : `${item.name}${markLabel ? `, ${markLabel}` : ""}`
+        props.item.isDirectory
+          ? `${props.item.name}, folder`
+          : `${props.item.name}${markLabel() ? `, ${markLabel()}` : ""}`
       }
       class={
-        selected
+        props.selected
           ? "h-[28px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
           : "h-[28px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
       }
-      style={{ paddingLeft: indentPx }}
-      onPress={opts.onPress}
-      onContextMenu={(event) => opts.onContextMenu(event.pagePosition)}
+      style={{ paddingLeft: 8 + props.item.depth * 16 }}
+      onPress={props.onPress}
+      onContextMenu={(event) => props.onContextMenu(event.pagePosition)}
     >
-      {item.isDirectory ? (
+      {props.item.isDirectory ? (
         <>
-          <Icon name={item.expanded ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
-          <Icon name={item.expanded ? "folder-open" : "folder"} size="sm" tone="muted" />
+          <Icon
+            name={props.item.expanded ? "chevron-down" : "chevron-right"}
+            size="xs"
+            tone="subtle"
+          />
+          <Icon name={props.item.expanded ? "folder-open" : "folder"} size="sm" tone="muted" />
         </>
       ) : (
         <>
@@ -55,18 +78,18 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
           <Icon name="file" size="sm" tone="muted" />
         </>
       )}
-      <Text class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(item)}`}>
-        {item.name}
+      <Text class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(props.item)}`}>
+        {props.item.name}
       </Text>
-      {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
-      {item.gitStatus ? (
+      {props.item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
+      {props.item.gitStatus ? (
         <Text
-          accessibilityLabel={markLabel}
-          class={`text-(--text-label) font-mono font-medium shrink-0 select-none ${gitStatusToneClass(item.gitStatus)}`}
+          accessibilityLabel={markLabel()}
+          class={`text-(--text-label) font-mono font-medium shrink-0 select-none ${gitStatusToneClass(props.item.gitStatus)}`}
         >
-          {item.gitStatus}
+          {props.item.gitStatus}
         </Text>
-      ) : item.containsChanges ? (
+      ) : props.item.containsChanges ? (
         <View
           accessibilityLabel="Contains changes"
           class="w-[5px] h-[5px] rounded-full bg-fg-subtle shrink-0"
@@ -76,48 +99,52 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
   );
 }
 
-export interface RenderChangeRowOptions {
+export interface FilesChangeRowProps {
   readonly item: FilesChangeEntrySliceVm;
   readonly selected: boolean;
+  readonly onSelectedView: (view: ViewRef) => void;
   readonly onPress: () => void;
   readonly onContextMenu: (point: Point) => void;
 }
 
-export function renderFilesChangeRow(opts: RenderChangeRowOptions) {
-  const { item, selected } = opts;
+export function FilesChangeRow(props: FilesChangeRowProps) {
+  const setView = useSelectedView(props);
   return (
     <View
-      testID={`files-change-row-${item.path}`}
-      role="button"
-      accessibilityLabel={`${item.name}, ${item.dir || "root"}, +${item.added} -${item.removed}`}
+      ref={setView}
+      testID={`files-change-row-${props.item.path}`}
+      role="option"
+      focusable={false}
+      accessibilityState={{ selected: props.selected }}
+      accessibilityLabel={`${props.item.name}, ${props.item.dir || "root"}, +${props.item.added} -${props.item.removed}`}
       class={
-        selected
+        props.selected
           ? "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
           : "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
       }
-      onPress={opts.onPress}
-      onContextMenu={(event) => opts.onContextMenu(event.pagePosition)}
+      onPress={props.onPress}
+      onContextMenu={(event) => props.onContextMenu(event.pagePosition)}
     >
       <View class="flex-1 flex-col min-w-0">
         <View class="flex-row items-center gap-1.5">
           <Text
-            class={`text-(--text-body-sm) truncate select-none ${selected ? "font-medium" : ""} ${changeClass(item.status) ?? "text-fg"}`}
+            class={`text-(--text-body-sm) truncate select-none ${props.selected ? "font-medium" : ""} ${changeClass(props.item.status) ?? "text-fg"}`}
           >
-            {item.name}
+            {props.item.name}
           </Text>
-          {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
+          {props.item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
         </View>
         <Text class="text-(--text-label) leading-[16px] text-fg-subtle truncate select-none">
-          {item.dir || "Folder root"}
+          {props.item.dir || "Folder root"}
         </Text>
       </View>
-      {item.binary ? null : (
+      {props.item.binary ? null : (
         <>
           <Text class="text-(--text-label) font-mono text-fg-diff-added shrink-0 select-none">
-            {`+${item.added}`}
+            {`+${props.item.added}`}
           </Text>
           <Text class="text-(--text-label) font-mono text-fg-diff-removed shrink-0 select-none">
-            {`−${item.removed}`}
+            {`−${props.item.removed}`}
           </Text>
         </>
       )}

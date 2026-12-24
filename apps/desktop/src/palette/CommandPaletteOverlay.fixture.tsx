@@ -68,12 +68,11 @@ const scene = buildDeskPaletteFixtureScene(boot.view);
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: true,
   activeEnvironmentId: "local",
+  activeCoreId: "core-fixture",
   activeSpaceId: "sp-sigo",
   computers: [
     {
@@ -92,6 +91,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       spaces: [
         {
           environmentId: "local",
+          coreId: "core-fixture",
           spaceId: "sp-sigo",
           displayName: "sigo",
           nested: false,
@@ -106,6 +106,9 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: true,
           folder: "~/repos/sigo",
           checkoutPath: "~/repos/sigo",
+          isRemoteMachine: false,
+          machineName: null,
+          online: true,
         },
       ],
       remoteMachines: [],
@@ -115,7 +118,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
 const sidebarInbox = signal<SidebarInboxSliceVm>({
   connected: true,
   inboxCollapsed: false,
-  needsYouCount: 1,
+  needsYouCount: 0,
   hasFallback: false,
   fallback: [],
   groups: [],

@@ -59,7 +59,6 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "focus-pane-up": ["Focus pane up", "Current tab", "Requires a pane above"],
   "focus-pane-down": ["Focus pane down", "Current tab", "Requires a pane below"],
   "toggle-pane-zoom": ["Only this one", "Current pane", "Requires a split pane"],
-  "move-tab": ["Move tab", "Current tab", "Requires a movable tab"],
   "resize-split": ["Resize pane", "Current pane", "Requires a resizable split"],
   "rename-tab": ["Rename tab", "Current tab", "Requires an editable tab"],
   "open-ready-explainer": [
@@ -70,6 +69,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "terminal-search": ["Search terminal", "Current terminal", "Requires searchable terminal output"],
   "redraw-terminal": ["Redraw terminal", "Current terminal", "Requires input control"],
   "rename-pane": ["Rename pane", "Current pane", "Requires an editable terminal pane"],
+  "insert-file": ["Insert file…", "Current terminal", "Requires an editable terminal pane"],
   "copy-terminal-id": [
     "Copy terminal ID",
     "Current terminal",

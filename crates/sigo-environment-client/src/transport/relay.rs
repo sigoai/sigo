@@ -44,10 +44,10 @@ use crate::inbox_handoff::{
 use crate::proto_edge::{
     build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
     build_rerun_terminal_request, map_catalog, map_diagnostics, map_edit_layout, map_hello,
-    map_inbox, map_read_layout, map_remote_devices, map_rpc_error, map_status,
+    map_hello_error, map_inbox, map_read_layout, map_remote_devices, map_rpc_error, map_status,
 };
 use crate::transport::{
-    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
@@ -173,7 +173,10 @@ fn map_initiator_error(err: RelayInitiatorError) -> EnvironmentClientError {
         RelayInitiatorError::ComputerOffline(msg) => EnvironmentClientError::ComputerOffline(msg),
         RelayInitiatorError::DeviceRevoked => EnvironmentClientError::DeviceRevoked,
         RelayInitiatorError::SignInRequired => EnvironmentClientError::SignInRequired,
-        RelayInitiatorError::UpdateDaemon(msg) => EnvironmentClientError::ProtocolMismatch(msg),
+        RelayInitiatorError::UpdateDaemon(_) => EnvironmentClientError::VersionMismatch {
+            update_desktop: false,
+            daemon_version: None,
+        },
         RelayInitiatorError::ComputerVersionUnknown
         | RelayInitiatorError::KeyEncoding(_)
         | RelayInitiatorError::KeyLength
@@ -366,7 +369,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                     rpc_options(timeout),
                 )
                 .await
-                .map_err(map_rpc_error)?;
+                .map_err(map_hello_error)?;
             Ok(map_hello(resp))
         })
     }
@@ -854,15 +857,26 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         }
     }
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
         let session = self.session().ok();
         Box::pin(async move {
             let Some(session) = session else {
-                return Some("relay session already closed".to_owned());
+                return Some(ChannelClose::Lost(
+                    "relay session already closed".to_owned(),
+                ));
             };
-            let err = session.closed().await;
-            Some(err.to_string())
+            Some(channel_close(&session.closed().await.to_string()))
         })
+    }
+}
+
+/// The Relay passes on only words when a computer ends a channel.
+fn channel_close(reason: &str) -> ChannelClose {
+    let lower = reason.to_lowercase();
+    if lower.contains("revoked") || lower.contains("permission_denied") {
+        ChannelClose::DeviceRevoked
+    } else {
+        ChannelClose::Lost(reason.to_owned())
     }
 }
 
@@ -1017,9 +1031,10 @@ mod tests {
     use sigo_types::error::codes;
     use sigo_types::secret::SecretKey32;
     use sigo_types::time::{FakeClock, UnixMs};
+    use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::types::RelayAccessInfo;
+    use crate::types::{EnvironmentConnectionSnapshot, RelayAccessInfo, VersionMismatchInfo};
     use crate::{EnvironmentClient, EnvironmentClientOptions, RelayTarget};
 
     struct FakeCredentials {
@@ -1055,6 +1070,7 @@ mod tests {
     enum ScriptedCarrier {
         Ready(CarrierParts),
         Offline(&'static str),
+        TooOld(&'static str),
     }
 
     struct ScriptedOpener {
@@ -1066,6 +1082,12 @@ mod tests {
             Self {
                 steps: Mutex::new(steps.into()),
             }
+        }
+    }
+
+    impl ScriptedOpener {
+        fn remaining(&self) -> usize {
+            self.steps.lock().unwrap().len()
         }
     }
 
@@ -1085,6 +1107,9 @@ mod tests {
                     Some(ScriptedCarrier::Ready(carrier)) => Ok(carrier),
                     Some(ScriptedCarrier::Offline(reason)) => {
                         Err(RelayInitiatorError::ComputerOffline(reason.to_owned()))
+                    }
+                    Some(ScriptedCarrier::TooOld(reason)) => {
+                        Err(RelayInitiatorError::UpdateDaemon(reason.to_owned()))
                     }
                     None => Err(RelayInitiatorError::ComputerOffline(
                         "relay closed (4404): environment_offline".to_owned(),
@@ -1160,6 +1185,22 @@ mod tests {
         env_id: String,
         approval_state: Arc<Mutex<ApprovalState>>,
         revoked: Arc<Mutex<Vec<String>>>,
+        /// Domain code and daemon version of a Hello refused for its version.
+        refuses_hello: Option<(&'static str, &'static str)>,
+        /// Ends the daemon and its Secure channel, as an update does.
+        stopped: CancellationToken,
+    }
+
+    impl FakeRemoteDaemon {
+        fn new(env_id: &str, approval_state: ApprovalState) -> Self {
+            Self {
+                env_id: env_id.to_owned(),
+                approval_state: Arc::new(Mutex::new(approval_state)),
+                revoked: Arc::default(),
+                refuses_hello: None,
+                stopped: CancellationToken::new(),
+            }
+        }
     }
 
     impl EnvironmentService<TestAuth> for FakeRemoteDaemon {
@@ -1168,6 +1209,17 @@ mod tests {
             _caller: TestCap,
             _request: HelloRequest,
         ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
+            if let Some((code, version)) = self.refuses_hello {
+                return std::future::ready(Err(Trailer::error(
+                    StatusCode::FailedPrecondition,
+                    code,
+                    "incompatible",
+                )
+                .with_details(HashMap::from([(
+                    "daemon_version".to_owned(),
+                    version.to_owned(),
+                )]))));
+            }
             std::future::ready(Ok(HelloResponse {
                 protocol_version: 1,
                 app_version: "0.1.0".to_owned(),
@@ -1474,13 +1526,22 @@ mod tests {
             else {
                 return;
             };
+            let stopped = daemon.stopped.clone();
             let router = Arc::new(
                 RpcRouter::new(TestAuth)
                     .with_service(EnvironmentServiceServer::new(daemon.clone()))
                     .with_service(WorkbenchServiceServer::new(daemon.clone()))
                     .with_service(DeviceAccessServiceServer::new(daemon)),
             );
-            while let Some(stream) = session.accept_stream().await {
+            loop {
+                let stream = tokio::select! {
+                    () = stopped.cancelled() => {
+                        session.close("daemon stopped");
+                        return;
+                    }
+                    stream = session.accept_stream() => stream,
+                };
+                let Some(stream) = stream else { return };
                 let r = Arc::clone(&router);
                 tokio::spawn(async move {
                     r.dispatch_stream(stream, &TestCaller).await;
@@ -1500,12 +1561,8 @@ mod tests {
             .unwrap();
         let cert = sign_cert(&env_signer, &env_id, &pub_point);
         let relay_origin = ServiceOrigin::parse("https://relay.example.test").unwrap();
-        let approval_state = Arc::new(Mutex::new(ApprovalState::Pending));
-        let daemon = FakeRemoteDaemon {
-            env_id: env_id.clone(),
-            approval_state: Arc::clone(&approval_state),
-            revoked: Arc::default(),
-        };
+        let daemon = FakeRemoteDaemon::new(&env_id, ApprovalState::Pending);
+        let approval_state = Arc::clone(&daemon.approval_state);
         let revoked = Arc::clone(&daemon.revoked);
 
         let (c_enroll1_i, c_enroll1_r) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
@@ -1679,5 +1736,157 @@ mod tests {
         client2.end_own_trust().await.unwrap();
         assert_eq!(*revoked.lock().unwrap(), ["dev-self"]);
         client2.shutdown().await;
+    }
+
+    /// A remote computer that trusts this device and is reachable once per scripted carrier.
+    struct TrustedRemote {
+        env_signer: EnvironmentSigner,
+        channel_point: [u8; POINT_SIZE],
+    }
+
+    const TRUSTED_ENV: &str = "env-tokyo";
+    const TRUSTED_SCALAR: [u8; 32] = [11; 32];
+
+    impl TrustedRemote {
+        fn new() -> Self {
+            Self {
+                env_signer: EnvironmentSigner::generate().unwrap(),
+                channel_point: AwsLcCryptoProvider
+                    .public_point_from_scalar(&TRUSTED_SCALAR)
+                    .unwrap(),
+            }
+        }
+
+        fn serve(&self, daemon: &FakeRemoteDaemon) -> ScriptedCarrier {
+            let (initiator, responder) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+            spawn_responder(
+                responder,
+                TRUSTED_ENV.to_owned(),
+                TRUSTED_SCALAR,
+                self.channel_point,
+                DeviceAdmission::Trusted,
+                br#"{"status":"trusted"}"#.to_vec(),
+                daemon.clone(),
+            );
+            ScriptedCarrier::Ready(initiator)
+        }
+
+        fn connect(&self, opener: &Arc<ScriptedOpener>) -> EnvironmentClient {
+            let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
+            let connector = RelayConnector::with_ports(
+                Arc::new(FakeCredentials {
+                    signer: Arc::new(EnvironmentSigner::generate().unwrap()),
+                    label: "Studio MacBook".to_owned(),
+                }),
+                Arc::<ScriptedOpener>::clone(opener),
+                Arc::<FakeClock>::clone(&clock),
+            );
+            EnvironmentClient::start_with_ports(
+                TransportTarget::Relay(Box::new(RelayTarget {
+                    environment_id: TRUSTED_ENV.to_owned(),
+                    environment_name: "vps-tokyo".to_owned(),
+                    relay_origin: ServiceOrigin::parse("https://relay.example.test").unwrap(),
+                    public_key: self.env_signer.public_key_b64u().to_owned(),
+                    channel_key_certificate: Some(sign_cert(
+                        &self.env_signer,
+                        TRUSTED_ENV,
+                        &self.channel_point,
+                    )),
+                })),
+                Arc::new(connector),
+                clock,
+                EnvironmentClientOptions {
+                    backoff: BackoffConfig {
+                        initial_ms: 20,
+                        max_ms: 50,
+                        max_jitter_percent: 0,
+                    },
+                    ..Default::default()
+                },
+            )
+        }
+    }
+
+    async fn wait_for(
+        client: &EnvironmentClient,
+        ready: impl FnMut(&EnvironmentConnectionSnapshot) -> bool,
+    ) -> EnvironmentConnectionSnapshot {
+        let mut snapshots = client.subscribe();
+        tokio::time::timeout(Duration::from_secs(5), snapshots.wait_for(ready))
+            .await
+            .unwrap()
+            .unwrap()
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn an_incompatible_remote_says_which_side_to_update_and_connects_after_its_update() {
+        for (code, version, update_desktop) in [
+            (codes::UPDATE_DAEMON, "0.0.1", false),
+            (codes::UPDATE_CLIENT, "99.0.0", true),
+        ] {
+            let remote = TrustedRemote::new();
+            let mut old = FakeRemoteDaemon::new(TRUSTED_ENV, ApprovalState::Approved);
+            old.refuses_hello = Some((code, version));
+            let updated = FakeRemoteDaemon::new(TRUSTED_ENV, ApprovalState::Approved);
+            let opener = Arc::new(ScriptedOpener::new(vec![
+                ScriptedCarrier::Offline("relay closed (4404): environment_offline"),
+                remote.serve(&old),
+                ScriptedCarrier::Offline("relay closed (4404): environment_offline"),
+                remote.serve(&updated),
+            ]));
+            let client = remote.connect(&opener);
+
+            let refused = wait_for(&client, |snap| snap.version_mismatch.is_some()).await;
+            assert_eq!(refused.state_label, "failed");
+            // It was offline before, and it is not now.
+            assert_eq!(refused.relay_access, RelayAccessInfo::Clear);
+            assert_eq!(
+                refused.version_mismatch,
+                Some(VersionMismatchInfo {
+                    update_desktop,
+                    daemon_version: Some(version.to_owned()),
+                })
+            );
+
+            // More than three times the longest backoff, and a refresh of My computers.
+            client.request_reconnect();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(opener.remaining(), 2, "no attempt while incompatible");
+            assert_eq!(client.snapshot(), refused);
+
+            old.stopped.cancel();
+            assert!(
+                wait_for(&client, |snap| snap.connected)
+                    .await
+                    .version_mismatch
+                    .is_none()
+            );
+            client.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_remote_too_old_for_the_relay_needs_an_update_until_retry() {
+        let remote = TrustedRemote::new();
+        let updated = FakeRemoteDaemon::new(TRUSTED_ENV, ApprovalState::Approved);
+        let opener = Arc::new(ScriptedOpener::new(vec![
+            ScriptedCarrier::TooOld("relay closed (4406): environment_update_required"),
+            remote.serve(&updated),
+        ]));
+        let client = remote.connect(&opener);
+        let refused = wait_for(&client, |snap| snap.version_mismatch.is_some()).await;
+        assert_eq!(
+            refused.version_mismatch,
+            Some(VersionMismatchInfo {
+                update_desktop: false,
+                daemon_version: None,
+            })
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(opener.remaining(), 1);
+        client.retry_connect().await.unwrap();
+        assert!(client.snapshot().connected);
+        client.shutdown().await;
     }
 }

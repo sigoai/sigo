@@ -37,13 +37,13 @@ function makeLayout(
   return {
     ...fixturePaneEditDefaults,
     connected: true,
+    environmentId: "local",
     coreId: "core-fixture",
     version: 1,
     revision: 1,
     windowTitle: "Sigo",
     theme: "dark",
     fullScreen: false,
-    sidebarCollapsed: false,
     sidebarToggleX: 84,
     searchIconX: 12,
     sidebarToggleAlignedWithSearch: false,
@@ -51,6 +51,7 @@ function makeLayout(
     activeTabId: "tb-1",
     focusedPaneId: "p1",
     zoomedPaneId,
+    focusDirections: [],
     spaces: [{ id: "sp-1", name: "Main", folder: "/tmp", tabCount: 1, active: true }],
     tabs: [{ id: "tb-1", name: "Tab 1", paneCount: panes.length, available: true, active: true }],
     panes: [...panes],
@@ -83,7 +84,6 @@ function makeLayout(
     worktreePicker: {
       open: false,
       mode: "open",
-      loading: false,
       query: "",
       error: "",
       sourceCommonDir: "",
@@ -156,6 +156,27 @@ const RESIZED_SPLIT = makeLayout(
   ],
 );
 
+/** Right was pressed until the right side reached its smallest size. */
+const RESIZING: LayoutShellSnapshot = {
+  ...RESIZED_SPLIT,
+  paneResize: {
+    paneId: "p1",
+    dividers: [
+      {
+        splitId: "row-1",
+        dividerIndex: 0,
+        firstPercent: 88,
+        secondPercent: 12,
+        active: true,
+        firstSmallest: false,
+        secondSmallest: true,
+      },
+    ],
+    stoppedId: 0,
+    stoppedPaneId: "",
+  },
+};
+
 function SplitTreeFixture() {
   const layout = signal<LayoutShellSnapshot>(SINGLE_PANE);
   const stageHidden = signal(false);
@@ -181,6 +202,9 @@ function SplitTreeFixture() {
         </View>
         <View testID="btn-toggle-web" role="button" onPress={() => stageHidden.set(!stageHidden())}>
           <Text>Toggle Web</Text>
+        </View>
+        <View testID="btn-resizing" role="button" onPress={() => layout.set(RESIZING)}>
+          <Text>Resizing</Text>
         </View>
         <View testID="btn-one-pane" role="button" onPress={() => onePane.set(!onePane())}>
           <Text>One Pane</Text>

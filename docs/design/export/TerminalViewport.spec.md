@@ -3,7 +3,7 @@
 # Component · Terminal viewport (TerminalViewport)
 
 - Source: [TerminalViewport.dc.html](../TerminalViewport.dc.html)
-- Source hash: `sha256:83b27217a3b49322`
+- Source hash: `sha256:f807fa94514cc780`
 - Page title: Component · Terminal viewport
 - Group: Shared components
 - Preview size: 720 × 360
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | latest / history / fit / original / fullscreen | "latest" |
+| `state` | enum | latest / history / earliest / trimmed / fit / original / fullscreen | "latest" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=latest / history / fit / original / fullscreen | desktop | partial | 1 |
+| state=latest / history / earliest / trimmed / fit / original / fullscreen | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/export/TerminalViewport/`, 2×, not committed):
 
@@ -32,6 +32,10 @@ State screenshots (run `pnpm design:render TerminalViewport` into `docs/design/e
 | state=latest | light | `TerminalViewport/state-latest.light.png` |
 | state=history | dark | `TerminalViewport/state-history.dark.png` |
 | state=history | light | `TerminalViewport/state-history.light.png` |
+| state=earliest | dark | `TerminalViewport/state-earliest.dark.png` |
+| state=earliest | light | `TerminalViewport/state-earliest.light.png` |
+| state=trimmed | dark | `TerminalViewport/state-trimmed.dark.png` |
+| state=trimmed | light | `TerminalViewport/state-trimmed.light.png` |
 | state=fit | dark | `TerminalViewport/state-fit.dark.png` |
 | state=fit | light | `TerminalViewport/state-fit.light.png` |
 | state=original | dark | `TerminalViewport/state-original.dark.png` |
@@ -54,6 +58,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section aria-label=“Terminal viewport”
   - div role=“region” aria-label=“Terminal screen”
     - pre “{{screen}}”
+  - if `{{boundary}}`
+    - div role=“status” “{{boundary}}”
   - if `{{action}}`
     - button type=“button” “{{action}}”
 
@@ -86,6 +92,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “test(keymap): two keys for one action”
 - “fix(sidebar): scroll to the open agent”
 - “Sidebar.tsx 5,9 All”
+- “Earliest available output”
+- “Earlier output exceeded retention limit”
 - “Back to latest”
 - “Actual size”
 - “Fit to window”

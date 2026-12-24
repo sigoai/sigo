@@ -27,6 +27,8 @@ export type {
   RightRailPresentation,
   SidebarPresentation,
 } from "./narrow-window.ts";
+export { DEFAULT_SIDEBAR_CHROME, nativeShellChromeActions } from "./shell-chrome.ts";
+export type { ShellChromeActions } from "./shell-chrome.ts";
 export type {
   DeskShellChromeContext,
   DeskShellMainStageSlots,

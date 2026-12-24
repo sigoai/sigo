@@ -19,7 +19,8 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use super::{
-    AccountRelayCredentials, ComputersInner, ComputersManager, relay_target, remote_client_options,
+    AccountRelayCredentials, ComputersInner, ComputersManager, HeldComputers, relay_target,
+    remote_client_options,
 };
 use crate::state::ShellError;
 
@@ -115,7 +116,9 @@ impl ComputersManager {
                 .collect();
             (own, known)
         };
-        self.release_remote_clients().await;
+        // An open client would enroll this Desktop again as soon as its trust ends, so a Live Preview
+        // window does not keep one either.
+        self.release_remote_clients(HeldComputers::Release).await;
 
         let deadline = Instant::now() + END_TRUST_DEADLINE;
         let (environments, relay_origin) =

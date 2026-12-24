@@ -50,13 +50,13 @@ use crate::inbox_handoff::{
 use crate::proto_edge::{
     build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
     build_rerun_terminal_request, map_account_link_status, map_catalog, map_core_log,
-    map_core_state, map_diagnostics, map_edit_layout, map_hello, map_host_daemon_status, map_inbox,
-    map_link_account, map_local_environment, map_local_error, map_local_hello_error,
+    map_core_state, map_diagnostics, map_edit_layout, map_hello, map_hello_error,
+    map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
     map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
     map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
-    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
@@ -164,7 +164,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                     rpc_options(timeout),
                 )
                 .await
-                .map_err(map_local_hello_error)?;
+                .map_err(map_hello_error)?;
             Ok(map_hello(resp))
         })
     }
@@ -1019,7 +1019,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
         let wait = self
             .client
             .lock()
@@ -1028,7 +1028,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
             .map(LocalDaemonClient::wait_closed);
         Box::pin(async move {
             let wait = wait?;
-            Some(wait.await)
+            Some(ChannelClose::Lost(wait.await))
         })
     }
 
@@ -1356,7 +1356,7 @@ mod tests {
             .await
             .expect("wait_closed must resolve on session close")
             .expect("closed session reports a reason");
-        assert_ne!(reason, "");
+        assert!(matches!(reason, ChannelClose::Lost(text) if !text.is_empty()));
         server.await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

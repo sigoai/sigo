@@ -16,6 +16,7 @@ import {
   type DesktopBridgeFocusEvent,
   type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
+  type DesktopBridgeOpenLivePreviewInput,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePaletteSearchResponseInput,
@@ -81,10 +82,11 @@ export interface DesktopHost {
   deleteAccount(serviceOrigin?: string): Promise<void>;
   listOwnerDevices(environmentId?: string): Promise<OwnerDevices>;
   applyOwnerAccessAction(action: OwnerAccessAction, environmentId?: string): Promise<void>;
-  openExternalUrl(url: string): void;
+  openLivePreview(input: DesktopBridgeOpenLivePreviewInput): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
   updateActiveTabRoute(route: string): void;
+  updateTabRoute(tabId: string, route: string): void;
   updatePreferences(input: {
     readonly theme?: DesktopBridgeTheme | undefined;
     readonly density?: DesktopBridgeDensity | undefined;
@@ -166,6 +168,15 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     for (const listener of tabPoolListeners) {
       listener();
     }
+  }
+
+  function updateTabRoute(tabId: string, route: string) {
+    if (!tabPool.tabs.some((tab) => tab.tabId === tabId && tab.route !== route)) return;
+    tabPool = {
+      ...tabPool,
+      tabs: tabPool.tabs.map((tab) => (tab.tabId === tabId ? { ...tab, route } : tab)),
+    };
+    emitTabPool();
   }
 
   const offTabNav = client.onNavigate((event) => {
@@ -282,8 +293,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     applyOwnerAccessAction(action, environmentId = "") {
       return applyDesktopOwnerAccessAction(host, action, environmentId);
     },
-    openExternalUrl(url) {
-      client.openExternalUrl(url);
+    openLivePreview(input) {
+      client.openLivePreview(input);
     },
     openTerminalPane(input) {
       client.openTerminalPane(input);
@@ -292,14 +303,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       client.reportWebRoute(input);
     },
     updateActiveTabRoute(route) {
-      const active = tabPool.tabs.find((tab) => tab.tabId === tabPool.activeTabId);
-      if (!active || active.route === route) return;
-      tabPool = {
-        ...tabPool,
-        tabs: tabPool.tabs.map((tab) => (tab === active ? { ...tab, route } : tab)),
-      };
-      emitTabPool();
+      if (tabPool.activeTabId) updateTabRoute(tabPool.activeTabId, route);
     },
+    updateTabRoute,
     updatePreferences(input) {
       client.updatePreferences(input);
     },
