@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -123,7 +123,8 @@ test("a large, a binary, a damaged and an unreadable file explain themselves", a
   browser,
 }) => {
   const { repoDir } = files.repo();
-  writeFileSync(join(repoDir, "broken.png"), "\x89PNG\r\n\x1a\nnothing");
+  const png = readFileSync(join(repoDir, "assets", "pixel.png"));
+  writeFileSync(join(repoDir, "broken.png"), png.fill(0x2a, 40));
   writeFileSync(join(repoDir, "locked.txt"), "secret", { mode: 0o000 });
   const program = files.startProgram(repoDir);
   await writeSpaces(files.core().socketPath, [space("work", program.address)]);

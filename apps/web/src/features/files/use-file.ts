@@ -57,9 +57,8 @@ const VIEW = {
 
 const NO_VIEWS: FileState["views"] = [];
 
-function viewsOf(path: string, { meta }: FilesFileReadReply): FileState["views"] {
+function viewsOf(path: string, { meta }: FilesFileReadReply, changed: boolean): FileState["views"] {
   if (meta.kind !== "text") return NO_VIEWS;
-  const changed = meta.gitState !== null;
   if (isMarkdownPath(path)) return [VIEW.preview, VIEW.source, ...(changed ? [VIEW.changes] : [])];
   return changed ? [VIEW.file, VIEW.changes] : NO_VIEWS;
 }
@@ -92,14 +91,17 @@ export function useFileContent(
   const { root = "", path = "" } = place ?? {};
   const read = useQuery({ ...fileReadQuery(files, root, path), enabled: place !== undefined });
   const gone = failureCode(read.error) === "not_found";
-  const views = read.data && !gone ? viewsOf(path, read.data) : NO_VIEWS;
-  const wanted = views.some(({ value }) => value === chosen) ? chosen : undefined;
-  const view = wanted ?? views[0]?.value ?? "file";
-  const hasDiff = views.some(({ value }) => value === "changes");
+  const text = read.data?.meta.kind === "text";
   const diff = useQuery({
     ...fileDiffQuery(files, root, path),
-    enabled: place !== undefined && (hasDiff || (gone && !read.data)),
+    enabled: place !== undefined && (text || gone),
   });
+  const differs = diff.data !== undefined && diff.data.hunks.length > 0;
+  // Asked for its changes, a file shows nothing else while they are on their way.
+  const hasDiff = differs || (chosen === "changes" && diff.isPending);
+  const views = read.data && !gone ? viewsOf(path, read.data, hasDiff) : NO_VIEWS;
+  const wanted = views.some(({ value }) => value === chosen) ? chosen : undefined;
+  const view = wanted ?? views[0]?.value ?? "file";
   const meta = read.data?.meta;
 
   function content(): FileContent {
@@ -132,7 +134,7 @@ export function useFileContent(
     content: shown,
     views,
     view,
-    changed: hasDiff && diff.data ? summarizeDiffHunks(diff.data.hunks) : undefined,
+    changed: differs && !gone ? summarizeDiffHunks(diff.data.hunks) : undefined,
     note,
     gone,
     sensitive: meta?.sensitive ?? diff.data?.meta.sensitive ?? false,

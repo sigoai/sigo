@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -18,7 +18,10 @@ import { startProgram } from "./web-terminal-program.ts";
 
 // Files and changes beside the panes of a Space, on a real isolated core behind the local Relay.
 
-const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+const axeSource = readFileSync(
+  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+  "utf8",
+);
 
 /** One core and one repository for the specs of a file. Each test gets its own program and page. */
 export function useWebFiles(name: string) {
@@ -100,7 +103,7 @@ export async function showRail(page: Page, tab: "Files" | "Changes") {
 }
 
 export async function expectAccessible(page: Page, selector: string) {
-  await page.addScriptTag({ path: axePath });
+  await page.evaluate(axeSource);
   const violations = await page.evaluate(async (include) => {
     const axe = Reflect.get(window, "axe") as {
       run(

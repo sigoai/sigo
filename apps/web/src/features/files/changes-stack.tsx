@@ -108,6 +108,10 @@ interface Anchor {
   readonly offset: number;
 }
 
+/** The nearest place that the content can scroll to. */
+const reachable = ({ scrollHeight, clientHeight }: HTMLElement, top: number) =>
+  Math.max(0, Math.min(top, scrollHeight - clientHeight));
+
 export function ChangesStack({
   files,
   root,
@@ -128,8 +132,6 @@ export function ChangesStack({
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<Anchor>({ ...goTo, offset: 0 });
-  /** Where this component itself scrolled to; its scroll event says nothing about the reader. */
-  const placed = useRef<number>(undefined);
   const sections = stackSections(entries, heights);
   const last = sections.at(-1);
 
@@ -146,32 +148,25 @@ export function ChangesStack({
     if (!scroller) return;
     const section = sections.find(({ entry }) => entry.path === anchor.current.path);
     if (!section) return;
-    const end = scroller.scrollHeight - scroller.clientHeight;
-    const top = Math.max(0, Math.min(section.top + anchor.current.offset, end));
-    if (Math.abs(scroller.scrollTop - top) < 1) return;
-    placed.current = top;
-    scroller.scrollTo({ top });
+    scroller.scrollTo({ top: reachable(scroller, section.top + anchor.current.offset) });
   }, [scroller, sections]);
 
   useLayoutEffect(() => {
     if (!scroller) return;
     anchor.current = { path: goTo.path, offset: 0 };
     const section = stackSections(entries, heights).find(({ entry }) => entry.path === goTo.path);
-    if (!section) return;
-    const end = scroller.scrollHeight - scroller.clientHeight;
-    const top = Math.max(0, Math.min(section.top, end));
-    if (Math.abs(scroller.scrollTop - top) < 1) return;
-    placed.current = top;
-    scroller.scrollTo({ top });
+    if (section) scroller.scrollTo({ top: reachable(scroller, section.top) });
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react-hooks-js/exhaustive-deps -- Only a new choice goes there; the effect above follows the heights.
   }, [scroller, goTo]);
 
   function onScroll(element: HTMLElement) {
     const { scrollTop } = element;
     setView((current) => ({ ...current, top: scrollTop }));
-    const own = placed.current !== undefined && Math.abs(scrollTop - placed.current) < 2;
-    placed.current = undefined;
-    if (own) return;
+    // It is where the file belongs, so nobody read on: this component scrolled there, or the browser
+    // did when the content became shorter.
+    const kept = sections.find(({ entry }) => entry.path === anchor.current.path);
+    if (kept && Math.abs(scrollTop - reachable(element, kept.top + anchor.current.offset)) < 2)
+      return;
     const section = sections.findLast(({ top }) => top <= scrollTop + 1) ?? sections[0];
     if (!section) return;
     anchor.current = { path: section.entry.path, offset: scrollTop - section.top };

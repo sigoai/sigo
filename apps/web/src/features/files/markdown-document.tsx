@@ -97,7 +97,7 @@ const PAGE_CLASS = [
   "[&_:is(ol,ul)]:pl-5 [&_ol]:list-decimal [&_ul]:list-disc",
   "[&_blockquote]:pl-5 [&_blockquote]:text-fg-muted",
   "[&_hr]:my-2 [&_hr]:w-full [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-line",
-  "[&_:is(td,th)]:border-0 [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-4 [&_:is(td,th)]:pl-0 [&_th]:font-medium [&_th]:text-fg-muted",
+  "[&_:is(td,th)]:border-0 [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-4 [&_:is(td,th)]:pl-0 [&_table]:m-0 [&_th]:w-auto [&_th]:bg-transparent [&_th]:text-inherit [&_th]:font-medium [&_th]:text-fg-muted",
   "[&_tr]:border-t [&_tr]:border-line [&_thead_tr]:border-t-0",
   "[&_:not(pre)>code]:rounded-inner [&_:not(pre)>code]:bg-fill-regular [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-body",
 ].join(" ");
