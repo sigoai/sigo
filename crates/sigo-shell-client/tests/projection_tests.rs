@@ -841,6 +841,35 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
 }
 
 #[test]
+fn an_agent_named_after_its_program_shows_its_live_title() {
+    let projection = projection_with_tabs();
+    projection.set_active_scene(
+        "env-1",
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: String::from("sp-1"),
+                name: None,
+                folder: None,
+                tabs: vec![tab(
+                    "tab-new",
+                    Some("claude"),
+                    vec![PaneNode {
+                        title: Some(String::from("claude")),
+                        ..terminal_pane("pane-a", "term-a")
+                    }],
+                )],
+            }],
+        ),
+    );
+    let spaces = projection.sidebar_spaces();
+    let row = &spaces.computers[0].spaces[0].terminals[0];
+    assert_eq!(row.given_name, None);
+    assert_eq!(row.title, "⠋ Fix the layout");
+    assert_eq!(projection.pane_chrome("pane-a").title, "⠋ Fix the layout");
+}
+
+#[test]
 fn tab_bar_shows_the_most_urgent_agent_and_unread_results() {
     let projection = projection_with_tabs();
     let mixed = |a, b| {
