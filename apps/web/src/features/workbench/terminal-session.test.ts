@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { refuseTerminalRecords } from "../environment/channel-operation.ts";
 import { TerminalFeed } from "./terminal-feed.ts";
+import type { KeyPolicy, TerminalInputOptions } from "./terminal-input.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
 import { createTerminalSession } from "./terminal-session.ts";
 import { serveTerminalWorker } from "./terminal-worker-host.ts";
@@ -32,9 +33,15 @@ const engine = vi.hoisted(() => ({
   bindings: undefined as unknown as ReturnType<typeof deferred<void>>,
   liveMachines: 0,
   liveSurfaces: 0,
+  /** What the page told the machine, in order. */
+  told: [] as unknown[][],
+  state: "observing",
+  surface: undefined as unknown as { measured: (grid: object) => void },
+  input: undefined as unknown as TerminalInputOptions,
 }));
 
-// The machine's rules are tested in Rust. This one mounts, and counts the instances not freed.
+// The machine's rules are tested in Rust. This one mounts, records what it is told, and counts the
+// instances not freed.
 vi.mock("@sigo/terminal-engine/bindings", () => {
   class TerminalMachine {
     constructor() {
@@ -43,7 +50,18 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     mount = (visible: boolean) => [{ kind: "mount", visible }];
     remount = () => [{ kind: "mount", visible: true }];
     mounted = () => [];
-    control = () => [];
+    control = (...args: unknown[]) => this.#tell("control", args);
+    resized = (...args: unknown[]) => this.#tell("resized", args);
+    ptyResized = (...args: unknown[]) => this.#tell("ptyResized", args);
+    input = (...args: unknown[]) => this.#tell("input", args);
+    take = (...args: unknown[]) => this.#tell("take", args);
+    get state() {
+      return { kind: engine.state };
+    }
+    #tell(event: string, args: unknown[]) {
+      engine.told.push([event, ...args]);
+      return [];
+    }
     streamReset = () => [];
     setVisible = (visible: boolean) => [{ kind: "visibility", visible }];
     free() {
@@ -52,18 +70,33 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
   }
   return {
     preferredBackend: () => Promise.resolve("webgl2"),
-    loadBindings: () => engine.bindings.promise.then(() => ({ TerminalMachine })),
+    loadBindings: () =>
+      engine.bindings.promise.then(() => ({
+        TerminalMachine,
+        encodeTextPaste: (text: string) => new TextEncoder().encode(text),
+      })),
   };
 });
 vi.mock("./terminal-surface.ts", () => ({
   TerminalSurface: class {
-    constructor() {
+    constructor(_host: unknown, options: { events: typeof engine.surface }) {
       engine.liveSurfaces += 1;
+      engine.surface = options.events;
     }
     show() {}
+    scrollToLatest() {}
     dispose() {
       engine.liveSurfaces -= 1;
     }
+  },
+}));
+vi.mock("./terminal-input.ts", async (original) => ({
+  ...(await original<typeof import("./terminal-input.ts")>()),
+  TerminalInput: class {
+    constructor(options: TerminalInputOptions) {
+      engine.input = options;
+    }
+    dispose() {}
   },
 }));
 
@@ -127,6 +160,8 @@ function createTerminal() {
     history: () => {
       throw new Error("no history");
     },
+    encodeKey: () => new Uint8Array(0),
+    inputModes: () => ({ bracketedPaste: false, kittyFlags: 0 }),
     takeAnswers: () => [],
     takeEvents: () => [],
     free() {},
@@ -164,8 +199,16 @@ function setup() {
       },
     })),
   };
-  const session = createTerminalSession({ client: client as never, reference, look });
-  const detach = session.attach({} as HTMLElement);
+  const session = createTerminalSession({
+    client: client as never,
+    reference,
+    look,
+    keys: {} as KeyPolicy,
+  });
+  const detach = session.attach({
+    host: new EventTarget() as HTMLElement,
+    input: new EventTarget() as HTMLTextAreaElement,
+  });
   cleanups.push(() => {
     detach();
     for (const port of ports) port.close();
@@ -198,6 +241,8 @@ beforeEach(() => {
   engine.bindings.promise.catch(() => {});
   engine.liveMachines = 0;
   engine.liveSurfaces = 0;
+  engine.told = [];
+  engine.state = "observing";
   InProcessWorker.parser = deferred();
   InProcessWorker.parser.promise.catch(() => {});
   InProcessWorker.all = [];
@@ -211,6 +256,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 test("a parser that fails before the bindings load stops the pane and its Worker", async () => {
@@ -293,4 +339,76 @@ test("a stream refused to a hidden page pauses the pane until the page is shown"
   expect(streams).toHaveLength(1);
   show(true);
   await vi.waitFor(() => expect(streams).toHaveLength(2));
+});
+
+test("a click and typing reach the machine; sizes and control reach it in order", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live } = setup();
+  await vi.waitFor(() => expect(engine.surface).toBeDefined());
+  const stream = await live();
+  engine.surface.measured({ cols: 90, rows: 30, cellWidth: 8, cellHeight: 17 });
+  engine.input.entered();
+  engine.input.typed({ kind: "text", text: "\u4f60\u597d" });
+  engine.input.typed({ kind: "text", text: "" });
+  engine.input.typed({ kind: "paste", text: "p" });
+  await vi.waitFor(() => expect(engine.told).toHaveLength(4));
+  stream.send({ kind: "size", mountId: 1, cols: 90, rows: 30 });
+  stream.send({
+    kind: "control",
+    mountId: 1,
+    epoch: 4,
+    takeId: 1,
+    take: "taken",
+    grid: { cols: 90, rows: 30 },
+    viewers: [],
+    owner: "self",
+  });
+  await vi.waitFor(() => expect(engine.told).toHaveLength(6));
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  expect(engine.told).toEqual([
+    ["resized", 90, 30, 8, 17],
+    ["take"],
+    ["input", bytes("\u4f60\u597d")],
+    ["input", bytes("p")],
+    ["ptyResized", 90, 30],
+    ["control", 4, 1, "taken", 90, 30, "self", undefined],
+  ]);
+});
+
+test("another device that takes over is named, for 10 s as the one that just typed", async () => {
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  const { live, session } = setup();
+  const stream = await live();
+  const state = () => session.store.getState();
+  const control = (epoch: number, owner: "self" | "other") =>
+    stream.send({
+      kind: "control",
+      mountId: 1,
+      epoch,
+      takeId: 0,
+      take: "none",
+      viewers: [],
+      ...(owner === "self"
+        ? { owner }
+        : { owner, holder: { id: "phone", kind: "device", name: "iPhone" } }),
+    });
+  // Who had control before this page came did not just type.
+  control(1, "other");
+  await vi.waitFor(() => expect(state()).toMatchObject({ holder: "iPhone", justTyped: false }));
+  engine.state = "controlled";
+  control(2, "self");
+  await vi.waitFor(() => expect(state()).toMatchObject({ controlled: true, holder: undefined }));
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  engine.state = "observing";
+  control(3, "other");
+  await vi.waitFor(() =>
+    expect(state()).toMatchObject({ controlled: false, holder: "iPhone", justTyped: true }),
+  );
+  vi.advanceTimersByTime(9_900);
+  expect(state().justTyped).toBe(true);
+  vi.advanceTimersByTime(200);
+  expect(state()).toMatchObject({ holder: "iPhone", justTyped: false });
 });

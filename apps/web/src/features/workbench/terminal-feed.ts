@@ -16,6 +16,7 @@ import {
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
 import { ScreenComposer } from "./screen-composer.ts";
+import type { TypedInput } from "./terminal-input.ts";
 import type {
   TerminalWindow,
   TerminalWorkerCommand,
@@ -24,7 +25,15 @@ import type {
 
 export type FeedTerminal = Pick<
   VtTerminal,
-  "write" | "resize" | "takeScreen" | "history" | "takeAnswers" | "takeEvents" | "free"
+  | "write"
+  | "resize"
+  | "encodeKey"
+  | "inputModes"
+  | "takeScreen"
+  | "history"
+  | "takeAnswers"
+  | "takeEvents"
+  | "free"
 >;
 
 interface FeedOptions {
@@ -74,6 +83,13 @@ export function actionRecord(
 }
 
 /**
+ * Input records sent before the computer has confirmed the first of them. The channel holds 128
+ * messages, so a large paste goes out at the speed the program reads it.
+ */
+const UNCONFIRMED_INPUTS = 16;
+const NO_BYTES = new Uint8Array(0);
+
+/**
  * One terminal inside its Worker: records in, packed screens out. It parses each message before it
  * asks the channel for the next one, and holds one screen until the page has drawn the last one.
  */
@@ -90,6 +106,9 @@ export class TerminalFeed {
   #window: TerminalWindow | undefined;
   #changed = false;
   #drawing = false;
+  /** Actions behind an input that waits for confirmations. */
+  #waiting: TerminalAction[] = [];
+  #unconfirmed = 0;
 
   constructor(options: FeedOptions) {
     this.#options = options;
@@ -102,7 +121,11 @@ export class TerminalFeed {
         if (port) this.#open(port, command.reference);
         return;
       case "send":
-        for (const action of command.actions) this.#send(action);
+        this.#waiting.push(...command.actions);
+        this.#sendWaiting();
+        return;
+      case "type":
+        this.#type(command.input);
         return;
       case "window":
         this.#window = command.window;
@@ -127,6 +150,8 @@ export class TerminalFeed {
   #disconnect(): void {
     const transport = this.#transport;
     this.#transport = undefined;
+    this.#waiting = [];
+    this.#unconfirmed = 0;
     transport?.close();
   }
 
@@ -156,6 +181,25 @@ export class TerminalFeed {
     this.#transport = transport;
   }
 
+  #type(input: TypedInput): void {
+    const key = input.kind === "key" ? this.#terminal.encodeKey(input.press) : NO_BYTES;
+    this.#options.post({ kind: "typed", input, key, modes: this.#terminal.inputModes() });
+  }
+
+  #sendWaiting(): void {
+    let sent = 0;
+    for (const action of this.#waiting) {
+      if (action.kind === "mount") this.#unconfirmed = 0;
+      if (action.kind === "input") {
+        if (this.#unconfirmed >= UNCONFIRMED_INPUTS) break;
+        this.#unconfirmed += 1;
+      }
+      this.#send(action);
+      sent += 1;
+    }
+    this.#waiting.splice(0, sent);
+  }
+
   #send(action: TerminalAction): void {
     if (!this.#reference) return;
     if (action.kind === "mount") this.#mountId += 1;
@@ -182,6 +226,10 @@ export class TerminalFeed {
         this.#grid = { cols: record.cols, rows: record.rows };
         this.#terminal.resize(record.cols, record.rows);
         this.#changed = true;
+        return this.#options.post({ kind: "size", ...this.#grid });
+      case "input_receipt":
+        this.#unconfirmed = Math.max(0, this.#unconfirmed - 1);
+        this.#sendWaiting();
         return;
       case "resume_started":
         this.#cursor = { id: record.id, offset: record.offset };
@@ -207,7 +255,7 @@ export class TerminalFeed {
     if (this.#cursor) this.#cursor.offset += data.byteLength;
     this.#hasOutput = true;
     this.#changed = true;
-    // Observing: the computer in control answers programs. Kept answers would be sent much later.
+    // These answer programs that ask for images, which this browser does not show.
     this.#terminal.takeAnswers();
     this.#terminal.takeEvents();
   }

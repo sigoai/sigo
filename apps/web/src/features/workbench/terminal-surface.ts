@@ -6,6 +6,7 @@ import {
 import { INFO } from "@sigo/terminal-vt/layout";
 
 import { recordDrawnRows } from "./screen-probe.ts";
+import type { CaretRect, Preedit } from "./terminal-input.ts";
 import type { TerminalScreen, TerminalWindow } from "./terminal-port.ts";
 
 export interface TerminalLook {
@@ -23,12 +24,24 @@ export interface TerminalPosition {
   readonly atEarliest: boolean;
 }
 
+/** What fits in the container, and the size of one cell in device pixels. */
+export interface TerminalGrid {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+}
+
 interface SurfaceEvents {
   window(window: TerminalWindow): void;
   drawn(): void;
   /** A new canvas needs every row. */
   redraw(): void;
   moved(position: TerminalPosition): void;
+  /** The container or the font changed size. */
+  measured(grid: TerminalGrid): void;
+  /** Where the cursor's cell is, while the terminal has the keyboard. */
+  caret(rect: CaretRect): void;
   /** The GPU failed several times in a row. */
   failed(): void;
 }
@@ -60,6 +73,9 @@ export class TerminalSurface {
   #waiting: TerminalScreen | undefined;
   /** The renderer holds rows that are not on the canvas yet. */
   #undrawn = false;
+  #focused = false;
+  #preedit: Preedit | undefined;
+  #cursor = { x: 0, y: 0 };
 
   constructor(
     host: HTMLElement,
@@ -77,7 +93,10 @@ export class TerminalSurface {
       passive: true,
       signal: this.#abort.signal,
     });
-    this.#resizes = new ResizeObserver(() => this.#place());
+    this.#resizes = new ResizeObserver(() => {
+      this.#place();
+      if (this.#renderer && host.clientHeight > 0) this.#measure(this.#renderer);
+    });
     this.#resizes.observe(host);
     void this.#replaceRenderer();
   }
@@ -101,8 +120,19 @@ export class TerminalSurface {
     }
     if (!this.#renderer) return;
     this.#applyColors(this.#renderer);
-    this.#undrawn = true;
-    this.#nextFrame();
+    this.#redraw();
+  }
+
+  setFocused(focused: boolean): void {
+    this.#focused = focused;
+    this.#renderer?.setFocused(focused);
+    this.#redraw();
+  }
+
+  setPreedit(preedit: Preedit): void {
+    this.#preedit = preedit;
+    this.#renderer?.setPreedit(preedit.text, preedit.start, preedit.length);
+    this.#redraw();
   }
 
   scrollToLatest(): void {
@@ -157,6 +187,9 @@ export class TerminalSurface {
     this.#waiting = undefined;
     this.#undrawn = false;
     this.#applyColors(renderer);
+    renderer.setFocused(this.#focused);
+    if (this.#preedit)
+      renderer.setPreedit(this.#preedit.text, this.#preedit.start, this.#preedit.length);
     // Moving the window to a display with another pixel ratio changes the cell size.
     window
       .matchMedia(`(resolution: ${dpr}dppx)`)
@@ -165,6 +198,7 @@ export class TerminalSurface {
         signal: this.#abort.signal,
       });
     this.#place();
+    if (this.#host.clientHeight > 0) this.#measure(renderer);
     this.#events.redraw();
   }
 
@@ -196,6 +230,28 @@ export class TerminalSurface {
     const { scrollTop, scrollHeight, clientHeight } = this.#host;
     this.#following = scrollTop >= scrollHeight - clientHeight - 1;
     this.#place();
+    this.#placeCaret();
+  }
+
+  #placeCaret(): void {
+    const renderer = this.#renderer;
+    if (!this.#focused || !this.#canvas || !renderer) return;
+    const { left, top } = this.#canvas.getBoundingClientRect();
+    const width = renderer.cellWidth / this.#dpr;
+    const height = renderer.cellHeight / this.#dpr;
+    const { x, y } = this.#cursor;
+    this.#events.caret({ left: left + x * width, top: top + y * height, width, height });
+  }
+
+  #measure(renderer: TerminalRenderer): void {
+    const { cellWidth, cellHeight } = renderer;
+    const fits = (size: number, cell: number) => Math.max(1, Math.floor((size * this.#dpr) / cell));
+    this.#events.measured({
+      cols: fits(this.#host.clientWidth, cellWidth),
+      rows: fits(this.#host.clientHeight, cellHeight),
+      cellWidth: Math.round(cellWidth),
+      cellHeight: Math.round(cellHeight),
+    });
   }
 
   /** Report the lines the container shows now. */
@@ -228,7 +284,17 @@ export class TerminalSurface {
     if (!this.#undrawn) this.#failures = 0;
     this.#drewThisFrame = true;
     this.#nextFrame();
-    if (screen) this.#events.drawn();
+    if (!screen) return;
+    this.#events.drawn();
+    this.#placeCaret();
+  }
+
+  /** Draw again without a new screen. */
+  #redraw(): void {
+    this.#undrawn = true;
+    if (this.#drewThisFrame) return;
+    this.#draw();
+    this.#placeCaret();
   }
 
   #nextFrame(): void {
@@ -248,6 +314,7 @@ export class TerminalSurface {
       canvas.style.height = `${canvas.height / this.#dpr}px`;
     }
     renderer.applyScreen(info, rows, cells, extras);
+    this.#cursor = { x: info[INFO.cursorX] ?? 0, y: info[INFO.cursorY] ?? 0 };
     recordDrawnRows(canvas, screen.update);
     this.#spacer.style.width = `${width / this.#dpr}px`;
     this.#spacer.style.height = `${screen.total * this.#lineHeight()}px`;

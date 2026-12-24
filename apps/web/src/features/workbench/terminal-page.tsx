@@ -1,6 +1,7 @@
+import { DESKTOP_TERMINAL_EXIT, matchesTerminalExit } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Button,
@@ -11,8 +12,11 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { isApple, isForwardedHostKey, terminalKeyPolicy } from "../keyboard/shortcuts.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
+import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
+import type { KeyPolicy } from "./terminal-input.ts";
 import {
   createTerminalSession,
   type TerminalProblem,
@@ -90,10 +94,27 @@ function Problem({ problem, onRetry }: { problem: TerminalProblem; onRetry: () =
   );
 }
 
-function linkStatus(link: TerminalSessionState["link"]): string {
+const keys: KeyPolicy = {
+  mac: isApple,
+  lineEdit: terminalKeyPolicy.legacyEdit,
+  forwarded: isForwardedHostKey,
+  optionMode: terminalKeyPolicy.optionMode,
+  optionSideObserved: terminalKeyPolicy.optionSideObserved,
+  leaves: (event) =>
+    matchesTerminalExit(event, DESKTOP_TERMINAL_EXIT) ||
+    matchesTerminalExit(event, readTerminalExit("web") ?? DESKTOP_TERMINAL_EXIT),
+};
+
+function linkStatus({ link, controlled }: TerminalSessionState): string | undefined {
+  if (link.kind === "stopped") return undefined;
   if (link.kind === "connecting") return "Connecting…";
   if (link.kind === "paused") return "Paused while this page is hidden";
-  return "Observing";
+  return controlled ? undefined : "Observing";
+}
+
+function holderNote({ holder, justTyped }: TerminalSessionState): string | undefined {
+  if (!holder) return undefined;
+  return justTyped ? `${holder} just typed` : `${holder} has control`;
 }
 
 /** The capsules of the TerminalViewport board: the edge of the history, and the way back. */
@@ -130,7 +151,14 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
 function TerminalView({ session, title }: { session: TerminalSession; title: string }) {
   const { attach } = session;
   const link = useStore(session.store, (state) => state.link);
-  const holder = useStore(session.store, (state) => state.holder);
+  const status = useStore(session.store, linkStatus);
+  const note = useStore(session.store, holderNote);
+  const host = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (host.current && input.current) return attach({ host: host.current, input: input.current });
+    return undefined;
+  }, [attach]);
   return (
     <section
       aria-label={title}
@@ -139,14 +167,12 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
     >
       <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
         <h1 className="m-0 min-w-0 truncate text-body font-semibold">{title}</h1>
-        {link.kind !== "stopped" && (
+        {status && (
           <span role="status" className="flex-none text-label text-fg-muted">
-            {linkStatus(link)}
+            {status}
           </span>
         )}
-        {holder && (
-          <span className="min-w-0 truncate text-label text-fg-subtle">{holder} has control</span>
-        )}
+        {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
       </div>
       {link.kind === "stopped" && <Problem problem={link.problem} onRetry={session.retry} />}
       {/* Kept mounted while stopped: the session starts again in the same container. */}
@@ -155,7 +181,7 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
         className="relative flex min-h-0 flex-1 bg-surface-terminal p-2 [&[hidden]]:hidden"
       >
         <div
-          ref={attach}
+          ref={host}
           role="region"
           aria-label="Terminal screen"
           // A focusable region scrolls with the keyboard.
@@ -163,13 +189,23 @@ function TerminalView({ session, title }: { session: TerminalSession; title: str
           data-slot="terminal-viewport"
           className="min-w-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         />
+        {/* Invisible, and moved to the cursor: input methods open their window next to it. */}
+        <textarea
+          ref={input}
+          aria-label="Terminal input"
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="pointer-events-none absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-nowrap text-transparent caret-transparent opacity-0 outline-none"
+        />
         <ViewportCapsules session={session} />
       </div>
     </section>
   );
 }
 
-/** One live terminal of a computer, Observing: the program keeps its size and gets no input. */
+/** One live terminal of a computer. It opens Observing; a click, a key or a paste takes control. */
 export default function TerminalPage({
   reference,
   title,
@@ -179,7 +215,10 @@ export default function TerminalPage({
 }) {
   const { client } = useEnvironmentContext();
   const look = useTerminalLook();
-  const create = () => ({ client, session: createTerminalSession({ client, reference, look }) });
+  const create = () => ({
+    client,
+    session: createTerminalSession({ client, reference, look, keys }),
+  });
   const [current, setCurrent] = useState(create);
   // Signing out or reconnecting replaces the client; its streams end with it.
   if (current.client !== client) setCurrent(create());
