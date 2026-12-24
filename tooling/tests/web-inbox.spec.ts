@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
+import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf } from "./web-shell-page.ts";
@@ -187,6 +187,30 @@ test("agents of every trusted computer appear live, and one is answered on the f
   await card(page, "delta").getByRole("button", { name: "Open in terminal" }).click();
   await expect(page).toHaveURL(/layoutTab=delta-tab/);
   tell("delta", "working");
+  await page.context().close();
+});
+
+test("a question answered at the keyboard gives way to the next one, which the late answer does not reach", async ({
+  browser,
+}) => {
+  const page = await openBrowser(browser);
+  tell("delta", "chain");
+  await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
+  const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
+    terminal: addresses.get("delta"),
+    keys: ["2"],
+  });
+  expect(pressed.error).toBeUndefined();
+  await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
+  const before = typed("delta");
+
+  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
+  await expect(card(page, "delta")).toHaveCount(0);
+  await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
+  expect(typed("delta")).toBe(before);
+
+  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
+  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}1`);
   await page.context().close();
 });
 

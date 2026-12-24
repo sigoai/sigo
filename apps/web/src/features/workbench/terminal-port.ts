@@ -8,7 +8,7 @@ import type {
   UpstreamRecord,
 } from "@sigo/terminals/contract";
 
-import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import type { MessageTimes, StreamCloseReason } from "../environment/stream-channel-transports.ts";
 import type { ScreenImages } from "./placed-images.ts";
 import type { TypedInput } from "./terminal-input.ts";
 import type { FoundMatches } from "./terminal-search.ts";
@@ -42,6 +42,8 @@ export interface TerminalScreen {
   /** Changes with new output. */
   readonly output: number;
   readonly images: ScreenImages;
+  /** The channel's times of the first new output in this screen, for the latency trace. */
+  readonly times?: MessageTimes | undefined;
 }
 
 /** The actions of the control machine that are records; a refusal is only shown by the page. */

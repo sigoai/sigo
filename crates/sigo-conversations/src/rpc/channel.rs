@@ -30,6 +30,7 @@ use crate::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
 use crate::claude::format_unix_ms_iso;
 use crate::images::{ChatImageUploads, SaveImageFn, terminal_image_extension};
 use crate::ports::{ConversationCaller, Conversations};
+use crate::question_name::question_name;
 use crate::rpc::open::{
     InternalEvent, OpenTaskConfig, OpeningHandle, run_open_subscription, send_unavailable,
 };
@@ -288,54 +289,10 @@ async fn stop_agent_turn_in_terminal(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ScreenPermissionFingerprint {
-    question: String,
-    command: Option<String>,
-    options: Vec<(String, String)>,
-    escape: Option<String>,
-}
-
-impl ScreenPermissionFingerprint {
-    fn from_entry(entry: &PermissionEntry) -> Self {
-        Self {
-            question: entry.question.clone(),
-            command: entry.command.clone(),
-            options: entry
-                .options
-                .iter()
-                .map(|o| (o.key.clone(), o.text.clone()))
-                .collect(),
-            escape: entry.escape.clone(),
-        }
-    }
-
-    /// The name that clients give this question in `ReplyInbox`: `promptIdentity` in
-    /// `contexts/conversations/src/display/chat-permission.ts`, for a question read from a screen. Both
-    /// sides test the same example.
-    fn question_name(&self) -> String {
-        let lines = self.command.as_ref().map(|command| {
-            command
-                .split('\n')
-                .enumerate()
-                .map(|(index, line)| format!("{}{line}", if index == 0 { "$ " } else { "  " }))
-                .collect::<Vec<_>>()
-        });
-        let options: Vec<_> = self
-            .options
-            .iter()
-            .map(|(key, text)| (key.as_str(), text.as_str()))
-            .chain(self.escape.as_deref().map(|text| ("esc", text)))
-            .map(|(key, text)| serde_json::json!({ "key": key, "text": text }))
-            .collect();
-        serde_json::json!([lines, self.question, options, null]).to_string()
-    }
-}
-
 #[derive(Debug, Clone)]
 struct ActiveScreenPermission {
     entry_id: String,
-    fingerprint: ScreenPermissionFingerprint,
+    question: String,
     allowed_keys: Vec<String>,
     detected_at_ms: u64,
     answered: bool,
@@ -690,12 +647,11 @@ async fn run_channel_coordinator(
                                         None,
                                     );
                                     if feeds.contains_key(&id) {
-                                        let fingerprint =
-                                            ScreenPermissionFingerprint::from_entry(&entry);
+                                        let question = question_name(&entry);
                                         let already_active = screen_permissions_by_sub
                                             .lock_unpoisoned()
                                             .get(&id)
-                                            .is_some_and(|cur| cur.fingerprint == fingerprint);
+                                            .is_some_and(|cur| cur.question == question);
                                         if !already_active {
                                             next_screen_permission_id =
                                                 next_screen_permission_id.saturating_add(1);
@@ -718,7 +674,7 @@ async fn run_channel_coordinator(
                                                     id,
                                                     ActiveScreenPermission {
                                                         entry_id,
-                                                        fingerprint,
+                                                        question,
                                                         allowed_keys,
                                                         detected_at_ms: now_ms,
                                                         answered: false,
@@ -1732,7 +1688,7 @@ async fn answer_screen_permission(
     };
     match adapter.detect_screen(&screen_text) {
         ScreenState::PendingPermission(live_entry)
-            if ScreenPermissionFingerprint::from_entry(&live_entry) == perm.fingerprint
+            if question_name(&live_entry) == perm.question
                 && permission_entry_allows_key(&live_entry, &chosen_key) => {}
         other => {
             remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
@@ -1784,7 +1740,7 @@ async fn answer_screen_permission(
                 reference,
                 turn,
                 blocked_at,
-                perm.fingerprint.question_name(),
+                perm.question.clone(),
                 holder,
                 Some(InboxQuickReplyInput {
                     kind: InboxQuickReplyInputKind::Key as i32,
@@ -1802,33 +1758,4 @@ async fn answer_screen_permission(
         }
     }
     outcome.result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_question_read_from_a_screen_has_the_name_that_clients_give_it() {
-        let asked = ScreenPermissionFingerprint {
-            question: "Run this command?".to_owned(),
-            command: Some("echo \"hi\"\nls".to_owned()),
-            options: vec![("1".to_owned(), "Yes".to_owned())],
-            escape: Some("Cancel".to_owned()),
-        };
-        // The same example as in contexts/conversations/src/display/chat-permission.test.ts.
-        assert_eq!(
-            asked.question_name(),
-            r#"[["$ echo \"hi\"","  ls"],"Run this command?",[{"key":"1","text":"Yes"},{"key":"esc","text":"Cancel"}],null]"#
-        );
-        let bare = ScreenPermissionFingerprint {
-            command: None,
-            escape: None,
-            ..asked
-        };
-        assert_eq!(
-            bare.question_name(),
-            r#"[null,"Run this command?",[{"key":"1","text":"Yes"}],null]"#
-        );
-    }
 }

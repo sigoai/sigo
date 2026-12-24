@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import names from "../../test/fixtures/question-names.json" with { type: "json" };
 import type { ConversationAsk, ConversationEntry } from "../contract.ts";
 import {
   chatAnswerKeys,
@@ -366,16 +367,9 @@ describe("promptIdentity", () => {
     );
   });
 
-  test("a question read from a screen has one name on every device and on the computer", () => {
-    const screen = {
-      question: "Run this command?",
-      command: 'echo "hi"\nls',
-      options: [{ key: "1", text: "Yes" }],
-      escape: "Cancel",
-    };
-    // The same example as in crates/sigo-conversations/src/rpc/channel.rs.
-    const name =
-      '[["$ echo \\"hi\\"","  ls"],"Run this command?",[{"key":"1","text":"Yes"},{"key":"esc","text":"Cancel"}],null]';
+  // The computer names the same questions alike: `question_name` in crates/sigo-conversations reads this file too.
+  test.each(names)("a question read from a screen has the name $name everywhere", (example) => {
+    const { permission: screen, name } = example;
     expect(promptIdentity(chatPrompt(undefined, { title: "agy", permission: screen }))).toBe(name);
     const inChat = (id: string) =>
       promptIdentity(

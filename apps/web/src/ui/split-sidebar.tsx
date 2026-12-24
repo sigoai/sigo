@@ -28,7 +28,7 @@ interface SplitSidebarProps extends Omit<React.ComponentProps<"nav">, "children"
   /** Optional leading section above Spaces (Bots on DeskShell per Decision 0051). */
   leading?: SplitSidebarSection | undefined;
   /** Top section: capped at 45% height (Spaces on DeskShell). */
-  top: SplitSidebarSection;
+  top: SplitSidebarSection | undefined;
   /** Bottom section: fills the remaining height (Inbox on DeskShell). */
   bottom: SplitSidebarSection;
 }
@@ -113,7 +113,7 @@ function SplitSidebar({ leading, top, bottom, className, ...props }: SplitSideba
       {...props}
     >
       {leading && <Section section={leading} className="max-h-[35%] flex-none gap-0.5" />}
-      <Section section={top} className="max-h-[45%] flex-none" />
+      {top && <Section section={top} className="max-h-[45%] flex-none" />}
       <Section section={bottom} className="flex-1" />
     </nav>
   );

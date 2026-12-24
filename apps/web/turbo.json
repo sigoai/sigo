@@ -15,6 +15,13 @@
       "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"],
       "outputs": ["dist-desktop/**"],
       "env": ["VITE_*", "SIGO_RELEASE_SHA"]
+    },
+    // The official release build, for specs (vite.official.config.ts).
+    "build:official": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"],
+      "outputs": ["dist-official/**"],
+      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     }
   }
 }

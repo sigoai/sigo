@@ -11,6 +11,7 @@ import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
 import { HomeInbox } from "../inbox/home-inbox.tsx";
+import { webWorkbenchClosed } from "../web-workbench-closed/web-workbench-closed.ts";
 import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -180,12 +181,15 @@ export function MyComputersPage({ service, name }: { service: URL; name: string 
             <h1 className="m-0 text-headline font-semibold text-fg">My computers</h1>
             <p className="m-0 text-body text-fg-muted">
               Connected through the Relay.
-              {!desktopHost && " Open one to watch its terminals."}
+              {!desktopHost &&
+                (webWorkbenchClosed()
+                  ? " Open terminals from the Sigo Desktop or Mobile app."
+                  : " Open one to watch its terminals.")}
             </p>
           </div>
           {desktopHost && <ExplainerEntry />}
         </div>
-        {!desktopHost && <HomeInbox />}
+        {!desktopHost && !webWorkbenchClosed() && <HomeInbox />}
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On
