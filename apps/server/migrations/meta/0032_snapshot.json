@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "683a28aa-f300-4001-96f3-92f8c2877a81",
+  "id": "a23355b5-e545-4867-b335-556b48dc48a3",
   "prevId": "c7a90a1c-ade9-4e3a-9121-635d47515c35",
   "tables": {
     "explainer_report_limits": {
@@ -327,6 +327,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "origin_conflict": {
+          "name": "origin_conflict",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {
@@ -336,6 +344,25 @@
             "account_id"
           ],
           "isUnique": false
+        },
+        "environment_links_installed_unique": {
+          "name": "environment_links_installed_unique",
+          "columns": [
+            "account_id",
+            "host_key"
+          ],
+          "isUnique": true,
+          "where": "origin_kind = 'installed' and not origin_conflict and not unlinking"
+        },
+        "environment_links_development_unique": {
+          "name": "environment_links_development_unique",
+          "columns": [
+            "account_id",
+            "host_key",
+            "origin_label"
+          ],
+          "isUnique": true,
+          "where": "origin_kind = 'development' and not origin_conflict and not unlinking"
         }
       },
       "foreignKeys": {},
@@ -1178,14 +1205,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "development": {
-          "name": "development",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         }
       },
       "indexes": {
@@ -1289,14 +1308,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "development": {
-          "name": "development",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         }
       },
       "indexes": {

@@ -709,6 +709,7 @@ impl LocalDaemonClient {
                 &LinkAccountRequest {
                     service: service.to_owned(),
                     bearer: Some(bearer.to_owned()),
+                    replaces: None,
                 },
                 deadline(timeout),
             )

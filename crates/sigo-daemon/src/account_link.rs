@@ -10,9 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub(crate) use sigo_host_core::resolve_environment_name;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, resolve_environment_origin};
+use sigo_host_core::{
+    EnvironmentStore, EnvironmentStoreError, OriginHost, resolve_environment_origin_on,
+};
 use sigo_protocol::environment::v1::{
-    AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
+    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
     LinkAccountResponse, LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
@@ -65,51 +67,31 @@ enum RegistrationResult {
     Linked,
     QuotaReached(u32),
     EnvironmentTaken(Option<String>),
+    ComputerActive(ActiveComputer),
     Failed,
 }
 
 fn finished_login(service: &str, result: RegistrationResult) -> AccountLinkLogin {
     match result {
-        RegistrationResult::Linked => AccountLinkLogin {
-            state: "linked".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
-        },
+        RegistrationResult::Linked => login_in_state(service, "linked"),
         RegistrationResult::QuotaReached(quota) => AccountLinkLogin {
-            state: "quota_reached".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
             quota: Some(quota),
-            reason: None,
+            ..login_in_state(service, "quota_reached")
         },
         RegistrationResult::EnvironmentTaken(reason) => AccountLinkLogin {
-            state: "environment_taken".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
             reason,
+            ..login_in_state(service, "environment_taken")
         },
-        RegistrationResult::Failed => AccountLinkLogin {
-            state: "failed".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
+        RegistrationResult::ComputerActive(computer) => AccountLinkLogin {
+            computer: Some(computer),
+            ..login_in_state(service, "computer_active")
         },
+        RegistrationResult::Failed => login_in_state(service, "failed"),
     }
 }
 
-fn terminal_login(service: &str, state: &str) -> AccountLinkLogin {
+/// A login in `state` without any detail.
+fn login_in_state(service: &str, state: &str) -> AccountLinkLogin {
     AccountLinkLogin {
         state: state.to_owned(),
         service: service.to_owned(),
@@ -118,6 +100,7 @@ fn terminal_login(service: &str, state: &str) -> AccountLinkLogin {
         expires_at_ms: None,
         quota: None,
         reason: None,
+        computer: None,
     }
 }
 
@@ -138,6 +121,7 @@ struct AccountLinkerInner {
     shutdown: watch::Receiver<bool>,
     round: Mutex<RoundState>,
     tasks: TaskTracker,
+    origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
 }
 
 /// Local-owner Account linker supporting both Desktop bearer registration and Local workbench
@@ -153,6 +137,16 @@ impl AccountLinker {
         relay_state: RelayState,
         shutdown: watch::Receiver<bool>,
     ) -> Self {
+        Self::on_host(state_dir, relay_state, shutdown, OriginHost::current)
+    }
+
+    /// [`AccountLinker::new`] on a computer that the caller describes.
+    pub(crate) fn on_host(
+        state_dir: PathBuf,
+        relay_state: RelayState,
+        shutdown: watch::Receiver<bool>,
+        origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
+    ) -> Self {
         Self {
             inner: Arc::new(AccountLinkerInner {
                 state_dir,
@@ -164,6 +158,7 @@ impl AccountLinker {
                     cancel_tx: None,
                 }),
                 tasks: TaskTracker::new(),
+                origin_host,
             }),
         }
     }
@@ -195,15 +190,7 @@ impl AccountLinker {
         let round_id = guard.round_id;
         let (tx, rx) = watch::channel(false);
         guard.cancel_tx = Some(tx);
-        guard.login = Some(AccountLinkLogin {
-            state: "pending".to_owned(),
-            service: service.to_owned(),
-            user_code: None,
-            verification_uri: None,
-            expires_at_ms: None,
-            quota: None,
-            reason: None,
-        });
+        guard.login = Some(login_in_state(service, "pending"));
         (round_id, rx)
     }
 
@@ -218,10 +205,15 @@ impl AccountLinker {
     /// - When `bearer` is provided (Desktop PKCE session): registers synchronously and returns final status.
     /// - When `bearer` is absent (Local workbench): requests a device code, returns immediately with
     ///   `user_code` + `verification_uri`, and polls in the background.
+    ///
+    /// When another running Environment has the place of this computer, nothing changes and the
+    /// login ends as `computer_active`. `replaces` names the generation that the user agreed to
+    /// replace; the daemon never sends one by itself.
     pub async fn link(
         &self,
         service_raw: &str,
         bearer: Option<&str>,
+        replaces: Option<&str>,
     ) -> Result<LinkAccountResponse, AccountLinkError> {
         let origin = ServiceOrigin::parse(service_raw)
             .map_err(|_| AccountLinkError::InvalidRequest("Invalid account service.".to_owned()))?;
@@ -237,7 +229,7 @@ impl AccountLinker {
         if let Some(token) = bearer {
             let (round_id, cancel_rx) = self.begin_round(&service_str);
             let result = self
-                .register_with_bearer(round_id, &origin, token, cancel_rx)
+                .register_with_bearer(round_id, &origin, token, replaces, cancel_rx)
                 .await;
             let is_linked = matches!(result, RegistrationResult::Linked);
             self.set_login_if_current(round_id, finished_login(&service_str, result));
@@ -254,7 +246,7 @@ impl AccountLinker {
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
         let (round_id, mut cancel_rx) = self.begin_round(&service_str);
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
-            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
             let status = self.status();
             return Ok(LinkAccountResponse {
                 linked: status.linked,
@@ -263,7 +255,7 @@ impl AccountLinker {
         };
 
         let Ok(code) = client.request_device_code().await else {
-            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
             let status = self.status();
             return Ok(LinkAccountResponse {
                 linked: status.linked,
@@ -283,26 +275,24 @@ impl AccountLinker {
         self.set_login_if_current(
             round_id,
             AccountLinkLogin {
-                state: "pending".to_owned(),
-                service: service_str.clone(),
                 user_code: Some(code.user_code.clone()),
                 verification_uri: Some(verification_uri),
                 expires_at_ms: Some(expires_at_ms),
-                quota: None,
-                reason: None,
+                ..login_in_state(&service_str, "pending")
             },
         );
 
         let linker = self.clone();
         let mut shutdown_rx = self.inner.shutdown.clone();
         let device_code = code.device_code;
+        let replaces = replaces.map(str::to_owned);
         let initial_interval = code.interval.max(1);
         self.inner.tasks.spawn(async move {
             let mut interval_secs = initial_interval;
             let deadline = Instant::now() + Duration::from_secs(code.expires_in.max(1));
             loop {
                 if Instant::now() >= deadline {
-                    linker.set_login_if_current(round_id, terminal_login(&service_str, "expired"));
+                    linker.set_login_if_current(round_id, login_in_state(&service_str, "expired"));
                     return;
                 }
                 tokio::select! {
@@ -327,13 +317,13 @@ impl AccountLinker {
                     }
                     Ok(DeviceTokenPoll::AccessDenied) => {
                         linker
-                            .set_login_if_current(round_id, terminal_login(&service_str, "denied"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "denied"));
                         return;
                     }
                     Ok(DeviceTokenPoll::ExpiredToken) => {
                         linker.set_login_if_current(
                             round_id,
-                            terminal_login(&service_str, "expired"),
+                            login_in_state(&service_str, "expired"),
                         );
                         return;
                     }
@@ -343,6 +333,7 @@ impl AccountLinker {
                                 round_id,
                                 &origin,
                                 access_token.expose_secret(),
+                                replaces.as_deref(),
                                 cancel_rx.clone(),
                             )
                             .await;
@@ -361,7 +352,7 @@ impl AccountLinker {
                     }
                     Err(_) => {
                         linker
-                            .set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "failed"));
                         return;
                     }
                 }
@@ -380,6 +371,7 @@ impl AccountLinker {
         round_id: u64,
         origin: &ServiceOrigin,
         bearer: &str,
+        replaces: Option<&str>,
         cancel_rx: watch::Receiver<bool>,
     ) -> RegistrationResult {
         if *cancel_rx.borrow() || *self.inner.shutdown.borrow() {
@@ -400,9 +392,9 @@ impl AccountLinker {
         let Ok(identity) = store.load_or_create_relay_identity() else {
             return RegistrationResult::Failed;
         };
-        let Ok(environment_origin) =
-            resolve_environment_origin(&store, origin.as_str(), &account.id)
-        else {
+        let Ok(environment_origin) = (self.inner.origin_host)().and_then(|host| {
+            resolve_environment_origin_on(&store, origin.as_str(), &account.id, host)
+        }) else {
             return RegistrationResult::Failed;
         };
         let proof_msg = environment_link_message(
@@ -440,6 +432,7 @@ impl AccountLinker {
                     proof,
                     origin: environment_origin,
                     channel_key_certificate: Some(cert),
+                    replaces: replaces.map(str::to_owned),
                 },
             )
             .await
@@ -477,6 +470,13 @@ impl AccountLinker {
                 });
                 RegistrationResult::EnvironmentTaken(reason_str)
             }
+            EnvironmentLinkOutcome::ComputerActive { computer } => {
+                RegistrationResult::ComputerActive(ActiveComputer {
+                    id: computer.id,
+                    name: computer.name,
+                    generation: computer.generation,
+                })
+            }
             EnvironmentLinkOutcome::UnlinkPending | EnvironmentLinkOutcome::LinkPending => {
                 RegistrationResult::Failed
             }
@@ -492,7 +492,7 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_core::{ensure_private_socket_dir, resolve_environment_origin};
 
     const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
 
@@ -698,7 +698,10 @@ mod tests {
             spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
-        let linked = linker.link(&link_service, Some("session")).await.unwrap();
+        let linked = linker
+            .link(&link_service, Some("session"), None)
+            .await
+            .unwrap();
         assert!(linked.linked.is_some());
         server.abort();
         let link_requests = link_requests.lock_unpoisoned().clone();
@@ -743,7 +746,10 @@ mod tests {
         assert!(before.linked.is_none());
         assert!(before.login.is_none());
 
-        let linked = linker.link(&origin, Some("session-bearer")).await.unwrap();
+        let linked = linker
+            .link(&origin, Some("session-bearer"), None)
+            .await
+            .unwrap();
         assert_eq!(
             linked.linked.as_ref().map(|l| l.account_id.as_str()),
             Some("acct-1")
@@ -775,9 +781,12 @@ mod tests {
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
-        assert!(linker.link("not a url", Some("tok")).await.is_err());
+        assert!(linker.link("not a url", Some("tok"), None).await.is_err());
 
-        let res = linker.link(&origin, Some("session-bearer")).await.unwrap();
+        let res = linker
+            .link(&origin, Some("session-bearer"), None)
+            .await
+            .unwrap();
         assert!(res.linked.is_none());
         assert_eq!(
             res.login.as_ref().map(|l| l.state.as_str()),
@@ -796,7 +805,7 @@ mod tests {
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
-        let started = linker.link(&origin, None).await.unwrap();
+        let started = linker.link(&origin, None, None).await.unwrap();
         assert_eq!(
             started.login.as_ref().map(|l| l.state.as_str()),
             Some("pending")

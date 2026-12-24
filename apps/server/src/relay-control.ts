@@ -11,8 +11,13 @@ export interface RelayControlPort {
   publishLink(environmentId: string, link: RelayLink): Promise<boolean>;
   /** Block admission under the exact link generation before unlinking. */
   fenceLink(environmentId: string, generation: string): Promise<void>;
-  /** Close the sockets admitted under a link generation that is being unlinked. */
-  disconnectLink(environmentId: string, generation: string): Promise<void>;
+  /**
+   * Close the sockets admitted under a link generation that is being unlinked. With `superseded`, its Host daemon is
+   * told that another Environment took its place (ADR-0100).
+   */
+  disconnectLink(environmentId: string, generation: string, superseded?: RelayLink): Promise<void>;
+  /** Whether the last link of this Environment belonged to the Account and was replaced by another Environment. */
+  isSuperseded(environmentId: string, accountId: string): Promise<boolean>;
   enqueueWebhook(
     environmentId: string,
     accountId: string,

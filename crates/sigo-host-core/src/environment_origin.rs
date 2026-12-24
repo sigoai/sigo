@@ -8,18 +8,19 @@ use sigo_service_client::environment_origin::{
 use sigo_types::secret::SecretString;
 
 use crate::environment_store::{EnvironmentStore, EnvironmentStoreError, computer_name_override};
-use crate::paths::{canonical_path, installed_state_dir};
+use crate::paths::{DEFAULT_STATE_DIR_NAME, canonical_path, installed_state_dir};
 
 /// What the origin depends on besides the state directory and the link.
-struct Host {
-    platform_id: Option<SecretString>,
-    os_user_id: String,
-    installed_state_dir: PathBuf,
-    computer_name: Option<String>,
+pub struct OriginHost {
+    /// `None` when this computer has no readable platform ID.
+    pub platform_id: Option<SecretString>,
+    pub os_user_id: String,
+    pub installed_state_dir: PathBuf,
+    pub computer_name: Option<String>,
 }
 
-impl Host {
-    fn current() -> Self {
+impl OriginHost {
+    pub fn current() -> Result<Self, EnvironmentStoreError> {
         #[cfg(unix)]
         let (platform_id, os_user_id) = (
             sigo_platform::host::platform_id(),
@@ -27,13 +28,27 @@ impl Host {
         );
         #[cfg(not(unix))]
         let (platform_id, os_user_id) = (None, String::new());
-        Self {
+        Ok(Self {
             platform_id,
             os_user_id,
-            installed_state_dir: installed_state_dir(),
+            installed_state_dir: account_state_dir()?,
             computer_name: computer_name_override(),
-        }
+        })
     }
+}
+
+/// The state directory of the Installed environment. The home comes from the account database and
+/// not from `$HOME`: a test or a development daemon often runs with another `$HOME`, and must not
+/// take the place of the daily one. Only a user without an entry falls back to `$HOME`.
+fn account_state_dir() -> Result<PathBuf, EnvironmentStoreError> {
+    #[cfg(unix)]
+    if let Some(user) =
+        sigo_platform::host::current_user().map_err(EnvironmentStoreError::AccountDatabase)?
+        && !user.home_dir.as_os_str().is_empty()
+    {
+        return Ok(user.home_dir.join(DEFAULT_STATE_DIR_NAME));
+    }
+    Ok(installed_state_dir())
 }
 
 /// Resolves the origin that the Environment in `store` reports when it links to `account_id` on
@@ -46,14 +61,15 @@ pub fn resolve_environment_origin(
     service_origin: &str,
     account_id: &str,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
-    resolve(store, service_origin, account_id, Host::current())
+    resolve_environment_origin_on(store, service_origin, account_id, OriginHost::current()?)
 }
 
-fn resolve(
+/// [`resolve_environment_origin`] on a computer that the caller describes.
+pub fn resolve_environment_origin_on(
     store: &EnvironmentStore,
     service_origin: &str,
     account_id: &str,
-    host: Host,
+    host: OriginHost,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
     let platform_id = match host.platform_id {
         Some(id) => id,
@@ -77,11 +93,17 @@ fn resolved(path: &Path) -> PathBuf {
     canonical_path(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Name of the Git worktree that contains `state_dir`, else of `state_dir` itself.
+/// Name of the Git worktree that contains `state_dir`, else of `state_dir` itself, or of its parent
+/// when it has the default name and so says nothing.
 fn directory_name(state_dir: &Path) -> String {
     let named = state_dir
         .ancestors()
         .find(|dir| dir.join(".git").exists())
+        .or_else(|| {
+            state_dir
+                .parent()
+                .filter(|_| state_dir.ends_with(DEFAULT_STATE_DIR_NAME))
+        })
         .unwrap_or(state_dir);
     named
         .file_name()
@@ -135,8 +157,8 @@ mod tests {
             EnvironmentStore::new(self.0.join(path))
         }
 
-        fn host(&self, platform_id: Option<&str>) -> Host {
-            Host {
+        fn host(&self, platform_id: Option<&str>) -> OriginHost {
+            OriginHost {
                 platform_id: platform_id.map(|id| SecretString::new(id.to_owned())),
                 os_user_id: "501".to_owned(),
                 installed_state_dir: self.0.join(".sigo-host"),
@@ -170,7 +192,7 @@ mod tests {
         let root = Root::new();
         let origin = |path: &str| {
             let host = root.host(Some(PLATFORM_ID));
-            resolve(&root.store(path), SERVICE, "acct-1", host).unwrap()
+            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", host).unwrap()
         };
         let installed = origin(".sigo-host");
         // The value of the shared vector for the same input.
@@ -189,13 +211,33 @@ mod tests {
     }
 
     #[test]
+    fn a_daemon_with_another_home_is_never_the_installed_one() {
+        let root = Root::new();
+        // The default state directory of a process with `HOME=<root>/fake-home`.
+        std::fs::create_dir_all(root.0.join("fake-home/.sigo-host")).unwrap();
+        let store = root.store("fake-home/.sigo-host");
+        let origin = resolve_environment_origin(&store, SERVICE, "acct-1").unwrap();
+        assert_eq!(label(origin).as_deref(), Some("fake-home"));
+
+        let account_home = sigo_platform::host::current_user()
+            .unwrap()
+            .unwrap()
+            .home_dir;
+        assert_eq!(
+            OriginHost::current().unwrap().installed_state_dir,
+            account_home.join(".sigo-host")
+        );
+    }
+
+    #[test]
     fn the_host_key_changes_with_account_service_and_os_user() {
         let root = Root::new();
         let store = root.store(".sigo-host");
         let key = |service: &str, account: &str, user: &str| {
             let mut host = root.host(Some(PLATFORM_ID));
             host.os_user_id = user.to_owned();
-            host_key(&resolve(&store, service, account, host).unwrap()).to_owned()
+            host_key(&resolve_environment_origin_on(&store, service, account, host).unwrap())
+                .to_owned()
         };
         let base = key(SERVICE, "acct-1", "501");
         assert_eq!(key(SERVICE, "acct-1", "501"), base);
@@ -208,7 +250,9 @@ mod tests {
     fn a_computer_without_a_platform_id_keeps_one_key_per_state_directory() {
         let root = Root::new();
         let key = |path: &str, account: &str| {
-            let origin = resolve(&root.store(path), SERVICE, account, root.host(None)).unwrap();
+            let origin =
+                resolve_environment_origin_on(&root.store(path), SERVICE, account, root.host(None))
+                    .unwrap();
             host_key(&origin).to_owned()
         };
         let first = key(".sigo-host", "acct-1");
@@ -227,7 +271,7 @@ mod tests {
         let resolve_label = |name: Option<&str>| {
             let mut host = root.host(Some(PLATFORM_ID));
             host.computer_name = name.map(str::to_owned);
-            label(resolve(&store, SERVICE, "acct-1", host).unwrap()).unwrap()
+            label(resolve_environment_origin_on(&store, SERVICE, "acct-1", host).unwrap()).unwrap()
         };
         assert_eq!(resolve_label(None), "feat-1293");
         assert_eq!(resolve_label(Some("Studio")), "Studio");

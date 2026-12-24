@@ -31,6 +31,10 @@ pub struct AccountEnvironment {
     /// `None` for a link from before origins whose daemon has not reported one yet.
     #[serde(default)]
     pub origin: Option<EnvironmentOrigin>,
+    /// The Environment that has the place of this computer, when both are linked and the user has to
+    /// keep one (ADR-0100).
+    #[serde(default)]
+    pub duplicate_of: Option<String>,
     #[serde(default)]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
 }
@@ -62,6 +66,17 @@ pub struct EnvironmentLinkRequest {
     pub origin: ReportedEnvironmentOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
+    /// Generation of the link that the user agreed to replace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+/// The running link that has the place of this computer in the Account.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ActiveComputer {
+    pub id: String,
+    pub name: String,
+    pub generation: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -81,6 +96,10 @@ pub enum EnvironmentLinkOutcome {
     },
     EnvironmentTaken {
         reason: Option<EnvironmentTakenReason>,
+    },
+    /// Nothing changed. Send [`EnvironmentLinkRequest::replaces`] once the user agrees.
+    ComputerActive {
+        computer: ActiveComputer,
     },
     UnlinkPending,
     LinkPending,
@@ -103,6 +122,8 @@ pub struct EnvironmentLinkStatus {
     pub active: Option<bool>,
     pub key_matches: Option<bool>,
     pub generation: Option<String>,
+    /// Another Environment took the place of this one, which is why it is not linked.
+    pub superseded: bool,
 }
 
 #[derive(Serialize)]
@@ -126,6 +147,8 @@ struct EnvironmentLinkErrorBody {
     quota: Option<u64>,
     #[serde(default)]
     reason: Option<EnvironmentTakenReason>,
+    #[serde(default)]
+    computer: Option<ActiveComputer>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +159,8 @@ struct EnvironmentLinkStatusBody {
     active: Option<bool>,
     #[serde(default)]
     key_matches: Option<bool>,
+    #[serde(default)]
+    superseded: bool,
 }
 
 #[derive(Deserialize)]
@@ -227,6 +252,11 @@ impl ServiceClient {
         }
         let err_body = response.json::<EnvironmentLinkErrorBody>().await.ok();
         if let Some(body) = err_body {
+            if body.error == "computer_active"
+                && let Some(computer) = body.computer
+            {
+                return Ok(EnvironmentLinkOutcome::ComputerActive { computer });
+            }
             match body.error.as_str() {
                 "quota_reached" => {
                     return Ok(EnvironmentLinkOutcome::QuotaReached {
@@ -451,6 +481,7 @@ impl ServiceClient {
             active: body.active,
             key_matches: body.key_matches,
             generation,
+            superseded: body.superseded,
         })
     }
 

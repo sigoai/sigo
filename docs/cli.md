@@ -6,7 +6,7 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 ## Account sign-in
 
-`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value).
+`sigo login` opens your browser to sign in and saves the credential in the OS keychain for the selected Service and state directory. In a terminal it offers to link this Computer after sign-in. Run `sigo computer link` if you want to link it later. For a one-time link, use `sigo computer link --device-code` or `sigo computer link --token` (reads stdin when passed without a value). If another running Sigo is already linked as this Computer, the command explains it and asks before it replaces that link. Without a terminal, pass `--replace`.
 
 `sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
 

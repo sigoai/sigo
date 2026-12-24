@@ -278,6 +278,8 @@ async function linkSecondComputer(bearer: string) {
     ...env,
     HC_SOCKET: required("MOBILE_SITE_SECOND_CORE"),
     SIGO_STATE_DIR: required("MOBILE_SITE_SECOND_STATE"),
+    // Its own label, so that it does not take the place of the first computer (ADR-0100).
+    SIGO_COMPUTER_NAME: name,
     SIGO_PORT: "0",
   };
   const authorization = { Authorization: `Bearer ${bearer}` };

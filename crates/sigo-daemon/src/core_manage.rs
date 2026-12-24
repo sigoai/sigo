@@ -993,7 +993,11 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         self.state
             .streams
             .account_linker()
-            .link(&request.service, request.bearer.as_deref())
+            .link(
+                &request.service,
+                request.bearer.as_deref(),
+                request.replaces.as_deref(),
+            )
             .await
             .map_err(|err| match err {
                 AccountLinkError::InvalidRequest(msg) => {
@@ -1381,6 +1385,7 @@ mod tests {
                 LinkAccountRequest {
                     service: "http://127.0.0.1:9".to_owned(),
                     bearer: None,
+                    replaces: None,
                 }
                 .encode_to_vec(),
             ),

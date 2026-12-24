@@ -1,8 +1,18 @@
+export type { RelayDatabase } from "./infrastructure/environment-places.ts";
+export {
+  findDuplicateOf,
+  linkComputer,
+  reportEnvironmentOrigin,
+  type RelayLinkControl,
+} from "./infrastructure/environment-replacement.ts";
 export {
   beginEnvironmentUnlink,
+  finishEnvironmentUnlink,
+  unlinkAccountEnvironments,
+} from "./infrastructure/environment-unlinks.ts";
+export {
   findEnvironmentLink,
   findEnvironmentLinkState,
-  finishEnvironmentUnlink,
   isEnvironmentLinked,
   linkEnvironment,
   listAccountEnvironments,
@@ -10,10 +20,8 @@ export {
   recordEnvironmentOrigin,
   rotateEnvironmentChannelKey,
   MAX_ENVIRONMENTS,
-  unlinkAccountEnvironments,
   type AccountEnvironment,
   type LinkResult,
-  type RelayDatabase,
 } from "./infrastructure/environment-links.ts";
 export { renameEnvironment, shownName } from "./infrastructure/environment-names.ts";
 export {

@@ -1310,6 +1310,7 @@ mod tests {
         )
         .unwrap();
         let link = LinkedEnvironmentSnapshot {
+            state: "linked",
             environment_id: "test-environment".into(),
             account_id: "test-account".into(),
             service_origin: "http://127.0.0.1:1".into(),
@@ -1397,6 +1398,7 @@ mod tests {
             .access
             .redeem_channel_ticket(&device_id, &ticket, None);
         let link = LinkedEnvironmentSnapshot {
+            state: "linked",
             environment_id: "test-env".into(),
             account_id: "test-account".into(),
             service_origin: "http://127.0.0.1:1".into(),

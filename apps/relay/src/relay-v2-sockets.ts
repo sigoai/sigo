@@ -100,7 +100,7 @@ export class RelayV2Sockets {
     };
   }
 
-  #reject(reason: CloseReason): Response {
+  reject(reason: CloseReason): Response {
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
     closeRetryable(server, reason);
@@ -128,7 +128,7 @@ export class RelayV2Sockets {
       bound.linkGeneration !== linkGeneration ||
       clients >= MAX_RELAY_CHANNELS
     ) {
-      return this.#reject(clients >= MAX_RELAY_CHANNELS ? "relay_overloaded" : unavailable);
+      return this.reject(clients >= MAX_RELAY_CHANNELS ? "relay_overloaded" : unavailable);
     }
     const { generation } = bound;
     const scope = { generation, linkGeneration };
@@ -142,7 +142,7 @@ export class RelayV2Sockets {
       return response;
     }
     if (this.#dials.size >= RELAY_V2_DIAL_LIMIT) {
-      return this.#reject("relay_overloaded");
+      return this.reject("relay_overloaded");
     }
     const ticket = crypto.randomUUID();
     const expiresAt = Date.now() + RELAY_V2_DIAL_TIMEOUT_MS;
@@ -171,7 +171,7 @@ export class RelayV2Sockets {
     clearTimeout(timer);
     if (outcome === "paired") return response;
     server.close(1000, "Relay dial ended");
-    return this.#reject(outcome);
+    return this.reject(outcome);
   }
 
   claim(ticket: string | null, linkGeneration: string): Response {
