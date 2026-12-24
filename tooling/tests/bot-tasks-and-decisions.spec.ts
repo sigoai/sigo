@@ -9,7 +9,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-372 end-to-end verification against a REAL isolated herdr-core and Host daemon:
 // - BotTask creation (#1, #2) + real herdr-core coding sessions, each one Inbox entry with its live terminal
-//   ("Open terminal" points to the Desktop app in a browser)
+//   ("Open terminal" shows it in this browser)
 // - Three default non-delegable Guardrails visible in Bot settings
 // - Routine OSC 7501 Needs you -> DelegatedAnswer folded under "Worked for ..." + working "Correct" override
 // - Out-of-policy Question DecisionCard (no invented options; quoted Reply routed to live PTY)
@@ -242,10 +242,11 @@ test.describe("Bot tasks, Runs, Guardrails, and Decision cards (SIGO-372)", () =
       await pageA.waitForTimeout(300);
       await expect(guardrailCardA).toBeVisible();
 
-      // Terminals open in the Desktop app: the browser says so and stays on the Bot conversation.
+      // No pane shows the terminal of a Bot task, so it opens in a peek. Back returns to the Bot conversation.
       const botHref = pageA.url();
       await guardrailCardA.locator('[data-slot="decision-open-terminal"]').click();
-      await expect(pageA.getByText("Open this terminal in the Sigo Desktop app.")).toBeVisible();
+      await expect(pageA.locator('[data-slot="terminal-peek"]')).toBeVisible({ timeout: 20_000 });
+      await pageA.goBack();
       await expect(pageA).toHaveURL(botHref);
       await expect(guardrailCardA).toBeVisible();
 
