@@ -1034,6 +1034,16 @@ impl SigoAccount {
         Ok(active.account.snapshot())
     }
 
+    /// Clears the notice about computers the last sign-out could not reach.
+    pub fn dismiss_unreached_computers(_cx: &mut ModuleCx) -> Result<(), ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = account.dismiss_unreached_computers().await;
+        });
+        Ok(())
+    }
+
     /// Resolves the active native sensitive-action confirmation dialog.
     pub fn resolve_confirmation(
         id: u64,

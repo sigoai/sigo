@@ -41,6 +41,10 @@ use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
 use crate::workbench::WorkbenchManager;
 
+mod sign_out_trust;
+
+use sign_out_trust::SignOutTrust;
+
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
 const DEFAULT_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -183,6 +187,14 @@ impl AccountRelayCredentials {
             "{DEVICE_IDENTITY_KEY_PREFIX}{}",
             self.account.service_origin().as_str()
         )
+    }
+
+    /// Whether this Desktop holds a device key, without creating one.
+    fn has_identity(&self) -> bool {
+        self.account
+            .keychain()
+            .get_secret(&self.identity_key_name())
+            .is_ok_and(|raw| raw.is_some())
     }
 
     fn clear_identity(&self) {
@@ -471,6 +483,23 @@ fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str)
     None
 }
 
+fn relay_target(env_info: &AccountEnvironment, relay_origin: &ServiceOrigin) -> RelayTarget {
+    RelayTarget {
+        environment_id: env_info.id.clone(),
+        environment_name: env_info.name.clone(),
+        relay_origin: relay_origin.clone(),
+        public_key: env_info.public_key.clone(),
+        channel_key_certificate: env_info.channel_key_certificate.clone(),
+    }
+}
+
+fn remote_client_options() -> EnvironmentClientOptions {
+    EnvironmentClientOptions {
+        rpc_timeout: Duration::from_secs(10),
+        ..Default::default()
+    }
+}
+
 fn resolve_device_label_name() -> String {
     let raw = std::env::var("SIGO_COMPUTER_NAME")
         .ok()
@@ -533,7 +562,7 @@ impl ComputersManager {
         let initial_snapshot = initial_state.build_snapshot(0);
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
 
-        Self {
+        let manager = Self {
             inner: Arc::new(ComputersInner {
                 account,
                 workbench,
@@ -547,7 +576,14 @@ impl ComputersManager {
                 window_pause: Mutex::new(CancellationToken::new()),
                 window_suspended: AtomicBool::new(false),
             }),
-        }
+        };
+        manager
+            .inner
+            .account
+            .bind_device_trust(Arc::new(SignOutTrust {
+                inner: Arc::downgrade(&manager.inner),
+            }));
+        manager
     }
 
     fn replace_window_pause_token(&self) -> CancellationToken {
@@ -566,6 +602,12 @@ impl ComputersManager {
             return;
         }
         self.replace_window_pause_token().cancel();
+        self.release_remote_clients().await;
+        let _ = self.publish_snapshot();
+    }
+
+    /// Closes the terminals and channels of every remote computer, and leaves this computer alone.
+    async fn release_remote_clients(&self) {
         let (sessions, clients) = {
             let mut state = self
                 .inner
@@ -592,7 +634,6 @@ impl ComputersManager {
         for client in clients {
             client.shutdown().await;
         }
-        let _ = self.publish_snapshot();
     }
 
     /// Reconciles remote computers again after the workbench window reopens.
@@ -613,7 +654,8 @@ impl ComputersManager {
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
     /// - Lists the local Host as this computer once it connects, signed in or not.
     /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
-    /// - Tears down remote sessions and wipes device identity on sign-out.
+    /// - Tears down remote sessions once signed out. The device key stays: an expired session is not
+    ///   a sign-out (ADR-0098), and an explicit one deletes the key through `DeviceTrustPort`.
     pub fn start_background(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut account_rx = self.inner.account.subscribe();
@@ -761,7 +803,6 @@ impl ComputersManager {
         for client in clients_to_close {
             client.shutdown().await;
         }
-        self.inner.credentials.clear_identity();
         self.publish_snapshot();
     }
 
@@ -1098,21 +1139,11 @@ impl ComputersManager {
         env_info: &AccountEnvironment,
         relay_origin: &ServiceOrigin,
     ) -> EnvironmentClient {
-        let target = RelayTarget {
-            environment_id: env_info.id.clone(),
-            environment_name: env_info.name.clone(),
-            relay_origin: relay_origin.clone(),
-            public_key: env_info.public_key.clone(),
-            channel_key_certificate: env_info.channel_key_certificate.clone(),
-        };
-        let options = EnvironmentClientOptions {
-            rpc_timeout: Duration::from_secs(10),
-            ..Default::default()
-        };
+        let credentials = Arc::<AccountRelayCredentials>::clone(&self.inner.credentials);
         EnvironmentClient::start_relay(
-            target,
-            Arc::<AccountRelayCredentials>::clone(&self.inner.credentials),
-            options,
+            relay_target(env_info, relay_origin),
+            credentials,
+            remote_client_options(),
         )
     }
 
