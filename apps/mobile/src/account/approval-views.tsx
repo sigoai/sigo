@@ -62,8 +62,8 @@ export function WaitingForApproval({
         title={`Waiting for ${computerName} approval`}
         className="px-3"
       >
-        This computer has new-device approval on. Check the code below on the computer or any
-        connected device.
+        New devices need approval. Approve this phone in Sigo on {computerName}, or on any device
+        that can already open it.
       </IconHero>
       <Card pad="xl" radius="grouped" className="items-center gap-2">
         <Text className="text-label text-fg-subtle">Verification code</Text>
@@ -80,11 +80,14 @@ export function WaitingForApproval({
         </Text>
       </Card>
       <Card pad="none" radius="grouped" className="overflow-hidden">
-        <Step index={1}>{`Sigo on the computer will show "${deviceName} requests access"`}</Step>
+        <Step index={1}>{`Sigo there shows "${deviceName} requests access" with a code.`}</Step>
         <Step index={2} last>
-          If the codes match, tap "Approve". This screen opens automatically.
+          If the codes match, choose "Approve" there. This screen opens automatically.
         </Step>
       </Card>
+      <Text className="px-4 text-label text-fg-subtle">
+        {`You can also use a terminal on ${computerName}: find the request with sigo device list, then run sigo device approve <device>.`}
+      </Text>
     </>
   );
 

@@ -190,7 +190,7 @@ fn enrollment_policy_on_conn(conn: &Connection) -> Result<AccessPolicy, AccessEr
         )
         .optional()?;
     match stored {
-        None => Ok(AccessPolicy::Trust),
+        None => Ok(AccessPolicy::default()),
         Some(policy) => AccessPolicy::parse(&policy).ok_or(AccessError::InvalidPolicy),
     }
 }
@@ -401,9 +401,9 @@ impl AccessStore {
 
     pub(crate) fn policy(&self) -> AccessPolicy {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
-            return AccessPolicy::Trust;
+            return AccessPolicy::default();
         };
-        enrollment_policy_on_conn(&conn).unwrap_or(AccessPolicy::Approve)
+        enrollment_policy_on_conn(&conn).unwrap_or_default()
     }
 
     pub(crate) fn set_policy(&self, policy: AccessPolicy) -> Result<(), AccessError> {

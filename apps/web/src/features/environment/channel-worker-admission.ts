@@ -196,7 +196,6 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
   let newDevice = false;
   let refused = false;
   let denial: RemoteRefusal | undefined;
-  let expired = false;
   let submitted = false;
 
   return async (_id, early, signal) => {
@@ -259,12 +258,10 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
               ...(scope.label && { label: scope.label }),
               pending(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>) {
                 submitted = true;
-                expired = false;
                 enrollment.pending(review, cancel);
               },
               approvalChanged(status: { state: string }) {
                 if (status.state === "denied") denial = "approval_denied";
-                if (status.state === "expired") expired = true;
               },
             };
             const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
@@ -302,16 +299,16 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
       const waiting = connected.approval.then(
         () => enrollment.review(),
         (error: unknown) => {
-          if (expired && !signal.aborted) {
-            // The previous grant is spent. A new approval uses a fresh handshake and commitment.
+          if (error instanceof AccessRefused && denial && !signal.aborted) {
+            refused = true;
+            enrollment.review(undefined, denial);
+          } else {
+            // The request expired or its connection dropped, and its grant is spent. The next attempt
+            // enters if the computer approved meanwhile, or asks again with a fresh handshake.
             submitted = false;
             connector = undefined;
             enrollment.review();
-          } else if (signal.aborted) enrollment.review();
-          else if (error instanceof AccessRefused && denial) {
-            refused = true;
-            enrollment.review(undefined, denial);
-          } else enrollment.review();
+          }
           throw error;
         },
       );

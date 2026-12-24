@@ -667,14 +667,14 @@ Coverage: 133 boards, 636 records, implemented 58, partial 382, not started 196;
 
 ### iOS states
 
-| Board                                                      | State                                          | Platform | Landing point                                                                                          | Implementation |
-| ---------------------------------------------------------- | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ | -------------- |
-| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)     | state=welcome                                  | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`      | partial        |
-|                                                            | state=signingIn / failed / offline             | iOS      | —                                                                                                      | not started    |
-| [State · No computer yet](./IOSStateNoMachine.dc.html)     | state=first                                    | iOS      | [NoComputerGuide](../../apps/mobile/src/account/no-computer-guide.tsx), fixture `manual:verify-mobile` | partial        |
-|                                                            | state=waiting / notSeen / server / serverWrong | iOS      | —                                                                                                      | not started    |
-| [State · Waiting for approval](./IOSStateApproval.dc.html) | state=waiting                                  | iOS      | [WaitingForApproval](../../apps/mobile/src/account/approval-views.tsx), fixture `manual:verify-mobile` | partial        |
-|                                                            | state=notSeen / offline / declined / approved  | iOS      | —                                                                                                      | not started    |
+| Board                                                      | State                                          | Platform | Landing point                                                                                          | Implementation         |
+| ---------------------------------------------------------- | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ | ---------------------- |
+| [State · Welcome and sign-in](./IOSStateEmpty.dc.html)     | state=welcome                                  | iOS      | [WelcomeScreen](../../apps/mobile/src/account/welcome-screen.tsx), fixture `manual:verify-mobile`      | partial                |
+|                                                            | state=signingIn / failed / offline             | iOS      | —                                                                                                      | not started            |
+| [State · No computer yet](./IOSStateNoMachine.dc.html)     | state=first                                    | iOS      | [NoComputerGuide](../../apps/mobile/src/account/no-computer-guide.tsx), fixture `manual:verify-mobile` | partial                |
+|                                                            | state=waiting / notSeen / server / serverWrong | iOS      | —                                                                                                      | not started            |
+| [State · Waiting for approval](./IOSStateApproval.dc.html) | state=waiting                                  | iOS      | [WaitingForApproval](../../apps/mobile/src/account/approval-views.tsx), fixture `manual:verify-mobile` | partial · exceptions 1 |
+|                                                            | state=notSeen / offline / declined / approved  | iOS      | —                                                                                                      | not started            |
 
 ### iPad / Android
 
@@ -895,6 +895,10 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### iOS · Scan to connect (IOSPair)
 
 - Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs. Reason: Decision 0161 requires an authorized pairing target for either QR entry point (SIGO-1126 · iOS state=signedOut / switch)
+
+### State · Waiting for approval (IOSStateApproval)
+
+- The page lists every place that can approve the phone, including the terminal commands on the computer.. Reason: New devices need approval by default (ADR-0098). A first phone has no other trusted device, and a headless computer has no Sigo window, so the page must name the command line. (SIGO-1271 · iOS state=waiting)
 
 ### Component · Terminal viewport (TerminalViewport)
 

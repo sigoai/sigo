@@ -242,7 +242,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     expect((await readProbe(remoteProbeSock)).keys).toBe(`${remoteBefore.keys}79`);
   });
 
-  test("DP-033: default trust connects Desktop as a computer device, observes without takeover, and takes control on first keystroke", async () => {
+  test("DP-033: a stored trust choice connects Desktop as a computer device, observes without takeover, and takes control on first keystroke", async () => {
     test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
@@ -533,7 +533,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
 
-    fixture = await setupTwoComputers({ probes: true });
+    fixture = await setupTwoComputers({ approval: false, probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
     await signInAndConnect(fixture, desktop, computers);
     const enrolled = trustedOn(fixture.remoteEnv);
@@ -575,7 +575,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
 
-    fixture = await setupTwoComputers({ probes: true });
+    fixture = await setupTwoComputers({ approval: false, probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
     await signInAndConnect(fixture, desktop, computers);
     const enrolled = trustedOn(fixture.remoteEnv);

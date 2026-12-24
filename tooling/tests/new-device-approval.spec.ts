@@ -1,0 +1,270 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { z } from "zod";
+
+import { cleanUp, startCore } from "./core-fixture.ts";
+import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
+import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
+
+// New-device approval is on when the owner stored no choice (ADR-0098). These tests never store one: each browser
+// waits with its Verification code, and every outcome of the wait gives the person a result and a next step.
+
+const CODE = /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/;
+const TERMINAL = "approval-default-probe";
+
+const listSchema = z.object({
+  policy: z.enum(["trust", "approve"]),
+  devices: z.array(z.object({ id: z.string() })),
+  pending: z.array(z.object({ deviceId: z.string(), code: z.string() })),
+  revoked: z.array(z.object({ id: z.string() })),
+});
+
+test.describe.configure({ mode: "default" });
+test.setTimeout(90_000);
+
+let root: string;
+let core: Awaited<ReturnType<typeof startCore>>;
+let linked: LinkedEnvironment;
+let pages: Page[] = [];
+
+test.beforeAll(async ({ browser }) => {
+  root = mkdtempSync("/tmp/hb-approval-");
+  core = await startCore(join(root, "core"), TERMINAL);
+  linked = await startLinkedEnvironment({
+    browser,
+    root,
+    coreSocket: core.socketPath,
+    newDevices: "default",
+  });
+});
+
+test.afterEach(async () => {
+  for (const page of pages.splice(0)) await page.context().close();
+  for (const { deviceId } of devices().pending) await decide("deny", deviceId);
+});
+
+test.afterAll(async () => {
+  await cleanUp(
+    () => linked?.dispose(),
+    () => core?.stop(),
+  );
+  rmSync(root, { recursive: true, force: true });
+});
+
+function devices(env = linked.env) {
+  const listed = runSigoCapture(env, ["device", "list", "--json"]);
+  expect(listed.code, listed.output).toBe(0);
+  return listSchema.parse(JSON.parse(listed.stdout));
+}
+
+async function decide(action: "approve" | "deny" | "restore", id: string) {
+  const result = await runDevicesAsync(linked.env, action, id.slice(0, 12));
+  expect(result.code, result.output).toBe(0);
+}
+
+/** A browser that never opened this computer. The marker shows whether the page reloaded. */
+async function openBrowser(browser: Browser, prepare?: (page: Page) => Promise<void>) {
+  const page = await (await browser.newContext()).newPage();
+  pages.push(page);
+  await prepare?.(page);
+  await linked.signIn(page);
+  await page.goto(linked.remoteHref);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  return page;
+}
+
+function connected(page: Page) {
+  return page.locator('[data-slot="computer-surface"][data-connected="true"]');
+}
+
+async function shownCode(page: Page) {
+  const code = page.getByLabel("Verification code");
+  await expect(code).toHaveText(CODE, { timeout: 15_000 });
+  return (await code.textContent())?.trim() ?? "";
+}
+
+function pendingWith(code: string) {
+  const request = devices().pending.find((item) => item.code === code);
+  if (!request) throw new Error(`No pending request has the code ${code}.`);
+  return request;
+}
+
+async function expectSameDocument(page: Page) {
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
+}
+
+test("without a stored choice a browser reads nothing until the computer approves it from the CLI", async ({
+  browser,
+}) => {
+  expect(devices()).toMatchObject({ policy: "approve", devices: [], pending: [] });
+  const page = await openBrowser(browser);
+  const code = await shownCode(page);
+
+  // No other device is trusted yet, so the page names the two places that work on the computer itself.
+  await expect(page.getByText("sigo device approve")).toBeVisible();
+  await expect(connected(page)).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(TERMINAL);
+  const { deviceId } = pendingWith(code);
+
+  // The same state over the protocol: a pending device gets no terminal, directory or device data.
+  const device = await createDevice();
+  const grant = await linked.site.service.fetch(
+    `/v1/account/environments/${linked.target.environmentId}/grant`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${linked.owner.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ key: device.key }),
+    },
+  );
+  const proof = await proveGrant(linked.target, device);
+  const waiting = await environmentRequest(linked.target, "/api/grant", {
+    ...proof,
+    grant: z.object({ grant: z.string() }).parse(await grant.json()).grant,
+    device: { name: "Tablet", kind: "tablet" },
+  });
+  expect(waiting.status).toBe(202);
+  for (const path of ["/api/terminals", "/api/devices"]) {
+    const refused = await environmentRequest(linked.target, path, undefined, waiting.session);
+    expect(refused.status, path).toBe(401);
+    expect(JSON.stringify(refused.body)).not.toContain(TERMINAL);
+  }
+  waiting.session?.close();
+
+  await decide("approve", deviceId);
+  await expect(connected(page)).toBeVisible({ timeout: 15_000 });
+  await expectSameDocument(page);
+});
+
+test("another browser shows the same code, stays usable, and approves without a reload", async ({
+  browser,
+}) => {
+  const trusted = await openBrowser(browser);
+  await decide("approve", pendingWith(await shownCode(trusted)).deviceId);
+  await expect(connected(trusted)).toBeVisible({ timeout: 15_000 });
+
+  const page = await openBrowser(browser);
+  const code = await shownCode(page);
+  const banner = trusted.getByRole("status").filter({ hasText: code });
+  await expect(banner).toContainText("requests access", { timeout: 15_000 });
+  expect(pendingWith(code).code).toBe(code);
+  await expect(connected(trusted)).toBeVisible();
+
+  await banner.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(connected(page)).toBeVisible({ timeout: 15_000 });
+  await expectSameDocument(page);
+});
+
+test("a denied browser learns how to be restored and can ask again", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  const { deviceId } = pendingWith(await shownCode(page));
+  await decide("deny", deviceId);
+
+  await expect(page.getByRole("heading", { name: "Access request denied" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByText("sigo device restore")).toBeVisible();
+  await expect(connected(page)).toHaveCount(0);
+
+  await decide("restore", deviceId);
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await decide("approve", pendingWith(await shownCode(page)).deviceId);
+  await expect(connected(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test("an expired request is replaced by a new code that can be approved", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  const expired = await shownCode(page);
+  using database = new DatabaseSync(join(root, "state", "access.sqlite"));
+  database.exec("PRAGMA busy_timeout = 5000");
+  database.exec("UPDATE pending_approvals SET expires_at = 1");
+
+  await expect(page.getByLabel("Verification code")).not.toHaveText(expired, { timeout: 20_000 });
+  const renewed = await shownCode(page);
+  expect(devices().pending.map(({ code }) => code)).toEqual([renewed]);
+  await decide("approve", pendingWith(renewed).deviceId);
+  await expect(connected(page)).toBeVisible({ timeout: 15_000 });
+  await expectSameDocument(page);
+});
+
+test("cancelling withdraws the request and offers to ask again", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  const cancelled = await shownCode(page);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await expect(page.getByRole("heading", { name: "Request cancelled" })).toBeVisible();
+  await expect.poll(() => devices().pending).toEqual([]);
+
+  await page.getByRole("button", { name: "Ask again" }).click();
+  const renewed = await shownCode(page);
+  expect(renewed).not.toBe(cancelled);
+  await decide("approve", pendingWith(renewed).deviceId);
+  await expect(connected(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test("losing the network while waiting says so and continues when it returns", async ({
+  browser,
+}) => {
+  const relay = await shapeSecureInboxRelay(linked.site.service.relayOrigin, 0);
+  try {
+    const page = await openBrowser(browser, (opened) =>
+      useRelayProxy(opened, linked.site.service.origin, relay),
+    );
+    await shownCode(page);
+    relay.drop();
+    await expect(page.getByRole("status").filter({ hasText: "Connection lost" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("heading", { name: "Computer connected" })).toHaveCount(0);
+
+    relay.restore();
+    await expect(page.getByRole("status").filter({ hasText: "Connection lost" })).toHaveCount(0, {
+      timeout: 40_000,
+    });
+    await decide("approve", pendingWith(await shownCode(page)).deviceId);
+    await expect(connected(page)).toBeVisible({ timeout: 20_000 });
+    await expectSameDocument(page);
+  } finally {
+    await relay.close();
+  }
+});
+
+test("a stored trust choice connects directly, and that computer works while another one waits", async ({
+  browser,
+}) => {
+  const second = await startLinkedEnvironment({
+    browser,
+    root: mkdtempSync(join(root, "second-")),
+    coreSocket: core.socketPath,
+    account: { site: linked.site, owner: linked.owner },
+  });
+  try {
+    expect(devices(second.env).policy).toBe("trust");
+    const waiting = await openBrowser(browser);
+    await shownCode(waiting);
+
+    const working = await waiting.context().newPage();
+    await working.goto(second.remoteHref);
+    await expect(connected(working)).toBeVisible({ timeout: 15_000 });
+    await expect(working.getByLabel("Verification code")).toHaveCount(0);
+    await shownCode(waiting);
+
+    // A computer that loses its stored choice asks new devices, but keeps the devices it trusts.
+    using database = new DatabaseSync(join(second.env.SIGO_STATE_DIR ?? "", "access.sqlite"));
+    database.exec("PRAGMA busy_timeout = 5000");
+    database.exec("DELETE FROM access_policy");
+    expect(devices(second.env)).toMatchObject({ policy: "approve", pending: [] });
+    await working.reload();
+    await expect(connected(working)).toBeVisible({ timeout: 15_000 });
+    await expect(working.getByLabel("Verification code")).toHaveCount(0);
+  } finally {
+    await second.dispose();
+  }
+});

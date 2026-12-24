@@ -8,7 +8,13 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { readProbe, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
-import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
+import {
+  runHostDaemon,
+  runDevices,
+  runLogin,
+  runStatus,
+  trustNewDevices,
+} from "./host-daemon-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
@@ -72,6 +78,7 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   });
 
   // A device joins via account grant and becomes a local TrustedDevice on the environment.
+  trustNewDevices(env);
   hostDaemon = runHostDaemon(env);
   await hostDaemon.origin;
   const listed = async () => {

@@ -226,7 +226,7 @@ fn model_redeem_grant(conn: &Connection, device: &str, jti: &str, now: i64) -> G
             [],
             |row| row.get::<_, String>(0),
         )
-        .is_ok_and(|policy| policy == "approve");
+        .map_or(true, |policy| policy == "approve");
     if !already_trusted && approve {
         let expires_at = now + 10 * 60 * 1000;
         conn.execute(

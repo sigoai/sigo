@@ -3125,7 +3125,17 @@
         "component": "apps/mobile/src/account/approval-views.tsx#WaitingForApproval"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "waiting"
+          },
+          "what": "The page lists every place that can approve the phone, including the terminal commands on the computer.",
+          "reason": "New devices need approval by default (ADR-0098). A first phone has no other trusted device, and a headless computer has no Sigo window, so the page must name the command line.",
+          "ticket": "SIGO-1271"
+        }
+      ]
     },
     {
       "board": "IOSStateApproval",

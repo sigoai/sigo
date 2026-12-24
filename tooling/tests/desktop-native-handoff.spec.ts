@@ -26,7 +26,7 @@ import {
   proveGrant,
   type EnvironmentTarget,
 } from "./environment-client.ts";
-import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { compiledSigo, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 
 // Native NSH Desktop Handoff E2E parity suite (SIGO-1056, DP-051, ADR-0007, ADR-0014, ADR-0087).
@@ -143,6 +143,7 @@ async function withHandoffScene(verify: (scene: HandoffScene) => Promise<void>):
       `${pat.token}\n`,
     );
     expect(linkResult.code, linkResult.output).toBe(0);
+    trustNewDevices(linkEnv);
 
     // Launch packaged native Desktop managing the linked Host daemon.
     app = await launchNativeDesktop(root, {

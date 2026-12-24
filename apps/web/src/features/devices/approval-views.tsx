@@ -171,13 +171,21 @@ export function ApprovalPolicySwitch({
   );
 }
 
-/** Pending approval screen showing the verification code until approved or canceled. */
+function Command({ children }: { children: string }) {
+  return <code className="font-mono text-label text-fg">{children}</code>;
+}
+
+/**
+ * Pending approval screen: the Verification code, every place that can approve it, and the state of the wait.
+ * `interrupted` keeps the code on screen while the connection to the computer is retried.
+ */
 export function WaitingForApproval({
   environmentName,
   deviceName,
   waiting,
   now,
   cancelling,
+  interrupted = false,
   onCancel,
 }: {
   environmentName: string;
@@ -185,6 +193,7 @@ export function WaitingForApproval({
   waiting: WaitingApproval;
   now: number;
   cancelling: boolean;
+  interrupted?: boolean;
   onCancel: () => void;
 }) {
   return (
@@ -197,8 +206,8 @@ export function WaitingForApproval({
           Waiting for {environmentName} approval
         </h1>
         <p className="m-0 text-body-lg text-fg-muted">
-          This computer has new-device approval on. Check the code below on the computer or any
-          connected device.
+          New devices need approval. Approve this browser in Sigo on {environmentName}, or on any
+          device that can already open it.
         </p>
       </div>
       <div className="flex flex-col items-center gap-2 rounded-card border border-line px-4 py-5">
@@ -218,16 +227,23 @@ export function WaitingForApproval({
       <ol className="m-0 flex list-none flex-col gap-2 p-0 text-body">
         <li className="flex gap-2">
           <span className="text-fg-muted">1</span>
-          <span>Sigo on the computer will show "{deviceName} requests access"</span>
+          <span>Sigo there shows "{deviceName} requests access" with a code.</span>
         </li>
         <li className="flex gap-2">
           <span className="text-fg-muted">2</span>
           <span>If the codes match, click "Approve". This screen opens automatically.</span>
         </li>
       </ol>
+      <p className="m-0 text-body-sm text-fg-muted">
+        You can also use a terminal on {environmentName}: find the request with{" "}
+        <Command>sigo device list</Command>, then run{" "}
+        <Command>{"sigo device approve <device>"}</Command>.
+      </p>
       <div className="flex items-center justify-between gap-3">
         <span role="status" className="text-body text-fg-muted">
-          Waiting for approval…
+          {interrupted
+            ? `Connection lost. Trying to reach ${environmentName} again…`
+            : "Waiting for approval…"}
         </span>
         <Button
           type="button"

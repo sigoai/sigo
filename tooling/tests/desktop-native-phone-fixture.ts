@@ -21,7 +21,7 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
-import { runSigoCapture } from "./host-daemon-fixture.ts";
+import { runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { openDeviceRecords } from "./records-channel.ts";
 
 const environmentsListSchema = z.object({
@@ -85,6 +85,7 @@ export async function setupLinkedDesktopWithPhone(
     `${pat.token}\n`,
   );
   expect(linked.code, linked.output).toBe(0);
+  trustNewDevices(linkEnv);
 
   const app = await startDesktop(linkEnv, site.service.origin.origin);
 

@@ -153,7 +153,8 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
     data = { kind: "disconnected" };
   } else if (stream.status === "refused" && stream.refusal) {
     data = { kind: "refused", reason: stream.refusal };
-  } else if (stream.status === "approval" && stream.approval) {
+  } else if (stream.approval) {
+    // The request outlives a dropped connection: `isError` then says that the computer cannot be reached.
     data = {
       kind: "approval",
       waiting: stream.approval.waiting,

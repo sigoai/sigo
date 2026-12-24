@@ -324,11 +324,8 @@ pub(crate) async fn prepare_peer(
                     cache_evict(tx, &scope, &peer).await;
                     return PrepareOutcome::Error("device_revoked");
                 }
-                Ok(ApprovalPollOutcome::Expired) => {
-                    cache_evict(tx, &scope, &peer).await;
-                    return PrepareOutcome::Error("failed");
-                }
-                Err(_) => {
+                // An expired or lost request is replaced by a new one with a new code.
+                Ok(ApprovalPollOutcome::Expired) | Err(_) => {
                     cache_evict(tx, &scope, &peer).await;
                     if was_cached && attempt == 0 {
                         continue;

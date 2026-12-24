@@ -733,7 +733,7 @@ fn remote_computer(error: &DomainError, computer_id: &str) -> CliError {
     match code {
         "device_revoked" => failed(
             "This Computer's access was revoked or denied by the selected Computer.",
-            "Restore this device on the selected Computer before reconnecting.",
+            "On the selected Computer, find this device with sigo device list, run sigo device restore <device>, then connect again.",
         ),
         "update_client" => failed(
             "This Sigo CLI is too old for the selected Computer service.",

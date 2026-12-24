@@ -1,4 +1,5 @@
-import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, Outlet, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -28,7 +29,8 @@ function refusalCopy(reason: RemoteRefusal): {
     case "approval_denied":
       return {
         heading: "Access request denied",
-        detail: "This computer denied the access request for this browser.",
+        detail:
+          "If that was a mistake, restore this browser in a terminal on the computer: find it with “sigo device list”, then run “sigo device restore <device>”. After that, reconnect to ask again.",
         canRetry: true,
       };
     case "not_in_account":
@@ -54,9 +56,11 @@ function refusalCopy(reason: RemoteRefusal): {
  */
 export function ComputerRouteBody() {
   const { environmentId } = useEnvironmentContext();
-  const navigate = useNavigate();
   const search = useSearch({ strict: false });
   const { environment: envQuery, authorize, logout } = useEnvironment("terminals");
+
+  const [cancelledFor, setCancelledFor] = useState<string>();
+  const requestCancelled = cancelledFor === environmentId;
 
   const state = envQuery.data;
   const connected = state?.kind === "directory";
@@ -88,24 +92,38 @@ export function ComputerRouteBody() {
   }
 
   if (state?.kind === "disconnected") {
+    const heading = requestCancelled ? "Request cancelled" : "Signed out of this computer";
     return (
       <section
-        aria-label="Signed out of this computer"
+        aria-label={heading}
         className="workbench-cover items-center justify-center p-8 text-center"
       >
         <div className="flex max-w-md flex-col items-center gap-4">
-          <h1 className="m-0 text-headline font-semibold text-fg">Signed out of this computer</h1>
+          <h1 className="m-0 text-headline font-semibold text-fg">{heading}</h1>
           <p className="m-0 text-body text-fg-muted">
-            Reconnect using this browser&apos;s trusted device key.
+            {requestCancelled
+              ? "This browser still needs approval to open this computer."
+              : "Reconnect using this browser's trusted device key."}
           </p>
           <Button
             type="button"
             variant="primary"
             disabled={authorize.isPending}
-            onClick={() => authorize.mutate()}
+            onClick={() =>
+              authorize.mutate(undefined, { onSuccess: () => setCancelledFor(undefined) })
+            }
           >
-            Reconnect
+            {requestCancelled ? "Ask again" : "Reconnect"}
           </Button>
+          {requestCancelled && (
+            <Link
+              to="/"
+              search={{}}
+              className="text-body text-fg-muted no-underline hover:underline"
+            >
+              Back to My computers
+            </Link>
+          )}
         </div>
       </section>
     );
@@ -154,12 +172,10 @@ export function ComputerRouteBody() {
           waiting={state.waiting}
           now={now}
           cancelling={logout.isPending}
+          interrupted={envQuery.isError}
           onCancel={() => {
-            logout.mutate(undefined, {
-              onSettled: () => {
-                void navigate({ to: "/", search: {} });
-              },
-            });
+            setCancelledFor(environmentId);
+            logout.mutate();
           }}
         />
       </div>

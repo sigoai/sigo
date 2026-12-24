@@ -34,6 +34,7 @@ const fixture = vi.hoisted(() => ({
   revoked: false,
   fenced: false,
   needsGrant: false,
+  needsApproval: false,
   grantCount: 0,
   grant: undefined as GrantEnrollmentOptions | undefined,
   enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
@@ -50,7 +51,7 @@ async function mockBeginGrant(grant: GrantEnrollmentOptions) {
   return {
     intent: { operation: "access.enroll", payload: new Uint8Array() },
     complete: async () => {
-      if (fixture.needsGrant) {
+      if (fixture.needsGrant && !fixture.needsApproval) {
         fixture.needsGrant = false;
         return {};
       }
@@ -245,7 +246,8 @@ vi.mock("./device-label.ts", () => ({
 }));
 
 const { createMobileConnector } = await import("./relay-connect.ts");
-const { reconnectMobileEnvironment, relayConnectionFor } = await import("./relay.ts");
+const { reconnectMobileEnvironment, relayConnectionFor, selectMobileComputer, syncMobilePrewarm } =
+  await import("./relay.ts");
 const { subscribeInbox } = await import("../environment-api.ts");
 const { AccessRefused, ApprovalPending } = await import("./join.ts");
 const service = new URL("https://api.example.test");
@@ -272,6 +274,7 @@ afterEach(() => {
   fixture.revoked = false;
   fixture.fenced = false;
   fixture.needsGrant = false;
+  fixture.needsApproval = false;
   fixture.grantCount = 0;
   fixture.grant = undefined;
   fixture.enrollment = undefined;
@@ -482,6 +485,29 @@ test("explicit restored-device reconnect enrolls only after a verified untrusted
   expect(restored.access?.signal.aborted).toBe(false);
   expect(await listCatalog(restored, signal)).toMatchObject({ catalog: { name: "Fixture" } });
   expect(fixture.grantCount).toBe(1);
+});
+
+test("explicit reconnect reopens a restored phone that the computer must approve again", async () => {
+  const service = new URL("https://approval.example.test");
+  fixture.fenced = true;
+  fixture.needsGrant = true;
+  fixture.needsApproval = true;
+  const restored = await reconnectMobileEnvironment(service, "env-1");
+  expect(fixture.fenced).toBe(false);
+  expect(restored.access?.signal.aborted).toBe(false);
+
+  // The next account list must not turn the reopened computer into a prewarm, which never asks.
+  syncMobilePrewarm(service, [{ id: "env-1", online: true }]);
+  fixture.code = "ABCD-5678";
+  restored.enableEnrollment?.();
+  await expect(restored.join(AbortSignal.timeout(1_000))).rejects.toMatchObject({
+    name: "ApprovalPending",
+    waiting: { code: "ABCD-5678" },
+  });
+  expect(fixture.endpoints).toEqual([]);
+  fixture.enrollment?.reject(new Error("closed"));
+  selectMobileComputer(service, undefined);
+  syncMobilePrewarm(service, []);
 });
 
 test("explicit reconnect never obtains a grant if the Host still reports revocation", async () => {

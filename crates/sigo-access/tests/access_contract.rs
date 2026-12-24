@@ -86,6 +86,13 @@ fn manager(
     AccessManager::new(Config::new(state_dir).with_clock(clock), environment)
 }
 
+/// Stores the owner's choice to trust new devices, which is no longer the default (ADR-0098).
+fn trust_new_devices(state_dir: &Path) {
+    OfflineAccess::new(Config::new(state_dir))
+        .set_policy(AccessPolicy::Trust)
+        .unwrap();
+}
+
 fn device_id(fill: char) -> DeviceId {
     DeviceId::try_from(fill.to_string().repeat(64)).unwrap()
 }
@@ -103,7 +110,7 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     assert_eq!(AccessManager::schema_plan().namespace, "access");
     assert_eq!(OfflineAccess::schema_plan().namespace, "access");
 
-    assert_eq!(offline.policy(), AccessPolicy::Trust);
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
     assert_eq!(
         offline.list_devices(),
         Vec::<sigo_access::TrustedDevice>::new()
@@ -127,9 +134,54 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
+    let dir = temp_state_dir("sigo-access-default");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
+    let offline = OfflineAccess::new(Config::new(&dir));
+    let known = device_id('a');
+    let phone = device_id('b');
+
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&known, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    // An Environment that never stored a choice, with a device it already trusts.
+    rusqlite::Connection::open(dir.join("access.sqlite"))
+        .unwrap()
+        .execute("DELETE FROM access_policy", [])
+        .unwrap();
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::UpdateRequired
+    );
+    assert_eq!(access.check_device_trust(&phone), DeviceTrust::Untrusted);
+    assert_eq!(access.check_device_trust(&known), DeviceTrust::Trusted);
+    assert_eq!(
+        access.redeem_channel_ticket(&known, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     let dir = temp_state_dir("sigo-access-ticket");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::default());
     let access = manager(&dir, Arc::clone(&clock), env);
@@ -236,6 +288,7 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
 #[test]
 fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
     let dir = temp_state_dir("sigo-access-ticket-race");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
     let issued = access.issue_add_device_code().unwrap();
@@ -262,6 +315,7 @@ fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
 #[tokio::test]
 async fn add_device_code_expiry_cancel_and_offline_mutations() {
     let dir = temp_state_dir("sigo-access-expiry");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
     let env = Arc::new(TestEnvironment::default());
     let access = manager(&dir, Arc::clone(&clock), env);
@@ -387,6 +441,7 @@ fn relay_session(
 #[tokio::test]
 async fn generated_owner_and_device_access_services_drive_facade_ports() {
     let dir = temp_state_dir("sigo-access-rpc");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::linked(
         "env-test",
@@ -824,6 +879,7 @@ fn label_and_verification_helpers_match_wire_contract() {
 #[tokio::test]
 async fn a_trusted_device_can_end_its_own_trust() {
     let dir = temp_state_dir("sigo-access-self-revoke");
+    trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::linked(
         "env-test",
