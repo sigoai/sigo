@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-desktop/
 .turbo/
 playwright-report/
 test-results/

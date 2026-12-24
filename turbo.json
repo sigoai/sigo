@@ -82,6 +82,7 @@
     "//#test:artifacts": {
       "dependsOn": [
         "@sigo/web#build",
+        "@sigo/web#build:desktop",
         "@sigo/server#build",
         "@sigo/relay-worker#build",
         "@sigo/self-host#build",

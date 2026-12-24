@@ -45,7 +45,7 @@ Run on an Apple Silicon Mac from the repository root, with the Node major versio
 )
 ```
 
-`package-nsh-mac.sh` runs `nsh package`, injects the arm64 Host daemon (`sigo`), builds `apps/web` and bundles it into `Contents/Resources/web-dist` (or uses `--web-dist`), signs inside-out with Hardened Runtime, and, when signed, notarizes and staples. It then writes the complete-app update archive `Sigo-<version>-macos-aarch64.tar.gz` with its `.sha256`, and with `--dmg` a `Sigo-<version>-macos-aarch64.dmg`.
+`package-nsh-mac.sh` runs `nsh package`, injects the arm64 Host daemon (`sigo`), builds `apps/web` without the Web workbench (`build:desktop`) and bundles it into `Contents/Resources/web-dist` (or uses `--web-dist`), signs inside-out with Hardened Runtime, and, when signed, notarizes and staples. It then writes the complete-app update archive `Sigo-<version>-macos-aarch64.tar.gz` with its `.sha256`, and with `--dmg` a `Sigo-<version>-macos-aarch64.dmg`.
 
 `verify-nsh-bundle.sh` checks the main binary and Host daemon are arm64 only, the Host daemon does not link forbidden frameworks, the bundled Web entrypoint and assets exist, no `.nshpkg` files are present, `CFBundleShortVersionString` matches, both signatures verify with Hardened Runtime, release binaries contain no dev or test markers, and the archive is a complete-app `.tar.gz`. When signed, it also checks the Developer ID requirement, the stapled ticket (`xcrun stapler validate`), Gatekeeper (`spctl`), and that the app was compiled to verify its bundled Host daemon before running it.
 
@@ -72,11 +72,11 @@ When green, report the run URL, signing mode, artifact names, and the verified l
 
 ## Troubleshooting
 
-| Symptom                                    | Check First                                                                                            |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `Unable to locate the nsh ... CLI`         | Install `nsh` >= 0.10.1 on `PATH` or set `NSH_BIN`                                                     |
-| Refuses to run on this machine             | Packaging needs Darwin `arm64`; Intel Macs and other OSes are unsupported                              |
-| Host daemon arch or framework error        | Rebuild `sigo` for `aarch64-apple-darwin`; run `node tooling/check/rust-binary-guard.mjs`              |
-| Missing bundled Web entrypoint             | Run `pnpm exec turbo run build --filter=@sigo/web...`, or pass `--web-dist` to a built `apps/web/dist` |
-| Missing signing credentials / notarization | Check missing env names; inspect `xcrun notarytool log` for the rejected submission                    |
-| Pushed tag produced no artifacts           | Confirm tag format, ruleset coverage, and that the commit is reachable from `main`                     |
+| Symptom                                    | Check First                                                                                                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unable to locate the nsh ... CLI`         | Install `nsh` >= 0.10.1 on `PATH` or set `NSH_BIN`                                                                                                                      |
+| Refuses to run on this machine             | Packaging needs Darwin `arm64`; Intel Macs and other OSes are unsupported                                                                                               |
+| Host daemon arch or framework error        | Rebuild `sigo` for `aarch64-apple-darwin`; run `node tooling/check/rust-binary-guard.mjs`                                                                               |
+| Missing bundled Web entrypoint             | Run `pnpm exec turbo run build:desktop --filter=@sigo/web`, or pass that `apps/web/dist-desktop` as `--web-dist`; `apps/web/dist` has the Web workbench and is rejected |
+| Missing signing credentials / notarization | Check missing env names; inspect `xcrun notarytool log` for the rejected submission                                                                                     |
+| Pushed tag produced no artifacts           | Confirm tag format, ruleset coverage, and that the commit is reachable from `main`                                                                                      |
