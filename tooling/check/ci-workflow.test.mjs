@@ -177,6 +177,13 @@ test("the wasm build sees every variable that setup-sccache configures for sccac
   assert.deepEqual(hidden, []);
 });
 
+test("the Web unit shards build the terminal engine that their tests load", () => {
+  const job = workflow.match(/^ {2}test-web:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  const engine = job.indexOf("- run: pnpm build:wasm\n");
+  assert.notEqual(engine, -1, "test-web does not build the terminal engine");
+  assert.ok(engine < job.indexOf("run-ci-test-suite.mjs test-web"));
+});
+
 test("the real-hc contract runs under nextest", () => {
   const step = rustStep("Run herdr-client real-hc contract tests");
   assert.match(
