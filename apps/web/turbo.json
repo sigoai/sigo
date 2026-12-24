@@ -3,7 +3,15 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "dependsOn": ["^build", "@sigo/terminal-engine#build:wasm"],
       "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"]
+    },
+    // The build inside Sigo.app: no Web workbench and no wasm (vite.desktop.config.ts).
+    "build:desktop": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"],
+      "outputs": ["dist-desktop/**"],
+      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     }
   }
 }

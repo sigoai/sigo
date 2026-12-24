@@ -18,6 +18,7 @@ import { Route as JoinTokenRouteImport } from "./routes/join.$token";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
 import { Route as ComputersEnvironmentIdIndexRouteImport } from "./routes/computers.$environmentId.index";
 import { Route as ComputersEnvironmentIdBotsBotIdRouteImport } from "./routes/computers.$environmentId.bots.$botId";
+import { Route as ComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport } from "./routes/computers.$environmentId.terminals.$coreId.$terminalId";
 
 const IndexRoute = IndexRouteImport.update({
   id: "/",
@@ -66,6 +67,12 @@ const ComputersEnvironmentIdBotsBotIdRoute =
     path: "/bots/$botId",
     getParentRoute: () => ComputersEnvironmentIdRoute,
   } as any);
+const ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute =
+  ComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport.update({
+    id: "/terminals/$coreId/$terminalId",
+    path: "/terminals/$coreId/$terminalId",
+    getParentRoute: () => ComputersEnvironmentIdRoute,
+  } as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
@@ -77,6 +84,7 @@ export interface FileRoutesByFullPath {
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId/": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
+  "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
@@ -87,6 +95,7 @@ export interface FileRoutesByTo {
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
+  "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -99,6 +108,7 @@ export interface FileRoutesById {
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId/": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
+  "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -111,7 +121,8 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/oauth/callback"
     | "/computers/$environmentId/"
-    | "/computers/$environmentId/bots/$botId";
+    | "/computers/$environmentId/bots/$botId"
+    | "/computers/$environmentId/terminals/$coreId/$terminalId";
   fileRoutesByTo: FileRoutesByTo;
   to:
     | "/"
@@ -121,7 +132,8 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/oauth/callback"
     | "/computers/$environmentId"
-    | "/computers/$environmentId/bots/$botId";
+    | "/computers/$environmentId/bots/$botId"
+    | "/computers/$environmentId/terminals/$coreId/$terminalId";
   id:
     | "__root__"
     | "/"
@@ -132,7 +144,8 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/oauth/callback"
     | "/computers/$environmentId/"
-    | "/computers/$environmentId/bots/$botId";
+    | "/computers/$environmentId/bots/$botId"
+    | "/computers/$environmentId/terminals/$coreId/$terminalId";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -210,18 +223,28 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ComputersEnvironmentIdBotsBotIdRouteImport;
       parentRoute: typeof ComputersEnvironmentIdRoute;
     };
+    "/computers/$environmentId/terminals/$coreId/$terminalId": {
+      id: "/computers/$environmentId/terminals/$coreId/$terminalId";
+      path: "/terminals/$coreId/$terminalId";
+      fullPath: "/computers/$environmentId/terminals/$coreId/$terminalId";
+      preLoaderRoute: typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport;
+      parentRoute: typeof ComputersEnvironmentIdRoute;
+    };
   }
 }
 
 interface ComputersEnvironmentIdRouteChildren {
   ComputersEnvironmentIdIndexRoute: typeof ComputersEnvironmentIdIndexRoute;
   ComputersEnvironmentIdBotsBotIdRoute: typeof ComputersEnvironmentIdBotsBotIdRoute;
+  ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute: typeof ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 
 const ComputersEnvironmentIdRouteChildren: ComputersEnvironmentIdRouteChildren =
   {
     ComputersEnvironmentIdIndexRoute: ComputersEnvironmentIdIndexRoute,
     ComputersEnvironmentIdBotsBotIdRoute: ComputersEnvironmentIdBotsBotIdRoute,
+    ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute:
+      ComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute,
   };
 
 const ComputersEnvironmentIdRouteWithChildren =

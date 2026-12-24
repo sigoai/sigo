@@ -1,3 +1,4 @@
+import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -5,6 +6,7 @@ import { Button } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { ApprovalBanner, WaitingForApproval } from "../devices/approval-views.tsx";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
+import { terminalRouteLink } from "../environment/computer-links.ts";
 import { browserDeviceLabel } from "../environment/device-label.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { RemoteRefusal } from "../environment/remote-refusal.ts";
@@ -52,7 +54,7 @@ function refusalCopy(reason: RemoteRefusal): {
  * Group A Computer route body (`/computers/$environmentId/*`, ADR-0087 §6):
  * Maintains the Relay Secure Channel connection, surfaces device approval / revocation / sign-out
  * screens, renders live approval banners for Trusted devices, and hosts Bots / Workspaces / Explainers.
- * Zero terminal views, zero Spaces, zero Files rail.
+ * One live terminal opens in the child route; Spaces and the Files rail are not here yet.
  */
 export function ComputerRouteBody() {
   const { environmentId } = useEnvironmentContext();
@@ -210,20 +212,63 @@ export function ComputerRouteBody() {
   );
 }
 
+/** The computer's running terminals, each opening its live screen in this browser. */
+function TerminalList({ directory }: { directory: TerminalDirectory }) {
+  const { environmentId } = useEnvironmentContext();
+  const terminals = directory.cores.flatMap((core) =>
+    core.terminals
+      .filter(({ state }) => state === "live")
+      .map(({ terminalId }) => ({
+        reference: { environmentId, coreId: core.coreId, terminalId },
+        label: tabLabel({ panes: [terminalId] }, core.terminals),
+        place: core.machine?.name,
+      })),
+  );
+  if (terminals.length === 0)
+    return <p className="m-0 text-body text-fg-muted">No terminals are running.</p>;
+  return (
+    <ul
+      aria-label="Terminals"
+      className="ring-hairline m-0 flex w-full max-w-md list-none flex-col overflow-hidden rounded-card bg-surface-card p-0 text-left shadow-rest ring-line-hair"
+    >
+      {terminals.map(({ reference, label, place }) => (
+        <li
+          key={JSON.stringify(reference)}
+          className="not-first:border-t not-first:border-line-hair"
+        >
+          <Link
+            {...terminalRouteLink(reference)}
+            className="flex items-center gap-3 px-4 py-2.5 text-body text-fg! no-underline hover:bg-fill-hover"
+          >
+            <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+            <span className="min-w-0 truncate text-label text-fg-subtle">
+              {place ? `${place} · ${reference.terminalId}` : reference.terminalId}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Index view at `/computers/$environmentId` when no Bot is selected. */
 export function ComputerIndexView() {
   const { environmentId } = useEnvironmentContext();
+  const { environment } = useEnvironment("terminals");
   return (
     <section
       aria-label="Computer overview"
       data-slot="computer-overview"
-      className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center"
+      className="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto p-8 text-center"
     >
       <h1 className="m-0 text-headline font-semibold text-fg">Computer connected</h1>
       <p className="m-0 max-w-md text-body text-fg-muted">
-        Select or create a Bot in the sidebar, or open Workspaces and Settings. Terminals run in the
-        Sigo Desktop and Mobile apps.
+        Open a terminal to watch it live, select or create a Bot in the sidebar, or open Workspaces
+        and Settings. To type in a terminal, use the Sigo Desktop or Mobile app.
       </p>
+      {environment.data?.kind === "directory" && (
+        <TerminalList directory={environment.data.directory} />
+      )}
       <a
         href={`sigo://workbench/computers/${encodeURIComponent(environmentId)}`}
         className="text-body font-medium text-accent no-underline hover:underline"

@@ -186,14 +186,18 @@ function ensureWebDist(env = process.env) {
     }
     return configured;
   }
-  const distDir = join(REPO_ROOT, "apps", "web", "dist");
+  const distDir = join(REPO_ROOT, "apps", "web", "dist-desktop");
   const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
-    const build = spawnSync("pnpm", ["--filter", "@sigo/web", "build"], {
-      cwd: REPO_ROOT,
-      env,
-      stdio: "inherit",
-    });
+    const build = spawnSync(
+      "pnpm",
+      ["exec", "turbo", "run", "build:desktop", "--filter=@sigo/web"],
+      {
+        cwd: REPO_ROOT,
+        env,
+        stdio: "inherit",
+      },
+    );
     if (build.error) throw build.error;
     if ((build.status ?? 1) !== 0) {
       throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);

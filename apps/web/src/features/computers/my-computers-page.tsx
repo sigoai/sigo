@@ -15,7 +15,7 @@ import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./r
 
 // "My computers" (route `/`): WebEnvironments design board (ADR-0087 §6).
 // Lists linked Computers with online status, latency, and last-seen time from the Relay.
-// Browser terminals are retired; online computers are supervised from the Sigo Desktop or Mobile app.
+// An online computer opens its terminals in this browser, Observing; typing needs Desktop or Mobile.
 // Offline computers offer "Remove" behind a confirm dialog (decision 0103).
 
 type Environment = AccountEnvironments["environments"][0];
@@ -182,7 +182,8 @@ export function MyComputersPage({
           <div className="flex min-w-65 flex-1 flex-col gap-1.5">
             <h1 className="m-0 text-headline font-semibold text-fg">My computers</h1>
             <p className="m-0 text-body text-fg-muted">
-              Connected through the Relay. Open terminals from the Sigo Desktop or Mobile app.
+              Connected through the Relay.
+              {!desktopHost && " Open one to watch its terminals."}
             </p>
           </div>
           {desktopHost && <ExplainerEntry />}

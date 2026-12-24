@@ -22,7 +22,7 @@ Unit tests run in Vitest (configured in root `vitest.config.ts` across `web`, `m
 | NSH Desktop      | `desktop-native` project, `@desktop-native` tag, `tooling/tests/desktop-native-fixture.ts` | Native terminals, takeover, input, PTY sizing, window lifecycle, menus, shortcuts, deep links | Requires a macOS graphical session             |
 | Physical device  | Manual or device-automation verification (`verify-mobile`)                                 | iOS/Android touch, OS IME, rotation, VoiceOver/TalkBack                                       | Outside automated CI                           |
 
-The browser Web workbench is retired: Web specs cover account, Workspaces, Bots, and settings pages, and terminal UI is tested through NSH Desktop or Mobile. Desktop specs launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP`, or build it with `pnpm --filter @sigo/desktop package:automation`, and drive it over its automation socket.
+Web specs cover account, Workspaces, Bots, and settings pages, and the live terminal page (`web-terminal.spec.ts`, real core). That page only observes; takeover, input, and other terminal UI is tested through NSH Desktop or Mobile. Desktop specs launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP`, or build it with `pnpm --filter @sigo/desktop package:automation`, and drive it over its automation socket.
 
 `pnpm dev` (daily core or `--dev-core`) is for interactive development only, never for acceptance evidence.
 

@@ -1,0 +1,181 @@
+// @vitest-environment node
+import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS } from "@sigo/terminal-vt/layout";
+import {
+  decodeTerminalRecords,
+  encodeTerminalRecord,
+  TERMINAL_RECORDS_VERSION,
+  type DownstreamRecord,
+  type UpstreamRecord,
+} from "@sigo/terminals/contract";
+import { expect, onTestFinished, test, vi } from "vitest";
+
+import { TerminalFeed } from "./terminal-feed.ts";
+import type { TerminalScreen, TerminalWorkerEvent } from "./terminal-port.ts";
+
+const reference = {
+  environmentId: "cb207d1c-6518-4b54-9d4b-1593219143d2",
+  coreId: "core-1",
+  terminalId: "main.shell",
+};
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+/** A one-line parser: the screen's first cell holds the number of bytes written so far. */
+function createTerminal(cols: number, rows: number) {
+  let written = 0;
+  return {
+    write(data: Uint8Array) {
+      written += data.byteLength;
+    },
+    resize(nextCols: number, nextRows: number) {
+      cols = nextCols;
+      rows = nextRows;
+    },
+    takeScreen() {
+      const info = new Uint32Array(INFO_WORDS);
+      info[INFO.cols] = cols;
+      info[INFO.rows] = rows;
+      const cells = new Uint32Array(cols * rows * CELL_WORDS);
+      cells[0] = written;
+      return {
+        info,
+        rows: Uint16Array.from({ length: rows }, (_, row) => row),
+        cells,
+        extras: new Uint32Array(rows * EXTRA_WORDS),
+      };
+    },
+    history: () => ({
+      start: 0,
+      rows: 0,
+      cols,
+      cells: new Uint32Array(0),
+      extras: new Uint32Array(0),
+    }),
+    takeAnswers: () => [],
+    takeEvents: () => [],
+    free() {},
+  };
+}
+
+function setup() {
+  const events: TerminalWorkerEvent[] = [];
+  const feed = new TerminalFeed({ createTerminal, post: (event) => events.push(event) });
+  return {
+    feed,
+    events,
+    screens: () =>
+      events.flatMap((event): TerminalScreen[] => (event.kind === "screen" ? [event.screen] : [])),
+    /** The channel Worker's end of a new records stream. */
+    connect() {
+      const { port1, port2 } = new MessageChannel();
+      const sent: UpstreamRecord[] = [];
+      let pulls = 0;
+      // The consumer pulls once after `open` and once after each parsed message.
+      let expected = 1;
+      port1.addEventListener(
+        "message",
+        ({ data }: MessageEvent<{ kind: string; bytes?: ArrayBuffer }>) => {
+          if (data.kind === "pull") pulls += 1;
+          if (data.bytes) sent.push(...decodeTerminalRecords(new Uint8Array(data.bytes), "up"));
+        },
+      );
+      port1.start();
+      onTestFinished(() => port1.close());
+      feed.handle({ kind: "open", reference }, port2);
+      port1.postMessage({ kind: "open" });
+      return {
+        sent,
+        close: (error: string) => port1.postMessage({ kind: "error", error }),
+        async receive(...records: DownstreamRecord[]) {
+          expected += records.length;
+          for (const record of records) {
+            const data = encodeTerminalRecord(record);
+            port1.postMessage({ kind: "data", bytes: data.buffer });
+          }
+          await vi.waitFor(() => expect(pulls).toBe(expected));
+        },
+      };
+    },
+  };
+}
+
+const hello: DownstreamRecord = {
+  kind: "hello",
+  version: TERMINAL_RECORDS_VERSION,
+  maxRecordBytes: 65_600,
+};
+
+test("the page gets one screen at a time, and the next one holds everything since", async () => {
+  const { feed, screens, connect } = setup();
+  const stream = connect();
+  await stream.receive(hello);
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await stream.receive(
+    { kind: "mounted", mountId: 1 },
+    { kind: "size", mountId: 1, cols: 3, rows: 1 },
+    { kind: "output", mountId: 1, data: bytes("ab") },
+    { kind: "output", mountId: 1, data: bytes("cd") },
+    { kind: "output", mountId: 1, data: bytes("ef") },
+  );
+  expect(screens().map(({ update }) => update.cells[0])).toEqual([2]);
+  feed.handle({ kind: "drawn" });
+  expect(screens().map(({ update }) => update.cells[0])).toEqual([2, 6]);
+  feed.handle({ kind: "drawn" });
+  expect(screens()).toHaveLength(2);
+});
+
+test("a new stream resumes after the last byte parsed, and a snapshot replaces the output", async () => {
+  const { feed, events, screens, connect } = setup();
+  feed.handle({ kind: "window", window: { top: "latest", rows: 1 } });
+  const first = connect();
+  await first.receive(hello);
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await first.receive(
+    { kind: "size", mountId: 1, cols: 3, rows: 1 },
+    { kind: "resume_started", mountId: 1, id: "stream", offset: 10, snapshot: true },
+    { kind: "output", mountId: 1, data: bytes("abc") },
+  );
+  await vi.waitFor(() =>
+    expect(first.sent).toEqual([
+      { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
+    ]),
+  );
+  first.close("hidden");
+  await vi.waitFor(() => expect(events).toContainEqual({ kind: "closed", reason: "hidden" }));
+
+  const second = connect();
+  await second.receive(hello);
+  feed.handle({ kind: "send", actions: [{ kind: "mount", visible: true }] });
+  await vi.waitFor(() =>
+    expect(second.sent).toMatchObject([
+      { kind: "mount", mountId: 2, resume: { cursor: { id: "stream", offset: 13 } } },
+    ]),
+  );
+  feed.handle({ kind: "drawn" });
+  await second.receive(
+    { kind: "resume_started", mountId: 2, id: "stream", offset: 13, snapshot: false },
+    { kind: "output", mountId: 1, data: bytes("late record of the old mount") },
+    { kind: "output", mountId: 2, data: bytes("d") },
+  );
+  expect(screens().at(-1)?.update.cells[0]).toBe(4);
+  feed.handle({ kind: "drawn" });
+  await second.receive(
+    { kind: "resume_started", mountId: 2, id: "other", offset: 0, snapshot: true },
+    { kind: "output", mountId: 2, data: bytes("xy") },
+  );
+  expect(screens().at(-1)?.update.cells[0]).toBe(2);
+});
+
+test("another record revision is reported, and a broken stream closes", async () => {
+  const { events, connect } = setup();
+  const stream = connect();
+  await stream.receive({ ...hello, version: TERMINAL_RECORDS_VERSION + 1 });
+  expect(events).toEqual([{ kind: "hello", supported: false }]);
+  await stream.receive({ ...hello, version: TERMINAL_RECORDS_VERSION });
+  const broken = connect();
+  // An upstream record is not valid downstream.
+  void broken
+    .receive({ kind: "unmount", mountId: 1 } as unknown as DownstreamRecord)
+    .catch(() => {});
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ kind: "closed", reason: "closed" }));
+});

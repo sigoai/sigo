@@ -4,7 +4,7 @@ use std::sync::Once;
 
 use sigo_terminal_renderer::GlyphPages;
 use sigo_terminal_renderer::atlas::Atlas;
-use sigo_terminal_renderer::color::Theme;
+use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::font::FontStack;
 use sigo_terminal_renderer::gpu::{GpuRenderer, GpuShared, request_device};
 use sigo_terminal_renderer::grid::Grid;
@@ -170,10 +170,34 @@ impl TerminalRenderer {
         self.metrics.device_cell().1
     }
 
-    /// Resizes the canvas. It is blank until the next `draw()`, so draw in the same task.
+    /// Sets the colors, as `0xRRGGBB`. `palette` holds the 16 ANSI colors.
+    #[wasm_bindgen(js_name = setTheme)]
+    pub fn set_theme(
+        &mut self,
+        foreground: u32,
+        background: u32,
+        cursor: u32,
+        palette: &[u32],
+    ) -> Result<(), JsError> {
+        let palette: [u32; 16] = palette
+            .try_into()
+            .map_err(|_| fail("the palette needs 16 colors"))?;
+        self.theme = Theme {
+            foreground: Rgb::from_u32(foreground),
+            background: Rgb::from_u32(background),
+            cursor: Rgb::from_u32(cursor),
+            palette: palette.map(Rgb::from_u32),
+        };
+        self.grid.invalidate();
+        Ok(())
+    }
+
+    /// Resizes the canvas, up to the largest side the GPU can draw. It is blank until the next
+    /// `draw()`, so draw in the same task.
     pub fn resize(&mut self, width: u32, height: u32) {
-        self.config.width = width.max(1);
-        self.config.height = height.max(1);
+        let largest = self.shared.device().limits().max_texture_dimension_2d;
+        self.config.width = width.clamp(1, largest);
+        self.config.height = height.clamp(1, largest);
         self.surface.configure(self.shared.device(), &self.config);
         self.grid.invalidate();
     }
