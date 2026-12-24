@@ -121,7 +121,10 @@ async function takeControl(page: Page) {
 async function paneGrid(page: Page): Promise<string> {
   const [pane, cells, caret] = await Promise.all([
     viewport(page).evaluate(({ clientWidth, clientHeight }) => ({ clientWidth, clientHeight })),
-    canvas(page).evaluate(({ width, height }) => ({ width, height })),
+    canvas(page).evaluate((element: HTMLCanvasElement) => ({
+      width: element.width,
+      height: element.height,
+    })),
     input(page).evaluate((element) => {
       const { width, height } = element.getBoundingClientRect();
       return { width, height };
