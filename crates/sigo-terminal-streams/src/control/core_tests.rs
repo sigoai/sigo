@@ -958,7 +958,7 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(back, resume, program)| Op::Take { back, resume, program }),
         3 => (0usize..4, prop::bool::weighted(0.85))
             .prop_map(|(pick, attached)| Op::Finish { pick, attached }),
-        4 => (0u64..5, prop::bool::weighted(0.2), prop::sample::select(vec![b"x" as &[u8], PASTE_START, PASTE_END]))
+        4 => (0u64..5, prop::bool::weighted(0.2), prop::sample::select(vec![&b"x"[..], PASTE_START, PASTE_END]))
             .prop_map(|(back, stale, data)| Op::Input { back, stale, data }),
         2 => (0u64..=12_000).prop_map(|millis| Op::Advance { millis }),
     ]
@@ -1049,7 +1049,7 @@ proptest! {
 
             // Every open writer is the lease's writer; nothing leaks, nothing closes twice.
             let lease_io: HashSet<u32> = match &core.lease {
-                Some(Lease::Held { io, .. } | Lease::Graced { io, .. }) => [io.id].into(),
+                Some(Lease::Held { writer, .. } | Lease::Graced { writer, .. }) => [writer.io.id].into(),
                 _ => HashSet::new(),
             };
             prop_assert_eq!(ios.open_ids(), lease_io);

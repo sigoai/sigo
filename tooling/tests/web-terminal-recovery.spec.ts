@@ -154,12 +154,12 @@ test("after 15 s without a connection control returns, with the size the pane ha
   await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
   await page.setViewportSize({ width: 900, height: 500 });
   await delay(15_000);
-  expect(program.size()).toBe(size);
+  // The grace is over: the computer gave the size back to what it was before the page took control.
+  expect(program.size()).not.toBe(size);
   relay.restore();
   await page.getByRole("button", { name: "Retry now" }).click();
   await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
   await expect(observing(page)).toHaveCount(0);
-  await expect.poll(program.size).not.toBe(size);
   await expect.poll(async () => (await paneGrid(page)) === program.size()).toBe(true);
   await page.keyboard.type("z");
   await program.expectNew("z");
@@ -225,7 +225,7 @@ const line = (number: number) => `line ${String(number).padStart(5, "0")}`;
 const lines = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => `${line(from + index)}\r\n`).join("");
 
-/** The numbered lines of the whole output, from the oldest kept one. */
+/** The numbered lines of the whole output, from the oldest kept one. It ends at the latest one. */
 async function allLines(page: Page): Promise<string[]> {
   const seen: string[] = [];
   await viewport(page).evaluate((element) => element.scrollTo({ top: 0 }));
@@ -258,7 +258,6 @@ for (const part of ["Host daemon", "core"] as const)
     expect(await allLines(page)).toEqual(
       Array.from({ length: LINES * 2 + 5 }, (_, index) => line(index)),
     );
-    await page.getByRole("button", { name: "Back to latest" }).click();
     await input(page).focus();
     await page.keyboard.type("z");
     await program.expectNew("z");
@@ -323,7 +322,6 @@ test("a tab that was hidden for five minutes continues when it is shown @long", 
   expect(await allLines(page)).toEqual(
     Array.from({ length: LINES + 5 }, (_, index) => line(index)),
   );
-  await page.getByRole("button", { name: "Back to latest" }).click();
   await input(page).focus();
   await page.keyboard.type("z");
   await program.expectNew("z");

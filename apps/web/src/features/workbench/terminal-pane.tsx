@@ -203,6 +203,11 @@ function TerminalView({
   useEffect(() => {
     if (setShown(shown)) input.current?.focus({ preventScroll: true });
   }, [setShown, shown]);
+  const retryNow = () => {
+    session.retry();
+    // The button goes away; the keys belong to the terminal.
+    input.current?.focus({ preventScroll: true });
+  };
   return (
     <section
       aria-label={title}
@@ -218,7 +223,7 @@ function TerminalView({
         )}
         {note && <span className="min-w-0 truncate text-label text-fg-subtle">{note}</span>}
         {link.kind === "reconnecting" && (
-          <Button type="button" variant="secondary" size="small" onClick={session.retry}>
+          <Button type="button" variant="secondary" size="small" onClick={retryNow}>
             Retry now
           </Button>
         )}
