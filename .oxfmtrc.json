@@ -26,6 +26,7 @@
     "docs/design/export/*/shots.json",
     "docs/design/literal-colors.baseline.json",
     "crates/herdr-client/contracts/**",
+    "crates/sigo-vt/tests/fixtures/mouse-events.json",
     "crates/sigo-vt/tests/fixtures/typed-keys.json"
   ],
   "overrides": [
