@@ -252,6 +252,10 @@ impl TerminalMachine {
     /// The Host daemon sent a control record. `cols` and `rows` are the PTY's grid when the record
     /// states it (0 otherwise). `holder` names the other device for owner `other`.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes the fields of one control record without building an object"
+    )]
     pub fn control(
         &mut self,
         epoch: u32,

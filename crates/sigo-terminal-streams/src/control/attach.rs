@@ -165,8 +165,8 @@ impl DynLeaseIo for HerdrLeaseIo {
                 .ok()?
                 .ok()?;
             let grid = TerminalGrid {
-                cols: u16::try_from(terminal.cols).ok()?,
-                rows: u16::try_from(terminal.rows).ok()?,
+                cols: terminal.cols,
+                rows: terminal.rows,
             };
             (grid.cols > 0 && grid.rows > 0).then_some(grid)
         })
