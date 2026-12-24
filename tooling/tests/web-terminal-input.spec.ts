@@ -445,7 +445,7 @@ test("Option is Alt also on the keys that hold a dead key", async ({ browser }) 
     ["KeyI", "i"],
     ["KeyN", "n"],
     ["Backquote", "`"],
-  ]) {
+  ] as const) {
     // Chrome on macOS reports 229: the system starts to compose the accent.
     const key = { key: "Dead", code, windowsVirtualKeyCode: 229, modifiers: 1 };
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
