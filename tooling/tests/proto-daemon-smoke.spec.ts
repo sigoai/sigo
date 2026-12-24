@@ -100,7 +100,7 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
   }
 });
 
-test("proto test-helper backend drives local terminal records rev 7 over Rust Unix socket mux against real herdr-core", async () => {
+test("proto test-helper backend drives local terminal records over Rust Unix socket mux against real herdr-core", async () => {
   const executable = await requireRustProtoDaemon();
   test.skip(
     !process.env.SIGO_TEST_HC,
