@@ -177,7 +177,10 @@ export function ChangesSheet({ target, close }: { target: ChangesTarget; close: 
         <DialogTitle className="sr-only">Changes in {root?.name ?? "this folder"}</DialogTitle>
         {!narrow && current && <FileList entries={entries} current={current.path} onGo={go} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 flex-none items-center gap-3 pr-3 pl-5">
+          <header
+            data-slot="changes-header"
+            className="flex h-14 flex-none items-center gap-3 pr-3 pl-5"
+          >
             <div className="min-w-0 flex-1">
               {current && (
                 <>
