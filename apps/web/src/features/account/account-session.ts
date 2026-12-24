@@ -30,7 +30,7 @@ const accountNoticeSchema = z.union([
   z.enum(["sign-in-failed", "account-deleted"]),
   z.object({
     kind: z.literal("signed-out"),
-    /** Computers that could not be told about the sign-out and may still list this browser. */
+    /** Computers that still list this browser: out of reach, or too old to let a device remove itself. */
     unreached: z.array(z.string()).min(1),
   }),
 ]);
@@ -49,8 +49,9 @@ export function signedOutState(unreached: readonly string[]): { accountNotice?: 
   return { accountNotice: { kind: "signed-out", unreached: [...unreached] } };
 }
 
+/** True for a computer out of reach, and for one whose Sigo is too old to let a device remove itself. */
 export function unreachedComputersMessage(unreached: readonly string[]): string {
-  return `Signed out. Could not reach ${unreached.join(", ")}. This browser can no longer connect, but it stays in the device list there until you remove it.`;
+  return `Signed out. This browser can no longer connect to ${unreached.join(", ")}, but it stays in the device list there until you remove it.`;
 }
 
 /** The about: origin keys belong only to disabled observers. */

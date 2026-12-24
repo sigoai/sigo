@@ -83,7 +83,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::core_probe::CoreConfig;
-    use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
+    use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::relay_responder::serve_mux_session;
@@ -174,6 +174,66 @@ mod tests {
             diag.relay,
             sigo_protocol::environment::v1::RelayHealthState::Unconfigured as i32
         );
+
+        client.close();
+        daemon.stop().await;
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    /// Web is released before people update their computers (ADR-0098): it asks a computer of the
+    /// previous protocol for the workbench only, and needs a refusal that names the update.
+    #[tokio::test]
+    async fn a_computer_of_the_previous_protocol_names_its_update_and_serves_the_rest() {
+        let state = temp_state_dir("sigo-daemon-protocol-1");
+        let DaemonRestartOutcome::Started(daemon) = start_daemon_speaking(
+            DaemonOptions {
+                state_dir: state.clone(),
+                app_version: "0.0.1".to_owned(),
+                host: "cli".to_owned(),
+                managed: true,
+                core_config: CoreConfig {
+                    source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
+                    sockets: vec![state.join("missing.sock")],
+                },
+                handoff_path: None,
+                inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+                replica_credential_reader: None,
+            },
+            &[1],
+        )
+        .await
+        else {
+            panic!("the daemon must start")
+        };
+        let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let hello = |versions: &[u32]| {
+            let request = HelloRequest {
+                protocol_versions: versions.to_vec(),
+                app_version: "web".to_owned(),
+                features: vec![],
+            };
+            let rpc = client.rpc().clone();
+            async move {
+                rpc.unary::<HelloRequest, HelloResponse>(
+                    environment_service::methods::HELLO,
+                    &request,
+                    RpcCallOptions::default(),
+                )
+                .await
+            }
+        };
+
+        let refused = hello(&[2]).await.unwrap_err();
+        assert!(matches!(
+            refused,
+            sigo_rpc::RpcError::Status { ref domain_code, .. }
+                if domain_code == codes::UPDATE_DAEMON
+        ));
+        // The refusal ends no session: other calls need no hello.
+        client.status(Duration::from_secs(2)).await.unwrap();
+        assert_eq!(hello(&[1]).await.unwrap().protocol_version, 1);
 
         client.close();
         daemon.stop().await;

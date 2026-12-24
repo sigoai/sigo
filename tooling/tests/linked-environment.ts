@@ -45,6 +45,8 @@ export interface LinkedEnvironmentOptions {
   account?: { site: AccountSite; owner: TestAccount };
   /** `default` stores no New-device approval choice. Otherwise the owner chose to trust new devices. */
   newDevices?: "default" | "trust";
+  /** Runs in place of the Host daemon of this build, for example one of another version. */
+  hostDaemonExecutable?: string;
 }
 
 export interface LinkedEnvironment {
@@ -157,7 +159,9 @@ export async function startLinkedEnvironment(
     }
 
     if (options.newDevices !== "default") trustNewDevices(env);
-    let hostDaemon = runHostDaemon(env);
+    const startHostDaemon = () =>
+      runHostDaemon(env, undefined, false, options.hostDaemonExecutable);
+    let hostDaemon = startHostDaemon();
     stopHostDaemon = hostDaemon.stop;
     await hostDaemon.origin;
     let environment: { id: string; publicKey: string } | undefined;
@@ -241,7 +245,7 @@ export async function startLinkedEnvironment(
       },
       async restartHostDaemon() {
         await hostDaemon.stop();
-        hostDaemon = runHostDaemon(env);
+        hostDaemon = startHostDaemon();
         await hostDaemon.origin;
         // Relay's online state may still reflect the previous connection: wait until the Secure channel serves approval status.
         await expect(async () => {

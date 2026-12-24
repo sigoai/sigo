@@ -1,10 +1,10 @@
 import type { PendingApproval } from "@sigo/access/contract";
 import { useAccessMutation } from "@sigo/access/headless";
 import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
-import { decideDeviceApproval } from "@sigo/environment/client";
 import { useEffect, useRef } from "react";
 
 import { ApprovalBanner } from "../devices/approval-views.tsx";
+import { decideApproval } from "../devices/decide-approval.ts";
 import { DeviceIcon, NOTICE_CLASS } from "../devices/device-views.tsx";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 
@@ -50,7 +50,7 @@ export function DeviceRequest({
 }) {
   const decide = useAccessMutation(
     { kind: "environment", key: environmentKey(client.target) },
-    (decision: "approve" | "deny") => decideDeviceApproval(client.connectedRpc, request, decision),
+    (decision: "approve" | "deny") => decideApproval(client.connectedRpc, request, decision),
   );
   const place = useRef({ above, movedAt: Number.NEGATIVE_INFINITY });
   useEffect(() => {
