@@ -13,6 +13,7 @@ use sigo_records::records::{
     TerminalGrid,
 };
 
+use super::paste::{self, PasteTracker};
 use super::{CONTROL_GRACE, Client, Departure, HandedOverControl, LastControl, PtyInstance};
 use crate::util::has_display;
 
@@ -42,6 +43,8 @@ pub(crate) struct Viewer {
     pub(crate) id: ViewerId,
     pub(crate) client: Client,
     pub(crate) holder: ControlHolder,
+    /// The records channel it mounted on; a later channel has a higher number.
+    pub(crate) connection: u64,
     pub(crate) visible: bool,
 }
 
@@ -110,6 +113,38 @@ fn same_program(held: Option<PtyInstance>, now: Option<PtyInstance>) -> bool {
     held.is_some() && held == now
 }
 
+/// A lease's input path, and whether the program is inside a paste that came through it.
+struct Writer<Io> {
+    io: Io,
+    paste: PasteTracker,
+}
+
+impl<Io: LeaseIo> Writer<Io> {
+    fn input(&mut self, data: &[u8], automatic: bool) -> bool {
+        if automatic {
+            return self.io.input(data, true);
+        }
+        if self.paste.is_needless_end(data) {
+            return true;
+        }
+        let written = self.io.input(data, false);
+        if written {
+            self.paste.written(data);
+        }
+        written
+    }
+
+    /// Closes the writer at the end of its lease. Returns whether it had to end a paste first.
+    fn end(self) -> bool {
+        let open = self.paste.is_open();
+        if open {
+            self.io.input(paste::END, false);
+        }
+        self.io.close();
+        open
+    }
+}
+
 enum Lease<Io> {
     /// A connected viewer holds control. `suspended` is a hidden mount's or a background
     /// pre-size lease: it keeps the PTY size but accepts no input.
@@ -119,7 +154,7 @@ enum Lease<Io> {
         holder: ControlHolder,
         suspended: bool,
         pty: Option<PtyInstance>,
-        io: Io,
+        writer: Writer<Io>,
     },
     /// The holder's channel dropped; its writer and PTY size wait for it until `deadline`.
     Graced {
@@ -127,7 +162,7 @@ enum Lease<Io> {
         holder: ControlHolder,
         pty: Option<PtyInstance>,
         deadline: Instant,
-        io: Io,
+        writer: Writer<Io>,
     },
     /// Control held before a Host daemon restart; the holder reattaches at its own grid.
     Reclaimable {
@@ -162,9 +197,9 @@ impl<Io> Lease<Io> {
         }
     }
 
-    fn into_io(self) -> Option<Io> {
+    fn into_writer(self) -> Option<Writer<Io>> {
         match self {
-            Self::Held { io, .. } | Self::Graced { io, .. } => Some(io),
+            Self::Held { writer, .. } | Self::Graced { writer, .. } => Some(writer),
             Self::Reclaimable { .. } => None,
         }
     }
@@ -227,6 +262,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         let mut core = Self::new(Some(LastControl {
             client: handed.client.clone(),
             pty,
+            ended_paste: true,
         }));
         core.lease = Some(Lease::Reclaimable {
             client: handed.client,
@@ -241,7 +277,6 @@ impl<Io: LeaseIo> ControlCore<Io> {
         self.last_control.as_ref()
     }
 
-    #[cfg(test)]
     pub(crate) fn epoch(&self) -> u32 {
         self.epoch
     }
@@ -276,15 +311,15 @@ impl<Io: LeaseIo> ControlCore<Io> {
     pub(crate) fn leave(&mut self, id: ViewerId, departure: Departure, now: Instant) -> Broadcast {
         self.viewers.retain(|v| v.id != id);
         self.past_holders.remove(&id);
-        let (client, holder, suspended, pty, io) = match self.lease.take() {
+        let (client, holder, suspended, pty, writer) = match self.lease.take() {
             Some(Lease::Held {
                 viewer,
                 client,
                 holder,
                 suspended,
                 pty,
-                io,
-            }) if viewer == id => (client, holder, suspended, pty, io),
+                writer,
+            }) if viewer == id => (client, holder, suspended, pty, writer),
             other => {
                 self.lease = other;
                 return Broadcast {
@@ -299,14 +334,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 holder,
                 pty,
                 deadline: now + CONTROL_GRACE,
-                io,
+                writer,
             });
             return Broadcast {
                 exclude: None,
                 cancel_files: false,
             };
         }
-        io.close();
+        self.end_writer(&client, writer);
         if !suspended {
             self.epoch = self.epoch.saturating_add(1);
         }
@@ -351,9 +386,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
         if !expired {
             return None;
         }
-        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
-            io.close();
-        }
+        self.end_lease();
         self.epoch = self.epoch.saturating_add(1);
         Some(Broadcast {
             exclude: None,
@@ -403,16 +436,21 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     io.close();
                     return TakeOutcome::quiet(TakeResult::Unavailable).disturbing();
                 };
-                if let Some(old) = self.lease.take().and_then(Lease::into_io) {
-                    old.close();
-                }
+                self.end_lease();
                 if has_display(&request.display) {
                     io.apply_display(&request.display);
                 }
+                // The lease of another client ends its own paste.
+                let paste = PasteTracker::new(
+                    self.last_control
+                        .as_ref()
+                        .is_some_and(|last| last.client != viewer.client || last.ended_paste),
+                );
                 if visible {
                     self.last_control = Some(LastControl {
                         client: viewer.client.clone(),
                         pty: request.pty,
+                        ended_paste: false,
                     });
                 }
                 self.past_holders.insert(viewer.id);
@@ -422,7 +460,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     holder: viewer.holder,
                     suspended: !visible,
                     pty: request.pty,
-                    io,
+                    writer: Writer { io, paste },
                 });
                 if !visible {
                     return TakeOutcome::quiet(TakeResult::Taken);
@@ -482,7 +520,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
     /// The writer of a connected holder's lease.
     pub(crate) fn lease_io(&self) -> Option<&Io> {
         match &self.lease {
-            Some(Lease::Held { io, .. }) => Some(io),
+            Some(Lease::Held { writer, .. }) => Some(&writer.io),
             _ => None,
         }
     }
@@ -505,15 +543,15 @@ impl<Io: LeaseIo> ControlCore<Io> {
     }
 
     pub(crate) fn input(
-        &self,
+        &mut self,
         id: ViewerId,
         epoch: u32,
         data: &[u8],
         automatic: bool,
     ) -> Result<(), InputRejection> {
         self.holds(id, epoch)?;
-        match &self.lease {
-            Some(Lease::Held { io, .. }) if io.input(data, automatic) => Ok(()),
+        match &mut self.lease {
+            Some(Lease::Held { writer, .. }) if writer.input(data, automatic) => Ok(()),
             _ => Err(InputRejection::Unavailable),
         }
     }
@@ -526,7 +564,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
             Some(Lease::Held {
                 viewer,
                 suspended,
-                io,
+                writer,
                 ..
             }) if *viewer == id => {
                 let accepted = if *suspended {
@@ -534,17 +572,17 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 } else {
                     self.epoch == epoch
                 };
-                accepted && io.resize(grid)
+                accepted && writer.io.resize(grid)
             }
             _ => false,
         }
     }
 
     pub(crate) fn apply_display(&mut self, id: ViewerId, display: &CoreDisplay) {
-        if let Some(Lease::Held { viewer, io, .. }) = self.lease.as_mut()
+        if let Some(Lease::Held { viewer, writer, .. }) = self.lease.as_mut()
             && *viewer == id
         {
-            io.apply_display(display);
+            writer.io.apply_display(display);
         }
     }
 
@@ -569,7 +607,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     // The client's earlier connection did not close yet; this one may resume.
                     ControlOwner::None
                 } else {
-                    ControlOwner::Other(holder.clone())
+                    self.other(id, client, holder)
                 }
             }
             Some(lease) => {
@@ -578,9 +616,19 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 if own {
                     ControlOwner::None
                 } else {
-                    ControlOwner::Other(lease.holder().clone())
+                    self.other(id, lease.client(), lease.holder())
                 }
             }
+        }
+    }
+
+    fn other(&self, id: ViewerId, client: &Client, holder: &ControlHolder) -> ControlOwner {
+        let same_device = self
+            .viewer(id)
+            .is_some_and(|v| v.client.caller.same_device(&client.caller));
+        ControlOwner::Other {
+            holder: holder.clone(),
+            same_device,
         }
     }
 
@@ -649,17 +697,13 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 holder: lease.holder().clone(),
             }),
         };
-        if let Some(io) = lease.into_io() {
-            io.close();
-        }
+        self.end(lease);
         handed
     }
 
     /// Closes the lease writer; the group is going away.
     pub(crate) fn shut_down(&mut self) {
-        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
-            io.close();
-        }
+        self.end_lease();
     }
 
     fn viewer(&self, id: ViewerId) -> Option<&Viewer> {
@@ -674,6 +718,20 @@ impl<Io: LeaseIo> ControlCore<Io> {
         }
         let mine = &viewer.client;
         let resume = request.resume;
+        // Whatever an older connection of the same client asked for, the client has moved on to the
+        // one that holds control. Several panes of one connection still take from each other.
+        if let Some(Lease::Held {
+            viewer: holder,
+            client,
+            ..
+        }) = &self.lease
+            && client == mine
+            && self
+                .viewer(*holder)
+                .is_some_and(|holder| holder.connection > viewer.connection)
+        {
+            return Some(Plan::InPlace(InPlace::Conflict));
+        }
         let attach = Plan::Attach {
             visible: true,
             grid: request.grid,
@@ -687,10 +745,16 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 ..
             })
         );
-        let controlled_last = self
-            .last_control
-            .as_ref()
-            .is_some_and(|last| last.client == *mine && same_program(last.pty, request.pty));
+        // A viewer that hid with control still has its writer, so its program is the same one unless
+        // the process says otherwise.
+        let own_writer = matches!(
+            &self.lease,
+            Some(Lease::Held { viewer, pty, .. })
+                if *viewer == request.viewer && (pty.is_none() || request.pty.is_none())
+        );
+        let controlled_last = self.last_control.as_ref().is_some_and(|last| {
+            last.client == *mine && (own_writer || same_program(last.pty, request.pty))
+        });
         if resume && vacant && !controlled_last {
             return Some(Plan::InPlace(InPlace::Conflict));
         }
@@ -803,6 +867,7 @@ impl<Io: LeaseIo> ControlCore<Io> {
                     self.last_control = Some(LastControl {
                         client: client.clone(),
                         pty: request.pty,
+                        ended_paste: false,
                     });
                 }
                 self.lease_display(&request.display);
@@ -825,14 +890,14 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 client,
                 holder,
                 pty,
-                io,
+                writer,
                 ..
             }
             | Lease::Held {
                 client,
                 holder,
                 pty,
-                io,
+                writer,
                 ..
             },
         ) = self.lease.take()
@@ -844,14 +909,16 @@ impl<Io: LeaseIo> ControlCore<Io> {
                 holder,
                 suspended: false,
                 pty,
-                io,
+                writer,
             });
         }
     }
 
     fn resize_lease(&self, grid: TerminalGrid) -> bool {
         match &self.lease {
-            Some(Lease::Held { io, .. } | Lease::Graced { io, .. }) => io.resize(grid),
+            Some(Lease::Held { writer, .. } | Lease::Graced { writer, .. }) => {
+                writer.io.resize(grid)
+            }
             _ => false,
         }
     }
@@ -860,15 +927,36 @@ impl<Io: LeaseIo> ControlCore<Io> {
         if !has_display(display) {
             return;
         }
-        if let Some(Lease::Held { io, .. } | Lease::Graced { io, .. }) = self.lease.as_mut() {
-            io.apply_display(display);
+        if let Some(Lease::Held { writer, .. } | Lease::Graced { writer, .. }) = self.lease.as_mut()
+        {
+            writer.io.apply_display(display);
+        }
+    }
+
+    fn end_lease(&mut self) {
+        if let Some(lease) = self.lease.take() {
+            self.end(lease);
+        }
+    }
+
+    fn end(&mut self, lease: Lease<Io>) {
+        let client = lease.client().clone();
+        if let Some(writer) = lease.into_writer() {
+            self.end_writer(&client, writer);
+        }
+    }
+
+    fn end_writer(&mut self, client: &Client, writer: Writer<Io>) {
+        if writer.end()
+            && let Some(last) = self.last_control.as_mut()
+            && last.client == *client
+        {
+            last.ended_paste = true;
         }
     }
 
     fn fail_lease(&mut self, bump_epoch: bool) {
-        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
-            io.close();
-        }
+        self.end_lease();
         if bump_epoch {
             self.epoch = self.epoch.saturating_add(1);
         }

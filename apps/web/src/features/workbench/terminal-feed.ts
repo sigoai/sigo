@@ -224,7 +224,11 @@ export class TerminalFeed {
         this.#grid = { cols: record.cols, rows: record.rows };
         this.#terminal.resize(record.cols, record.rows);
         this.#changed = true;
-        return this.#options.post({ kind: "size", ...this.#grid });
+        return;
+      case "moved": {
+        const { seq, cols, rows } = record;
+        return this.#options.post({ kind: "moved", seq, cols, rows });
+      }
       case "input_receipt":
         return this.#uplink.receipt(
           record.seq,

@@ -139,7 +139,13 @@ export function useObserverLifecycleEffects(
 
   const resizeToFit = useEffectEvent((grid: TerminalGrid) => {
     const connection = viewer.current;
-    if (!connection?.pty.moved && !fitsGrid(connection?.targetGrid, grid))
+    if (!connection) return;
+    if (fitsGrid(connection.movedPty, grid)) {
+      // The layout reached the size the PTY has.
+      connection.targetGrid = grid;
+      delete connection.movedPty;
+    }
+    if (!connection.movedPty && !fitsGrid(connection.targetGrid, grid))
       void runCommand({ kind: "resize", ...grid });
   });
   useEffect(() => {

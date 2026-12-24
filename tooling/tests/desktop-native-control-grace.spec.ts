@@ -87,6 +87,9 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
   });
 
   test.afterEach(async () => {
+    const info = test.info();
+    if (info.status !== info.expectedStatus && daemon)
+      await info.attach("host-daemon.log", { body: daemon.output(), contentType: "text/plain" });
     await app?.close();
     await gate?.close();
     await daemon?.stop();
@@ -146,6 +149,14 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
   const typingBars = () => visibleIds("terminal-pane-observing-");
   /** The bar of a pane that lost its computer. It takes rows from the terminal while it is there. */
   const offlineBars = () => visibleIds("pane-offline-bar-");
+
+  /** Desktop is a real window: keys pressed on this Mac during the run reach the terminal too. */
+  function expectOnlyOwnKeys(reading: { keys: string }, expected: string) {
+    expect(
+      reading.keys,
+      "The terminal received keys this test did not send. Hold the display lock and leave the keyboard alone.",
+    ).toBe(expected);
+  }
 
   async function openControllingPane() {
     await startGatedDesktop({
@@ -264,12 +275,19 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
       .toBe("Controlled");
     await expect.poll(sidebarEndWords, { timeout: 10_000 }).toEqual([]);
     await expect.poll(offlineBars, { timeout: 10_000 }).toEqual([]);
+    // No other device is here, so the pane must not say that one is typing. That bar would also
+    // take rows from the terminal.
+    await expect.poll(typingBars, { timeout: 10_000 }).toEqual([]);
+    expect(await lastTake()).toBe("taken");
+    expectOnlyOwnKeys(await core!.probe(), before!.keys);
+    await expect
+      .poll(async () => (await core!.probe()).grid, { timeout: 15_000 })
+      .toEqual(before!.grid);
     const [after] = await waitForStablePaneGrids(app.client, [
       { paneId: PANE, probe: core!.probe },
     ]);
-    expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid, keys: before!.keys });
-    // No other device is here, so the pane must not say that one is typing.
-    expect(await typingBars()).toEqual([]);
+    expectOnlyOwnKeys(after!, before!.keys);
+    expect(after).toMatchObject({ pid: before!.pid, grid: before!.grid });
   });
 
   test("a phone that takes control while Desktop is away keeps it and its size", async () => {

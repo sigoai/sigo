@@ -261,10 +261,11 @@ fn upstream() -> impl Strategy<Value = UpstreamRecord> {
                 resume,
             }
         ),
-        1 => (id(), id(), dimension(), dimension()).prop_map(
-            |(mount_id, epoch, cols, rows)| UpstreamRecord::Resize {
+        1 => (id(), id(), id(), dimension(), dimension()).prop_map(
+            |(mount_id, epoch, seq, cols, rows)| UpstreamRecord::Resize {
                 mount_id,
                 epoch,
+                seq,
                 cols,
                 rows,
             }
@@ -310,7 +311,10 @@ fn control() -> impl Strategy<Value = DownstreamRecord> {
     let owner = prop_oneof![
         Just(ControlOwner::None),
         Just(ControlOwner::SelfOwned),
-        holder().prop_map(ControlOwner::Other),
+        (holder(), any::<bool>()).prop_map(|(holder, same_device)| ControlOwner::Other {
+            holder,
+            same_device,
+        }),
     ];
     let viewers = prop_oneof![
         6 => vec(holder(), 0..4),
@@ -392,6 +396,9 @@ fn downstream() -> impl Strategy<Value = DownstreamRecord> {
             .prop_map(|(mount_id, data)| DownstreamRecord::Output { mount_id, data }),
         1 => (id(), dimension(), dimension())
             .prop_map(|(mount_id, cols, rows)| DownstreamRecord::Size { mount_id, cols, rows }),
+        1 => (id(), any::<u32>(), dimension(), dimension()).prop_map(
+            |(mount_id, seq, cols, rows)| DownstreamRecord::Moved { mount_id, seq, cols, rows }
+        ),
         4 => control(),
         1 => (id(), id(), paste_result).prop_map(|(mount_id, paste_id, result)| {
             DownstreamRecord::Paste { mount_id, paste_id, result }

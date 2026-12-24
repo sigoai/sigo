@@ -54,7 +54,7 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
     mounted = () => [];
     control = (...args: unknown[]) => this.#tell("control", args);
     resized = (...args: unknown[]) => this.#tell("resized", args);
-    ptyResized = (...args: unknown[]) => this.#tell("ptyResized", args);
+    ptyMoved = (...args: unknown[]) => this.#tell("ptyMoved", args);
     input = (...args: unknown[]) => {
       this.#tell("input", args);
       return engine.full ? [{ kind: "inputRefused" }] : [];
@@ -371,7 +371,7 @@ test("a click and typing reach the machine; sizes and control reach it in order"
   engine.input.typed({ kind: "text", text: "" });
   engine.input.typed({ kind: "paste", text: "p" });
   await vi.waitFor(() => expect(engine.told).toHaveLength(4));
-  stream.send({ kind: "size", mountId: 1, cols: 90, rows: 30 });
+  stream.send({ kind: "moved", mountId: 1, seq: 0, cols: 90, rows: 30 });
   stream.send({
     kind: "control",
     mountId: 1,
@@ -389,7 +389,7 @@ test("a click and typing reach the machine; sizes and control reach it in order"
     ["take"],
     ["input", bytes("\u4f60\u597d")],
     ["input", bytes("p")],
-    ["ptyResized", 90, 30],
+    ["ptyMoved", 0, 90, 30],
     ["control", 4, 1, "taken", 90, 30, "self", undefined],
   ]);
 });

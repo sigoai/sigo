@@ -590,9 +590,12 @@ mod tests {
                 take_id,
                 take: TakeResult::Conflict,
                 grid: None,
-                owner: ControlOwner::Other(ControlHolder::Device {
-                    name: Some(String::from("iPhone")),
-                }),
+                owner: ControlOwner::Other {
+                    holder: ControlHolder::Device {
+                        name: Some(String::from("iPhone")),
+                    },
+                    same_device: false,
+                },
                 viewers: vec![],
             },
         );

@@ -13,6 +13,7 @@ import {
   InputRejected,
   openTerminalChannel,
   TakeRefused,
+  type ChannelEvent,
 } from "./terminal-channel.ts";
 import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
@@ -180,8 +181,9 @@ describe("openTerminalChannel", () => {
       true,
       new AbortController().signal,
     );
+    const events: ChannelEvent[] = [];
     const reading = (async () => {
-      for await (const _event of channel.events);
+      for await (const event of channel.events) events.push(event);
     })();
     const taken = channel.take({ cols: 40, rows: 12 });
     await vi.waitFor(() =>
@@ -213,8 +215,18 @@ describe("openTerminalChannel", () => {
     await channel.resize(2, { cols: 50, rows: 10 });
     expect(tunnel.sent.slice(-2)).toEqual([
       { kind: "input", mountId: 1, epoch: 2, seq: 1, data: new TextEncoder().encode("中文\r") },
-      { kind: "resize", mountId: 1, epoch: 2, cols: 50, rows: 10 },
+      { kind: "resize", mountId: 1, epoch: 2, seq: 1, cols: 50, rows: 10 },
     ]);
+    // Only a size that follows the last resize says that something else moved the PTY.
+    tunnel.push(
+      { kind: "moved", mountId: 1, seq: 0, cols: 72, rows: 22 },
+      { kind: "moved", mountId: 1, seq: 1, cols: 71, rows: 21 },
+    );
+    await vi.waitFor(() =>
+      expect(events.filter(({ kind }) => kind === "moved")).toEqual([
+        { kind: "moved", cols: 71, rows: 21 },
+      ]),
+    );
     channel.close();
     await reading;
   });

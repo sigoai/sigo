@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
-use sigo_records::records::{DownstreamRecord, TerminalReference};
+use sigo_records::records::{DownstreamRecord, TerminalGrid, TerminalReference};
 use sigo_types::sync::MutexExt;
 use tokio_util::task::TaskTracker;
 
@@ -68,6 +68,13 @@ impl ControlRegistry {
             .lock_unpoisoned()
             .get(reference)
             .map(|entry| Arc::clone(&entry.control))
+    }
+
+    /// Core reported a new PTY size for a terminal.
+    pub(crate) async fn pty_resized(&self, reference: &TerminalReference, grid: TerminalGrid) {
+        if let Some(control) = self.get(reference) {
+            control.pty_resized(grid).await;
+        }
     }
 
     /// Starts the group for a terminal whose control was held before a planned restart.

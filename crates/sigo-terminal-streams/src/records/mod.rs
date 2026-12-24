@@ -22,8 +22,8 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
 use crate::control::{
-    Client, ControlTake, ControllerId, Departure, HerdrAttach, PtyInstance, TerminalControl,
-    Viewer, ViewerId, ViewerRuntime,
+    Client, ControlTake, ControllerId, Departure, HerdrAttach, TerminalControl, Viewer, ViewerId,
+    ViewerRuntime,
 };
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
@@ -437,6 +437,7 @@ impl TerminalStreams {
                                         instance,
                                     },
                                     holder: holder.clone(),
+                                    connection: channel_session_id,
                                     visible,
                                 },
                                 ViewerRuntime {
@@ -518,6 +519,7 @@ impl TerminalStreams {
                             Arc::clone(&budget_bps),
                             ctrl_rx,
                             start_offset,
+                            snapshot,
                             initial_size,
                             initial_settle_until,
                             channel_epoch,
@@ -644,16 +646,8 @@ impl TerminalStreams {
                             }
                             continue;
                         }
-                        let (closed, pty) = {
-                            let g = m.stream.state.lock_unpoisoned();
-                            (
-                                g.closed,
-                                g.pty_pid.map(|pid| PtyInstance {
-                                    pid,
-                                    created_ms: g.pty_created_ms,
-                                }),
-                            )
-                        };
+                        let closed = m.stream.state.lock_unpoisoned().closed;
+                        let pty = self.current_pty(&m.stream).await;
                         let (take_result, reply) = if closed {
                             let reply = m
                                 .control
@@ -694,6 +688,7 @@ impl TerminalStreams {
                     UpstreamRecord::Resize {
                         mount_id,
                         epoch,
+                        seq,
                         cols,
                         rows,
                     } => {
@@ -710,7 +705,7 @@ impl TerminalStreams {
                         };
                         let accepted = m
                             .control
-                            .resize(m.viewer, epoch, TerminalGrid { cols, rows })
+                            .resize(m.viewer, epoch, seq, TerminalGrid { cols, rows })
                             .await;
                         if !accepted {
                             let ctrl = m

@@ -189,7 +189,7 @@ test("another record revision is reported, and a broken stream closes", async ()
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ kind: "closed", reason: "closed" }));
 });
 
-test("typed input is resolved after the output before it, and sizes keep their place", async () => {
+test("typed input is resolved after the output before it, and moves keep their place", async () => {
   const { feed, events, connect } = setup();
   const stream = connect();
   await stream.receive(hello);
@@ -197,14 +197,14 @@ test("typed input is resolved after the output before it, and sizes keep their p
   const paste = { kind: "paste", text: "p" } as const;
   feed.handle({ kind: "type", input: paste });
   await stream.receive(
-    { kind: "size", mountId: 1, cols: 100, rows: 30 },
+    { kind: "moved", mountId: 1, seq: 2, cols: 100, rows: 30 },
     { kind: "control", mountId: 1, epoch: 2, takeId: 0, take: "none", viewers: [], owner: "none" },
     { kind: "output", mountId: 1, data: bytes("x") },
   );
   feed.handle({ kind: "type", input: paste });
   expect(events.slice(1)).toMatchObject([
     { kind: "typed", input: paste, modes: { bracketedPaste: false } },
-    { kind: "size", cols: 100, rows: 30 },
+    { kind: "moved", seq: 2, cols: 100, rows: 30 },
     { kind: "control" },
     { kind: "typed", input: paste, modes: { bracketedPaste: true } },
   ]);
@@ -225,7 +225,7 @@ test("a large paste goes out as the computer confirms it, and later actions wait
     actions: [
       { kind: "mount", visible: true },
       ...inputs,
-      { kind: "resize", epoch: 1, cols: 90, rows: 20 },
+      { kind: "resize", epoch: 1, seq: 1, cols: 90, rows: 20 },
     ],
   });
   const sent = () => stream.sent.flatMap((record) => (record.kind === "input" ? [record.seq] : []));

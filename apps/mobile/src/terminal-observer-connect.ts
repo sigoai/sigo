@@ -22,7 +22,6 @@ import {
   writable,
   type Viewer,
 } from "./terminal-observer-surface.ts";
-import { HeldPtyGrid } from "./terminal-pty-grid.ts";
 import { createTerminalReplay } from "./terminal-replay.ts";
 import { viewportSize } from "./terminal-viewport.ts";
 
@@ -89,7 +88,6 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
       attemptId,
       signal,
       firstFrameReceived: false,
-      pty: new HeldPtyGrid(),
     };
     initializeConnectionGrid(connection);
     viewerRef.current = connection;
@@ -224,7 +222,6 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             confirmResume();
           } else if (event.kind === "resize") {
             sourceGrid = event;
-            connection.pty.observe(event, connection.targetGrid);
             if (!fitsGrid(parserGrid, event)) parserGrid = undefined;
             if (!resetParser) {
               await resize(event);
@@ -232,6 +229,10 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
               if (connection.firstFrameReceived) setObservedGrid(metricsRef.current);
               confirmResume();
             }
+          } else if (event.kind === "moved") {
+            const { cols, rows } = event;
+            if (fitsGrid(connection.targetGrid, event)) delete connection.movedPty;
+            else connection.movedPty = { cols, rows };
           } else if (event.kind === "data") {
             if (!sourceGrid) throw new Error("Environment has not sent terminalRef size yet.");
             if (event.data.length === 0) continue;

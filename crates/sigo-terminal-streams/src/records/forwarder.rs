@@ -21,6 +21,21 @@ const HIDDEN_SETTLE_MS: u64 = 1000;
 const INTERACTIVE_YIELD_MS: u64 = 16;
 const INTERACTIVE_BYTES: u64 = 4 * 1024;
 
+/// The mount that opened a stream: core's history waits for it, until it leaves.
+struct FirstReader(Arc<SharedTerminalStream>);
+
+impl FirstReader {
+    fn read_to(&self, offset: u64) {
+        self.0.first_reader.send_replace(Some(offset));
+    }
+}
+
+impl Drop for FirstReader {
+    fn drop(&mut self) {
+        self.0.first_reader.send_replace(None);
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
@@ -38,6 +53,7 @@ pub(crate) fn spawn_mount_forwarder(
     fwd_budget: Arc<AtomicU64>,
     mut ctrl_rx: mpsc::UnboundedReceiver<DownstreamRecord>,
     start_offset: u64,
+    opened_stream: bool,
     initial_size: Option<TerminalGrid>,
     initial_settle_until: u64,
     channel_epoch: Instant,
@@ -47,6 +63,7 @@ pub(crate) fn spawn_mount_forwarder(
             u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
         };
                             let mut cursor = start_offset;
+                            let first_reader = opened_stream.then(|| FirstReader(Arc::clone(&fwd_stream)));
                             let mut last_size_emitted = initial_size;
                             let mut settle_until_ms = initial_settle_until;
                             let mut hidden_hold_since: Option<Instant> = None;
@@ -228,6 +245,9 @@ pub(crate) fn spawn_mount_forwarder(
                                     if let Ok(Some(bytes_sent)) = chunk_outcome {
                                         hidden_hold_since = None;
                                         cursor += bytes_sent as u64;
+                                        if let Some(reader) = &first_reader {
+                                            reader.read_to(cursor);
+                                        }
                                         if fwd_tx
                                             .send(OutboundFrame {
                                                 bytes: frame_buf.clone(),

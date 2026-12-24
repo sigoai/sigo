@@ -17,7 +17,7 @@ struct IoLog {
     next_id: u32,
     open: HashSet<u32>,
     resizes: Vec<(u32, TerminalGrid)>,
-    inputs: Vec<u32>,
+    inputs: Vec<(u32, Vec<u8>)>,
 }
 
 #[derive(Clone)]
@@ -50,6 +50,15 @@ impl Ios {
     fn input_count(&self) -> usize {
         self.0.borrow().inputs.len()
     }
+
+    /// Everything the program received, whichever writer it came through.
+    fn received(&self) -> Vec<u8> {
+        let log = self.0.borrow();
+        log.inputs
+            .iter()
+            .flat_map(|(_, data)| data.clone())
+            .collect()
+    }
 }
 
 struct FakeIo {
@@ -58,8 +67,8 @@ struct FakeIo {
 }
 
 impl LeaseIo for FakeIo {
-    fn input(&self, _data: &[u8], _automatic: bool) -> bool {
-        self.log.borrow_mut().inputs.push(self.id);
+    fn input(&self, data: &[u8], _automatic: bool) -> bool {
+        self.log.borrow_mut().inputs.push((self.id, data.to_vec()));
         true
     }
 
@@ -71,8 +80,18 @@ impl LeaseIo for FakeIo {
     fn apply_display(&mut self, _display: &CoreDisplay) {}
 
     fn close(self) {
-        let closed = self.log.borrow_mut().open.remove(&self.id);
+        let mut log = self.log.borrow_mut();
+        let closed = log.open.remove(&self.id);
         assert!(closed, "lease writer {} closed twice", self.id);
+        let marker = log.inputs.iter().rev().find_map(|(id, data)| {
+            (*id == self.id && [PASTE_START, PASTE_END].contains(&data.as_slice())).then_some(data)
+        });
+        assert_ne!(
+            marker.map(Vec::as_slice),
+            Some(PASTE_START),
+            "lease writer {} left a paste open",
+            self.id
+        );
     }
 }
 
@@ -85,6 +104,9 @@ const PTY: PtyInstance = PtyInstance {
     pid: 7,
     created_ms: 70,
 };
+
+const PASTE_START: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
 
 const PHONE: u8 = 0;
 const DESKTOP: u8 = 2;
@@ -119,11 +141,26 @@ fn holder(n: u8) -> ControlHolder {
     }
 }
 
+fn other_device(n: u8) -> ControlOwner {
+    ControlOwner::Other {
+        holder: holder(n),
+        same_device: false,
+    }
+}
+
+fn same_device(n: u8) -> ControlOwner {
+    ControlOwner::Other {
+        holder: holder(n),
+        same_device: true,
+    }
+}
+
 fn viewer(id: u64, n: u8, visible: bool) -> Viewer {
     Viewer {
         id: ViewerId(id),
         client: client(n),
         holder: holder(n),
+        connection: id,
         visible,
     }
 }
@@ -246,7 +283,7 @@ fn another_device_taking_during_grace_wins_and_the_holder_stays_observing() {
     core.leave(ViewerId(1), Departure::ChannelClosed, now);
     assert_eq!(
         core.owner_for(ViewerId(2)),
-        ControlOwner::Other(holder(0)),
+        other_device(0),
         "other viewers still see the holder during its grace"
     );
 
@@ -262,7 +299,7 @@ fn another_device_taking_during_grace_wins_and_the_holder_stays_observing() {
         run_take(&mut core, &ios, take(3, true, Some(PTY))),
         TakeResult::Conflict
     );
-    assert_eq!(core.owner_for(ViewerId(3)), ControlOwner::Other(holder(1)));
+    assert_eq!(core.owner_for(ViewerId(3)), other_device(1));
 }
 
 #[test]
@@ -477,7 +514,10 @@ fn a_resume_never_takes_control_from_another_client_of_the_same_device() {
     core.connect(viewer(3, PHONE, true));
     assert!(matches!(
         core.owner_for(ViewerId(3)),
-        ControlOwner::Other(_)
+        ControlOwner::Other {
+            same_device: true,
+            ..
+        }
     ));
     assert_eq!(
         run_take(&mut core, &ios, take(3, true, Some(PTY))),
@@ -519,6 +559,63 @@ fn a_late_resume_of_an_older_connection_never_displaces_the_newer_one() {
     assert_eq!(ios.open_ids().len(), 1);
 }
 
+/// The same as the resume above, but the old connection had asked with the user's attention.
+#[test]
+fn a_late_attention_take_of_an_older_connection_never_displaces_the_newer_one() {
+    let ios = Ios::new();
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, PHONE, true));
+    core.connect(viewer(2, PHONE, true));
+    let TakeStep::Attach { token, .. } = core.begin_take(take(1, false, Some(PTY))) else {
+        panic!("a vacant terminal needs an attach");
+    };
+    assert_eq!(
+        run_take(&mut core, &ios, take(2, false, Some(PTY))),
+        TakeResult::Taken
+    );
+    assert_eq!(
+        core.finish_take(token, Some(ios.open())).result,
+        TakeResult::Conflict,
+        "it attached before the newer connection took control"
+    );
+    assert_eq!(
+        run_take(&mut core, &ios, take(1, false, Some(PTY))),
+        TakeResult::Conflict,
+        "it arrived after"
+    );
+    assert_eq!(lease_viewer(&core), Some(ViewerId(2)));
+
+    // Two panes of one connection still take control from each other.
+    core.connect(Viewer {
+        connection: 2,
+        ..viewer(3, PHONE, true)
+    });
+    for id in [3, 2] {
+        assert_eq!(
+            run_take(&mut core, &ios, take(id, false, Some(PTY))),
+            TakeResult::Taken
+        );
+    }
+}
+
+/// Core can attach a terminal before its program has a process.
+#[test]
+fn a_hidden_holder_resumes_its_own_lease_of_a_program_without_a_process() {
+    for (before, after) in [(None, None), (None, Some(PTY))] {
+        let ios = Ios::new();
+        let mut core = ControlCore::new(None);
+        core.connect(viewer(1, DESKTOP, true));
+        run_take(&mut core, &ios, take(1, false, before));
+        core.set_visibility(ViewerId(1), false);
+        core.set_visibility(ViewerId(1), true);
+        assert_eq!(
+            run_take(&mut core, &ios, take(1, true, after)),
+            TakeResult::Taken
+        );
+        assert_eq!(ios.open_ids().len(), 1, "it still had its writer");
+    }
+}
+
 #[test]
 fn an_unknown_program_never_proves_the_same_program() {
     for wait in [Duration::ZERO, CONTROL_GRACE] {
@@ -556,11 +653,11 @@ fn a_returning_client_sees_its_own_open_connection_as_vacant() {
     core.connect(viewer(2, PHONE, true));
     core.connect(viewer(3, PHONE_OTHER_TAB, true));
     assert_eq!(core.owner_for(ViewerId(2)), ControlOwner::None);
-    assert_eq!(core.owner_for(ViewerId(3)), ControlOwner::Other(holder(0)));
+    assert_eq!(core.owner_for(ViewerId(3)), same_device(0));
 
     // The displaced mount must not read this as a vacant lease and resume in turn.
     run_take(&mut core, &ios, take(2, true, Some(PTY)));
-    assert_eq!(core.owner_for(ViewerId(1)), ControlOwner::Other(holder(0)));
+    assert_eq!(core.owner_for(ViewerId(1)), same_device(0));
 }
 
 /// Desktop (viewer 1) held control and lost its connection; the phone (viewer 2) then took over.
@@ -688,6 +785,124 @@ fn hand_over_reports_the_holder_and_closes_the_writer() {
     );
 }
 
+/// The phone (viewer 1) holds control and has sent the start of a paste.
+fn phone_pastes(ios: &Ios) -> ControlCore<FakeIo> {
+    let mut core = ControlCore::new(None);
+    core.connect(viewer(1, PHONE, true));
+    run_take(&mut core, ios, take(1, false, Some(PTY)));
+    core.input(ViewerId(1), core.epoch(), b"\x1b[200~one", false)
+        .unwrap();
+    core
+}
+
+#[test]
+fn a_paste_ends_with_its_lease_and_not_with_its_connection() {
+    let now = Instant::now();
+    let open: &[u8] = b"\x1b[200~one";
+    let ended: &[u8] = b"\x1b[200~one\x1b[201~";
+
+    let ios = Ios::new();
+    let mut core = phone_pastes(&ios);
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    assert_eq!(
+        ios.received(),
+        open,
+        "the holder can return inside its grace"
+    );
+    core.tick(now + CONTROL_GRACE);
+    assert_eq!(ios.received(), ended, "grace expired");
+
+    for departure in [Departure::Unmounted, Departure::Revoked] {
+        let ios = Ios::new();
+        phone_pastes(&ios).leave(ViewerId(1), departure, now);
+        assert_eq!(ios.received(), ended, "{departure:?}");
+    }
+
+    let ios = Ios::new();
+    phone_pastes(&ios).shut_down();
+    assert_eq!(ios.received(), ended, "the Host daemon stops");
+
+    let ios = Ios::new();
+    phone_pastes(&ios).hand_over();
+    assert_eq!(ios.received(), ended, "a planned restart");
+
+    let ios = Ios::new();
+    let mut core = phone_pastes(&ios);
+    core.connect(viewer(2, DESKTOP, true));
+    run_take(&mut core, &ios, take(2, false, Some(PTY)));
+    core.input(ViewerId(2), core.epoch(), b"b", false).unwrap();
+    assert_eq!(ios.received(), [ended, b"b"].concat(), "another device");
+}
+
+#[test]
+fn a_returning_client_ends_its_own_paste_inside_the_grace() {
+    let ios = Ios::new();
+    let now = Instant::now();
+    let mut core = phone_pastes(&ios);
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    core.connect(viewer(2, PHONE, true));
+    run_take(&mut core, &ios, take(2, true, Some(PTY)));
+    core.input(ViewerId(2), core.epoch(), PASTE_END, false)
+        .unwrap();
+    core.tick(now + CONTROL_GRACE);
+    core.leave(ViewerId(2), Departure::Unmounted, now);
+    assert_eq!(ios.received(), b"\x1b[200~one\x1b[201~");
+}
+
+/// The client cannot know that the Host daemon ended its paste, so it ends it once more.
+#[test]
+fn the_program_never_gets_a_second_end_of_one_paste() {
+    let now = Instant::now();
+    let come_back = |mut core: ControlCore<FakeIo>, ios: &Ios, resume: bool| {
+        core.connect(viewer(9, PHONE, true));
+        assert_eq!(
+            run_take(&mut core, ios, take(9, resume, Some(PTY))),
+            TakeResult::Taken
+        );
+        core.input(ViewerId(9), core.epoch(), PASTE_END, false)
+            .unwrap();
+        core.input(ViewerId(9), core.epoch(), b"a", false).unwrap();
+        ios.received()
+    };
+    let expected = b"\x1b[200~one\x1b[201~a";
+
+    let ios = Ios::new();
+    let mut core = phone_pastes(&ios);
+    core.leave(ViewerId(1), Departure::ChannelClosed, now);
+    core.tick(now + CONTROL_GRACE);
+    assert_eq!(come_back(core, &ios, true), expected, "after the grace");
+
+    // The group went idle, or the Host daemon stopped and started again: only the record is left.
+    let ios = Ios::new();
+    let mut core = phone_pastes(&ios);
+    core.shut_down();
+    let core = ControlCore::new(core.last_control().cloned());
+    assert_eq!(come_back(core, &ios, true), expected, "a new group");
+
+    let ios = Ios::new();
+    let handed = phone_pastes(&ios).hand_over().unwrap();
+    let core = ControlCore::handed_over(handed, Some(PTY), now);
+    assert_eq!(come_back(core, &ios, true), expected, "a planned restart");
+
+    let ios = Ios::new();
+    let mut core = phone_pastes(&ios);
+    core.connect(viewer(2, DESKTOP, true));
+    run_take(&mut core, &ios, take(2, false, Some(PTY)));
+    core.leave(ViewerId(2), Departure::Unmounted, now);
+    assert_eq!(come_back(core, &ios, false), expected, "after Desktop");
+}
+
+#[test]
+fn a_client_ends_the_paste_that_a_crashed_host_daemon_left_open() {
+    let ios = Ios::new();
+    let mut core = ControlCore::new(phone_pastes(&ios).last_control().cloned());
+    core.connect(viewer(2, PHONE, true));
+    run_take(&mut core, &ios, take(2, true, Some(PTY)));
+    core.input(ViewerId(2), core.epoch(), PASTE_END, false)
+        .unwrap();
+    assert_eq!(ios.received(), b"\x1b[200~one\x1b[201~");
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     /// Mount ids only grow, as in the Host daemon. Other steps name a mount by how many came after
@@ -716,6 +931,7 @@ enum Op {
     Input {
         back: u64,
         stale: bool,
+        data: &'static [u8],
     },
     Advance {
         millis: u64,
@@ -742,7 +958,8 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(back, resume, program)| Op::Take { back, resume, program }),
         3 => (0usize..4, prop::bool::weighted(0.85))
             .prop_map(|(pick, attached)| Op::Finish { pick, attached }),
-        2 => (0u64..5, any::<bool>()).prop_map(|(back, stale)| Op::Input { back, stale }),
+        4 => (0u64..5, prop::bool::weighted(0.2), prop::sample::select(vec![b"x" as &[u8], PASTE_START, PASTE_END]))
+            .prop_map(|(back, stale, data)| Op::Input { back, stale, data }),
         2 => (0u64..=12_000).prop_map(|millis| Op::Advance { millis }),
     ]
 }
@@ -814,9 +1031,9 @@ proptest! {
                         granted = (outcome.result == TakeResult::Taken).then_some(request);
                     }
                 }
-                Op::Input { back, stale } => {
+                Op::Input { back, stale, data } => {
                     let epoch = if stale { core.epoch().wrapping_sub(1) } else { core.epoch() };
-                    let accepted = core.input(mount(back), epoch, b"x", false).is_ok();
+                    let accepted = core.input(mount(back), epoch, data, false).is_ok();
                     let holds = matches!(
                         &core.lease,
                         Some(Lease::Held { viewer, suspended: false, .. }) if *viewer == mount(back)
@@ -849,11 +1066,12 @@ proptest! {
                 None => {}
             }
 
-            // A resume never resizes a lease or writes. It displaces an active holder only when
+            // A resume never resizes a lease or writes, except to end the paste of a lease that
+            // it replaces. It displaces an active holder only when
             // that is an earlier mount of the same client.
             if resume_step {
                 prop_assert_eq!(ios.resize_count(), resizes);
-                prop_assert_eq!(ios.input_count(), inputs);
+                prop_assert!(ios.0.borrow().inputs.iter().skip(inputs).all(|(_, data)| data == PASTE_END));
                 if let Some((viewer, client)) = holder_before.clone()
                     && core.viewers.iter().any(|v| v.id == viewer)
                 {

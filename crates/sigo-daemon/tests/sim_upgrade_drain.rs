@@ -115,6 +115,7 @@ fn sim_terminal_handoff_file_roundtrip_preserves_ring_and_core_stream_state() {
                 holder_is_device: false,
                 client_instance: vec![1; 16],
             }),
+            resume_scope: "local".to_owned(),
         }],
     };
     let path = write_handoff_file(&dir, &envelope).unwrap();
@@ -181,6 +182,7 @@ fn sim_terminal_handoff_cursor_behind_ring_start_falls_back_to_snapshot() {
         last_evicted_cols: snap.last_evicted_grid.map_or(0, |g| u32::from(g.cols)),
         last_evicted_rows: snap.last_evicted_grid.map_or(0, |g| u32::from(g.rows)),
         control: None,
+        resume_scope: "local".to_owned(),
     };
     let adopted = ResumeRing::from_snapshot(ring_capacity, snapshot_from_handoff(&handoff));
     assert_eq!(adopted.start_offset(), ring.start_offset());

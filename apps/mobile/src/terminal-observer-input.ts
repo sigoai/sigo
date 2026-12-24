@@ -34,7 +34,7 @@ async function resizePty(
   epoch: number,
   grid: TerminalGrid,
 ) {
-  connection.pty.expect(grid);
+  delete connection.movedPty;
   await channel.resize(epoch, grid);
   connection.targetGrid = grid;
 }
@@ -117,7 +117,7 @@ export function useTerminalInput(ctx: {
 
   /** Puts this holder's PTY back at its own size when the Host daemon stated another one. */
   function correctGrid(connection: Viewer) {
-    if (connection.pty.moved) return;
+    if (connection.movedPty) return;
     if (ptyGrid && connection.targetGrid && !fitsGrid(connection.targetGrid, ptyGrid))
       void runCommand({ kind: "resize", ...ptyGrid });
   }
@@ -163,10 +163,10 @@ export function useTerminalInput(ctx: {
     if (event.owner !== "self") {
       delete connection.heldEpoch;
       delete connection.targetGrid;
-      connection.pty.release();
+      delete connection.movedPty;
     } else if (event.grid) {
       connection.targetGrid = event.grid;
-      connection.pty.stated();
+      delete connection.movedPty;
     }
     syncControl(connection);
     correctGrid(connection);
@@ -258,7 +258,7 @@ export function useTerminalInput(ctx: {
       if (viewer.current !== connection || connection.signal.aborted) return false;
       connection.control = control;
       connection.heldEpoch = control.epoch;
-      connection.pty.expect(ptyGrid);
+      delete connection.movedPty;
       if (control.grid) connection.targetGrid = control.grid;
       connection.inputHeld = true;
       syncControl(connection);
@@ -309,7 +309,7 @@ export function useTerminalInput(ctx: {
       // Wait for Host daemon input ack (SIGO-300): only confirmed once written to the terminal; rejected writes (e.g. stale epoch) wrote zero bytes and hit InputRejected below.
       if (command.kind === "data") {
         // Input is attention: after another viewer moved the PTY, put it back at this device's size first (ADR-0016).
-        if (connection.pty.strayed && ptyGrid) await resizePty(channel, connection, epoch, ptyGrid);
+        if (connection.movedPty && ptyGrid) await resizePty(channel, connection, epoch, ptyGrid);
         await channel.input(epoch, command.bytes);
       } else await resizePty(channel, connection, epoch, command);
       if (viewer.current !== connection || connection.signal.aborted) return;

@@ -18,7 +18,7 @@ use super::{Client, LastControl, PtyInstance};
 use crate::handoff::HandoffController;
 
 const FILE: &str = "terminal-control.pb";
-/// Version 2 adds the client instance.
+/// Version 2 adds the client instance and the ended paste.
 const FORMAT_VERSION: u32 = 2;
 /// The oldest entries go first; their holders then need the user's attention to take control.
 const MAX_TERMINALS: usize = 512;
@@ -49,6 +49,8 @@ struct LastControlEntry {
     pty_created_ms: u64,
     #[prost(bytes = "vec", tag = "8")]
     client_instance: Vec<u8>,
+    #[prost(bool, tag = "9")]
+    ended_paste: bool,
 }
 
 impl LastControlEntry {
@@ -62,6 +64,7 @@ impl LastControlEntry {
             pty_pid: last.pty.map_or(0, |pty| pty.pid),
             pty_created_ms: last.pty.map_or(0, |pty| pty.created_ms),
             client_instance: last.client.instance.0.to_vec(),
+            ended_paste: last.ended_paste,
         })
     }
 
@@ -81,6 +84,7 @@ impl LastControlEntry {
                 pid: self.pty_pid,
                 created_ms: self.pty_created_ms,
             }),
+            ended_paste: self.ended_paste,
         })
     }
 }
@@ -108,7 +112,7 @@ impl LastControls {
             .and_then(LastControlEntry::last_control)
     }
 
-    /// Records a take. Takes that change the holder are rare, so each one rewrites the file.
+    /// Records a change of who controlled the terminal last. Changes are rare, so each one rewrites the file.
     pub(crate) fn record(&self, terminal: &TerminalReference, last: &LastControl) {
         let mut guard = self.terminals.lock_unpoisoned();
         let terminals = guard.get_or_insert_with(|| load(&self.state_dir));
@@ -188,6 +192,7 @@ mod tests {
                 pid: 7,
                 created_ms: 70,
             }),
+            ended_paste: true,
         }
     }
 

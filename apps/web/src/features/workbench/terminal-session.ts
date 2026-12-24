@@ -33,9 +33,6 @@ import {
   type TerminalPosition,
 } from "./terminal-surface.ts";
 
-/** This page: it keeps two tabs of one browser apart when one returns to a terminal (ADR-0095). */
-const clientInstance = createClientInstanceId();
-
 /** Why the pane shows something else than a live screen. */
 export type TerminalProblem =
   | "unsupported"
@@ -149,6 +146,8 @@ class TerminalConnection {
   readonly #store: ManagedStore<TerminalSessionState>;
   readonly #elements: TerminalElements;
   readonly #keys: KeyPolicy;
+  /** This pane: it keeps two tabs or panes of one browser apart when one returns to a terminal (ADR-0095). */
+  readonly #instance = createClientInstanceId();
   readonly #abort = new AbortController();
   #worker: Worker | undefined;
   #machine: TerminalMachine | undefined;
@@ -322,7 +321,9 @@ class TerminalConnection {
       const channel = await this.#client.channel();
       if (signal.aborted) return;
       const port = channel.openTerminalRecords(MAX_TERMINAL_RECORDS_MESSAGE_BYTES);
-      this.#command({ kind: "open", reference: this.#reference, clientInstance }, [port]);
+      this.#command({ kind: "open", reference: this.#reference, clientInstance: this.#instance }, [
+        port,
+      ]);
     } catch {
       if (!signal.aborted) this.#reconnect("closed");
     }
@@ -348,8 +349,8 @@ class TerminalConnection {
         return;
       case "control":
         return this.#control(machine, event.record);
-      case "size":
-        return this.#send(machine.ptyResized(event.cols, event.rows));
+      case "moved":
+        return this.#send(machine.ptyMoved(event.seq, event.cols, event.rows));
       case "typed":
         return this.#typed(machine, event);
       case "input-lost":

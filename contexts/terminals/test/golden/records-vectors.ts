@@ -84,7 +84,7 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
   ["visibility", { kind: "visibility", mountId: 7, visible: false }],
   ["take", { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 }],
   ["take-resume", { kind: "take", mountId: 1, takeId: 10, cols: 120, rows: 40, resume: true }],
-  ["resize", { kind: "resize", mountId: 1, epoch: 3, cols: 80, rows: 24 }],
+  ["resize", { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 80, rows: 24 }],
   [
     "input",
     {
@@ -189,6 +189,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
     { kind: "output", mountId: 4, data: Uint8Array.from({ length: 256 }, (_, index) => index) },
   ],
   ["size", { kind: "size", mountId: 4, cols: 200, rows: 50 }],
+  ["moved", { kind: "moved", mountId: 4, seq: 3, cols: 200, rows: 50 }],
   [
     "control-none",
     { kind: "control", mountId: 4, epoch: 1, takeId: 0, take: "none", owner: "none", viewers: [] },
@@ -229,6 +230,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       take: "conflict",
       owner: "other",
       holder: { kind: "device", name: null },
+      sameDevice: true,
       viewers: [],
     },
   ],
@@ -242,6 +244,7 @@ export const DOWNSTREAM: Named<DownstreamRecord>[] = [
       take: "unavailable",
       owner: "other",
       holder: { kind: "computer" },
+      sameDevice: false,
       viewers: [{ kind: "device", name: "" }],
     },
   ],
@@ -341,7 +344,7 @@ export const ENCODE_FAILURES: Named<TerminalRecord>[] = [
   ["input-zero-seq", { kind: "input", mountId: 1, epoch: 3, seq: 0, data: Uint8Array.of(0x41) }],
   ["reply-over-limit", { kind: "reply", mountId: 1, epoch: 3, seq: 1, data: new Uint8Array(4097) }],
   ["take-zero-take-id", { kind: "take", mountId: 1, takeId: 0, cols: 80, rows: 24 }],
-  ["resize-zero-cols", { kind: "resize", mountId: 1, epoch: 3, cols: 0, rows: 24 }],
+  ["resize-zero-cols", { kind: "resize", mountId: 1, epoch: 3, seq: 2, cols: 0, rows: 24 }],
   ["cell-zero-width", { kind: "cell", mountId: 1, width: 0, height: 36 }],
   ["colors-over-24-bit", { kind: "colors", mountId: 1, fg: 0x1000000, bg: 0, cursor: 0 }],
   [
