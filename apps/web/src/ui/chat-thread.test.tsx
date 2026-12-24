@@ -48,7 +48,7 @@ describe("ChatThread", () => {
     expect(screen.getByText("Wrap up SIGO-13")).toHaveClass("rounded-bubble", "bg-fill-regular");
     const inlineCode = screen.getByText("5a993123");
     expect(inlineCode.tagName).toBe("CODE");
-    expect(inlineCode).toHaveClass("rounded-inner", "bg-fill-regular", "text-accent");
+    expect(inlineCode).toHaveClass("rounded-inner", "bg-fill-regular", "text-fg");
     expect(screen.getByRole("listitem")).toHaveTextContent("SIGO-19mobile forms");
     expect(screen.queryByRole("region", { name: "Waiting for reply" })).toBeNull();
   });

@@ -8,8 +8,8 @@ import {
   type StreamdownProps,
 } from "streamdown";
 
-import { MarkdownPre } from "../../ui/code/markdown-pre.tsx";
-import { thinScrollPointer } from "../../ui/index.ts";
+import { thinScrollPointer } from "../lib/thin-scroll.ts";
+import { ReplyCodeBlock } from "./markdown-pre.tsx";
 
 const ALLOWED_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
 const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [];
@@ -27,12 +27,17 @@ function safeLink(url: string, key: string, node: Readonly<{ tagName: string }>)
   }
 }
 
-function BotLink({
+function ReplyLink({
   href,
   children,
 }: ExtraProps & { href?: string | undefined; children?: ReactNode }) {
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-fg underline">
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-inherit underline decoration-fg-subtle underline-offset-3"
+    >
       {children}
     </a>
   ) : (
@@ -40,29 +45,40 @@ function BotLink({
   );
 }
 
-function BotTable({ children }: ExtraProps & { children?: ReactNode }) {
+function ReplyTable({ children }: ExtraProps & { children?: ReactNode }) {
   return (
     <div {...thinScrollPointer} className="thin-scroll max-w-full overflow-x-auto">
-      <table className="w-max border-collapse text-left">{children}</table>
+      <table className="w-full min-w-max border-collapse text-left">{children}</table>
     </div>
   );
 }
 
-function BotPre({ children }: ExtraProps & { children?: ReactNode }) {
-  return <MarkdownPre>{children}</MarkdownPre>;
+function ReplyPre({ children }: ExtraProps & { children?: ReactNode }) {
+  return <ReplyCodeBlock>{children}</ReplyCodeBlock>;
 }
 
+/** One column of text: 16px between blocks, tables as rows with a hairline between them, quotes set in and quiet. */
+const REPLY_CLASS = [
+  "flex min-w-0 flex-col gap-4 text-body-xl wrap-break-word text-pretty text-fg",
+  "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-1.5 [&_:is(h1,h2,h3,h4,h5,h6)]:-mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:text-body-xl [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold",
+  "[&_:is(ol,ul)]:pl-5 [&_li+li]:mt-1 [&_ol]:list-decimal [&_ul]:list-disc",
+  "[&_table]:text-body-lg [&_td]:py-2 [&_td]:pr-4 [&_th]:pr-4 [&_th]:pb-2 [&_th]:text-body [&_th]:font-medium [&_th]:text-fg-muted",
+  "[&_tr]:border-t-[0.5px] [&_tr]:border-line [&_thead_tr]:border-t-0",
+  "[&_blockquote]:pl-5 [&_blockquote]:text-fg-muted [&_blockquote]:italic",
+  "[&_.file-peek-md-pre]:mb-0 [&_.file-peek-md-pre]:text-body [&_.file-peek-md-pre]:leading-5 [&_.file-peek-md-pre]:shadow-none",
+].join(" ");
+
 const COMPONENTS: Components = {
-  a: BotLink,
-  pre: BotPre,
+  a: ReplyLink,
+  pre: ReplyPre,
   code: "code",
-  // The session Chat's inline code (ChatThread board): mono 13px in accent on fill-regular.
+  // Text blocks look alike in Chat and Bot chat (ChatBlocks board).
   inlineCode: ({ children }) => (
-    <code className="rounded-inner bg-fill-regular px-1.5 py-px font-mono text-body text-accent">
+    <code className="rounded-inner bg-fill-regular px-1.5 py-0.5 font-mono text-body text-fg">
       {children}
     </code>
   ),
-  table: BotTable,
+  table: ReplyTable,
   p: "p",
   strong: "strong",
   em: "em",
@@ -84,10 +100,10 @@ function splitLiveMarkdown(source: string): string[] {
   return blocks;
 }
 
-export function BotReplyMarkdown({ text, live = false }: { text: string; live?: boolean }) {
+export function ReplyMarkdown({ text, live = false }: { text: string; live?: boolean }) {
   return (
     <Streamdown
-      className="flex min-w-0 flex-col gap-2.5 text-body-xl wrap-break-word text-fg [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(ol,ul)]:pl-5 [&_:is(td,th)]:border [&_:is(td,th)]:border-line-hair [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1 [&_blockquote]:border-l [&_blockquote]:border-line-hair [&_blockquote]:pl-3 [&_h1]:text-title-lg [&_h2]:text-title [&_ol]:list-decimal [&_th]:bg-fill-regular [&_ul]:list-disc"
+      className={REPLY_CLASS}
       mode={live ? "streaming" : "static"}
       parseIncompleteMarkdown={false}
       parseMarkdownIntoBlocksFn={splitLiveMarkdown}
