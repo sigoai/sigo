@@ -24,6 +24,7 @@ import {
 import {
   AutomationRpcError,
   ensureAutomationAppBinary,
+  headlessEnvironment,
   launchNativeDesktop,
   NativeDesktopClient,
   type NativeDesktopSession,
@@ -82,6 +83,7 @@ function spawnNativeAgent(dir: string, env: Record<string, string | undefined>):
       SIGO_COMPUTER_NAME: COMPUTER,
       SIGO_HOST_DAEMON_BIN: compiledSigo(),
       SIGO_DISABLE_AUTO_UPDATE: "1",
+      ...headlessEnvironment(),
       ...env,
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );

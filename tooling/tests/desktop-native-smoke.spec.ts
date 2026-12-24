@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,11 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       expect(health.protocol).toBe("sigo.automation.v1");
       expect(health.pid).toBe(session.pid);
       expect(health.runtimeReady).toBe(true);
+      // Test apps stay off the screen and out of the Dock unless SIGO_TEST_SHOW_WINDOWS=1 asks.
+      const args = ["info", "-only", "ApplicationType", String(session.pid)];
+      expect(execFileSync("lsappinfo", args, { encoding: "utf8" })).toContain(
+        process.env.SIGO_TEST_SHOW_WINDOWS === "1" ? '"Foreground"' : '"BackgroundOnly"',
+      );
       expect(health.capabilities).toEqual(
         expect.arrayContaining([
           "workbench.snapshot",
@@ -158,6 +163,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     // Neither the protocol marker nor dev/automation override env vars exist in release binaries.
     expect(binaryBytes.includes(Buffer.from("sigo.automation.v1"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_SOCKET"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_HEADLESS"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_DEV_LAUNCH"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_WEB_INSPECTABLE"))).toBe(false);
 

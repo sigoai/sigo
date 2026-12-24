@@ -73,6 +73,7 @@ libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 nsh-core = "=0.10.1"
+nsh-platform-apple = "=0.10.1"
 nsh-platform-macos = { version = "=0.10.1", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
 objc2-core-graphics = { version = "0.3.2", default-features = false }
