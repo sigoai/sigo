@@ -5,7 +5,7 @@ component: apps/desktop/src/settings/DevicesSettingsPage.tsx#DevicesSettingsPage
 
 # DevicesSettingsPage (Native Desktop)
 
-Your computers, and the phones and browsers that can open this one (`DeskDevices.dc.html`, Decisions 0143, 0167 and 0185). A page inside Account.
+Your computers, and the phones and browsers that can open this one (`DeskDevices.dc.html`, Decisions 0143, 0167 and 0190). A page inside Account.
 
 ## Structure
 

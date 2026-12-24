@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Lines of a file</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The lines of a file and what changed in them, the same in the Changes sheet, a peek and a file pane (decision 0187) -->
+<div class="{{themeClass}}" style="font-family: var(--font-mono); font-size: 12px; color: var(--fg); background: {{ground}}; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{rows}}" as="r" hint-placeholder-count="12">
+    <sc-if value="{{r.isFile}}" hint-placeholder-val="{{ false }}">
+      <div style="height: 52px; margin-top: 12px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line-hair); font-family: var(--font-sans); white-space: nowrap">
+        <h3 style="{{r.nameStyle}}">{{r.name}}</h3>
+        <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><sc-if value="{{r.add}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-added)">{{r.add}}</span></sc-if><sc-if value="{{r.del}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-removed)">{{r.del}}</span></sc-if></span>
+        <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.dir}}</span>
+      </div>
+    </sc-if>
+    <sc-if value="{{r.isNote}}" hint-placeholder-val="{{ false }}">
+      <div style="padding: 0 20px 12px; display: flex; align-items: center; gap: 12px; font-family: var(--font-sans); font-size: 13px; line-height: 28px; color: var(--fg-muted)"><span>{{r.note}}</span><sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{r.action}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div style="height: 34px; line-height: 34px; padding-left: 70px; font-family: var(--font-sans); color: var(--fg-subtle)">{{r.gap}}</div></sc-if>
+    <sc-if value="{{r.isLine}}" hint-placeholder-val="{{ true }}"><div style="{{r.style}}"><span aria-hidden="true" style="{{r.numStyle}}">{{r.num}}</span><span style="{{r.signStyle}}">{{r.sign}}</span><span style="flex: 1; min-width: 0; white-space: pre; overflow: hidden"><sc-for list="{{r.parts}}" as="p" hint-placeholder-count="4"><span style="{{p.style}}">{{p.t}}</span></sc-for></span></div></sc-if>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"lines":{"editor":null},"marked":{"editor":null},"tone":{"editor":null},"quiet":{"editor":null},"$preview":{"width":820,"height":300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // lines: [sign, number, text] / { gap } the unchanged lines between two changes / { file, add, del, dir } the next file / { note, action } a file without lines to show.
+    // marked: numbers of the lines that are marked, with tone as their fill. quiet: a deleted file, in one gray.
+    const theme = this.props.theme ?? 'dark', alone = !this.props.lines, quiet = this.props.quiet === true;
+    const src = this.props.lines ?? [
+      [' ', 5, ''],
+      ['-', 6, '// Grid tracks follow the layout tree.'],
+      ['+', 6, '// Grid tracks follow the layout tree; a pane never resizes on focus.'],
+      [' ', 7, 'const GAP = 6;'],
+      { gap: '28 unchanged lines' },
+      [' ', 36, '  return {'],
+      ['-', 31, '    style: { gridTemplateColumns: columns.join(" "), gridTemplateRows: rows.join(" ") },'],
+      ['+', 37, '    style: { gridTemplateColumns: columns.join(" "), gridTemplateRows: rows.join(" "), gap: GAP },'],
+      [' ', 38, '  };']
+    ];
+    const marked = new Set(this.props.marked ?? []), tone = this.props.tone ?? 'var(--fill-selected)';
+    const keyword = /^(import|from|export|default|function|const|return|if|type|new)$/;
+    const tokens = (text) => {
+      const out = [], re = /(\/\/.*|\/\*.*?\*\/)|('[^']*'|"[^"]*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_$][\w$]*)|(\s+|.)/g;
+      let m;
+      while ((m = re.exec(text))) {
+        const [t, comment, string, number, word] = m;
+        out.push([t, comment ? 'comment' : string ? 'string' : number ? 'number' : !word ? 'plain' : keyword.test(t) ? 'keyword'
+          : text[re.lastIndex] === '(' ? 'function' : /^[A-Z][a-z]/.test(t) ? 'type' : 'plain']);
+      }
+      return out;
+    };
+    // The words that differ between a removed line and the added line right under it
+    const words = new Map();
+    src.forEach((r, i) => {
+      const n = src[i + 1];
+      if (!Array.isArray(r) || !Array.isArray(n) || r[0] !== '-' || n[0] !== '+' || !r[2] || !n[2]) return;
+      const x = r[2], y = n[2]; let s = 0, e = 0;
+      while (s < x.length && s < y.length && x[s] === y[s]) s++;
+      while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+      if (s + e < Math.min(x.length, y.length) * 0.6) return;
+      words.set(r, [s, x.length - e]); words.set(n, [s, y.length - e]);
+    });
+    const rows = src.map((r) => {
+      if (!Array.isArray(r)) return { isFile: !!r.file, isGap: !!r.gap, isNote: !!r.note, ...r, name: r.file, add: r.add || '', del: r.del || '', action: r.action || '',
+        nameStyle: 'margin: 0; flex: none; font-size: 14px; line-height: 20px; font-weight: 600;' + (r.gone ? ' text-decoration: line-through; color: var(--fg-muted);' : '') };
+      const [sign, num, text] = r, add = sign === '+', del = sign === '-', hot = words.get(r), parts = [];
+      const hue = add ? 'var(--status-done)' : 'var(--danger)', ink = add ? 'var(--fg-diff-added)' : del ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)';
+      let pos = 0;
+      for (const [t, kind] of tokens(text)) {
+        const cuts = [0, ...(hot ?? []).map((k) => k - pos).filter((k) => k > 0 && k < t.length), t.length];
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          const at = pos + cuts[i];
+          parts.push({ t: t.slice(cuts[i], cuts[i + 1]), style: 'color: var(--' + (quiet ? 'fg-subtle' : 'syntax-' + kind) + ');' + (hot && at >= hot[0] && at < hot[1] ? ' padding: 2px 0; background: color-mix(in oklch, transparent, ' + hue + ' 30%);' : '') });
+        }
+        pos += t.length;
+      }
+      return { isLine: true, num: String(num), sign: add ? '+' : del ? '\u2212' : ' ', parts,
+        style: 'display: flex; height: 22px; line-height: 22px;' + (marked.has(num) && !del ? ' background: ' + tone + ';' : add || del ? ' background: color-mix(in oklch, transparent, ' + hue + ' 9%);' : '') + (add || del ? ' box-shadow: inset 3px 0 0 ' + ink + ';' : ''),
+        numStyle: 'flex: none; width: 52px; box-sizing: border-box; padding-right: 10px; text-align: right; font-variant-numeric: tabular-nums; color: ' + ink + ';',
+        signStyle: 'flex: none; width: 18px; color: ' + ink + ';' };
+    });
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ground: alone ? 'var(--surface-float)' : 'transparent', rows };
+  }
+}
+</script>
+</body>
+</html>

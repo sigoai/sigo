@@ -103,6 +103,21 @@ export interface NativeDesktopLaunchOptions {
   readonly serviceOrigin?: string;
   /** Startup timeout waiting for the automation socket to become ready. */
   readonly launchTimeoutMs?: number;
+  /**
+   * The test checks something only the active app has, such as real keyboard focus. The window then
+   * comes to the front and takes the keyboard from whoever uses this Mac.
+   */
+  readonly needsActiveApp?: boolean;
+}
+
+/** Whether a test app shows its windows: the test needs it, or `SIGO_TEST_SHOW_WINDOWS=1` asks. */
+function showsWindows(needsActiveApp = false): boolean {
+  return needsActiveApp || process.env.SIGO_TEST_SHOW_WINDOWS === "1";
+}
+
+/** Environment that keeps an automation app off the screen, unless its windows show. */
+export function headlessEnvironment(needsActiveApp = false): Record<string, string> {
+  return showsWindows(needsActiveApp) ? {} : { SIGO_AUTOMATION_HEADLESS: "1" };
 }
 
 export class NativeDesktopClient {
@@ -809,6 +824,14 @@ async function waitForHealth(
   );
 }
 
+/** The socket answers a little before the first window exists. Some launches never open one. */
+async function waitForMainWindow(client: NativeDesktopClient): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline && !(await client.windowPlacement()).visible) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
 /**
  * Launches the packaged NSH Desktop app with isolated HOME/XDG/state/keychain directories and
  * connects a typed automation RPC client over its test-only Unix socket.
@@ -840,6 +863,7 @@ export async function launchNativeDesktop(
       SIGO_TEST_KEYCHAIN_FILE: keychainFile,
       SIGO_TEST_REDUCED_MOTION: "1",
       SIGO_TEST_IDLE_SECONDS_FILE: idleSecondsFile,
+      ...headlessEnvironment(options.needsActiveApp),
       ...(options.coreSocket && { HC_SOCKET: options.coreSocket }),
       ...(options.serviceOrigin
         ? { SIGO_SERVICE_ORIGIN: options.serviceOrigin }
@@ -871,16 +895,16 @@ export async function launchNativeDesktop(
   const client = new NativeDesktopClient(socketPath, token);
   try {
     await waitForHealth(client, child, options.launchTimeoutMs ?? 20_000, () => output);
+    await waitForMainWindow(client);
   } catch (error) {
     child.kill("SIGKILL");
     await waitForProcessesExit([pid], "native desktop startup failure");
     throw error;
   }
 
-  // On macOS, a spawned `.app` binary launched behind a full-screen-sized opaque window is marked
-  // occluded by WindowServer and receives zero CAMetalLayer drawables; gently bring the automation
-  // window forward when permitted so Metal rendering specs run deterministically on active desktops.
-  if (process.platform === "darwin" && options.env?.SIGO_AUTOMATION_NO_FRONT !== "1") {
+  // A shown window behind another one is occluded and gets no CAMetalLayer drawables, so bring it to
+  // the front. A headless one always draws.
+  if (process.platform === "darwin" && showsWindows(options.needsActiveApp)) {
     try {
       execFileSync(
         "osascript",

@@ -137,6 +137,17 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     await expect(statusRow(settings, "In progress")).toContainText("Review requests");
     await expect(statusRow(settings, "In review")).not.toContainText("Review requests");
 
+    // The notice shows before the Service has stored Mei's move, and Leen's move has to come after it.
+    await expect
+      .poll(async () => {
+        const snapshot = await fixture.client.pull({ sinceSeq: 0 });
+        if (snapshot.mode !== "snapshot") throw new Error("Expected status snapshot.");
+        const statuses = snapshot.collections?.find(
+          ({ collection }) => collection === "task_statuses",
+        )?.items as readonly { readonly name: string; readonly roles: readonly string[] }[];
+        return statuses.find(({ roles }) => roles.includes("review_requested"))?.name;
+      })
+      .toBe("In progress");
     // Another member moves the role after Mei did; the old notice's Undo must be refused by name.
     await mutate("taskStatuses.moveRole", {
       role: "review_requested",

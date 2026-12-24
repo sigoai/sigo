@@ -25,7 +25,7 @@ export const SAMPLE_TSX_CONTENT = [
 export const SAMPLE_UNIFIED_PATCH = [
   "--- a/apps/web/src/features/workbench/workbench-layout.tsx",
   "+++ b/apps/web/src/features/workbench/workbench-layout.tsx",
-  "@@ -5,6 +5,7 @@",
+  "@@ -5,5 +5,6 @@",
   "-// Grid tracks follow the layout tree.",
   "+// Grid tracks follow the layout tree; a pane never resizes on focus.",
   " const GAP = 6;",

@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (wide window) (FilePeekWide)
 
 - Source: [FilePeekWide.dc.html](../FilePeekWide.dc.html)
-- Source hash: `sha256:5e916f43a3ff3171`
+- Source hash: `sha256:50a7dc7cae5a813a`
 - Page title: Desktop · File preview in a wide window
 - Group: Desktop / Web
 - Preview size: 1920 × 900

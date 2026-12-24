@@ -6,7 +6,7 @@ import { Alert } from "react-native";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
 import type { Computer } from "./use-computers.ts";
 
-// Remove an offline computer from the account (decisions 0103 and 0185, board IOSSpaces): the system alert asks first
+// Remove an offline computer from the account (decisions 0103 and 0190, board IOSSpaces): the system alert asks first
 // and says why nothing was removed. The words are those of the board DeskDevices.
 
 const BODY = "It leaves your account. Everything on it stays, and signing in there adds it again.";

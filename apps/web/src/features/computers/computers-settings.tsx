@@ -22,7 +22,7 @@ import {
 } from "./remove-computer.tsx";
 import { useAccountComputerRemoval } from "./use-account-computer-removal.ts";
 
-// `Computers` and `Development` of the Devices page (DeskDevices board, decision 0185). This is the only place where a
+// `Computers` and `Development` of the Devices page (DeskDevices board, decision 0190). This is the only place where a
 // release build shows development instances.
 
 type Computer = AccountEnvironments["environments"][number];

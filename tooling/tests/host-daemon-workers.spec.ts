@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
-import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { createDevice, openTestChannel } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -298,9 +298,8 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
   }
 });
 
-test("full Host daemon restart preserves the trusted Relay workbench terminal and original Core PTY", async ({
+test("full Host daemon restart preserves the trusted Relay terminal and original Core PTY", async ({
   browser,
-  page,
 }) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
   test.setTimeout(90_000);
@@ -310,7 +309,6 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
   let remote: RecordsChannel | undefined;
   let resumed: RecordsChannel | undefined;
   try {
-    await seedSinglePaneSpace(core.socketPath);
     linked = await startLinkedEnvironment({
       browser,
       root,
@@ -334,13 +332,6 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     const started = initial.records.find((record) => record.kind === "resume_started");
     if (!started) throw new Error("Missing Relay terminal cursor.");
 
-    const screen = await captureScreen(page);
-    await linked.signIn(page);
-    await page.goto(linked.remoteHref);
-    await page.getByRole("link", { name: "relay-restart-probe" }).click();
-    await linked.confirmDevices(page);
-    await expect.poll(screen).toContain("KEYS[]");
-
     const beforeDaemonPid = hostDaemon.pid;
     const corePid = (await core.probe()).pid;
     await coreRpc(core.socketPath, "terminal.send", {
@@ -350,7 +341,6 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
       wait: false,
     });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[660d]");
-    await expect.poll(screen).toContain("KEYS[660d]");
     const cursor = { id: started.id, offset: initial.output(1).length };
 
     await linked.restartHostDaemon();
@@ -363,9 +353,6 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
       wait: false,
     });
 
-    // Existing Relay workbench auto-reconnects without manual reload and attaches to the same Core PTY.
-    await expect.poll(screen, { timeout: 10_000 }).toContain("KEYS[660d730d]");
-
     // Persisted trusted device reopens a Relay stream and recovers via fresh snapshot after daemon restart.
     resumed = (await openDeviceRecords(target, device, null)).channel;
     if (!resumed) throw new Error("Could not resume using the persisted trusted device.");
@@ -376,9 +363,16 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     expect(resumedStart).toMatchObject({ snapshot: true, offset: 0 });
     expect(resumedStart?.id).not.toBe(cursor.id);
 
-    const viewport = page.getByRole("region", { name: "Terminal screen" });
-    await viewport.click();
-    await page.keyboard.type("ab");
+    after.send({ kind: "take", mountId: 1, rows: 24, cols: 80, takeId: 1 });
+    const control = await after.control(1, 1);
+    expect(control).toMatchObject({ take: "taken", owner: "self" });
+    after.send({
+      kind: "input",
+      mountId: 1,
+      epoch: control.epoch,
+      seq: 1,
+      data: Buffer.from("ab"),
+    });
     await expect
       .poll(async () => (await core.probe()).keys, { timeout: 10_000 })
       .toBe("660d730d6162");

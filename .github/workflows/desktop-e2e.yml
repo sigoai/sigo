@@ -41,6 +41,8 @@ jobs:
       - name: Verify NSH app check, packaging, and automation smoke spec
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-desktop-native-smoke.json
+          # The Playwright config writes that JSON report only with this set.
+          SIGO_CHECK_PLAYWRIGHT_REPORT: "1"
         run: |
           pnpm --filter @sigo/desktop check
           # Audit the NSH-generated Desktop workspace (committed apps/desktop/Cargo.lock) with the

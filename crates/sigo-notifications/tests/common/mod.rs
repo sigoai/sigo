@@ -257,6 +257,10 @@ impl InboxPort for FakeInbox {
         self.inner.version_tx.subscribe()
     }
 
+    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+
     fn subscribe_marks(&self) -> watch::Receiver<u64> {
         self.inner.marks.subscribe()
     }

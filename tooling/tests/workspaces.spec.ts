@@ -76,7 +76,7 @@ test.describe("Workspaces: create and list", () => {
         { waitUntil: "domcontentloaded" },
       );
       await expect(
-        page.getByRole("heading", { name: "Create your first Workspace" }),
+        page.getByRole("heading", { name: "One place for your team’s work" }),
       ).toBeVisible();
       await page.getByRole("button", { name: "New Workspace", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "New Workspace" });

@@ -20,6 +20,7 @@ import checkSvg from "./assets/icons/check.svg";
 import chevronDownSvg from "./assets/icons/chevron-down.svg";
 import chevronLeftSvg from "./assets/icons/chevron-left.svg";
 import chevronRightSvg from "./assets/icons/chevron-right.svg";
+import chevronUpSvg from "./assets/icons/chevron-up.svg";
 import chevronsDownSvg from "./assets/icons/chevrons-down.svg";
 import chevronsUpDownSvg from "./assets/icons/chevrons-up-down.svg";
 import chevronsUpSvg from "./assets/icons/chevrons-up.svg";
@@ -117,6 +118,7 @@ export const ICON_ASSETS = {
   "chevron-down": chevronDownSvg,
   "chevron-left": chevronLeftSvg,
   "chevron-right": chevronRightSvg,
+  "chevron-up": chevronUpSvg,
   "chevrons-down": chevronsDownSvg,
   "chevrons-up": chevronsUpSvg,
   "chevrons-up-down": chevronsUpDownSvg,

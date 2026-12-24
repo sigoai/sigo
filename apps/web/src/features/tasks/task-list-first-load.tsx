@@ -1,4 +1,4 @@
-import { cn } from "../../ui/index.ts";
+import { Button, cn, EmptyPage } from "../../ui/index.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import type { TaskToastNotice } from "./workspace-tasks-sync-context.tsx";
 
@@ -114,63 +114,12 @@ export function TaskListEmptyState({
   );
 }
 
-export function WorkspaceTaskListEmptyState({
-  workspaceName,
-  solo,
-  onNewTask,
-}: {
-  readonly workspaceName: string;
-  readonly solo: boolean;
-  readonly onNewTask?: (() => void) | undefined;
-}) {
-  const emptyHint = solo
-    ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."
-    : "Capture the work for this Workspace and assign Task owners to track progress.";
-  return (
-    <section
-      aria-label="No Tasks"
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center"
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-10 text-fg-subtle">
-        <circle
-          cx="8"
-          cy="8"
-          r="6.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="0.6"
-          strokeDasharray="1.4 1.1"
-        />
-      </svg>
-      <div className="flex max-w-100 flex-col gap-1.5">
-        <h2 className="m-0 text-title-lg font-semibold text-fg">No Tasks in {workspaceName} yet</h2>
-        <p className="m-0 text-body text-fg-muted">{emptyHint}</p>
-      </div>
-      {onNewTask && (
-        <div className="flex gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onNewTask}
-            className="h-8.5 cursor-pointer rounded-capsule border-0 bg-fill-primary px-4 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-          >
-            New Task
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function WorkspaceTaskListEmptyView({
-  workspaceName,
-  solo,
   onNewTask,
   notice,
   onUndo,
   onDismiss,
 }: {
-  workspaceName: string;
-  solo: boolean;
   onNewTask: (() => void) | undefined;
   notice: TaskToastNotice | null;
   onUndo: () => void;
@@ -178,11 +127,17 @@ export function WorkspaceTaskListEmptyView({
 }) {
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
-      <WorkspaceTaskListEmptyState
-        workspaceName={workspaceName}
-        solo={solo}
-        onNewTask={onNewTask}
-      />
+      <EmptyPage
+        art="tasks"
+        title="What needs to be done?"
+        detail="Write it down, then hand it to someone, a Bot or an agent."
+      >
+        {onNewTask && (
+          <Button type="button" variant="primary" onClick={onNewTask}>
+            New Task
+          </Button>
+        )}
+      </EmptyPage>
       {notice && <TaskUndoToast notice={notice} onUndo={onUndo} onDismiss={onDismiss} />}
     </div>
   );

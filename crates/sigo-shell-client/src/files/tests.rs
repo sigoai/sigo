@@ -1028,6 +1028,17 @@ async fn an_unanswered_read_is_repeated() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_change_is_read_from_the_root_of_the_rail() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    assert!(proj.read_change("b.rs").await.is_err(), "no rail is open");
+    open_rail(&proj).await;
+    let patch = proj.read_change("b.rs").await.unwrap();
+    assert!(patch.starts_with("--- a/b.rs\n+++ b/b.rs\n@@ "));
+    assert!(!proj.file_peek_snapshot().open);
+}
+
+#[tokio::test(start_paused = true)]
 async fn opens_file_peek_from_rail_terminal_link_and_chat_card() {
     let port = FakeFilesPort::new();
     let proj = projection(&port, true);

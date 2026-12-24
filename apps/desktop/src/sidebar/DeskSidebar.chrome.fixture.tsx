@@ -2,6 +2,7 @@ import { mount, signal, Text, View } from "nsh";
 import type { ComputerFoldVm } from "sigo-native";
 
 import { makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
+import { QuestionDialog } from "../ui/index.ts";
 import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import { DeskSidebar } from "./DeskSidebar.tsx";
 
@@ -9,6 +10,8 @@ const folds = signal<readonly ComputerFoldVm[]>([]);
 const hidden = signal<readonly string[]>([]);
 const retried = signal<readonly string[]>([]);
 const settings = signal("");
+const deleted = signal<readonly string[]>([]);
+let deleteFailsOnce = true;
 
 /** This computer, then one remote computer in each state that its row can say. */
 const spaces = () => {
@@ -31,7 +34,7 @@ const spaces = () => {
 
 const bots = () => {
   const slice = makeFixtureBotsSlice("populated", "off", false, false, false);
-  const shown = slice.activeBots.filter((bot) => !hidden().includes(bot.botId));
+  const shown = slice.activeBots.filter((bot) => ![...hidden(), ...deleted()].includes(bot.botId));
   return { ...slice, activeBots: shown, hiddenBotIds: [...hidden()] };
 };
 
@@ -54,9 +57,18 @@ mount(() => (
         openSettings: (section) => settings.set(section ?? ""),
         hideBot: (botId) => hidden.set([...hidden(), botId]),
         showHiddenBots: () => hidden.set([]),
+        deleteBot: async (_, botId) => {
+          // The first try fails, so the question says so and stays.
+          if (deleteFailsOnce) {
+            deleteFailsOnce = false;
+            throw new Error("The computer did not answer. Try again.");
+          }
+          deleted.set([...deleted(), botId]);
+        },
       }}
     />
     <Text>{() => `Retried: ${retried().join(" ")}`}</Text>
     <Text>{() => `Settings: ${settings()}`}</Text>
+    <QuestionDialog />
   </View>
 ));

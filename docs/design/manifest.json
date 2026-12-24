@@ -2955,7 +2955,7 @@
             "state": "offlineMenu|remove|removeFailed"
           },
           "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0185 asks for the system's alert, and the app has one action menu per platform"
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
         }
       ]
     },
@@ -2998,7 +2998,7 @@
             "state": "offlineMenu|remove|removeFailed"
           },
           "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0185 asks for the system's alert, and the app has one action menu per platform"
+          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
         }
       ]
     },
@@ -5224,6 +5224,13 @@
           "what": "Task lists omit selection, Bot controls, and blocker counts; sample rows use the acceptance Workspace Task data.",
           "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. Status groups follow the Workspace status vocabulary.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "empty"
+          },
+          "what": "There is no `Import from GitHub…`",
+          "reason": "Workspaces cannot import from GitHub yet."
         }
       ]
     },
@@ -5247,6 +5254,13 @@
           "what": "Task lists omit selection, Bot controls, and blocker counts; sample rows use the acceptance Workspace Task data.",
           "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. Status groups follow the Workspace status vocabulary.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "empty"
+          },
+          "what": "There is no `Import from GitHub…`",
+          "reason": "Workspaces cannot import from GitHub yet."
         }
       ]
     },
@@ -8407,6 +8421,42 @@
       "status": "partial"
     },
     {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready|file|selection|live|deleted|noPreview|many|loading|failed|offline|clean",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesSheet.tsx#ChangesBody"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DiffLines",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FileDiff.tsx#FileDiff"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskChanges.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "TerminalPeek",
       "state": {
         "peek": "fitted"
@@ -10196,11 +10246,33 @@
     {
       "board": "EmptyArt",
       "state": {
-        "shape": "power|folder|tasks|page|design"
+        "shape": "folder|tasks|page"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/patterns/empty-page.tsx#EmptyPage"
+      },
+      "fixture": "gallery:empty-page",
+      "status": "partial"
+    },
+    {
+      "board": "EmptyArt",
+      "state": {
+        "shape": "power|design"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "TabLight",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/TabLight.tsx#TabLight"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
     },
     {
       "board": "StateMark",

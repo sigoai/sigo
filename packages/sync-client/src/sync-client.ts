@@ -27,7 +27,11 @@ import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
-import { DEFAULT_RECONNECT_BASE_MS, DEFAULT_RECONNECT_MAX_MS } from "./sync-transport.ts";
+import {
+  DEFAULT_RECONNECT_BASE_MS,
+  DEFAULT_RECONNECT_MAX_MS,
+  untilLost,
+} from "./sync-transport.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import { createSyncTabCoordinator, type SyncTabCoordinator } from "./tab-coordinator.ts";
 
@@ -193,6 +197,10 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     runtime.activeRpcClient = null;
     runtime.setStatus("disconnected");
     if (staleSocket) {
+      // Its close event can take minutes on a dead network: free the next attempt now.
+      runtime.networkLoss.abort();
+      runtime.networkLoss = new AbortController();
+      runtime.connecting = false;
       try {
         staleSocket.close(1000, "offline");
       } catch {
@@ -309,7 +317,10 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     mutateOverHttp,
     async query(input: SyncQueryInput): Promise<unknown> {
       if (runtime.activeRpcClient) {
-        const response = await runtime.activeRpcClient.query(input);
+        const response = await untilLost(
+          runtime.activeRpcClient.query(input),
+          runtime.networkLoss.signal,
+        );
         return response.result;
       }
       return (await overHttp((client) => client.query(input))).result;

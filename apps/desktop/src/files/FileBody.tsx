@@ -1,10 +1,10 @@
 import { type Accessor, computed, signal, View } from "nsh";
-import { DiffView } from "nsh/base";
 import type { FilePeekSliceVm } from "sigo-native";
 
 import { copyText } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
 import { FileCode, type TextKeyboard } from "./FileCode.tsx";
+import { FileDiff } from "./FileDiff.tsx";
 import { FileImage } from "./FileImage.tsx";
 import { FileMarkdown } from "./FileMarkdown.tsx";
 import { FileSelectionToolbar, type LineRange } from "./FileSelectionToolbar.tsx";
@@ -19,7 +19,6 @@ export interface FileBodyProps {
   readonly partTestID: (part: string) => string;
   readonly file: Accessor<FilePeekSliceVm>;
   readonly mode: Accessor<FileViewMode>;
-  readonly wide?: Accessor<boolean>;
   /** Without it the lines cannot be selected. */
   readonly selection?: {
     readonly range: Accessor<LineRange | null>;
@@ -96,19 +95,11 @@ export function FileBody(props: FileBodyProps) {
           onUnreadable={() => badImage.set(props.file().imageId ?? null)}
         />
       ) : view() === "diff" ? (
-        <DiffView
+        <FileDiff
           testID={props.partTestID("diff")}
           patch={props.file().diffPatch}
-          language={props.file().name}
-          layout={props.wide?.() ? "split" : "unified"}
-          lineNumbers
-          highlighting
-          class="flex-1"
-          onLineSelectionChange={(event) => {
-            props.selection?.onSelect(
-              event.range ? { start: event.range.start, end: event.range.end } : null,
-            );
-          }}
+          name={props.file().name}
+          onSelect={(picked) => props.selection?.onSelect(picked?.range ?? null)}
         />
       ) : view() === "preview" ? (
         <FileMarkdown testID={props.partTestID("markdown")} file={props.file} />

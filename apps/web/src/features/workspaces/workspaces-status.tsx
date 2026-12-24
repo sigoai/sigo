@@ -1,11 +1,9 @@
 import { workspacesLoadProblem } from "@sigo/workspaces/headless";
-import { CircleAlert, Layers, WifiOff } from "lucide-react";
-import type { ReactNode } from "react";
 
-import { Button, Skeleton } from "../../ui/index.ts";
+import { Button, EmptyPage, Skeleton } from "../../ui/index.ts";
 
 // What the Workspaces card shows while no Workspace is open (DeskTaskList states noWorkspaces / loading / unavailable / offline /
-// loadError): skeleton rows while the list loads, otherwise one icon, a title, a sentence and at most one action.
+// loadError): skeleton rows while the list loads, otherwise an empty page: a title, a line and at most one action, with a picture only when there is no Workspace.
 
 export type WorkspacesStatusKind = "noWorkspaces" | "unavailable" | "offline" | "loadError";
 
@@ -57,26 +55,22 @@ export function applyWorkspaceRoleOverride<
   };
 }
 
-const COPY: Record<WorkspacesStatusKind, { title: string; hint: string; icon: ReactNode }> = {
+const COPY: Record<WorkspacesStatusKind, { title: string; hint: string }> = {
   noWorkspaces: {
-    title: "Create your first Workspace",
-    hint: "A Workspace holds the Tasks, Documents and Designs you share with people and Bots. Only you can see it until you invite someone.",
-    icon: <Layers />,
+    title: "One place for your team’s work",
+    hint: "A Workspace keeps your Tasks, Documents and Designs together.",
   },
   unavailable: {
     title: "Workspaces are not available on this Service",
     hint: "This Service does not offer Workspaces yet. Bots, Spaces and Inbox work as usual.",
-    icon: <Layers />,
   },
   offline: {
     title: "You are offline",
     hint: "Workspaces load again when your connection is back.",
-    icon: <WifiOff />,
   },
   loadError: {
     title: "Could not load Workspaces",
     hint: "Something went wrong on the Service. Try again in a moment.",
-    icon: <CircleAlert />,
   },
 };
 
@@ -91,39 +85,27 @@ export function WorkspacesStatus({
   onRetry: () => void;
   onNewWorkspace: () => void;
 }) {
-  const { title, hint, icon } = COPY[kind];
+  const { title, hint } = COPY[kind];
+  const isEmpty = kind === "noWorkspaces";
   return (
-    <section
+    <EmptyPage
       data-slot="workspaces-status"
-      aria-label={title}
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center"
+      {...(isEmpty && { art: "tasks" as const })}
+      title={title}
+      detail={hint}
+      alert={!isEmpty}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-10 items-center justify-center rounded-capsule bg-fill-regular text-fg-muted [&_svg]:size-5"
-      >
-        {icon}
-      </span>
-      <div className="flex max-w-100 flex-col gap-1.5">
-        <h2 className="m-0 text-title-lg font-semibold text-fg">{title}</h2>
-        <p
-          role={kind === "noWorkspaces" ? undefined : "alert"}
-          className="m-0 text-body text-fg-muted"
-        >
-          {hint}
-        </p>
-      </div>
-      {kind === "noWorkspaces" && (
-        <Button type="button" variant="primary" className="mt-1" onClick={onNewWorkspace}>
+      {isEmpty && (
+        <Button type="button" variant="primary" onClick={onNewWorkspace}>
           New Workspace
         </Button>
       )}
       {(kind === "offline" || kind === "loadError") && (
-        <Button type="button" className="mt-1" loading={retrying} onClick={onRetry}>
+        <Button type="button" loading={retrying} onClick={onRetry}>
           Try again
         </Button>
       )}
-    </section>
+    </EmptyPage>
   );
 }
 

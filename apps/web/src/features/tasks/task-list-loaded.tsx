@@ -235,8 +235,6 @@ export function TaskListLoaded({
   if (tasksById.size === 0 && !isProjectList && !hasFilters) {
     return (
       <WorkspaceTaskListEmptyView
-        workspaceName={workspace.name}
-        solo={workspace.memberCount === 1}
         onNewTask={canMutate ? () => openNewTask(undefined, projectId) : undefined}
         notice={toastNotice}
         onUndo={undoLast}

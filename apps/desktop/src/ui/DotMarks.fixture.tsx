@@ -57,7 +57,7 @@ function DotMarksFixture() {
         <FoldTail testID="tail-both" needs={1} working={working() ? 3 : 0} size="sm" />
       </View>
       <View class="relative h-11 flex-row">
-        <TabLight x={tab().x} width={tab().width} first={front() === 0} />
+        <TabLight x={tab().x} width={tab().width} />
         {TABS.map((item, i) => (
           <View
             class={`absolute top-[9px] h-[26px] px-2.5 justify-center rounded-(--radius-row) corner-squircle ${front() === i ? "bg-surface-pane" : ""}`}

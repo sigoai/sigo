@@ -622,6 +622,8 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
 #[native_module("sigo-native")]
 fn native(registry: &mut Registry) {
     runtime::install_panic_hook();
+    #[cfg(all(target_os = "macos", feature = "automation"))]
+    appkit::headless::enable_from_env();
     // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
     // the native module loads so Playwright can connect immediately on app launch.
     let _ = root();
@@ -2640,6 +2642,16 @@ impl SigoInbox {
             .await?
     }
 
+    /// Deletes a Bot with what it runs, and closes its page.
+    pub async fn delete_bot(environment_id: String, bot_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.delete_bot_async(&environment_id, &bot_id).await })
+            .await?
+    }
+
     /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
     /// `unmute`, `pin`, `unpin`).
     pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
@@ -3510,6 +3522,13 @@ impl SigoFiles {
         let active = root()?;
         active.files.open_file_peek(&path, mode.as_deref());
         Ok(())
+    }
+
+    /// The diff of a changed file of the rail as a unified patch, empty when it has no lines to
+    /// show. Resolves to `null` when its computer could not be asked.
+    pub async fn read_change(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(files.read_change(path).await)
     }
 
     /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and

@@ -8,7 +8,7 @@
     "dev": "node scripts/nsh-cli.mjs run",
     "check": "node scripts/nsh-cli.mjs check",
     "build:native": "node scripts/nsh-cli.mjs build",
-    "types:check": "tsc --noEmit",
+    "types:check": "tsc --noEmit -p tsconfig.types.json",
     "test:nsh": "node scripts/nsh-cli.mjs test",
     "capture:fixtures": "node scripts/capture-fixtures.mjs",
     "package:mac": "node scripts/nsh-cli.mjs package",

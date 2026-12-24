@@ -312,7 +312,9 @@ async function verifyProjectAcceptance(
     });
     const member = await fixture.openMember();
     const owner = await fixture.openOwner();
-    await expect(owner.getByRole("heading", { name: "No Projects in Payments yet" })).toBeVisible();
+    await expect(
+      owner.getByRole("heading", { name: "What are you working toward?" }),
+    ).toBeVisible();
     await member.getByRole("button", { name: "New Project", exact: true }).click();
     const dialog = member.getByRole("dialog", { name: "New Project" });
     await scanProject(dialog, "new-project", info);

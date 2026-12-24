@@ -31,6 +31,7 @@ import {
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { botLink } from "../bots/bot-links.ts";
+import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
@@ -149,6 +150,7 @@ function BrowserCommandPaletteBody({
   const tokens = useAccessTokensAvailable();
   const memberships = useCachedWorkspaceMembershipList();
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
+  const { hidden: botsHidden, show: showBots } = useBotsSidebarHidden();
 
   const tasks = useTaskPaletteSource(open);
   const workspaceItems = useWorkspacePaletteItems();
@@ -178,7 +180,11 @@ function BrowserCommandPaletteBody({
       ? workspaceItems.filter((item) => !documentSearch.matchedKeys.has(itemRefKey(item.ref)))
       : workspaceItems;
 
-  const commandItems = buildCommandItems({ taskParentCommands, onNewBot });
+  const commandItems = buildCommandItems({
+    taskParentCommands,
+    onNewBot,
+    onShowBots: botsHidden ? showBots : undefined,
+  });
   const allItems = open
     ? mergePaletteItems(
         [
@@ -245,6 +251,11 @@ function BrowserCommandPaletteBody({
       if (ref.commandId === "new-bot") {
         onOpenChange(false);
         onNewBot?.();
+        return;
+      }
+      if (ref.commandId === "show-bots") {
+        onOpenChange(false);
+        showBots();
         return;
       }
       if (isTaskParentCommand(ref.commandId)) {

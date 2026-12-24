@@ -61,6 +61,8 @@ export interface SyncSessionRuntime {
   leader: boolean;
   activeSocket: SyncWebSocket | null;
   activeRpcClient: SyncRpcClient | null;
+  /** Aborted and replaced when the network drops, so nothing keeps waiting for the dead socket. */
+  networkLoss: AbortController;
   closed: boolean;
   revoked: boolean;
   /**
@@ -152,6 +154,7 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     leader: true,
     activeSocket: null,
     activeRpcClient: null,
+    networkLoss: new AbortController(),
     closed: false,
     revoked: false,
     halt: null,

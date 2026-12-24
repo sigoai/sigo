@@ -23,7 +23,7 @@ pub(crate) struct FakeHost {
     environment_id: &'static str,
     decisions: Recorded<(String, OperationApprovalDecisionKind)>,
     marks: Recorded<(InboxMarkActionKind, InboxMarkTarget)>,
-    /// Terminals to end and worktrees to check or remove, as `call core/id`.
+    /// Terminals to end and worktrees to check or remove, as `call core/id`, and Bots to delete.
     row_calls: Recorded<String>,
 }
 
@@ -232,15 +232,22 @@ impl EnvironmentConnectionPort for FakeHost {
         Box::pin(async { unsupported() })
     }
 
-    /// An empty message is an empty layout.
+    /// An empty message is an empty layout, and a Bot that was deleted.
     fn unary_rpc_bytes<'a>(
         &'a self,
         method: &'a str,
-        _request: Vec<u8>,
+        request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
-        let read = method.ends_with("/ReadLayout");
-        Box::pin(async move { if read { Ok(Vec::new()) } else { unsupported() } })
+        let delete = method.ends_with("/DeleteBot");
+        if delete {
+            // The ID follows the tag and the length of the only field.
+            let bot_id = String::from_utf8_lossy(&request[2..]);
+            let call = format!("delete bot {bot_id}");
+            self.row_calls.lock().unwrap().push(call);
+        }
+        let known = delete || method.ends_with("/ReadLayout");
+        Box::pin(async move { if known { Ok(Vec::new()) } else { unsupported() } })
     }
 
     fn create_terminal<'a>(

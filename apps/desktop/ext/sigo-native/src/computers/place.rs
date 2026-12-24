@@ -1,4 +1,4 @@
-//! Whether this Computer has its place in the Account (ADR-0100, design decision 0185).
+//! Whether this Computer has its place in the Account (ADR-0100, design decision 0190).
 //!
 //! The Service keeps one link per computer. Two running Sigos on one computer ask the person which
 //! one stays, and only on that computer.

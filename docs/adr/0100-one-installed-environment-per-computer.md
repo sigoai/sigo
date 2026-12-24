@@ -21,7 +21,7 @@ The Mobile Inbox filter showed the same Mac twice, under the same name. An Envir
 ### Replacing a link
 
 - **Offline predecessor: replace without asking (P1).** When a signed-in user links an Environment whose key matches an offline link, the new link replaces the old one and uses its quota slot. A name chosen by the user carries over.
-- **Online predecessor: ask.** The Service answers `409 computer_active` with the existing link's generation. Settings on the new computer says so and offers to replace the other one, which resends the request with that generation ([design decision 0185](../design/decisions/0185-one-row-per-computer.md)). Cloned virtual machines can share a platform ID, and this stops them from replacing each other in a loop.
+- **Online predecessor: ask.** The Service answers `409 computer_active` with the existing link's generation. Settings on the new computer says so and offers to replace the other one, which resends the request with that generation ([design decision 0190](../design/decisions/0190-one-row-per-computer.md)). Cloned virtual machines can share a platform ID, and this stops them from replacing each other in a loop.
 - **Replacement reuses the unlink sequence.** A link spans D1 and the Relay object, so one transaction cannot cover both. The old generation is fenced and disconnected first, then one D1 batch removes it and inserts the new link. An interrupted replacement resumes against the same generation.
 - **A replaced daemon stops.** If it connects again, the Relay answers `superseded`. It stops retrying, and Settings there offers to take the place back. Neither the daemon nor Desktop links it again without that press.
 

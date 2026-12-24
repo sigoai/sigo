@@ -93,12 +93,12 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
 
       await openWorkspaceUrl(ownerPage, localEnv, service, owner.sessionToken, workspace.id);
       await openWorkspaceUrl(memberPage, localEnv, service, mei.sessionToken, workspace.id);
-      await expect(
-        ownerPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
-      ).toBeVisible({ timeout: 15_000 });
-      await expect(
-        memberPage.getByRole("heading", { name: "No Tasks in Payments yet" }),
-      ).toBeVisible({ timeout: 15_000 });
+      await expect(ownerPage.getByRole("heading", { name: "What needs to be done?" })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(memberPage.getByRole("heading", { name: "What needs to be done?" })).toBeVisible(
+        { timeout: 15_000 },
+      );
 
       // 1. Two members real-time sync (online remote edit visible <= 1 s).
       await ownerPage.keyboard.press("c");

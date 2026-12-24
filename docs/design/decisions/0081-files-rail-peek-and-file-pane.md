@@ -7,6 +7,8 @@ date: 2026-12-07
 
 # 0081 Files: one tree rail, a peek that never resizes terminals, and file panes
 
+> Partly superseded by [0187](./0187-changes-open-as-one-sheet.md) (2026-12-24): the panes behind a peek are out of focus, the peek lies in their middle, and a file chosen in Changes opens the Changes sheet. The rest stays.
+
 ## Background
 
 Users watching agents need to see the files an agent touched, open a path printed in a terminal, and hand a file back to an agent. Comparable tools either swap the tree for the viewer in a narrow panel, add a third column, or open files as tabs that take the terminal's place. Sigo is a way to watch over agents and pick up work, not an IDE ([0038](./0038-changes-view.md)).
