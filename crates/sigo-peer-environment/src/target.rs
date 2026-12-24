@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use sigo_channel::session::MuxStream;
-use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{
     ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse, ExecTargetTerminalProgramRequest,
     ExecTargetTerminalProgramResponse, GetRemoteStatusRequest, GetRemoteStatusResponse,
@@ -25,7 +24,7 @@ use sigo_types::error::codes;
 
 use crate::config::Config;
 use crate::ports::{LocalStreamBridgePort, PeerIdentityPort};
-use crate::prepare::{check_remote_computer_link, link_still_current};
+use crate::prepare::{check_remote_computer_link, link_still_current, newest_protocol};
 
 /// Generated `sigo.environment.v1.PeerEnvironmentTargetService` implementation.
 #[derive(Clone)]
@@ -69,10 +68,19 @@ where
     fn get_remote_status(
         &self,
         _caller: A::TrustedRelayCtx,
-        _request: GetRemoteStatusRequest,
+        request: GetRemoteStatusRequest,
     ) -> impl Future<Output = Result<GetRemoteStatusResponse, Trailer>> + Send {
+        // A caller that is newer than this computer decides itself, so it can still tell this one to update. An
+        // older one must be stopped here: Desktop 0.1.29 and earlier attach without comparing versions (ADR-0095).
+        if request.protocol_version < newest_protocol() {
+            return std::future::ready(Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                codes::UPDATE_CLIENT,
+                "The calling computer needs a newer Sigo.",
+            )));
+        }
         std::future::ready(Ok(GetRemoteStatusResponse {
-            protocol_version: SUPPORTED_PROTOCOL_VERSIONS.first().copied().unwrap_or(1),
+            protocol_version: newest_protocol(),
             app_version: self.config.app_version.clone(),
             features: self.config.features.clone(),
             environment_id: self.identity.local_environment_id(),

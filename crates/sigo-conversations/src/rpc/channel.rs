@@ -309,6 +309,27 @@ impl ScreenPermissionFingerprint {
             escape: entry.escape.clone(),
         }
     }
+
+    /// The name that clients give this question in `ReplyInbox`: `promptIdentity` in
+    /// `contexts/conversations/src/display/chat-permission.ts`, for a question read from a screen. Both
+    /// sides test the same example.
+    fn question_name(&self) -> String {
+        let lines = self.command.as_ref().map(|command| {
+            command
+                .split('\n')
+                .enumerate()
+                .map(|(index, line)| format!("{}{line}", if index == 0 { "$ " } else { "  " }))
+                .collect::<Vec<_>>()
+        });
+        let options: Vec<_> = self
+            .options
+            .iter()
+            .map(|(key, text)| (key.as_str(), text.as_str()))
+            .chain(self.escape.as_deref().map(|text| ("esc", text)))
+            .map(|(key, text)| serde_json::json!({ "key": key, "text": text }))
+            .collect();
+        serde_json::json!([lines, self.question, options, null]).to_string()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1763,6 +1784,7 @@ async fn answer_screen_permission(
                 reference,
                 turn,
                 blocked_at,
+                perm.fingerprint.question_name(),
                 holder,
                 Some(InboxQuickReplyInput {
                     kind: InboxQuickReplyInputKind::Key as i32,
@@ -1780,4 +1802,33 @@ async fn answer_screen_permission(
         }
     }
     outcome.result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_read_from_a_screen_has_the_name_that_clients_give_it() {
+        let asked = ScreenPermissionFingerprint {
+            question: "Run this command?".to_owned(),
+            command: Some("echo \"hi\"\nls".to_owned()),
+            options: vec![("1".to_owned(), "Yes".to_owned())],
+            escape: Some("Cancel".to_owned()),
+        };
+        // The same example as in contexts/conversations/src/display/chat-permission.test.ts.
+        assert_eq!(
+            asked.question_name(),
+            r#"[["$ echo \"hi\"","  ls"],"Run this command?",[{"key":"1","text":"Yes"},{"key":"esc","text":"Cancel"}],null]"#
+        );
+        let bare = ScreenPermissionFingerprint {
+            command: None,
+            escape: None,
+            ..asked
+        };
+        assert_eq!(
+            bare.question_name(),
+            r#"[null,"Run this command?",[{"key":"1","text":"Yes"}],null]"#
+        );
+    }
 }

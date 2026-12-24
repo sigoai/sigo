@@ -437,11 +437,14 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await designShot(page, "signIn");
 
       // Sign in starts the login terminal on this computer: the discovered Codex runs `login`.
-      // Terminals open in the Desktop app, so the browser says so and stays on the Bot.
+      // The browser shows that terminal. Back returns to the Bot.
+      const botHref = page.url();
       await section.getByRole("button", { name: "Sign in" }).click();
-      await expect(page.getByText("Open this terminal in the Sigo Desktop app.")).toBeVisible({
-        timeout: 20_000,
-      });
+      await expect(page).toHaveURL(/\/computers\/[^/]+\/terminals\//, { timeout: 20_000 });
+      await page.goBack();
+      await expect(page).toHaveURL(botHref);
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await expect(providerLine).toHaveText("Sign in required");
       await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
       expect(readFileSync(argv, "utf8")).toBe(`${codex} login\n`);
       // The login finishes and its terminal exits: readiness turns Ready without any rescan.

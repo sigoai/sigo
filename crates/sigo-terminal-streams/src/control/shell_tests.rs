@@ -624,6 +624,10 @@ async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
         TakeResult::Conflict
     );
 
+    // A Host daemon that stops waits for what it still writes.
+    tasks.close();
+    tasks.wait().await;
+    tasks.reopen();
     let after = ControlRegistry::new(tasks.clone(), state_dir.clone());
     let attaches = counters.attaches.load(Ordering::SeqCst);
     assert_eq!(

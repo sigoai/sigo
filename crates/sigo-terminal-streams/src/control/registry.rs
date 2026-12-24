@@ -127,7 +127,14 @@ impl ControlRegistry {
         });
         let last_controls = Arc::clone(&self.last_controls);
         let terminal = reference.clone();
-        let on_control = Box::new(move |last: &LastControl| last_controls.record(&terminal, last));
+        let tasks = self.tasks.clone();
+        let on_control = Box::new(move |last: &LastControl| {
+            if last_controls.record(&terminal, last) {
+                // The Host daemon waits for its tasks before it stops, so the file is whole by then.
+                let last_controls = Arc::clone(&last_controls);
+                tasks.spawn_blocking(move || last_controls.write());
+            }
+        });
         let hooks = ActorHooks {
             on_control,
             on_idle,
