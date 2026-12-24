@@ -13,6 +13,7 @@ import {
   EmptyTitle,
 } from "../../ui/index.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useNamedFiles } from "../files/terminal-files.ts";
 import {
   isApple,
   isForwardedHostKey,
@@ -190,14 +191,24 @@ export interface TerminalPaneSlots {
   readonly fresh?: boolean;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
   readonly overlay?: ReactNode;
-  /** Takes text for the terminal while the overlay shows, such as a path for a Chat message. */
-  readonly onInsert?: ((text: string) => void) | undefined;
+}
+
+/** While Chat covers the terminal, a path goes into its message, where the cursor is. */
+function insertInMessage(pane: HTMLElement | null, text: string): boolean {
+  const field = pane?.querySelector<HTMLTextAreaElement>('[data-slot="terminal-overlay"] textarea');
+  if (!field || field.disabled) return false;
+  const { selectionStart, selectionEnd, value } = field;
+  const joined = selectionStart > 0 && !/\s/.test(value.charAt(selectionStart - 1));
+  field.focus({ preventScroll: true });
+  field.setRangeText(joined ? ` ${text}` : text, selectionStart, selectionEnd, "end");
+  // The field belongs to React, which hears of a change only by its event.
+  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  return true;
 }
 
 function TerminalView({
   session,
   reference,
-  onInsert,
   title,
   actions,
   overlay,
@@ -228,13 +239,10 @@ function TerminalView({
   }, [setShown, shown, focused]);
   useEffect(() => setHeld(held), [setHeld, held]);
   const insert = useEffectEvent((text: string) => {
-    if (onInsert) onInsert(text);
-    else if (link.kind === "live") session.insert(text);
-    else return false;
-    const field = onInsert
-      ? section.current?.querySelector<HTMLElement>('[data-slot="terminal-overlay"] textarea')
-      : input.current;
-    field?.focus({ preventScroll: true });
+    if (overlay) return insertInMessage(section.current, text);
+    if (link.kind !== "live") return false;
+    session.insert(text);
+    input.current?.focus({ preventScroll: true });
     return true;
   });
   const { environmentId, coreId, terminalId } = reference;
@@ -370,6 +378,8 @@ export function TerminalPane({
   if (current.client !== client) setCurrent(create());
   const { session } = current;
   useEffect(() => session.setLook(look), [session, look]);
+  const files = useNamedFiles(reference)?.terminal;
+  useEffect(() => session.setFiles(files), [session, files]);
   return (
     <TerminalView session={session} reference={reference} title={title} fresh={fresh} {...slots} />
   );

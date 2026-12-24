@@ -18,6 +18,7 @@ import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import {
   Button,
   type ChatActivity,
+  type ChatComposerOptions,
   type ChatDraftSlot,
   type ChatHandBack,
   type ChatNotice,
@@ -116,6 +117,12 @@ function NeedsTerminalBanner({
   );
 }
 
+interface ChatFiles {
+  readonly onOpenFile: NonNullable<ChatThreadProps["onOpenFile"]>;
+  readonly searchFiles: ChatComposerOptions["searchFiles"];
+  readonly renderImage: ChatThreadProps["renderImage"];
+}
+
 /** The conversation of a terminal's agent, what it asks, and the message field; or why Chat cannot show it. */
 export function ChatBody({
   state,
@@ -128,6 +135,7 @@ export function ChatBody({
   agentApp,
   where,
   usage,
+  files,
   draftSlot,
   notice,
   onNotice,
@@ -145,6 +153,8 @@ export function ChatBody({
   readonly agentApp: string | null | undefined;
   readonly where: ChatThreadProps["where"];
   readonly usage: ChatUsage | undefined;
+  /** Files on the computer of the terminal, where something can show them. */
+  readonly files?: ChatFiles | undefined;
   readonly draftSlot: ChatDraftSlot;
   /** The last action that did not go through; an action that works clears it. */
   readonly notice: ChatNotice | undefined;
@@ -203,10 +213,13 @@ export function ChatBody({
         renderMarkdown={(text) => <ReplyMarkdown text={text} />}
         renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
         onCopy={(text) => copyText(text, "The message was not copied. Select it and copy it.")}
+        onOpenFile={files?.onOpenFile}
+        renderImage={files?.renderImage}
         composer={{
           agentName,
           attachImage: (image, signal) => attachImage(agent, onNotice, image, signal),
           listCommands: agent.commands,
+          searchFiles: files?.searchFiles,
           suggestion,
           // Stop shows while core reports the agent working, the same signal as the live row (SIGO-511).
           onStop: activity && (() => stopTurn(agent, state, onNotice)),

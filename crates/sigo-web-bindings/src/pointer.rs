@@ -9,7 +9,7 @@
 use js_sys::{Object, Reflect, Uint8Array};
 use sigo_terminal_input::KeyMods;
 use sigo_terminal_input::cells::PackedRow;
-use sigo_terminal_input::links::{LinkTarget, detect_link, is_allowed_link_url};
+use sigo_terminal_input::links::{LinkTarget, detect_link, is_allowed_link_url, split_path_line_col};
 use sigo_terminal_input::modes::{InputModes, TerminalModes};
 use sigo_terminal_input::mouse::{
     MouseAction, MouseButton, MouseInput, MouseModes, MouseReporting,
@@ -37,10 +37,23 @@ export type WheelOutcome =
 
 /** A link on one row; both columns belong to it. */
 export interface TerminalLink {
-  readonly url: string;
+  readonly target: { readonly kind: "url"; readonly url: string } | TerminalFile;
   readonly startCol: number;
   readonly endCol: number;
 }
+
+/** A file that a program named. Only its computer knows whether it exists. */
+export type TerminalFile = {
+  /** Without the line that follows it. */
+  readonly value: string;
+  /** As the terminal shows it: a file may really be named `a:12`. */
+  readonly rawValue: string;
+  readonly line?: number;
+} & (
+  | { readonly kind: "path" | "file-uri" }
+  /** From the folder that the shell reported when it printed the row. */
+  | { readonly kind: "relative"; readonly directoryUri: string }
+);
 "#;
 
 fn object(fields: &[(&str, JsValue)]) -> JsValue {
@@ -330,23 +343,61 @@ fn position(row: u32, col: u16) -> AbsCellPos {
     }
 }
 
-/// The link at column `col` of one packed row, when a browser may open it.
+/// The web page or the file that is named at column `col` of one packed row.
 #[must_use]
 #[wasm_bindgen(js_name = linkAt, unchecked_return_type = "TerminalLink | undefined")]
 pub fn link_at(col: u16, cols: u16, cells: &[u32], extras: &[u32]) -> JsValue {
-    let link =
-        PackedRow::at(cells, extras, cols, 0).and_then(|row| detect_link(&row, 0, col, None));
-    let Some(link) = link else {
-        return JsValue::UNDEFINED;
+    PackedRow::at(cells, extras, cols, 0)
+        .and_then(|row| file_uri_at(&row, col).or_else(|| named_at(&row, col)))
+        .unwrap_or(JsValue::UNDEFINED)
+}
+
+fn link(target: &JsValue, start_col: u16, end_col: u16) -> JsValue {
+    object(&[
+        ("target", target.clone()),
+        ("startCol", start_col.into()),
+        ("endCol", end_col.into()),
+    ])
+}
+
+/// A hyperlink to a file, such as `ls --hyperlink` prints.
+fn file_uri_at(row: &PackedRow<'_>, col: u16) -> Option<JsValue> {
+    let span = row.hyperlinks().into_iter().find(|span| {
+        (span.start_col..=span.end_col).contains(&col) && span.value.starts_with("file://")
+    })?;
+    let uri = JsValue::from(span.value);
+    let target = object(&[
+        ("kind", "file-uri".into()),
+        ("value", uri.clone()),
+        ("rawValue", uri),
+    ]);
+    Some(link(&target, span.start_col, span.end_col))
+}
+
+fn named_at(row: &PackedRow<'_>, col: u16) -> Option<JsValue> {
+    let found = detect_link(row, 0, col, None)?;
+    let target = match found.target {
+        LinkTarget::ExternalUrl(url) if is_allowed_link_url(&url) => {
+            object(&[("kind", "url".into()), ("url", url.into())])
+        }
+        LinkTarget::ExternalUrl(_) => return None,
+        LinkTarget::FilePath { raw, line, .. } => {
+            let (path, ..) = split_path_line_col(&raw);
+            let mut fields = vec![("value", path.into()), ("rawValue", raw.as_str().into())];
+            if let Some(line) = line {
+                fields.push(("line", line.into()));
+            }
+            if path.starts_with('/') || path.starts_with("~/") {
+                fields.push(("kind", "path".into()));
+            } else {
+                // Without its folder, a name could be any file.
+                fields.push(("kind", "relative".into()));
+                fields.push(("directoryUri", row.output_cwd_at(col)?.into()));
+            }
+            object(&fields)
+        }
     };
-    match link.target {
-        LinkTarget::ExternalUrl(url) if is_allowed_link_url(&url) => object(&[
-            ("url", url.into()),
-            ("startCol", link.start_col.into()),
-            ("endCol", link.end_col.into()),
-        ]),
-        LinkTarget::ExternalUrl(_) | LinkTarget::FilePath { .. } => JsValue::UNDEFINED,
-    }
+    Some(link(&target, found.start_col, found.end_col))
 }
 
 /// Most matches a search loads; `total` counts all of them.

@@ -1,3 +1,5 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
@@ -5,11 +7,13 @@ import {
   EnvironmentContext,
   resolveEnvironmentSession,
 } from "../environment/environment-context.ts";
+import { PeekProvider } from "../peek/peek-slot.tsx";
 import { TerminalPane, type TerminalPaneSlots } from "./terminal-pane.tsx";
 
 // jsdom has no Worker and no canvas backend, so the terminal stops as in a browser without a GPU.
 
 const environmentId = "computer-1";
+const queries = createTestQueryClient();
 const reference = { environmentId, coreId: "core-1", terminalId: "t1" };
 
 afterEach(cleanup);
@@ -20,9 +24,13 @@ function pane(slots: TerminalPaneSlots) {
     environmentId,
   });
   return (
-    <EnvironmentContext value={session}>
-      <TerminalPane reference={reference} title="zsh" {...slots} />
-    </EnvironmentContext>
+    <QueryClientProvider client={queries}>
+      <PeekProvider>
+        <EnvironmentContext value={session}>
+          <TerminalPane reference={reference} title="zsh" {...slots} />
+        </EnvironmentContext>
+      </PeekProvider>
+    </QueryClientProvider>
   );
 }
 

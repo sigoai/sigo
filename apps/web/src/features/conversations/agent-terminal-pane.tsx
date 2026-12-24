@@ -7,6 +7,8 @@ import type { ChatNotice } from "../../ui/index.ts";
 import { ViewSwitch } from "../../ui/view-switch.tsx";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { ChatImage } from "../files/chat-image.tsx";
+import { useNamedFiles } from "../files/terminal-files.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
 import { TerminalPane, type TerminalPaneSlots } from "../workbench/terminal-pane.tsx";
 import { useChatActivity } from "./chat-activity.ts";
@@ -59,6 +61,8 @@ function TerminalChatView({
     (outcome) => onNotice(outcome === "sent" ? undefined : answerNotice(outcome)),
   );
   const activity = useChatActivity(reported ?? undefined, entries ?? [], shown);
+  const named = useNamedFiles(reference);
+  const cwd = reported?.cwd ?? undefined;
   const usage = useChatUsage(client, reference.coreId, reported?.agent, shown);
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
@@ -71,7 +75,16 @@ function TerminalChatView({
         onDetailed={chat.setDetailed}
         agentName={chatAgentName(reported?.agent)}
         agentApp={reported?.agent}
-        where={{ folder: reported?.cwd ?? undefined }}
+        where={{ folder: cwd }}
+        files={
+          named && {
+            onOpenFile: named.openNamed(cwd),
+            searchFiles: named.search(cwd),
+            renderImage: (path) => (
+              <ChatImage files={named.files} reference={reference} path={path} />
+            ),
+          }
+        }
         usage={usage}
         draftSlot={chat.draftSlot}
         notice={notice}
@@ -98,7 +111,7 @@ export function AgentTerminalPane({
   readonly title: string;
   /** More buttons of the page, after the switch. */
   readonly actions?: ReactNode;
-} & Omit<TerminalPaneSlots, "actions" | "overlay" | "onInsert">) {
+} & Omit<TerminalPaneSlots, "actions" | "overlay">) {
   const { client } = useEnvironmentContext();
   const reported = useTerminalInboxEntry(client, reference);
   const chat = useTerminalChat(
@@ -140,7 +153,6 @@ export function AgentTerminalPane({
           </>
         ) : undefined
       }
-      onInsert={chat.view === "chat" ? (text) => draftSlot.giveBack(text) : undefined}
       overlay={
         chat.view === "chat" ? (
           <TerminalChatView

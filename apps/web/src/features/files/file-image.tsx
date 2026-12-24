@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { FileStop } from "./file-stop.tsx";
+import { useBlobSource } from "./use-blob-source.ts";
 
 /**
  * An image from the computer, only ever as the source of an `img`. There, an SVG runs no script and
@@ -15,13 +16,8 @@ export function FileImage({
   readonly mime: string;
   readonly name: string;
 }) {
-  const image = useRef<HTMLImageElement>(null);
+  const image = useBlobSource(bytes, mime);
   const [damaged, setDamaged] = useState<Uint8Array>();
-  useEffect(() => {
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }));
-    image.current?.setAttribute("src", url);
-    return () => URL.revokeObjectURL(url);
-  }, [bytes, mime]);
   if (damaged === bytes)
     return (
       <FileStop
