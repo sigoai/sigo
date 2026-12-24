@@ -44,6 +44,10 @@ const engine = vi.hoisted(() => ({
   full: false,
   surface: undefined as unknown as { measured: (grid: object) => void },
   input: undefined as unknown as TerminalInputOptions,
+  interaction: undefined as unknown as {
+    type: (bytes: Uint8Array) => void;
+    point: (bytes: Uint8Array) => void;
+  },
 }));
 
 // The machine's rules are tested in Rust. This one mounts, records what it is told, and counts the
@@ -66,6 +70,7 @@ vi.mock("@sigo/terminal-engine/bindings", () => {
       this.#tell("input", args);
       return engine.full ? [{ kind: "inputRefused" }] : [];
     };
+    pointerInput = (...args: unknown[]) => this.#tell("pointerInput", args);
     take = (...args: unknown[]) => this.#tell("take", args);
     get state() {
       return { kind: engine.state };
@@ -104,6 +109,17 @@ vi.mock("./terminal-surface.ts", () => ({
     dispose() {
       engine.liveSurfaces -= 1;
     }
+  },
+}));
+vi.mock("./terminal-interaction.ts", () => ({
+  TerminalInteraction: class {
+    search = {};
+    constructor(options: typeof engine.interaction) {
+      engine.interaction = options;
+    }
+    screen() {}
+    typed() {}
+    dispose() {}
   },
 }));
 vi.mock("./terminal-input.ts", async (original) => ({
@@ -166,7 +182,10 @@ class InProcessWorker extends EventTarget {
 
 function createTerminal() {
   return {
-    write() {},
+    writeCounting: () => 0,
+    setCellSize() {},
+    encodeMouse: () => new Uint8Array([7]),
+    search: () => ({ total: 0, matches: [] }),
     resize() {},
     takeScreen: () => ({
       info: new Uint32Array(INFO_WORDS),
@@ -549,4 +568,18 @@ test("a paste that was cut off is ended before the next typing, and the page say
     expect(engine.told.filter(([event]) => event === "input")).toHaveLength(1),
   );
   expect(engine.told.at(-1)).toEqual(["input", end]);
+});
+
+test("a mouse press takes control like typing, and other reports only follow it", async () => {
+  const { live } = setup();
+  engine.bindings.resolve();
+  InProcessWorker.parser.resolve();
+  await live();
+  engine.told = [];
+  engine.interaction.type(Uint8Array.of(7));
+  engine.interaction.point(Uint8Array.of(8));
+  expect(engine.told).toEqual([
+    ["input", Uint8Array.of(7)],
+    ["pointerInput", Uint8Array.of(8)],
+  ]);
 });

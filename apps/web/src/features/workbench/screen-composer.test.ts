@@ -115,3 +115,13 @@ test("a program that uses its last row is followed to that row", () => {
   const screen = new ScreenComposer().take(terminal([], [0, 0, 0, 7]), { top: "latest", rows: 2 });
   expect(screen).toMatchObject({ top: 2, total: 4 });
 });
+
+test("after someone else read the screen, the used rows are counted again", () => {
+  const source = terminal([1], [2, 0, 0]);
+  const composer = new ScreenComposer();
+  composer.take(source, { top: "latest", rows: 1 });
+  source.replace(2, 4);
+  source.takeScreen();
+  composer.reset();
+  expect(composer.take(source, { top: "latest", rows: 1 })).toMatchObject({ total: 4 });
+});

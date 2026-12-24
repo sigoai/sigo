@@ -4,7 +4,7 @@
 //! invariants` enforces it. It translates types and owns the canvas. Rules about control, layout or
 //! drawing belong in the engine crates, where Desktop shares them.
 //!
-//! JavaScript sees three classes and the input rules, each a thin view of one engine crate:
+//! JavaScript sees a few classes and the input rules, each a thin view of one engine crate:
 //!
 //! - `TerminalMachine`: one method per terminal event. Every method returns the records to send, in
 //!   order. JavaScript never numbers takes or input itself.
@@ -13,6 +13,8 @@
 //!   what can be undone; the layout belongs to the core.
 //! - `routeKey`, `routeText`, `lineEditBytes`, `encodeTextPaste`, `physicalKey`: the rules of
 //!   `sigo-terminal-input`, which Desktop uses too.
+//! - `PointerRules`, `TerminalSelection`, `SearchMatches`, `linkAt`: its rules for the mouse and the
+//!   wheel, selected text, search and links. Rows cross as the parser packs them.
 //!
 //! The parser is not here: it is Ghostty's own wasm module and runs in a Worker. Load both through
 //! `@sigo/terminal-engine`, never by importing the generated glue. `pnpm build:wasm` builds both and

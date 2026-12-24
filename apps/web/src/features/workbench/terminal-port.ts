@@ -1,12 +1,17 @@
 import type { TerminalAction } from "@sigo/terminal-engine/bindings";
-import type { InputModes, ScreenUpdate } from "@sigo/terminal-engine/parser";
+import type { InputModes, MouseReport, ScreenUpdate } from "@sigo/terminal-engine/parser";
 import type { ControlRecord, TerminalReference, UnmountReason } from "@sigo/terminals/contract";
 
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
 import type { TypedInput } from "./terminal-input.ts";
+import type { FoundMatches } from "./terminal-search.ts";
+import type { PackedLines } from "./terminal-selection.ts";
 
 // Messages between the page and its terminal Worker. Both sides come from one build, so the types
 // are the contract. Terminal bytes never reach the page: it receives packed screen rows.
+//
+// Lines are counted from the oldest one this browser ever had, so a line keeps its number when older
+// ones are dropped.
 
 /** The lines the page shows. `latest` follows new output. */
 export interface TerminalWindow {
@@ -17,12 +22,18 @@ export interface TerminalWindow {
 /** The rows that changed inside the window, and where the window is in the whole output. */
 export interface TerminalScreen {
   readonly update: ScreenUpdate;
-  /** The first line shown; 0 is the oldest line kept in this browser. */
+  /** The first line shown. */
   readonly top: number;
+  /** The oldest line kept in this browser. */
+  readonly first: number;
   /** History and screen together, in lines. */
   readonly total: number;
   /** Older lines were dropped to stay inside the history limit. */
   readonly trimmed: boolean;
+  /** Changes when lines got new numbers: another width, another screen, or the whole output again. */
+  readonly numbering: number;
+  /** Changes with new output. */
+  readonly output: number;
 }
 
 /** The actions of the control machine that are records; a refusal is only shown by the page. */
@@ -39,6 +50,31 @@ export type TerminalWorkerCommand =
   | { readonly kind: "send"; readonly actions: readonly RecordAction[] }
   /** Resolve typed input against the program's modes; the answer is a `typed` event. */
   | { readonly kind: "type"; readonly input: TypedInput }
+  /** Encode a mouse event in the format the program asked for; the answer is a `mouse` event. */
+  | {
+      readonly kind: "mouse";
+      readonly report: MouseReport;
+      readonly press: boolean;
+      /** One cell in device pixels. */
+      readonly cellWidth: number;
+      readonly cellHeight: number;
+    }
+  /** Read lines `first` to `last`; `whole` adds the rows that continue them. */
+  | {
+      readonly kind: "lines";
+      readonly id: number;
+      readonly first: number;
+      readonly last: number;
+      readonly whole: boolean;
+    }
+  | {
+      readonly kind: "search";
+      readonly id: number;
+      readonly query: string;
+      readonly caseSensitive: boolean;
+      /** Most matches to send; the total counts all of them. */
+      readonly limit: number;
+    }
   | { readonly kind: "window"; readonly window: TerminalWindow }
   /** The last screen was drawn; the next one may come. */
   | { readonly kind: "drawn" }
@@ -68,5 +104,10 @@ export type TerminalWorkerEvent =
   | { readonly kind: "input-lost"; readonly openPaste: boolean }
   | { readonly kind: "closed"; readonly reason: StreamCloseReason }
   | { readonly kind: "screen"; readonly screen: TerminalScreen }
+  | { readonly kind: "mouse"; readonly bytes: Uint8Array<ArrayBuffer>; readonly press: boolean }
+  | { readonly kind: "lines"; readonly id: number; readonly lines: PackedLines }
+  | { readonly kind: "matches"; readonly id: number; readonly found: FoundMatches }
+  /** The program copied this text (OSC 52). */
+  | { readonly kind: "copied"; readonly text: string }
   /** The parser did not load. */
   | { readonly kind: "failed" };

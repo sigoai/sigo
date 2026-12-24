@@ -3546,6 +3546,30 @@
     {
       "board": "TerminalSearch",
       "state": {
+        "state": "matches|noMatch|caseSensitive"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "e2e:tooling/tests/web-terminal-search.spec.ts#search finds old output, moves both ways, counts, and stays while output arrives",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
+        "state": "empty|loading|error|largeResults"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/terminal-search-bar.tsx#TerminalSearchBar"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial"
+    },
+    {
+      "board": "TerminalSearch",
+      "state": {
         "state": "matches"
       },
       "platform": "desktop",
