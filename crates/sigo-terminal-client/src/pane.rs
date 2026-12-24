@@ -1848,8 +1848,9 @@ impl TerminalPane {
         let take_outcome = map_take_result(take);
         let lease_owner = map_control_owner(owner);
         let mapped_viewers = map_control_holders(viewers);
-        let actions = {
+        let (actions, changed) = {
             let mut core = self.lock_core();
+            let before = core.machine.state().label();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
                 epoch,
                 take_id,
@@ -1861,9 +1862,14 @@ impl TerminalPane {
                 viewers: mapped_viewers,
             });
             self.publish_view_model_locked(&core);
-            actions
+            (actions, core.machine.state().label() != before)
         };
         self.dispatch_actions(actions);
+        if changed {
+            // The render loop only measures a viewport it lays out while the pane observes. It must
+            // look again to send that grid now that the pane holds control.
+            self.mark_dirty_and_wake();
+        }
     }
 
     pub(crate) fn on_paste_result(&self, paste_id: u32, result: PasteResult) {
