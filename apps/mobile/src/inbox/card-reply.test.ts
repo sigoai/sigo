@@ -7,7 +7,7 @@ import type { previewInboxRequest, replyInboxRequest } from "../environment-api.
 import { EnvironmentError } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
 import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
-import { replyNoticeAction, sendCardReply } from "./card-reply.ts";
+import { replyNoticeAction, screenQuestion, sendCardReply } from "./card-reply.ts";
 
 const REQUEST: InboxRequest = {
   reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
@@ -52,6 +52,20 @@ describe("卡内回复先核对再发送", () => {
     });
     expect(outcome).toEqual({ kind: "sent" });
     expect(calls).toEqual([{ kind: "key", key: "2" }]);
+  });
+
+  it("names the question that the card showed", async () => {
+    const question = screenQuestion({ question: "Run ls?", options: [{ key: "1", text: "Yes" }] });
+    const named: unknown[] = [];
+    const send: typeof replyInboxRequest = async (...args) => {
+      named.push(args[5]);
+      return { status: "sent", agent: null };
+    };
+    const reply = { environment: ENVIRONMENT, request: REQUEST, key: "1" as const, send };
+    const preview = previewOf(CURRENT);
+    await sendCardReply({ ...reply, question, signal: signal(), preview });
+    await sendCardReply({ ...reply, signal: signal(), preview });
+    expect(named).toEqual(['[null,"Run ls?",[{"key":"1","text":"Yes"}],null]', undefined]);
   });
 
   it("请求已过期：不进入发送，什么都没送出去", async () => {

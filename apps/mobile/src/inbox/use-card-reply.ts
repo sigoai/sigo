@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
-import { sendCardReply, type CardReplyOutcome } from "./card-reply.ts";
+import { screenQuestion, sendCardReply, type CardReplyOutcome } from "./card-reply.ts";
 
 /** Replying via Relay takes two round trips (verify and send); after pasting text, core waits ~5s to detect turn start. */
 const REPLY_TIMEOUT_MS = 25_000;
@@ -77,6 +77,7 @@ export function useCardReply(
           environment: connection ?? relayConnectionFor(service, request.reference.environmentId),
           request,
           key,
+          question: screenQuestion(entry.permission),
           signal,
           preview,
           send,
