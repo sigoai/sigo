@@ -8,7 +8,9 @@ import {
   PLACEMENT_WORDS,
 } from "@sigo/terminal-vt/layout";
 
+import { droppedRows } from "./dropped-rows.ts";
 import { KeyEncoder, type InputModes, type KeyPress } from "./key-encoder.ts";
+import { MouseEncoder, type MouseReport } from "./mouse-encoder.ts";
 import type {
   ScreenUpdate,
   SearchMatch,
@@ -29,6 +31,7 @@ import {
 import { bindWasmExports } from "./wasm-exports.ts";
 
 export type { InputModes, KeyPress } from "./key-encoder.ts";
+export { MOUSE_ACTION, type MouseAction, type MouseReport } from "./mouse-encoder.ts";
 export { frameCursor, packedLines } from "./vt-decode.ts";
 export { defaultScrollbackBytes } from "./vt-wasm.ts";
 export type {
@@ -45,6 +48,9 @@ export type {
 
 /** Maximum bytes fed into wasm in a single call (ADR-0028: slice writes into <=64 KB chunks). */
 export const WRITE_SLICE_BYTES: number = 64 * 1024;
+
+/** Small enough that one slice of empty lines never replaces a whole recent history. */
+const COUNTED_SLICE_BYTES = 4096;
 
 /** Scrollback lines retained for visible and recently visited terminals. */
 export const RECENT_SCROLLBACK_LINES = 10_000;
@@ -135,6 +141,8 @@ export class VtTerminal {
   readonly #scratch: number;
   readonly #release: () => void;
   readonly #keys: () => KeyEncoder;
+  /** Created with the first report. It remembers the last cell, so each terminal has its own. */
+  #mouse: MouseEncoder | undefined;
   #handle: number;
   #title = "";
   #cols: number;
@@ -177,6 +185,19 @@ export class VtTerminal {
     }
   }
 
+  /**
+   * Like `write`, and returns how many of the oldest history lines were dropped, so that a reader can
+   * keep its place. While the alternate screen is shown there is no history, and it returns 0.
+   */
+  writeCounting(bytes: Uint8Array): number {
+    let dropped = 0;
+    for (let offset = 0; offset < bytes.byteLength; offset += COUNTED_SLICE_BYTES) {
+      const part = bytes.subarray(offset, offset + COUNTED_SLICE_BYTES);
+      dropped += droppedRows(this.#x, this.#x.sigo_vt_raw(this.#live()), () => this.write(part));
+    }
+    return dropped;
+  }
+
   /** The bytes of a key press for the program's current modes. */
   encodeKey(press: KeyPress): Uint8Array<ArrayBuffer> {
     return this.#keys().encode(this.#x.sigo_vt_raw(this.#live()), press);
@@ -185,6 +206,18 @@ export class VtTerminal {
   /** The program's current input modes, without a capture. */
   inputModes(): InputModes {
     return this.#keys().modes(this.#x.sigo_vt_raw(this.#live()));
+  }
+
+  /** The bytes of a mouse event, or none when the program did not ask for it. Needs `setCellSize`. */
+  encodeMouse(report: MouseReport): Uint8Array<ArrayBuffer> {
+    const terminal = this.#x.sigo_vt_raw(this.#live());
+    this.#mouse ??= new MouseEncoder(this.#x);
+    return this.#mouse.encode(terminal, report, {
+      cols: this.#cols,
+      rows: this.#rows,
+      cellWidth: Math.max(1, this.#cellWidth),
+      cellHeight: Math.max(1, this.#cellHeight),
+    });
   }
 
   resize(cols: number, rows: number): void {
@@ -449,6 +482,8 @@ export class VtTerminal {
 
   free(): void {
     if (this.#handle === 0) return;
+    this.#mouse?.free();
+    this.#mouse = undefined;
     this.#x.sigo_vt_free(this.#handle);
     this.#handle = 0;
     this.#release();

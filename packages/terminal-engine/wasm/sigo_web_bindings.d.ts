@@ -17,6 +17,11 @@ export type LeaseOwner = "none" | "self" | "other";
 
 export type RendererBackend = "webgpu" | "webgl2";
 /**
+ * How much a press selects.
+ */
+
+export type SelectionUnit = "character" | "word" | "line" | "rectangle";
+/**
  * Outcome of a take, as reported in a control record.
  */
 
@@ -62,6 +67,99 @@ export type ControlState =
 | { readonly kind: "controlled"; readonly epoch: number };
 
 
+
+/** What a wheel event does: scroll the history here, nothing, or tell the program. */
+export type WheelOutcome =
+| { readonly kind: "scroll" }
+| { readonly kind: "none" }
+/** Report a press of each of these buttons, in order. */
+| { readonly kind: "buttons"; readonly data: Uint8Array<ArrayBuffer> }
+/** Send these cursor keys. */
+| { readonly kind: "keys"; readonly data: Uint8Array<ArrayBuffer> };
+
+/** A link on one row; both columns belong to it. */
+export interface TerminalLink {
+    readonly url: string;
+    readonly startCol: number;
+    readonly endCol: number;
+}
+
+
+
+/**
+ * Who gets the mouse and the wheel in one terminal.
+ */
+export class PointerRules {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The button to report to the program with this event, 0 for none, or `undefined` when the event
+     * is for selecting text and links here. `action` is 0 for a press, 1 for a release, 2 for a move;
+     * `button` is 1 left, 2 right, 3 middle, or 0.
+     */
+    mouse(action: number, button: number, mods: number): number | undefined;
+    constructor();
+    /**
+     * Forgets the pressed button, for example when the pointer was taken away.
+     */
+    reset(): void;
+    /**
+     * Whether this page has control or is taking it. Without it the program gets no wheel.
+     */
+    setControlled(controlled: boolean): void;
+    /**
+     * What the program asked for, from the last screen's header.
+     */
+    setProgram(modes: number, altScreen: boolean, kittyFlags: number, cols: number, rows: number): void;
+    /**
+     * Routes one wheel event. `x` and `y` are positive to the right and down, like `WheelEvent`, in
+     * notches of a mouse wheel or in pixels. `starts` is true for the first event of a gesture.
+     */
+    wheel(x: number, y: number, notches: boolean, starts: boolean, mods: number, cellWidth: number, cellHeight: number): WheelOutcome;
+}
+
+/**
+ * The matches of one search and the active one. Matches come as four numbers each: start row and
+ * column, then end row and column.
+ */
+export class SearchMatches {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The matches of a new search. Returns the row to show, or `undefined`.
+     */
+    found(matches: Uint32Array, total: number): number | undefined;
+    constructor();
+    /**
+     * Goes to the next match and returns its row, or `undefined`.
+     */
+    next(): number | undefined;
+    /**
+     * Goes to the match before and returns its row, or `undefined`.
+     */
+    previous(): number | undefined;
+    /**
+     * The matches of the same search after new output; the active match stays the active one.
+     */
+    refreshed(matches: Uint32Array, total: number): void;
+    /**
+     * Starts a search. Its matches come with `found`.
+     */
+    setQuery(query: string, caseSensitive: boolean): void;
+    /**
+     * The visible matches for `TerminalRenderer.setMatches`, four numbers each, after the position
+     * of the active one among them (or 65535).
+     */
+    visible(top: number, rows: number, cols: number): Uint16Array;
+    /**
+     * The number of the active match, from 1; 0 when there is none.
+     */
+    readonly active: number;
+    /**
+     * How many matches there are, also the ones that were not loaded.
+     */
+    readonly total: number;
+}
 
 /**
  * Control, take IDs, epochs and input sequence numbers for one mounted terminal. Each method
@@ -185,6 +283,48 @@ export class TerminalRenderer {
 }
 
 /**
+ * The selected text of one terminal.
+ */
+export class TerminalSelection {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Starts to select at a cell. A word or a line needs `selectAround` with its rows.
+     */
+    begin(row: number, col: number, rectangle: boolean): void;
+    /**
+     * Selects nothing. Returns whether something was selected.
+     */
+    clear(): boolean;
+    /**
+     * Extends the selection to a cell while the button is down.
+     */
+    extend(row: number, col: number): void;
+    /**
+     * Ends the drag. Returns `false`, and selects nothing, when it was only a click.
+     */
+    finish(): boolean;
+    constructor();
+    /**
+     * The first and the last selected row, or `undefined`.
+     */
+    rows(): Uint32Array | undefined;
+    /**
+     * Selects the word or the line at a cell. The packed rows hold the whole line, from row `top`.
+     */
+    selectAround(unit: SelectionUnit, row: number, col: number, top: number, cols: number, cells: Uint32Array, extras: Uint32Array): void;
+    /**
+     * The selected text in these packed rows, which start at row `top`.
+     */
+    text(top: number, cols: number, cells: Uint32Array, extras: Uint32Array): string;
+    /**
+     * The visible part for `TerminalRenderer.setSelection`: start row and column, end row and
+     * column, and 1 for a rectangle. Empty when nothing is visible.
+     */
+    visible(top: number, rows: number, cols: number): Uint16Array;
+}
+
+/**
  * Encodes pasted text, with the paste markers when the program asked for them.
  */
 export function encodeTextPaste(text: string, bracketed: boolean): Uint8Array;
@@ -194,6 +334,16 @@ export function encodeTextPaste(text: string, bracketed: boolean): Uint8Array;
  * program should get the encoded key.
  */
 export function lineEditBytes(action: string, kittyFlags: number): Uint8Array | undefined;
+
+/**
+ * The link at column `col` of one packed row, when a browser may open it.
+ */
+export function linkAt(col: number, cols: number, cells: Uint32Array, extras: Uint32Array): TerminalLink | undefined;
+
+/**
+ * Most matches a search loads; `total` counts all of them.
+ */
+export function maxLoadedMatches(): number;
 
 /**
  * The key of a `KeyboardEvent.code`.
