@@ -2508,7 +2508,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
       },
       "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#after another device types, this page observes and names it",
       "status": "partial",
@@ -3290,7 +3290,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
       },
       "fixture": "e2e:tooling/tests/web-terminal.spec.ts#a burst of output keeps the page responsive and ends on the right lines",
       "status": "partial"
@@ -3393,7 +3393,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workbench/terminal-page.tsx#TerminalPage"
+        "component": "apps/web/src/features/workbench/terminal-pane.tsx#TerminalPane"
       },
       "fixture": "e2e:tooling/tests/web-terminal-input.spec.ts#keys and chords give the bytes Desktop gives",
       "status": "partial"
