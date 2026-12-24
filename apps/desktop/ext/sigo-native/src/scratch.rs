@@ -420,6 +420,8 @@ struct ShellExitOutcome {
     terminal_id: String,
     environment_id: String,
     core_id: String,
+    /// The shell runs on as an ordinary terminal, so nothing may remove it.
+    terminal_live: bool,
 }
 
 enum CompleteOpen {
@@ -1317,7 +1319,9 @@ impl ScratchCore {
         if self.open_as_pane_busy {
             return None;
         }
-        self.forget_terminal(environment_id, core_id, &term.terminal_id)
+        let mut outcome = self.forget_terminal(environment_id, core_id, &term.terminal_id)?;
+        outcome.terminal_live = true;
+        Some(outcome)
     }
 
     fn handle_removed_terminal(
@@ -1383,6 +1387,7 @@ impl ScratchCore {
                 terminal_id: terminal_id.to_owned(),
                 environment_id: environment_id.to_owned(),
                 core_id: core_id.to_owned(),
+                terminal_live: false,
             });
         }
         None
@@ -1460,6 +1465,7 @@ impl ScratchCore {
             terminal_id: session.terminal_id.clone(),
             environment_id: session.environment_id.clone(),
             core_id: session.core_id.clone(),
+            terminal_live: false,
         }
     }
 
@@ -2928,11 +2934,13 @@ impl ScratchController {
                           hide_panes: &mut Vec<String>| {
                 if let Some(pane) = &outcome.pane_to_unmount {
                     hide_panes.push(pane.clone());
-                    unmount.push((
-                        outcome.environment_id.clone(),
-                        outcome.core_id.clone(),
-                        outcome.terminal_id.clone(),
-                    ));
+                    if !outcome.terminal_live {
+                        unmount.push((
+                            outcome.environment_id.clone(),
+                            outcome.core_id.clone(),
+                            outcome.terminal_id.clone(),
+                        ));
+                    }
                 }
                 if outcome.was_open {
                     focus_restores.push(outcome.restore_focus);
@@ -3901,6 +3909,7 @@ mod tests {
             .apply_terminal_event("env-1", "core-1", &converted)
             .expect("the sheet has to go");
         assert!(outcome.was_open);
+        assert!(outcome.terminal_live, "a pane's shell must not be removed");
         assert_eq!(outcome.terminal_id, "term-1");
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
