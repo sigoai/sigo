@@ -4,7 +4,7 @@ status: accepted
 
 # One Installed Environment per Computer in an Account
 
-Date: 2026-12-24. Accepted by the owner on 2026-12-24, under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow best practice". Amends [ADR-0014](./0014-one-environment-service-per-computer.md) and [ADR-0062](./0062-os-managed-host-daemon.md), which allow one Environment per state directory. Not implemented yet.
+Date: 2026-12-24. Accepted by the owner on 2026-12-24, under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow best practice". Amends [ADR-0014](./0014-one-environment-service-per-computer.md) and [ADR-0062](./0062-os-managed-host-daemon.md), which allow one Environment per state directory. Implemented, not released yet (SIGO-1299).
 
 The Mobile Inbox filter showed the same Mac twice, under the same name. An Environment ID is created per state directory, and the default name is the hostname. The Mac in question had three state directories linked to one account: the installed daemon (`~/.sigo-host`), a directory left by an older release (`~/.sigo`), and a `pnpm dev` instance (`.scratch/dev/state`). The Service has no way to know that they share a computer, so every client lists them as separate computers and each takes a slot in the quota.
 
@@ -33,7 +33,7 @@ The Mobile Inbox filter showed the same Mac twice, under the same name. An Envir
 
 ### Names
 
-- The daemon reports a default name: the macOS computer name, or the hostname without `.local`. A name set by the user is stored separately and always wins. Today both use one column, and linking again overwrites a rename.
+- The daemon reports a default name: the macOS computer name, or the hostname without `.local`. A Development environment adds its worktree in parentheses, `main` for the primary checkout, and `SIGO_COMPUTER_NAME` replaces the whole name. A name set by the user is stored separately and always wins. Today both use one column, and linking again overwrites a rename.
 - When two computers would show the same name, the Service adds a number to the later one (`MacBook Pro 2`). Clients never resolve name collisions.
 
 ### Clients
