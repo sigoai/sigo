@@ -22,7 +22,6 @@ import { TerminalStatus } from "../terminal-status.tsx";
 import { useStageSize } from "../use-stage-size.ts";
 import { ScratchGrip } from "./scratch-grip.tsx";
 import { saveScratchHeight, scratchHeightStore, sheetHeight } from "./scratch-height.ts";
-import { useKeyboardIn } from "./use-keyboard-in.ts";
 import type { ScratchControl } from "./use-scratch.ts";
 
 const slide = {
@@ -98,7 +97,6 @@ export function ScratchSheet({ control }: { control: ScratchControl }) {
   const [placing, setPlacing] = useState(false);
   const hideKey = useShortcutHint("toggle-scratch");
   const paneKey = useShortcutHint("open-scratch-as-pane");
-  const hasKeyboard = useKeyboardIn(sheet);
   const ready = open && session !== undefined && phase === "ready" && !placing;
 
   function place() {
@@ -110,9 +108,7 @@ export function ScratchSheet({ control }: { control: ScratchControl }) {
   }
   useShortcut("open-scratch-as-pane", place, {
     available: ready,
-    // Elsewhere its key belongs to Chat and to the programs in the panes.
-    availableNow: () => ready && hasKeyboard(),
-    unavailableReason: "Requires the keyboard in an open Scratch",
+    unavailableReason: "Requires an open Scratch",
   });
   useShortcut("toggle-pane-zoom", scratch.toggleZoom, { available: open, viewport: sheet });
   useEffect(() => {
