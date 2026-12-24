@@ -26,7 +26,7 @@ const listSchema = z.object({
 
 test.skip(
   !existsSync(executable),
-  "Build cargo build -p sigo-daemon --example incompatible_daemon, or set SIGO_TEST_RELEASED_CLI.",
+  "Build sigo and cargo build -p sigo-daemon --example incompatible_daemon, or set SIGO_TEST_RELEASED_CLI.",
 );
 test.setTimeout(120_000);
 
