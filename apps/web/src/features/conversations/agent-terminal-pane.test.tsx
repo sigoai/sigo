@@ -9,6 +9,7 @@ import {
   resolveEnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
+import { PeekProvider } from "../peek/peek-slot.tsx";
 import { AgentTerminalPane } from "./agent-terminal-pane.tsx";
 
 // The conversation never connects here (jsdom has no Worker); tooling/tests/web-chat.spec.ts covers it on a real core.
@@ -46,7 +47,9 @@ function show() {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <EnvironmentContext value={session}>
-        <AgentTerminalPane reference={reference} title="zsh" />
+        <PeekProvider>
+          <AgentTerminalPane reference={reference} title="zsh" />
+        </PeekProvider>
       </EnvironmentContext>
     </QueryClientProvider>,
   );

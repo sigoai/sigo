@@ -308,7 +308,9 @@ fn detect_file_path(
     })
 }
 
-fn split_path_line_col(token: &str) -> (&str, Option<u32>, Option<u32>) {
+/// Splits `path:line` and `path:line:column` into the path and its numbers.
+#[must_use]
+pub fn split_path_line_col(token: &str) -> (&str, Option<u32>, Option<u32>) {
     let parts: Vec<&str> = token.rsplitn(3, ':').collect();
     if let &[col, line, path] = parts.as_slice()
         && let (Ok(col), Ok(line)) = (col.parse::<u32>(), line.parse::<u32>())

@@ -54,12 +54,13 @@ it("selects words and lines across wraps, with wide characters", () => {
   selection.free();
 });
 
-it("opens only web and mail links", () => {
+it("finds web and mail links, and files with the folder they were printed in", () => {
   terminal.free();
-  terminal = runtime.createTerminal(60, 4);
+  terminal = runtime.createTerminal(60, 4, undefined, true);
   const osc8 = (url: string) => `\x1b]8;;${url}\x1b\\here\x1b]8;;\x1b\\`;
   write(`see https://sigo.dev/a, ok\r\n${osc8("javascript:alert(1)")}\r\n`);
-  write(`${osc8("mailto:a@sigo.dev")} src/main.rs:3`);
+  write(`${osc8("mailto:a@sigo.dev")} src/main.rs:3\r\n`);
+  write("\x1b]7;file://box/repo\x1b\\src/main.rs:3 /etc/hosts,");
   const { cells, extras } = terminal.takeScreen(true);
   const at = (row: number, col: number) =>
     linkAt(
@@ -68,11 +69,32 @@ it("opens only web and mail links", () => {
       cells.subarray(row * 240, (row + 1) * 240),
       extras.subarray(row * 256, (row + 1) * 256),
     );
-  expect(at(0, 10)).toEqual({ url: "https://sigo.dev/a", startCol: 4, endCol: 21 });
+  expect(at(0, 10)).toEqual({
+    target: { kind: "url", url: "https://sigo.dev/a" },
+    startCol: 4,
+    endCol: 21,
+  });
   expect(at(0, 1)).toBeUndefined();
   expect(at(1, 1)).toBeUndefined();
-  expect(at(2, 1)).toEqual({ url: "mailto:a@sigo.dev", startCol: 0, endCol: 3 });
+  expect(at(2, 1)).toEqual({
+    target: { kind: "url", url: "mailto:a@sigo.dev" },
+    startCol: 0,
+    endCol: 3,
+  });
+  // Nobody said which folder it is in.
   expect(at(2, 8)).toBeUndefined();
+  expect(at(3, 2)).toEqual({
+    target: {
+      kind: "relative",
+      value: "src/main.rs",
+      rawValue: "src/main.rs:3",
+      line: 3,
+      directoryUri: "file://box/repo",
+    },
+    startCol: 0,
+    endCol: 12,
+  });
+  expect(at(3, 16)).toMatchObject({ target: { kind: "path", value: "/etc/hosts" }, endCol: 23 });
 });
 
 it("routes the wheel and the mouse by what the program asked for", () => {

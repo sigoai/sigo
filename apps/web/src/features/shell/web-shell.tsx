@@ -39,7 +39,11 @@ import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
-import { BotRightRailBridgeContext, RightRailHostBridgeContext } from "./right-rail-context.ts";
+import {
+  BotRightRailBridgeContext,
+  FilesRailContext,
+  RightRailHostBridgeContext,
+} from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
 import { SearchButton, Sidebar, type PageInFront } from "./sidebar/sidebar.tsx";
 import { useSidebarBots } from "./sidebar/use-sidebar-bots.ts";
@@ -181,7 +185,10 @@ function ShellFrame({
     inFront.kind === "computer" && params.botId
       ? { environmentId: inFront.environmentId, botId: params.botId }
       : undefined;
-  const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(activeBot);
+  const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
+    activeBot,
+    inFront.kind === "computer" && inFront.space !== undefined,
+  );
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
 
@@ -198,90 +205,94 @@ function ShellFrame({
       <BrowserPaletteContext value={paletteController}>
         <RightRailHostBridgeContext value={rail.hostValue}>
           <BotRightRailBridgeContext value={rail.botController}>
-            <div
-              className="workbench-shell"
-              style={rail.shellStyle}
-              data-sidebar={sidebar}
-              data-one-pane={drawer.layout.onePane ? "true" : undefined}
-              data-right-rail-profile={rail.profile}
-              data-right-rail={rail.profile === "none" ? undefined : rail.open ? "open" : "closed"}
-              data-right-rail-phase={rail.hostValue.phase}
-              data-right-rail-overlay={rail.overlay ? "true" : undefined}
-              data-shell-dragging={rail.dragging ? "true" : undefined}
-            >
-              <SidebarToggle
-                ref={sidebarToggleRef}
-                open={sidebar !== "folded"}
-                needsYou={needsYou}
-                onToggle={drawer.toggle}
-              />
-              {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
-              <aside
-                ref={sidebarRef}
-                aria-label="Sidebar"
-                className="workbench-sidebar"
-                hidden={sidebar === "folded"}
-                onClick={(event) => {
-                  // The router prevents the default of a link that it follows in this page.
-                  if (event.defaultPrevented) drawer.choose();
-                }}
+            <FilesRailContext value={rail.filesController}>
+              <div
+                className="workbench-shell"
+                style={rail.shellStyle}
+                data-sidebar={sidebar}
+                data-one-pane={drawer.layout.onePane ? "true" : undefined}
+                data-right-rail-profile={rail.profile}
+                data-right-rail={
+                  rail.profile === "none" ? undefined : rail.open ? "open" : "closed"
+                }
+                data-right-rail-phase={rail.hostValue.phase}
+                data-right-rail-overlay={rail.overlay ? "true" : undefined}
+                data-shell-dragging={rail.dragging ? "true" : undefined}
               >
-                <Sidebar
+                <SidebarToggle
+                  ref={sidebarToggleRef}
+                  open={sidebar !== "folded"}
+                  needsYou={needsYou}
+                  onToggle={drawer.toggle}
+                />
+                {/* Mounted while folded: it keeps the Spaces of the open computers current. */}
+                <aside
+                  ref={sidebarRef}
+                  aria-label="Sidebar"
+                  className="workbench-sidebar"
+                  hidden={sidebar === "folded"}
+                  onClick={(event) => {
+                    // The router prevents the default of a link that it follows in this page.
+                    if (event.defaultPrevented) drawer.choose();
+                  }}
+                >
+                  <Sidebar
+                    service={service}
+                    computers={computers}
+                    onRetryComputers={list.isError ? () => void list.refetch() : undefined}
+                    visited={visited}
+                    trusted={trusted}
+                    inFront={inFront}
+                    botsSection={bots.section}
+                    onSearch={() => {
+                      drawer.choose();
+                      onSearch();
+                    }}
+                  />
+                </aside>
+                {sidebar === "over" && (
+                  <div
+                    data-slot="sidebar-veil"
+                    className="workbench-sidebar-veil"
+                    onClick={drawer.close}
+                  />
+                )}
+                {sidebar !== "inline" && (
+                  <div data-slot="shell-strip" className="workbench-strip">
+                    <SearchButton onSearch={onSearch} />
+                  </div>
+                )}
+                <div
+                  ref={pageRef}
+                  tabIndex={-1}
+                  className="window-scene-slot outline-none"
+                  inert={sidebar === "over"}
+                >
+                  {children}
+                </div>
+                <BrowserRightRailChrome
+                  rail={rail}
+                  setHostElement={setHostElement}
+                  toggleButtonRef={toggleButtonRef}
+                />
+                <CloseNotice />
+                <SettingsDialog />
+                <BrowserCommandPalette
                   service={service}
                   computers={computers}
-                  onRetryComputers={list.isError ? () => void list.refetch() : undefined}
-                  visited={visited}
-                  trusted={trusted}
-                  inFront={inFront}
-                  botsSection={bots.section}
-                  onSearch={() => {
-                    drawer.choose();
-                    onSearch();
-                  }}
+                  readable={opened ? [opened, ...trusted] : trusted}
+                  current={places}
+                  returnFocus={palette.focus}
+                  onOpen={paletteController.open}
+                  open={palette.open}
+                  onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
+                  initialScope={palette.scope}
+                  bots={bots.list}
+                  {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
                 />
-              </aside>
-              {sidebar === "over" && (
-                <div
-                  data-slot="sidebar-veil"
-                  className="workbench-sidebar-veil"
-                  onClick={drawer.close}
-                />
-              )}
-              {sidebar !== "inline" && (
-                <div data-slot="shell-strip" className="workbench-strip">
-                  <SearchButton onSearch={onSearch} />
-                </div>
-              )}
-              <div
-                ref={pageRef}
-                tabIndex={-1}
-                className="window-scene-slot outline-none"
-                inert={sidebar === "over"}
-              >
-                {children}
+                {bots.dialog}
               </div>
-              <BrowserRightRailChrome
-                rail={rail}
-                setHostElement={setHostElement}
-                toggleButtonRef={toggleButtonRef}
-              />
-              <CloseNotice />
-              <SettingsDialog />
-              <BrowserCommandPalette
-                service={service}
-                computers={computers}
-                readable={opened ? [opened, ...trusted] : trusted}
-                current={places}
-                returnFocus={palette.focus}
-                onOpen={paletteController.open}
-                open={palette.open}
-                onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
-                initialScope={palette.scope}
-                bots={bots.list}
-                {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
-              />
-              {bots.dialog}
-            </div>
+            </FilesRailContext>
           </BotRightRailBridgeContext>
         </RightRailHostBridgeContext>
       </BrowserPaletteContext>

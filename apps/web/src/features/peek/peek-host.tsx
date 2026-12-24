@@ -5,16 +5,24 @@ import { usePeek, type PeekTarget } from "./peek-slot.tsx";
 const FilePeek = lazy(() =>
   import("./file-peek.tsx").then(({ FilePeek: component }) => ({ default: component })),
 );
+const ChangesSheet = lazy(() =>
+  import("../files/changes-sheet.tsx").then(({ ChangesSheet: component }) => ({
+    default: component,
+  })),
+);
 const TerminalPeek = lazy(() =>
   import("./terminal-peek.tsx").then(({ TerminalPeek: component }) => ({ default: component })),
 );
 
 function PeekContent({ target, close }: { target: PeekTarget; close: () => void }) {
-  return target.kind === "file" ? (
-    <FilePeek target={target} close={close} />
-  ) : (
-    <TerminalPeek target={target} close={close} />
-  );
+  switch (target.kind) {
+    case "file":
+      return <FilePeek target={target} close={close} />;
+    case "changes":
+      return <ChangesSheet target={target} close={close} />;
+    case "terminal":
+      return <TerminalPeek target={target} close={close} />;
+  }
 }
 
 /** The panes of a Space, with the peek over them. The panes keep their size and take no input meanwhile. */

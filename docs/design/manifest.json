@@ -8805,6 +8805,206 @@
       "status": "partial"
     },
     {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready|loading",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#folders open by mouse and keyboard, and a new file appears by itself",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "filter",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#search finds files in folders that are closed, and Escape ends it",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "changed",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-list.tsx#ChangesList"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#lists what changed in the folder of the terminal, and follows new changes",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "clean|nogit",
+        "titlebar": "mac",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-list.tsx#ChangesList"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the rail follows the focused pane, and a folder without Git says so",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "menu",
+        "titlebar": "mac"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/file-row-menu.tsx#FileRowMenu"
+      },
+      "fixture": "e2e:tooling/tests/web-files-tree.spec.ts#a path is inserted into the terminal as one word, and not run",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
+        "files": "ready",
+        "titlebar": "mac",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/files-rail.tsx#FilesRail"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#on a narrow window the sheet has arrows instead of a list",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready|live",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-sheet.tsx#ChangesSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the sheet shows every diff, refreshes the open one, and steps with the arrow keys",
+      "status": "partial"
+    },
+    {
+      "board": "DeskChanges",
+      "state": {
+        "changes": "ready",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-sheet.tsx#ChangesSheet"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#on a narrow window the sheet has arrows instead of a list",
+      "status": "partial"
+    },
+    {
+      "board": "DiffLines",
+      "state": {},
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/changes-stack.tsx#ChangesStack"
+      },
+      "fixture": "e2e:tooling/tests/web-files-changes.spec.ts#the sheet shows every diff, refreshes the open one, and steps with the arrow keys",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "file|markdown|image"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#code has colors, Markdown is laid out, and images show",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "An image in a Markdown file shows as its alternative text",
+          "reason": "The file is not trusted, so it must not load anything from the network.",
+          "ticket": "SIGO-1285"
+        },
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "A Markdown file with changes has a third view, Changes",
+          "reason": "Its diff would otherwise be reachable only from the Changes sheet.",
+          "ticket": "SIGO-1285"
+        },
+        {
+          "state": {
+            "peek": "image"
+          },
+          "what": "The size of the image in pixels is not shown",
+          "reason": "The computer sends only the size of the file.",
+          "ticket": "SIGO-1285"
+        }
+      ]
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "binary|oversized|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#a large, a binary, a damaged and an unreadable file explain themselves",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "pane"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/files/file-pane.tsx#FilePane"
+      },
+      "fixture": "e2e:tooling/tests/web-files-peek.spec.ts#a peek and its closing change no terminal's size; pinning adds one pane",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "fromTerminal"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/peek/file-peek.tsx#FilePeek"
+      },
+      "fixture": "e2e:tooling/tests/web-files-terminal.spec.ts#Command-click on a path opens the file at its line, and takes no control",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "fromTerminal"
+          },
+          "what": "The peek does not name the terminal it was opened from",
+          "reason": "The terminal stays visible behind it, and closing returns the keyboard to it.",
+          "ticket": "SIGO-1285"
+        }
+      ]
+    },
+    {
       "board": "TerminalPeek",
       "state": {
         "peek": "fitted"

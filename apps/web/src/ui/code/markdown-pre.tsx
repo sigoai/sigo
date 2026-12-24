@@ -8,19 +8,11 @@ import {
 } from "react";
 
 import { copyText } from "../lib/clipboard.ts";
+import { textOf } from "../lib/text-of.ts";
 import { thinScrollPointer } from "../lib/thin-scroll.ts";
 import { useCopied } from "../use-copied.ts";
 import { renderTokenizedLine } from "./code-line-viewer.tsx";
 import { useSyntaxHighlight } from "./syntax-highlight-client.ts";
-
-function extractPlainText(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(extractPlainText).join("");
-  if (isValidElement<{ readonly children?: ReactNode }>(node)) {
-    return extractPlainText(node.props.children);
-  }
-  return "";
-}
 
 function extractFencedCode(
   children: ReactNode,
@@ -34,7 +26,7 @@ function extractFencedCode(
   const className = typeof only.props.className === "string" ? only.props.className : "";
   const match = /\blanguage-([^\s]+)/.exec(className);
   const lang = match?.[1] ?? "";
-  const code = extractPlainText(only.props.children);
+  const code = textOf(only.props.children);
   return { code, lang };
 }
 
@@ -90,7 +82,7 @@ function MarkdownCodeBlock({
 /** A code block of a reply: on a faint ground with Copy in its corner (ChatBlocks board). Its text is never cached. */
 export function ReplyCodeBlock(props: ComponentPropsWithoutRef<"pre">): ReactElement {
   const fenced = extractFencedCode(props.children);
-  const code = fenced ? fenced.code.replace(/\n$/, "") : extractPlainText(props.children);
+  const code = fenced ? fenced.code.replace(/\n$/, "") : textOf(props.children);
   const [copied, copy] = useCopied();
   return (
     <div data-slot="reply-code-block" className="relative min-w-0">

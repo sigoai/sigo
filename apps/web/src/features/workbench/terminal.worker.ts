@@ -7,7 +7,8 @@ import { serveTerminalWorker } from "./terminal-worker-host.ts";
 serveTerminalWorker(self, async (post) => {
   const runtime = await createVtRuntime(await loadParser());
   return new TerminalFeed({
-    createTerminal: (cols, rows) => runtime.createTerminal(cols, rows),
+    // The folder of each row, which the names of files in it count from.
+    createTerminal: (cols, rows) => runtime.createTerminal(cols, rows, undefined, true),
     post,
   });
 });

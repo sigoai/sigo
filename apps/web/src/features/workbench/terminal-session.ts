@@ -2,6 +2,7 @@ import { createStore, type ManagedStore } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+import type { TerminalFiles } from "../files/terminal-files.ts";
 import { TerminalConnection } from "./terminal-connection.ts";
 import type { KeyPolicy, TerminalElements } from "./terminal-input.ts";
 import { INITIAL, type TerminalSessionState } from "./terminal-session-state.ts";
@@ -12,6 +13,8 @@ export interface TerminalSession {
   /** Show the terminal in a scroll container, and type through a textarea, until the returned function runs. */
   readonly attach: (elements: TerminalElements) => () => void;
   readonly setLook: (look: TerminalLook) => void;
+  /** Makes the files that the output names into links. */
+  readonly setFiles: (files: TerminalFiles | undefined) => void;
   /**
    * Whether the pane is in view. A hidden one stays connected and gives up control; one that had it
    * takes it back when it is shown, and then this returns true.
@@ -41,6 +44,7 @@ export function createTerminalSession(options: {
 }): TerminalSession {
   const store = createStore<TerminalSessionState>(() => INITIAL);
   let { look } = options;
+  let files: TerminalFiles | undefined;
   let elements: TerminalElements | undefined;
   let view: TerminalConnection | undefined;
   let shown = true;
@@ -51,7 +55,15 @@ export function createTerminalSession(options: {
     view = undefined;
     if (!elements) return;
     store.setState(INITIAL, true);
-    view = new TerminalConnection({ ...options, elements, look, store, shown, take });
+    view = new TerminalConnection({
+      ...options,
+      elements,
+      look,
+      store,
+      shown,
+      take,
+      files: () => files,
+    });
   }
   return {
     store,
@@ -66,6 +78,9 @@ export function createTerminalSession(options: {
     setLook(next) {
       look = next;
       view?.surface?.setLook(next);
+    },
+    setFiles(next) {
+      files = next;
     },
     setShown(next) {
       if (shown === next) return false;
