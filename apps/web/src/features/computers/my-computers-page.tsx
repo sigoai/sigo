@@ -10,7 +10,7 @@ import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
-import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
+import { HomeInbox } from "../inbox/home-inbox.tsx";
 import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
@@ -158,23 +158,6 @@ function EnvironmentList({ service }: { service: URL }) {
       )}
       <RemoveComputerDialog removal={removal} />
     </>
-  );
-}
-
-/** Place of the Inbox on the first-use page; the list itself comes with SIGO-1281. */
-function HomeInbox() {
-  const waiting = useAccountWorkspaceInbox(true).items.length;
-  return (
-    <section aria-labelledby="home-inbox" data-slot="home-inbox" className="flex flex-col gap-1.5">
-      <h2 id="home-inbox" className="m-0 text-title font-semibold text-fg">
-        Inbox
-      </h2>
-      <p className="m-0 text-body text-fg-muted">
-        {waiting === 0
-          ? "Nothing needs you right now."
-          : `${waiting} ${waiting === 1 ? "item needs" : "items need"} you. Open the Inbox in the sidebar.`}
-      </p>
-    </section>
   );
 }
 

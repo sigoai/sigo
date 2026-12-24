@@ -87,6 +87,9 @@ export async function readWebSnapshot(scope: OfflineSnapshotScope, topic: string
   });
 }
 
+/** What a computer sends only to a browser that it trusts. */
+const TRUST_TOPICS: ReadonlySet<string> = new Set(["environment", "inbox"]);
+
 /** Computers whose live state this account has read here; revoking one or signing out erases it. */
 export async function webSnapshotEnvironments(origin: string, accountId: string) {
   return snapshotTransaction("readonly", async (store) => {
@@ -95,7 +98,7 @@ export async function webSnapshotEnvironments(origin: string, accountId: string)
       const parsed = rowSchema.safeParse(row);
       return parsed.success &&
         parsed.data.accountId === accountId &&
-        parsed.data.topic === "environment" &&
+        TRUST_TOPICS.has(parsed.data.topic) &&
         Date.now() - parsed.data.savedAt < offlineSnapshotTtl
         ? [parsed.data.environmentId]
         : [];
