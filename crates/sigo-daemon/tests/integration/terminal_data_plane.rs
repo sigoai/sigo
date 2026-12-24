@@ -777,6 +777,75 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     })
     .await;
 
+    // 5b. Typing during an upload reaches the PTY at once and does not cancel it (ADR-0027).
+    let image_half = |seq: u32, last: bool| {
+        let range = if last { split..png.len() } else { 0..split };
+        encode_upstream(&UpstreamRecord::Image {
+            mount_id: 1,
+            paste_id: 103,
+            epoch: epoch1,
+            seq,
+            image_type: TerminalImageType::Png,
+            total: u32::try_from(png.len()).unwrap(),
+            offset: u32::try_from(range.start).unwrap(),
+            last,
+            bracketed: false,
+            data: png[range].to_vec(),
+        })
+        .unwrap()
+    };
+    let mut echoed = Vec::new();
+    s1.send(image_half(6, false)).await.unwrap();
+    s1.send(
+        encode_upstream(&UpstreamRecord::Input {
+            mount_id: 1,
+            epoch: epoch1,
+            seq: 7,
+            data: b"<typed>".to_vec(),
+            trace: false,
+        })
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    recv_until(&s1, &mut d1, Duration::from_secs(5), |r| {
+        match r {
+            DownstreamRecord::Output { data, .. } => echoed.extend_from_slice(data),
+            DownstreamRecord::Paste {
+                paste_id: 103,
+                result,
+                ..
+            } => panic!("typing ended the upload: {result:?}"),
+            _ => {}
+        }
+        contains_marker(&echoed, b"<typed>")
+    })
+    .await;
+    s1.send(image_half(8, true)).await.unwrap();
+    let mut settled = None;
+    recv_until(&s1, &mut d1, Duration::from_secs(5), |r| {
+        match r {
+            DownstreamRecord::Output { data, .. } => echoed.extend_from_slice(data),
+            DownstreamRecord::Paste {
+                paste_id: 103,
+                result,
+                ..
+            } => settled = Some(*result),
+            _ => {}
+        }
+        // The path is echoed after the typed text; a refused paste never echoes one.
+        let echo = String::from_utf8_lossy(&echoed);
+        let path_echoed = echo
+            .rsplit_once("<typed>")
+            .is_some_and(|(_, after)| after.ends_with(".png'"));
+        settled.is_some_and(|result| result != PasteResult::Done || path_echoed)
+    })
+    .await;
+    assert_eq!(settled, Some(PasteResult::Done));
+    let echo = String::from_utf8(echoed).unwrap();
+    let (_, path) = echo.rsplit_once("<typed>").unwrap();
+    assert_eq!(fs::read(path.trim_matches('\'')).unwrap(), png);
+
     // 6. FileUpload -> Progress + Done { path } with exact bytes on disk!
     let payload = b"hello-sigo-839-upload-bytes".to_vec();
     s1.send(

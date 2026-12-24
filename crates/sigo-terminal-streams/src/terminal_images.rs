@@ -5,7 +5,7 @@
 //! - Platform-aware shell argument quoting for landed image paths.
 //! - Chunked transfer to local `herdr-core` (`terminal.put_begin`/`put_chunk`/`put_finish`/`put_abort`)
 //!   and buffered transfer to `hc machine` targets (`terminal.put` with 30s timeout).
-//! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_files, supersede, dispose.
+//! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_files, dispose.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -391,6 +391,7 @@ impl MountImages {
         }
         // Clean up finished workers whose receivers have closed.
         self.transfers.retain(|_, t| !t.tx.is_closed());
+        self.end_other_epochs(chunk.epoch);
 
         if chunk.offset == 0 {
             if let Some(existing) = self.transfers.remove(&chunk.paste_id) {
@@ -455,9 +456,8 @@ impl MountImages {
             finish_bracketed,
         });
         if finish_bracketed.is_some() {
-            // Worker will finish asynchronously and emit the final reply; keep entry only until closed?
-            // Remove from active map once final chunk is handed off? No: keep so `cancel`/`supersede`
-            // can still abort an in-flight `terminal.put` or `terminal.put_finish` before path commit!
+            // The worker finishes and replies by itself. The entry stays, so `cancel` can still stop
+            // a `terminal.put` or `terminal.put_finish` before the path is written.
         }
     }
 
@@ -490,13 +490,10 @@ impl MountImages {
         }
     }
 
-    /// Subsequent user input arrived: cancel all uncommitted pastes/uploads.
-    pub(crate) fn supersede(&mut self) {
-        let all: Vec<ActiveTransfer> = self.transfers.drain().map(|(_, t)| t).collect();
-        for t in all {
-            if !t.tx.is_closed() {
-                Self::stop_transfer(t, true);
-            }
+    /// Every take has its own epoch, so an upload of another one lost its control on the way.
+    fn end_other_epochs(&mut self, epoch: u32) {
+        for (_, transfer) in self.transfers.extract_if(|_, t| t.epoch != epoch) {
+            Self::stop_transfer(transfer, true);
         }
     }
 
@@ -824,5 +821,79 @@ async fn run_transfer_worker(
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Passes the replies of image pastes on; control is always held.
+    struct Replies(mpsc::UnboundedSender<(u32, PasteResult)>);
+
+    impl MountLandingCallbacks for Replies {
+        fn holds(&self, _: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            Box::pin(async { true })
+        }
+        fn write(&self, _: u32, _: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            Box::pin(async { true })
+        }
+        fn reply_paste(&self, paste_id: u32, result: PasteResult) {
+            let _ = self.0.send((paste_id, result));
+        }
+        fn reply_file(&self, _: u32, _: FileUploadStatus) {}
+    }
+
+    /// The first byte of an image that has more to come.
+    fn first_chunk(paste_id: u32, epoch: u32) -> LandingChunk {
+        LandingChunk {
+            paste_id,
+            epoch,
+            total: 2,
+            offset: 0,
+            kind: LandingKind::Image {
+                image_type: TerminalImageType::Png,
+                bracketed: false,
+            },
+            data: vec![0x89],
+        }
+    }
+
+    /// A Remote machine's terminal: nothing connects before the whole image is there.
+    fn machine_route() -> TerminalLandingRoute {
+        TerminalLandingRoute {
+            socket_path: PathBuf::from("/nonexistent"),
+            core_id: "core".to_owned(),
+            address: "t1".to_owned(),
+            pid: 1,
+            created_ms: 1,
+            machine: Some(MachineLandingTarget {
+                host_core_id: "host".to_owned(),
+                machine_name: "machine".to_owned(),
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_ends_when_control_was_lost_and_taken_again() {
+        let (tx, mut replies) = mpsc::unbounded_channel();
+        let mut images = MountImages::new(Arc::new(Replies(tx)), TaskTracker::new());
+        images.receive(first_chunk(1, 4), Some(machine_route()));
+        images.receive(first_chunk(2, 4), Some(machine_route()));
+
+        // Every take has its own epoch.
+        images.receive(first_chunk(3, 5), Some(machine_route()));
+
+        let mut ended = Vec::new();
+        while ended.len() < 2 {
+            let reply = tokio::time::timeout(Duration::from_secs(5), replies.recv());
+            ended.push(reply.await.expect("an answer in time").expect("a reply"));
+        }
+        ended.sort_by_key(|(paste_id, _)| *paste_id);
+        assert_eq!(
+            ended,
+            [(1, PasteResult::Rejected), (2, PasteResult::Rejected)]
+        );
+        assert_eq!(images.transfers.keys().copied().collect::<Vec<_>>(), [3]);
     }
 }
