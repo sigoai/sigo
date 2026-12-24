@@ -25,9 +25,9 @@ import {
   saveSnapshotKey,
   subscribeWebAccessChanges,
   eraseWorkspaceTaskStorage,
-  reopenListedComputers,
   webAccess,
 } from "./access-scopes.ts";
+import { reopenListedComputers } from "./reopen-listed-computers.ts";
 
 const reset = vi.hoisted(() => vi.fn());
 vi.mock("@sigo/bots/headless", () => ({ botCleanup: { resetEnvironment: reset } }));
