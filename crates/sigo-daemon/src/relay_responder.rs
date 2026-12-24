@@ -804,7 +804,10 @@ mod tests {
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
     use sigo_channel::session::SessionRole;
-    use sigo_protocol::access::v1::{device_access_service, owner_access_service};
+    use sigo_protocol::access::v1::{
+        RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse, device_access_service,
+        owner_access_service,
+    };
     use sigo_protocol::environment::v1::{
         HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
         environment_service,
@@ -818,7 +821,7 @@ mod tests {
     use crate::relay_link::RelayState;
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
-    use sigo_access::DeviceId;
+    use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -877,6 +880,11 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
+        // The recovery command of a damaged store names the state directory.
+        fs::write(state_dir.join("bots.sqlite"), b"not a database").unwrap();
+        let supervision = SupervisionRegistry::new();
+        crate::daemon::supervise_non_core_stores(&state_dir, &supervision);
+        let access = access_mgr.clone();
         let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -887,7 +895,7 @@ mod tests {
             features: vec!["diagnostics".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
             relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
+            supervision,
             access: access_mgr,
             files: crate::files_wiring::new_files_manager(
                 &streams,
@@ -968,21 +976,29 @@ mod tests {
         assert!(legacy_ping.recv().await.is_err());
 
         // 2. `EnvironmentService/Hello` works over Noise NK mux.
+        let request = HelloRequest {
+            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+            app_version: "0.1.0".to_owned(),
+            features: vec!["diagnostics".to_owned()],
+        };
         let hello: HelloResponse = rpc
             .unary(
                 environment_service::methods::HELLO,
-                &HelloRequest {
-                    protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-                    app_version: "0.1.0".to_owned(),
-                    features: vec!["diagnostics".to_owned()],
-                },
+                &request,
                 RpcCallOptions::default(),
             )
             .await
             .unwrap();
+        // Before trust it carries the negotiated protocol only.
         assert_eq!(
-            hello.protocol_version,
-            sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
+            hello,
+            HelloResponse {
+                protocol_version: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0],
+                app_version: "0.1.0".to_owned(),
+                features: vec!["diagnostics".to_owned()],
+                daemon: None,
+                degraded: vec![],
+            }
         );
 
         // 3. Privileged RPC (`Status`) is rejected for untrusted device.
@@ -1005,6 +1021,34 @@ mod tests {
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
+
+        // 4. The same channel gets the full `Hello` once the device is trusted.
+        OfflineAccess::new(Config::new(&state_dir))
+            .set_policy(AccessPolicy::Trust)
+            .unwrap();
+        let redeemed: RedeemAddDeviceCodeResponse = rpc
+            .unary(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: access.issue_add_device_code().unwrap().code,
+                    device: None,
+                    supports_approval: false,
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(redeemed.trusted);
+        let hello: HelloResponse = rpc
+            .unary(
+                environment_service::methods::HELLO,
+                &request,
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hello.daemon.unwrap().pid, 1);
+        assert_eq!(hello.degraded.len(), 1);
 
         let _ = disc_tx.send(true);
         let _ = responder_task.await;

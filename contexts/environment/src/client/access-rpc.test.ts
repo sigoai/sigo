@@ -29,6 +29,14 @@ import { beginGrantEnrollment, redeemAddDeviceCode } from "./device-enrollment.t
 
 const CODE = "A".repeat(43);
 const DEVICE_ID = "a".repeat(64);
+const IDENTITY = {
+  pin: "pin-value",
+  key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
+  sha256: async (bytes: Uint8Array) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
+} as const;
+/** The code for `CODE` and `IDENTITY`. The Rust test of `verification_code` has the same example. */
+const ADD_DEVICE_CODE = "JG2A-VW8R";
 const signal = () => AbortSignal.timeout(5_000);
 
 async function openTestSession(register: (server: DaemonRpcServer) => void): Promise<Session> {
@@ -256,6 +264,7 @@ describe("device enrollment", () => {
         session,
         { code: CODE, device: { name: "iPhone 17 Pro", kind: "phone" } },
         signal(),
+        IDENTITY,
       );
     await expect(redeem()).resolves.toEqual({});
     await expect(redeem()).rejects.toEqual(new AddDeviceRefused("invalid_ticket"));
@@ -270,15 +279,17 @@ describe("device enrollment", () => {
       server.handleUnary(DeviceAccessService.method.getApprovalStatus, () => ({}));
       server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, redeem);
     });
-    await expect(redeemAddDeviceCode(session, { code: CODE }, signal())).rejects.toMatchObject({
+    await expect(
+      redeemAddDeviceCode(session, { code: CODE }, signal(), IDENTITY),
+    ).rejects.toMatchObject({
       action: "update_daemon",
     });
     expect(redeem).not.toHaveBeenCalled();
   });
 
-  it("shows the Host verification code and waits for Access approval", async () => {
+  it("shows the Add phone code derived on this device and waits for Access approval", async () => {
     const expiresAt = Date.now() + 60_000;
-    const code = "ABCD-EFGH";
+    const code = ADD_DEVICE_CODE;
     const pending = vi.fn();
     let pendingReads = 0;
     const session = await openTestSession((server) => {
@@ -291,11 +302,34 @@ describe("device enrollment", () => {
         approval: { code, expiresAtMs: expiresAt },
       }));
     });
-    const { approval } = await redeemAddDeviceCode(session, { code: CODE }, signal(), { pending });
+    const { approval } = await redeemAddDeviceCode(session, { code: CODE }, signal(), {
+      ...IDENTITY,
+      pending,
+    });
     expect(pending).toHaveBeenCalledWith({ code, expiresAt }, expect.any(Function));
     expect(approval).toBeInstanceOf(Promise);
     await approval;
     expect(pendingReads).toBe(3);
+  });
+
+  it("refuses to wait when the computer shows another Add phone code, and withdraws the request", async () => {
+    const pending = vi.fn();
+    const withdraw = vi.fn(() => ({ disconnected: true }));
+    const session = await openTestSession((server) => {
+      server.handleUnary(DeviceAccessService.method.getApprovalStatus, () => ({
+        supportsAddDeviceApproval: true,
+        state: ApprovalState.PENDING,
+      }));
+      server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, () => ({
+        approval: { code: "ABCD-EFGH", expiresAtMs: Date.now() + 60_000 },
+      }));
+      server.handleUnary(DeviceAccessService.method.logout, withdraw);
+    });
+    await expect(
+      redeemAddDeviceCode(session, { code: CODE }, signal(), { ...IDENTITY, pending }),
+    ).rejects.toEqual(new AddDeviceRefused("code_mismatch"));
+    expect(pending).not.toHaveBeenCalled();
+    expect(withdraw).toHaveBeenCalledOnce();
   });
 
   async function enroll(

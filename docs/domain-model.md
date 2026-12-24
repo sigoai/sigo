@@ -266,7 +266,7 @@ Must be eventually consistent:
 | `AccessPolicy`             | Environment policy for new devices: require approval (default) or immediate trust                              | Never store in cloud              |
 | `PendingApproval`          | New device waiting for verification-code approval from a trusted device or local owner                         | `invite`                          |
 | `VerificationCode`         | Short code derived from environment public key, device public key, grant challenge, and committed device nonce | `PIN` / `pairing code`            |
-| `AddDeviceCode`            | One-time QR credential issued locally on an environment; redeeming counts as pre-approved                      | `invite`                          |
+| `AddDeviceCode`            | One-time QR credential issued locally on an environment; redeeming follows `AccessPolicy` like any new device  | `invite`                          |
 | `DeviceAuthorization`      | CLI device-code sign-in (RFC 8628)                                                                             | Confusing with `TrustedDevice`    |
 | `Service`                  | Backend providing accounts and relay (official or self-hosted)                                                 | `server` / `cloud`                |
 | `AttachSession`            | Transient viewer stream                                                                                        | Persisting                        |

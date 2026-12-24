@@ -46,3 +46,19 @@ export async function deviceVerificationCode(
   const message = verificationCodeMessage(pin, proof.key, proof.challenge, nonce);
   return formatVerificationCode(await sha256(new TextEncoder().encode(message)));
 }
+
+/**
+ * Verification code of an Add phone request. The scanned Add-device code takes the place of the
+ * challenge; `add_device_verification_code` in `sigo-access` is the other side.
+ */
+export function addDeviceVerificationCode(
+  identity: { pin: string; key: DeviceKey; sha256: Sha256 },
+  addDeviceCode: string,
+): Promise<string> {
+  return deviceVerificationCode(
+    identity.pin,
+    { key: identity.key, challenge: addDeviceCode },
+    "add-device",
+    identity.sha256,
+  );
+}

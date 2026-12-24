@@ -64,7 +64,11 @@ export function nodePhone(options: NodePhoneOptions) {
       const { session, status } = await openTestChannel(target, device, undefined, signal);
       try {
         if (status.status === "revoked") throw new AddDeviceRefused("device_revoked");
-        await redeemAddDeviceCode(session, redemption, signal)
+        await redeemAddDeviceCode(session, redemption, signal, {
+          key: device.key,
+          pin,
+          sha256: port.sha256,
+        })
           .then(({ approval }) => approval)
           .catch((error: unknown) => {
             // Playwright loads @sigo/access twice, so specs match this copy of the class.

@@ -5,6 +5,7 @@ import {
 } from "./contract.ts";
 
 export {
+  addDeviceVerificationCode,
   commitGrant,
   deviceVerificationCode,
   type GrantHandshake,
@@ -39,6 +40,8 @@ export type AddDeviceRefusal =
   | "key_mismatch"
   /** Environment rejected the ticket (already used, expired, or cancelled). */
   | "invalid_ticket"
+  /** The computer shows another Verification code than the one this device derived: refuse to wait. */
+  | "code_mismatch"
   | "approval_denied"
   | "approval_expired"
   | "approval_cancelled"

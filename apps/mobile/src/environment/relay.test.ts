@@ -600,7 +600,7 @@ test("closing a pending phone request reconnects with the same ticket and device
     expect.anything(),
     redemption,
     expect.any(AbortSignal),
-    { cancelPending: true },
+    expect.objectContaining({ cancelPending: true, pin: "identity" }),
   );
   expect(fixture.phoneKeys).toHaveLength(2);
   expect(fixture.phoneKeys[0]).toBe(fixture.phoneKeys[1]);
