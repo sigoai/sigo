@@ -32,7 +32,7 @@ const captureDir = process.env.SIGO_BOTS_CAPTURE_DIR;
 const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 
 async function openPalette(page: Page) {
-  await sidebarOf(page).getByRole("button", { name: "Jump to terminal or Space" }).click();
+  await sidebarOf(page).getByRole("button", { name: "Search", exact: true }).click();
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   return palette;

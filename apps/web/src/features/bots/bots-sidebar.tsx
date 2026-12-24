@@ -145,7 +145,8 @@ export function BotsSidebarContent({
   selectedBotId: string | undefined;
   /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
   signedOut?: boolean;
-  onNewBot: () => void;
+  /** Undefined while no computer can make a Bot. */
+  onNewBot: (() => void) | undefined;
 }) {
   const [pausedExpanded, setPausedExpanded] = useState(false);
   const now = useNow(!signedOut && bots.length > 0);
@@ -165,6 +166,7 @@ export function BotsSidebarContent({
   }
 
   if (bots.length === 0) {
+    if (!onNewBot) return <p className="m-0 px-2 py-1 text-caption text-fg-subtle">No Bots yet</p>;
     return (
       <button
         type="button"
@@ -238,7 +240,8 @@ export function buildBotsSidebarSection({
   signedOut?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onNewBot: () => void;
+  /** Undefined while no computer can make a Bot. */
+  onNewBot: (() => void) | undefined;
   onHide: () => void;
 }): SplitSidebarSection {
   return {
@@ -256,10 +259,12 @@ export function buildBotsSidebarSection({
                 {header}
               </ContextMenuTrigger>
               <ContextMenuContent>
-                <ContextMenuItem onSelect={onNewBot}>
-                  <Plus aria-hidden="true" />
-                  New Bot
-                </ContextMenuItem>
+                {onNewBot && (
+                  <ContextMenuItem onSelect={onNewBot}>
+                    <Plus aria-hidden="true" />
+                    New Bot
+                  </ContextMenuItem>
+                )}
                 <ContextMenuItem onSelect={onHide}>
                   <EyeOff aria-hidden="true" />
                   Hide from sidebar
@@ -268,7 +273,7 @@ export function buildBotsSidebarSection({
             </ContextMenu>
           ),
         }),
-    action: (
+    action: onNewBot && (
       <button
         type="button"
         data-slot="bots-add-button"

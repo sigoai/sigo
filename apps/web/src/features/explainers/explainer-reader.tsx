@@ -8,6 +8,7 @@ import { FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
+import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -143,6 +144,7 @@ export function ExplainerReader({
     !displayed &&
     !deleted &&
     (summary ? query.isFetching || query.isPending : !offline && !replica?.loaded);
+  useRestoredFallback(deleted || result?.kind === "denied" || (!summary && !loading && !offline));
   const restoreVersion = useRestoreExplainerVersion(access, id);
   const reportsOpen = Boolean(displayed && !offline && replica?.status === "synced");
   const reportOpen = useEffectEvent(

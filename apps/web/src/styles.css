@@ -548,7 +548,8 @@
    The shell sits directly on the ground; only panes are cards (decisions 0021, 0055, 0058, 0081, 0084, 0133).
    ShellMotionController updates wide-screen track widths and rail visuals in lockstep with CanvasStage. */
 .workbench-shell {
-  --shell-left: 264px;
+  --sidebar-width: 264px;
+  --shell-left: var(--sidebar-width);
   --shell-right: 0px;
   --shell-right-width: 288px;
   --shell-right-visual: 0px;
@@ -562,13 +563,17 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--shell-left) minmax(0, 1fr) var(--shell-right);
-  grid-template-rows: 38px auto minmax(0, 1fr);
+  grid-template-rows: auto 38px auto minmax(0, 1fr);
   grid-template-areas:
+    "sidebar strip right-rail"
     "sidebar tabs right-rail"
     "sidebar banner right-rail"
     "sidebar panes right-rail";
   height: 100dvh;
   background: var(--surface-ground);
+}
+.workbench-shell:not([data-sidebar="inline"]) {
+  --shell-left: 0px;
 }
 .workbench-update-banner {
   grid-area: banner;
@@ -661,40 +666,71 @@
 }
 .workbench-sidebar {
   grid-area: sidebar;
+  width: var(--sidebar-width);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   contain: layout style paint;
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  background: var(--surface-ground);
+  color: var(--fg);
   font-size: 13px;
   line-height: 18px;
 }
-/* Fixed-width inner track anchored to the sidebar's right edge so collapsing slides cleanly out the left window edge without wrapping content. */
-.workbench-sidebar-inner {
-  width: 264px;
-  flex: none;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  opacity: var(--shell-sidebar-opacity);
-  transform: translate3d(var(--shell-sidebar-shift), 0, 0);
-  will-change: transform, opacity;
+.workbench-sidebar[hidden] {
+  display: none;
 }
-/* The sidebar header aligns its new-terminal button with the pinned toggle and desktop traffic lights. */
-.workbench-titlebar {
+/* One line with the 44px title rows of the pages; the end is kept free for the sidebar button. */
+.workbench-sidebar-head {
   flex: none;
   height: 44px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 0 12px 0 18px;
+  justify-content: space-between;
+  padding: 0 40px 0 10px;
 }
-/* Once settled collapsed, hide from rendering and hit-testing while keeping InboxPanel and live watchers mounted. */
-.workbench-shell[data-sidebar-phase="collapsed"] .workbench-sidebar {
-  visibility: hidden;
-  content-visibility: hidden;
+/* Below 820px the sidebar lies over the page, and the page under it is veiled (rule M15). */
+.workbench-shell[data-sidebar="over"] .workbench-sidebar {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  border-radius: var(--radius-card);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 1px var(--line-overlay);
+}
+.workbench-sidebar-veil {
+  position: absolute;
+  z-index: 5;
+  inset: 8px;
+  border-radius: var(--radius-card);
+  background: color-mix(in oklab, transparent, var(--surface-pane) 62%);
+}
+/* Level with the title rows of the cards; the button of the sidebar stays in its place in each layout. */
+.workbench-sidebar-toggle {
+  position: absolute;
+  z-index: 7;
+  top: 8px;
+  left: 226px;
+}
+.workbench-shell[data-sidebar="over"] .workbench-sidebar-toggle {
+  top: 16px;
+  left: 232px;
+}
+.workbench-shell[data-sidebar="folded"] .workbench-sidebar-toggle {
+  top: 8px;
+  left: 8px;
+}
+/* Row above the page while the sidebar is not beside it. The tabs of a Space take the rest of it with SIGO-1280. */
+.workbench-strip {
+  grid-area: strip;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  padding-inline-start: 38px;
 }
 /* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
 .workbench-anchor {
@@ -935,72 +971,6 @@ body:has(> [data-slot="desktop-update-restarting"])
   }
   & body > #root > header {
     padding-left: 84px;
-  }
-}
-
-/* Narrow viewports stack regions vertically; placed after :root[data-titlebar] so narrow rules win on desktop narrow windows too. */
-@media (max-width: 720px) {
-  .workbench-shell {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px auto minmax(0, 1fr);
-    grid-template-areas:
-      "sidebar"
-      "tabs"
-      "banner"
-      "panes";
-  }
-  .workbench-sidebar {
-    max-height: 50dvh;
-    flex-direction: column;
-    justify-content: flex-start;
-  }
-  .workbench-sidebar-inner {
-    width: auto;
-    flex: 1;
-    opacity: 1;
-    transform: none;
-  }
-  /* Keep the 44px top row on narrow viewports so top-left and top-right pinned anchors never overlap Search or New terminal. */
-  .workbench-titlebar {
-    padding: 0 calc(46px + var(--window-controls-width)) 0 48px;
-  }
-  :root[data-titlebar="inset"] .workbench-titlebar {
-    padding-left: var(--sidebar-collapsed-titlebar-inset);
-  }
-  .workbench-tabs {
-    padding: 6px 6px 0;
-  }
-  .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
-    padding: 6px calc(44px + var(--window-controls-width)) 0 48px;
-  }
-  :root[data-titlebar="inset"] .workbench-shell .workbench-tabs {
-    padding-left: 6px;
-  }
-  :root[data-titlebar="inset"] .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
-    padding-left: var(--sidebar-collapsed-titlebar-inset);
-  }
-  .workbench-tabs-reveal {
-    transition: none;
-  }
-  .workbench-anchor-left {
-    left: 10px;
-  }
-  :root[data-titlebar="inset"] .workbench-anchor-left {
-    left: var(--sidebar-anchor-inset);
-  }
-  .workbench-anchor-right {
-    right: calc(10px + var(--window-controls-width));
-  }
-  .workbench-shell[data-sidebar="collapsed"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38px auto minmax(0, 1fr);
-    grid-template-areas:
-      "tabs"
-      "banner"
-      "panes";
-  }
-  .workbench-shell[data-sidebar="collapsed"] .workbench-sidebar {
-    display: none;
   }
 }
 

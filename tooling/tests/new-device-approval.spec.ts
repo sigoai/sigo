@@ -282,7 +282,7 @@ test("losing the network while waiting says so and continues when it returns", a
     await expect(page.getByRole("status").filter({ hasText: "Connection lost" })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByRole("heading", { name: "Computer connected" })).toHaveCount(0);
+    await expect(page.locator('[data-slot="computer-overview"]')).toHaveCount(0);
 
     relay.restore();
     await expect(page.getByRole("status").filter({ hasText: "Connection lost" })).toHaveCount(0, {
