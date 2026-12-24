@@ -32,7 +32,7 @@ use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_inbox::{AgentContext, CallerPane};
-use sigo_inbox::{InboxHandlerRecord, InboxService};
+use sigo_inbox::{AnsweredRequest, InboxHandlerRecord, InboxService};
 
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
@@ -513,9 +513,11 @@ impl InboxSeenPort for ConversationsPort {
         self.inbox.record_answered_request(
             reference.core_id.as_str(),
             reference.terminal_id.as_str(),
-            turn,
-            blocked_at,
-            "",
+            AnsweredRequest {
+                turn,
+                blocked_at,
+                question: String::new(),
+            },
             to_handler_holder(holder),
             input,
         );

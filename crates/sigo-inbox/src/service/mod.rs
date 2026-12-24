@@ -48,22 +48,28 @@ const SEEN_LOCK_STRIPES: usize = 64;
 const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
 
-#[derive(Debug, Clone)]
-struct AnsweredRequestRecord {
-    turn: u64,
-    blocked_at: u64,
+/// The request of one terminal that an answer was for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnsweredRequest {
+    pub turn: u64,
+    pub blocked_at: u64,
     /// Which question was answered, as the client names it; empty when it did not.
-    question: String,
-    handler: InboxHandlerRecord,
+    pub question: String,
 }
 
-impl AnsweredRequestRecord {
+impl AnsweredRequest {
     /// Two named questions of one blocked request are told apart; an unnamed one may be either.
-    fn answers(&self, turn: u64, blocked_at: u64, question: &str) -> bool {
+    fn covers(&self, turn: u64, blocked_at: u64, question: &str) -> bool {
         self.turn == turn
             && self.blocked_at == blocked_at
             && (self.question.is_empty() || question.is_empty() || self.question == question)
     }
+}
+
+#[derive(Debug, Clone)]
+struct AnsweredRequestRecord {
+    request: AnsweredRequest,
+    handler: InboxHandlerRecord,
 }
 
 fn screen_permission_to_inbox_prompt(
@@ -732,9 +738,7 @@ impl InboxService {
         &self,
         core_id: &str,
         address: &str,
-        turn: u64,
-        blocked_at: u64,
-        question: &str,
+        request: AnsweredRequest,
         holder: HandlerHolder,
         input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
@@ -752,9 +756,7 @@ impl InboxService {
         guard.insert(
             key,
             AnsweredRequestRecord {
-                turn,
-                blocked_at,
-                question: question.to_owned(),
+                request,
                 handler: InboxHandlerRecord {
                     holder,
                     at: self.config.now_ms(),
@@ -776,7 +778,7 @@ impl InboxService {
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
-            .filter(|rec| rec.answers(turn, blocked_at, question))
+            .filter(|rec| rec.request.covers(turn, blocked_at, question))
             .map(|rec| handler_to_proto(&rec.handler))
     }
 
@@ -840,22 +842,17 @@ mod tests {
 
     #[test]
     fn an_answer_covers_the_question_it_named() {
-        let answered = |question: &str| AnsweredRequestRecord {
+        let answered = |question: &str| AnsweredRequest {
             turn: 1,
             blocked_at: 2,
             question: question.to_owned(),
-            handler: InboxHandlerRecord {
-                holder: HandlerHolder::Computer,
-                at: 3,
-                input: None,
-            },
         };
-        assert!(answered("a").answers(1, 2, "a"));
-        assert!(!answered("a").answers(1, 2, "b"));
-        assert!(!answered("a").answers(2, 2, "a"));
+        assert!(answered("a").covers(1, 2, "a"));
+        assert!(!answered("a").covers(1, 2, "b"));
+        assert!(!answered("a").covers(2, 2, "a"));
         // A client that does not name the question cannot answer the same request twice.
-        assert!(answered("a").answers(1, 2, ""));
-        assert!(answered("").answers(1, 2, "b"));
+        assert!(answered("a").covers(1, 2, ""));
+        assert!(answered("").covers(1, 2, "b"));
     }
 
     #[test]
