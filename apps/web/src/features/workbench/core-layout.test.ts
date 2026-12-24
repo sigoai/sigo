@@ -1,0 +1,241 @@
+// @vitest-environment node
+import { readFile } from "node:fs/promises";
+
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
+import { applyLayoutEdit, type LayoutReceipt } from "@sigo/layout/client";
+import type { LayoutEdit, LayoutSnapshot, VersionedLayout } from "@sigo/layout/contract";
+import { loadBindings, type Bindings } from "@sigo/terminal-engine/bindings";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+
+import { CoreLayout } from "./core-layout.ts";
+
+// The real scene from the wasm engine, and a computer that keeps the layout in memory.
+vi.mock("@sigo/layout/client", async (original) => ({
+  ...(await original<typeof import("@sigo/layout/client")>()),
+  applyLayoutEdit: vi.fn(),
+}));
+
+let bindings: Bindings;
+beforeAll(async () => {
+  vi.stubGlobal("fetch", async (url: URL | string) => {
+    const bytes = await readFile(new URL(url));
+    return new Response(bytes, { headers: { "Content-Type": "application/wasm" } });
+  });
+  bindings = await loadBindings();
+  vi.unstubAllGlobals();
+});
+
+type Space = LayoutSnapshot["spaces"][number];
+const tab = (id: string, terminal: string) => ({
+  id,
+  root: { id: `${id}-pane`, type: "block", content: { terminal } },
+});
+const space = (id: string, ...tabs: Space["tabs"]): Space => ({ id, name: id, tabs });
+
+class Computer {
+  layout: VersionedLayout;
+  readonly ended: string[] = [];
+  refusesToEnd = false;
+  /** Runs before the next edit, as another device would. */
+  meanwhile: (() => void | Promise<void>) | undefined;
+
+  constructor(...spaces: Space[]) {
+    this.layout = { version: 1, value: { spaces } };
+    vi.mocked(applyLayoutEdit).mockImplementation((_rpc, edit, onConflict) =>
+      this.#edit(edit, onConflict),
+    );
+  }
+
+  readonly rpc = {
+    unary: async (_method: unknown, request: { reference: { terminalId: string } }) => {
+      if (this.refusesToEnd) throw new Error("offline");
+      this.ended.push(request.reference.terminalId);
+      return {};
+    },
+  } as unknown as DaemonRpcClient;
+
+  write(spaces: Space[]): VersionedLayout {
+    this.layout = { version: this.layout.version + 1, value: { spaces } };
+    return this.layout;
+  }
+
+  async #edit(
+    { intent, version }: LayoutEdit,
+    onConflict?: (layout: VersionedLayout) => Promise<void> | void,
+  ): Promise<LayoutReceipt> {
+    const { meanwhile } = this;
+    this.meanwhile = undefined;
+    await meanwhile?.();
+    if (version !== this.layout.version) await onConflict?.(this.layout);
+    const spaces = this.layout.value?.spaces ?? [];
+    switch (intent.kind) {
+      case "close-tab": {
+        const left = spaces
+          .map((each) =>
+            each.id === intent.spaceId
+              ? { ...each, tabs: each.tabs.filter(({ id }) => id !== intent.tabId) }
+              : each,
+          )
+          .filter(({ tabs }) => tabs.length > 0);
+        return { snapshot: this.write(left), obsolete: false };
+      }
+      case "restore-closed": {
+        const { closedSpace, tabIndex } = intent;
+        const there = spaces.find(({ id }) => id === closedSpace.id);
+        const next = there
+          ? spaces.map((each) =>
+              each === there
+                ? { ...each, tabs: each.tabs.toSpliced(tabIndex, 0, ...closedSpace.tabs) }
+                : each,
+            )
+          : [...spaces, closedSpace];
+        const [restored] = closedSpace.tabs;
+        return {
+          snapshot: this.write(next),
+          obsolete: false,
+          restored: {
+            spaceId: closedSpace.id,
+            tabId: restored?.id ?? "",
+            paneId: "",
+            moved: false,
+            alreadyOpen: false,
+            exited: 0,
+          },
+        };
+      }
+      default:
+        throw new Error(`Not needed here: ${intent.kind}`);
+    }
+  }
+}
+
+const NAMES = { space: "sigo", terminals: { t1: "zsh", t2: "vim" } };
+
+function open(...spaces: Space[]) {
+  const computer = new Computer(...spaces);
+  const layout = new CoreLayout({
+    environmentId: "env",
+    coreId: "core",
+    rpc: computer.rpc,
+    scene: new bindings.LayoutScene(),
+  });
+  layout.follow(computer.layout);
+  const tabIds = () =>
+    layout.store.getState().layout.value?.spaces.flatMap(({ tabs }) => tabs.map(({ id }) => id));
+  return { computer, layout, tabIds };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("the program of a closed tab ends only when its notice goes", async () => {
+  const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "b" });
+  await layout.closeTab({ spaceId: "s", tabId: "b" }, NAMES);
+
+  expect(tabIds()).toEqual(["a"]);
+  expect(layout.store.getState().fronts).toEqual({ s: "a" });
+  expect(layout.store.getState().notice).toMatchObject({ text: "Closed vim", canUndo: true });
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(computer.ended).toEqual([]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(computer.ended).toEqual(["t2"]);
+  expect(layout.store.getState().notice).toBeUndefined();
+});
+
+test("undo brings the same tab back in front, and its program runs on", async () => {
+  const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await expect(layout.undo()).resolves.toEqual({ spaceId: "s", tabId: "a" });
+
+  expect(tabIds()).toEqual(["a", "b"]);
+  expect(layout.store.getState().fronts).toEqual({ s: "a" });
+  expect(layout.store.getState().notice).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(computer.ended).toEqual([]);
+});
+
+test("a program does not end while its undo is on the way", async () => {
+  const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  computer.meanwhile = () => new Promise((resolve) => void setTimeout(resolve, 8_000));
+  const undone = layout.undo();
+  await vi.advanceTimersByTimeAsync(8_100);
+  await undone;
+  expect(tabIds()).toEqual(["a", "b"]);
+  expect(computer.ended).toEqual([]);
+});
+
+test("an undo that failed can be tried again for the time of the notice", async () => {
+  const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  computer.meanwhile = () => {
+    throw new Error("offline");
+  };
+  await vi.advanceTimersByTimeAsync(4_900);
+  await expect(layout.undo()).rejects.toThrow("offline");
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(computer.ended).toEqual([]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+});
+
+test("the last tab closes its Space, and undo brings both back", async () => {
+  const { layout, tabIds } = open(space("s", tab("a", "t1")), space("other", tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  expect(layout.store.getState().notice?.detail).toContain("sigo closed too");
+  expect(tabIds()).toEqual(["b"]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["b", "a"]);
+});
+
+test("a notice under the pointer stays, and the next one is not held by it", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")));
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  layout.holdNotice(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(computer.ended).toEqual([]);
+
+  await layout.closeTab({ spaceId: "s", tabId: "b" }, NAMES);
+  expect(layout.store.getState().notice?.text).toBe("Closed 2 terminals");
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(computer.ended).toEqual(["t1", "t2"]);
+});
+
+test("a program that is shown again on another device is not ended", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  layout.follow(computer.write([space("s", tab("b", "t2"), tab("again", "t1"))]));
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(computer.ended).toEqual([]);
+});
+
+test("a program that did not end is reported", async () => {
+  const { computer, layout } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  computer.refusesToEnd = true;
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(layout.store.getState().notice).toMatchObject({
+    variant: "stuck",
+    text: "Could not end 1 program",
+  });
+});
+
+test("an edit of another device meanwhile is kept, and an older layout changes nothing", async () => {
+  const { computer, layout, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  const old = computer.layout;
+  computer.meanwhile = () =>
+    void computer.write([space("s", tab("a", "t1"), tab("b", "t2"), tab("desktop", "t3"))]);
+  await layout.closeTab({ spaceId: "s", tabId: "a" }, NAMES);
+  expect(tabIds()).toEqual(["b", "desktop"]);
+  layout.follow(old);
+  expect(tabIds()).toEqual(["b", "desktop"]);
+  expect(layout.knew("desktop")).toBe(true);
+  expect(layout.knew("never")).toBe(false);
+});

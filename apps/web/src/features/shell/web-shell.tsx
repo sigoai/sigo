@@ -29,6 +29,7 @@ import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { BrowserCommandPalette, BrowserPaletteContext } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
+import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { BotRightRailBridgeContext, RightRailHostBridgeContext } from "./right-rail-context.ts";
@@ -260,6 +261,7 @@ function ShellFrame({
                 setHostElement={setHostElement}
                 toggleButtonRef={toggleButtonRef}
               />
+              <CloseNotice />
               <SettingsDialog />
               <BrowserCommandPalette
                 open={palette.open}

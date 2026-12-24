@@ -17,8 +17,10 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import { EarlyInput } from "./early-input.ts";
 import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
+import { runsTerminals } from "./runs-terminals.ts";
 import {
   TerminalInput,
   typedBytes,
@@ -27,60 +29,28 @@ import {
 } from "./terminal-input.ts";
 import type { TerminalWorkerCommand, TerminalWorkerEvent } from "./terminal-port.ts";
 import {
-  TerminalSurface,
-  type TerminalGrid,
-  type TerminalLook,
-  type TerminalPosition,
-} from "./terminal-surface.ts";
-
-/** Why the pane shows something else than a live screen. */
-export type TerminalProblem =
-  | "unsupported"
-  | "update-required"
-  | "ended"
-  | "unavailable"
-  | "limit"
-  | "engine";
-
-export interface TerminalSessionState extends TerminalPosition {
-  readonly link:
-    | { readonly kind: "connecting" }
-    | { readonly kind: "live" }
-    /** The channel Worker refuses streams of a page that was hidden for long; it resumes when shown. */
-    | { readonly kind: "paused" }
-    | { readonly kind: "stopped"; readonly problem: TerminalProblem };
-  /** The device or computer in control, when the computer names it. */
-  readonly holder: string | undefined;
-  /** This page has control: typing goes to the program, and the program has this pane's size. */
-  readonly controlled: boolean;
-  /** `holder` took over a moment ago. */
-  readonly justTyped: boolean;
-  /** Input did not reach the program, or nobody can tell. The next typing clears it. */
-  readonly inputCutOff: boolean;
-  /** Older output was dropped to stay inside the history limit. */
-  readonly trimmed: boolean;
-}
+  INITIAL,
+  unmountProblem,
+  type TerminalProblem,
+  type TerminalSessionState,
+} from "./terminal-session-state.ts";
+import { TerminalSurface, type TerminalGrid, type TerminalLook } from "./terminal-surface.ts";
 
 export interface TerminalSession {
   readonly store: ManagedStore<TerminalSessionState>;
   /** Show the terminal in a scroll container, and type through a textarea, until the returned function runs. */
   readonly attach: (elements: TerminalElements) => () => void;
   readonly setLook: (look: TerminalLook) => void;
+  /**
+   * Whether the pane is in view. A hidden one stays connected and gives up control; one that had it
+   * takes it back when it is shown, and then this returns true.
+   */
+  readonly setShown: (shown: boolean) => boolean;
   readonly scrollToLatest: () => void;
   /** Start again after a problem. */
   readonly retry: () => void;
 }
 
-const INITIAL: TerminalSessionState = {
-  link: { kind: "connecting" },
-  holder: undefined,
-  controlled: false,
-  justTyped: false,
-  inputCutOff: false,
-  atLatest: true,
-  atEarliest: false,
-  trimmed: false,
-};
 const RETRY_MS = { first: 100, longest: 1000 };
 /** How long the page says that another device just typed, as Mobile does. */
 const JUST_TYPED_MS = 10_000;
@@ -90,18 +60,22 @@ export function createTerminalSession(options: {
   reference: TerminalReference;
   look: TerminalLook;
   keys: KeyPolicy;
+  /** The person just created this terminal, so it is theirs to type in without a click. */
+  take?: boolean;
 }): TerminalSession {
   const store = createStore<TerminalSessionState>(() => INITIAL);
   let { look } = options;
   let elements: TerminalElements | undefined;
   let view: TerminalConnection | undefined;
+  let shown = true;
+  const { take = false } = options;
 
   function start() {
     view?.dispose();
     view = undefined;
     if (!elements) return;
     store.setState(INITIAL, true);
-    view = new TerminalConnection({ ...options, elements, look, store });
+    view = new TerminalConnection({ ...options, elements, look, store, shown, take });
   }
   return {
     store,
@@ -117,25 +91,14 @@ export function createTerminalSession(options: {
       look = next;
       view?.surface?.setLook(next);
     },
+    setShown(next) {
+      if (shown === next) return false;
+      shown = next;
+      return view?.setShown(next) ?? false;
+    },
     scrollToLatest: () => view?.surface?.scrollToLatest(),
     retry: start,
   };
-}
-
-/** What the browser can draw with, or `undefined` when the Web workbench cannot run here. */
-async function supportedBackend(): Promise<RendererBackend | undefined> {
-  const missing = [
-    typeof WebAssembly,
-    typeof Worker,
-    typeof OffscreenCanvas,
-    typeof ResizeObserver,
-  ].includes("undefined");
-  return missing ? undefined : preferredBackend();
-}
-
-function unmountProblem(reason: UnmountReason): TerminalProblem {
-  if (reason === "terminal_ended") return "ended";
-  return reason === "limit" ? "limit" : "unavailable";
 }
 
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
@@ -148,14 +111,17 @@ class TerminalConnection {
   readonly #keys: KeyPolicy;
   /** This pane: it keeps two tabs or panes of one browser apart when one returns to a terminal (ADR-0095). */
   readonly #instance = createClientInstanceId();
+  readonly #take: boolean;
   readonly #abort = new AbortController();
+  #shown: boolean;
+  /** It had control when it was hidden. */
+  #resumes = false;
   #worker: Worker | undefined;
   #machine: TerminalMachine | undefined;
   #bindings: Bindings | undefined;
   #input: TerminalInput | undefined;
-  /** Measured before the machine was ready. */
-  #grid: TerminalGrid | undefined;
   #opened = false;
+  readonly #early = new EarlyInput();
   #retryMs = RETRY_MS.first;
   #retry: ReturnType<typeof setTimeout> | undefined;
   /** The stream ended while the page was hidden; showing the page opens a new one. */
@@ -175,12 +141,16 @@ class TerminalConnection {
     keys: KeyPolicy;
     look: TerminalLook;
     store: ManagedStore<TerminalSessionState>;
+    shown: boolean;
+    take: boolean;
   }) {
     this.#client = options.client;
     this.#reference = options.reference;
     this.#store = options.store;
     this.#elements = options.elements;
     this.#keys = options.keys;
+    this.#shown = options.shown;
+    this.#take = options.take;
     void this.#start(options.look);
   }
 
@@ -198,14 +168,43 @@ class TerminalConnection {
     this.#machine = undefined;
   }
 
+  setShown(shown: boolean): boolean {
+    this.#shown = shown;
+    if (!shown) this.#resumes = this.#store.getState().controlled;
+    this.#sendVisible();
+    return shown && this.#resumes;
+  }
+
+  #sendVisible(): void {
+    if (this.#machine) this.#send(this.#machine.setVisible(this.#visible()));
+  }
+
+  readonly #visible = (): boolean => this.#shown && !document.hidden;
+
   async #start(look: TerminalLook): Promise<void> {
-    const { host } = this.#elements;
     const { signal } = this.#abort;
-    const backend = await supportedBackend().catch(() => undefined);
+    if (!runsTerminals()) return this.#stop("unsupported");
+    this.#startWorker();
+    document.addEventListener("visibilitychange", () => this.#visibilityChanged(), { signal });
+    try {
+      const bindings = await loadBindings();
+      if (signal.aborted) return;
+      this.#bindings = bindings;
+      this.#machine = new bindings.TerminalMachine();
+      // Before the browser is asked for a GPU: the person may be typing already.
+      this.#startInput(bindings);
+    } catch {
+      return this.#stop("engine");
+    }
+    const backend = await preferredBackend().catch(() => undefined);
     if (signal.aborted) return;
     if (!backend) return this.#stop("unsupported");
-    this.#startWorker();
-    this.surface = new TerminalSurface(host, {
+    this.#startSurface(backend, look);
+    void this.#connect();
+  }
+
+  #startSurface(backend: RendererBackend, look: TerminalLook): void {
+    this.surface = new TerminalSurface(this.#elements.host, {
       backend,
       look,
       events: {
@@ -218,18 +217,7 @@ class TerminalConnection {
         failed: () => this.#stop("engine"),
       },
     });
-    document.addEventListener("visibilitychange", () => this.#visibilityChanged(), { signal });
-    try {
-      const bindings = await loadBindings();
-      if (signal.aborted) return;
-      this.#bindings = bindings;
-      this.#machine = new bindings.TerminalMachine();
-      if (this.#grid) this.#measured(this.#grid);
-      this.#startInput(bindings);
-    } catch {
-      return this.#stop("engine");
-    }
-    void this.#connect();
+    if (this.#input?.hasFocus()) this.surface.setFocused(true);
   }
 
   #startInput(rules: Bindings): void {
@@ -252,9 +240,7 @@ class TerminalConnection {
     });
   }
 
-  #measured(grid: TerminalGrid): void {
-    this.#grid = grid;
-    const { cols, rows, cellWidth, cellHeight } = grid;
+  #measured({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
     if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
   }
 
@@ -338,9 +324,10 @@ class TerminalConnection {
     switch (event.kind) {
       case "hello":
         if (!event.supported) return this.#stop("update-required");
-        // Observing: control is never taken here, so the program keeps its size.
-        this.#send(this.#opened ? machine.remount() : machine.mount(!document.hidden, false));
+        // Observing, unless the person just created it: an open program keeps its size.
+        this.#send(this.#opened ? machine.remount() : machine.mount(this.#visible(), this.#take));
         this.#opened = true;
+        this.#type(machine, this.#early.take());
         return;
       case "mounted":
         this.#send(machine.mounted());
@@ -373,6 +360,12 @@ class TerminalConnection {
     if (bytes.byteLength === 0) return;
     this.surface?.scrollToLatest();
     this.#update({ inputCutOff: false });
+    if (this.#opened) this.#type(machine, bytes);
+    else this.#early.add(bytes);
+  }
+
+  #type(machine: TerminalMachine, bytes: Uint8Array): void {
+    if (bytes.byteLength === 0) return;
     this.#closePaste(machine);
     this.#send(machine.input(bytes));
   }
@@ -443,6 +436,8 @@ class TerminalConnection {
   }
 
   #reconnect(reason: StreamCloseReason): void {
+    // Text from before a failure must not reach the program by surprise later.
+    if (this.#early.take().byteLength > 0) this.#update({ inputCutOff: true });
     if (reason === "update-required") return this.#stop("update-required");
     this.#link(reason === "hidden" || document.hidden ? "paused" : "connecting");
     // A page that stays hidden would only be refused again; `visibilitychange` connects it.
@@ -452,7 +447,7 @@ class TerminalConnection {
 
   #visibilityChanged(): void {
     const visible = !document.hidden;
-    if (this.#machine) this.#send(this.#machine.setVisible(visible));
+    this.#sendVisible();
     if (!visible || !this.#waitingForPage) return;
     this.#waitingForPage = false;
     this.#retryMs = RETRY_MS.first;

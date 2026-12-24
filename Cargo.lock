@@ -3949,6 +3949,8 @@ name = "sigo-web-bindings"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "serde_json",
+ "sigo-layout-machine",
  "sigo-terminal-input",
  "sigo-terminal-machine",
  "sigo-terminal-renderer",

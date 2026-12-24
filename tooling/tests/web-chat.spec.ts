@@ -14,7 +14,8 @@ import {
   userRecord,
   type WebChatAgent,
 } from "./web-chat-agent.ts";
-import { signOutFromSidebar } from "./web-shell-page.ts";
+import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { space, writeSpaces } from "./web-spaces.ts";
 import { openTerminal } from "./web-terminal-page.ts";
 
 // Chat in the Web workbench (SIGO-1282): a real isolated core and Host daemon, the local Relay, and a stand-in for
@@ -115,6 +116,32 @@ test("shows the history, follows the reply, and is complete after a reload", asy
     expect(logged.join("\n"), "console").not.toContain(text);
     expect(decodeURIComponent(requested.join("\n")), "URLs").not.toContain(text);
   }
+});
+
+test("Chat opens in a tab of a Space and keeps its text while another tab is in front", async ({
+  browser,
+}) => {
+  const agent = core.agent([userRecord("u1", "Asked in a tab."), agentRecord("a1", "Answered.")]);
+  const other = core.agent([]);
+  await writeSpaces(core.socketPath, [space("work", agent.address, other.address)]);
+  const page = await (await browser.newContext()).newPage();
+  pages.push(page);
+  await linked.signIn(page);
+  await page.goto(linked.remoteHref);
+  await sidebarOf(page)
+    .locator('[data-slot="space-row"][data-space-id="work"]')
+    .click({ timeout: 20_000 });
+  const strip = page.getByRole("tablist", { name: "Tabs of work" });
+  await expect(strip.getByRole("tab")).toHaveCount(2);
+  await page.getByRole("tab", { name: "Chat" }).click();
+  await expect(conversation(page).getByText("Answered.")).toBeVisible();
+  await field(page).fill("half a message");
+
+  await strip.getByRole("tab").nth(1).click();
+  await expect(conversation(page)).toHaveCount(0);
+  await strip.getByRole("tab").nth(0).click();
+  await expect(conversation(page).getByText("Answered.")).toBeVisible();
+  await expect(field(page)).toHaveValue("half a message");
 });
 
 test.describe("across a lost connection", () => {

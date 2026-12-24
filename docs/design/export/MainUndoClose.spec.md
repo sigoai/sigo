@@ -22,6 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| undo=offer / several / space | web | partial | 0 |
 | undo=offer / several / space | desktop | partial | 0 |
 | undo=fallback / partial | desktop | implemented | 1 |
 | undo=failed / stuck | desktop | implemented | 1 |

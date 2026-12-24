@@ -12,10 +12,11 @@ import {
 } from "../../apps/server/test/accounts.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { space, writeSpaces } from "./web-spaces.ts";
 
 // The browser workbench frame (ADR-0098, SIGO-1276): two computers with real isolated cores behind the
 // local Relay. The second one asks before a new browser connects.
@@ -33,23 +34,6 @@ let otherCore: Awaited<ReturnType<typeof startCore>>;
 let home: LinkedEnvironment;
 let other: LinkedEnvironment;
 let second: string;
-
-const space = (id: string, address: string) => ({
-  id,
-  name: id,
-  tabs: [
-    {
-      id: `${id}-tab`,
-      name: "Shell",
-      root: { id: `${id}-pane`, type: "block", content: { terminal: address } },
-    },
-  ],
-});
-
-async function writeSpaces(socket: string, spaces: readonly ReturnType<typeof space>[]) {
-  const { version } = (await layoutRpc(socket, "doc.get")).result as { version: number };
-  await layoutRpc(socket, "doc.set", { version, value: { spaces } });
-}
 
 test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-shell-");
@@ -96,7 +80,7 @@ const computerRow = (page: Page, computer: LinkedEnvironment) =>
   branch(page, computer).getByRole("link").first();
 const spaceRow = (page: Page, name: string) =>
   branch(page, home).locator(`[data-slot="space-row"][data-space-id="${name}"]`);
-const terminalRow = (page: Page) => branch(page, home).locator('[data-slot="terminal-row"]');
+const tab = (page: Page) => page.getByRole("tab", { name: "Shell" });
 const homeHeading = (page: Page) => page.getByRole("heading", { name: "My computers" });
 
 /** Opens the first-use page as the owner. */
@@ -139,6 +123,8 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => Reflect.set(window, "__samePage", true));
 
+  expect(wasm, "the first-use page does not load the terminal engine").toEqual([]);
+
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(2);
@@ -146,22 +132,18 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   await spaceRow(page, "beta").click();
   await expect(spaceRow(page, "beta")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "beta" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(1);
-  await expect(terminalRow(page)).toHaveCount(1);
+  await expect(tab(page)).toBeVisible({ timeout: 20_000 });
+  expect(wasm.length).toBeGreaterThan(0);
 
   await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
   await expect(page).toHaveURL(/workspaces=/);
   await expect(spaceRow(page, "beta")).not.toHaveAttribute("aria-current", "page");
-  expect(wasm, "only a terminal page loads the terminal engine").toEqual([]);
 
   await spaceRow(page, "alpha").click();
-  await terminalRow(page).click();
-  await expect(page).toHaveURL(new RegExp(`/terminals/[^/]+/t7`));
-  await expect(terminalRow(page)).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
   await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
     timeout: 20_000,
   });
-  expect(wasm.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
 });
 
@@ -272,10 +254,7 @@ test("a Space that closes after the return says so instead of leading home", asy
   await page.goto(site.entry);
   await expect(page).toHaveURL(/space=beta/);
   await expect(page.getByRole("heading", { name: "beta" })).toBeVisible({ timeout: 20_000 });
-  await expect(
-    page.getByRole("list", { name: "Terminals" }).getByRole("link"),
-    "live, not from the snapshot",
-  ).toHaveCount(1);
+  await expect(tab(page), "live, not from the snapshot").toBeVisible({ timeout: 20_000 });
 
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
@@ -336,8 +315,10 @@ test("a new page and a new sign-in return to the last place, and signing out for
   await page.goto(site.entry);
   await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
   await computerRow(page, home).click();
-  await spaceRow(page, "alpha").click({ timeout: 20_000 });
-  await terminalRow(page).click();
+  await page
+    .getByRole("list", { name: "Terminals" })
+    .getByRole("link", { name: "t7" })
+    .click({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/terminals\/[^/]+\/t7/);
   await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
     timeout: 20_000,
