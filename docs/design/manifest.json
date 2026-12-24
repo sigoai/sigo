@@ -1495,7 +1495,18 @@
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
       "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "mode": "web",
+            "lastUsed": "none"
+          },
+          "what": "After a sign-out that could not reach every Computer, a notice above the providers names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
+          "ticket": "SIGO-1272"
+        }
+      ]
     },
     {
       "board": "WebPair",
@@ -1671,6 +1682,15 @@
           "what": "Each known cause has its own sentence, and a version mismatch names the side that needs an update",
           "reason": "The way on depends on the cause",
           "ticket": "SIGO-1149"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "account": "signedOut"
+          },
+          "what": "After a sign-out that could not reach every Computer, one native alert names those Computers",
+          "reason": "ADR-0098: the stale device stays in their device lists until the user removes it, and sign-out can start outside Settings",
+          "ticket": "SIGO-1272"
         }
       ]
     },

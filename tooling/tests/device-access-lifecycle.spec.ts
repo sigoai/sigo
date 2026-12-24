@@ -19,7 +19,8 @@ import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environ
 // Black-box Access lifecycle over Relay Secure channel (SIGO-838 / Parity Matrix Section 8 gap):
 // A Trusted device denies a pending device, confirms and revokes another Trusted device (tearing
 // down its live Noise NK mux session immediately), then logs itself out; `sigo device list`
-// reflects every step, and `sigo device restore` lets the revoked device re-enroll cleanly.
+// reflects every step, `sigo device restore` lets the revoked device re-enroll cleanly, and that
+// device then ends its own trust as signing out does.
 
 interface CliDevicesRecord {
   schemaVersion?: number;
@@ -154,16 +155,6 @@ test("Trusted device denies pending, confirms and revokes another device with im
       cli = readCliDeviceList(env);
       expect(cli.devices.find((d) => d.id === idB)?.confirmed).toBe(true);
 
-      // Self-revocation by device A is refused with 409 current_device.
-      const selfRevoke = await environmentRequest(
-        target,
-        "/api/devices/revoke",
-        { deviceId: idA },
-        sessionA,
-      );
-      expect(selfRevoke.status).toBe(409);
-      expect(selfRevoke.body).toEqual({ error: "current_device" });
-
       // Step 3: Trusted device A revokes device B -> live mux session B tears down immediately!
       const bClosed = Promise.race([
         sessionB.closed.then(
@@ -219,9 +210,24 @@ test("Trusted device denies pending, confirms and revokes another device with im
       expect(relax.code, relax.output).toBe(0);
 
       const reenrolling = await linked.trust(deviceB, { name: "Phone B", kind: "phone" });
-      reenrolling.close();
       cli = readCliDeviceList(env);
       expect(cli.devices.map((d) => d.id)).toContain(idB);
+
+      // Step 6: device B ends its own trust, as signing out does. The computer answers before it
+      // closes the channel, and the same key cannot connect again.
+      const ended = await environmentRequest(
+        target,
+        "/api/devices/revoke",
+        { deviceId: idB },
+        reenrolling,
+      );
+      expect(ended.status).toBe(200);
+      expect(ended.body).toEqual({ revoked: true });
+      await reenrolling.closed.catch(() => undefined);
+      cli = readCliDeviceList(env);
+      expect(cli.devices.map((d) => d.id)).toEqual([idA]);
+      expect(cli.revoked.map((r) => r.id)).toContain(idB);
+      expect(await readTestDeviceTrust(target, deviceB)).toBe("revoked");
     } finally {
       sessionA.close();
       sessionB.close();

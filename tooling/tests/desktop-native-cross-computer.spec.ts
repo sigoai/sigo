@@ -650,6 +650,91 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
       .toBe(true);
   });
 
+  const trustedOn = (env: NodeJS.ProcessEnv): string[] => {
+    const listed = runSigoCapture(env, ["device", "list", "--json"]);
+    expect(listed.code, listed.output).toBe(0);
+    const { devices } = JSON.parse(listed.stdout) as { devices: { id: string }[] };
+    return devices.map(({ id }) => id);
+  };
+  const deviceKeys = async (desktop: NativeDesktopSession) =>
+    (await desktop.client.keychainList()).filter((name) => name.includes("device-identity"));
+  const signInAndConnect = async (
+    { site, github, remoteEnvId }: TwoComputersEnv,
+    desktop: NativeDesktopSession,
+    computers: ComputersAutomationClient,
+  ) => {
+    await signInNativeDesktop(desktop, site.service, github);
+    await expect
+      .poll(
+        async () =>
+          (await computers.refresh()).computers.find((c) => c.environmentId === remoteEnvId)
+            ?.status,
+        { timeout: 25_000 },
+      )
+      .toBe("online");
+  };
+
+  test("signing out ends Desktop's trust and keeps local terminals, and an expired session keeps the trust (SIGO-1272)", async () => {
+    test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(150_000);
+
+    fixture = await setupTwoComputers({ probes: true });
+    const { desktop, computers } = await fixture.launchDesktop();
+    await signInAndConnect(fixture, desktop, computers);
+    const enrolled = trustedOn(fixture.remoteEnv);
+    expect(enrolled).toHaveLength(1);
+    expect(await deviceKeys(desktop)).toHaveLength(1);
+
+    // An expired session signs out, but keeps the key: signing in again is the same device.
+    await (await fixture.site.service.d1()).prepare("DELETE FROM account_sessions").run();
+    await desktop.client.accountMintJwt(true).catch(() => undefined);
+    await expect.poll(async () => (await desktop.client.accountSnapshot()).phase).toBe("signedOut");
+    expect(await deviceKeys(desktop)).toHaveLength(1);
+    await signInAndConnect(fixture, desktop, computers);
+    expect(trustedOn(fixture.remoteEnv)).toEqual(enrolled);
+
+    // Signing out revokes the device and deletes the key.
+    const signedOut = await desktop.client.accountSignOut("user_action");
+    expect(signedOut.unreachedComputers).toEqual([]);
+    expect(trustedOn(fixture.remoteEnv)).toEqual([]);
+    expect(await deviceKeys(desktop)).toEqual([]);
+
+    // The terminals of this computer still take input.
+    const localProbe = join(fixture.localRoot, "scene.sock");
+    const before = await readProbe(localProbe);
+    const local = (await computers.refresh()).computers.find((c) => c.isSelf);
+    expect(local?.status).toBe("online");
+    const opened = await computers.openTerminal({
+      environmentId: local!.environmentId,
+      terminalId: fixture.alphaAgent,
+      autoTake: false,
+    });
+    await computers.sendKey(local!.environmentId, opened.paneId, "KeyB", "B");
+    await expect
+      .poll(async () => (await readProbe(localProbe)).keys, { timeout: 10_000 })
+      .toBe(`${before.keys}42`);
+  });
+
+  test("signing out finishes while a computer is offline and names it (SIGO-1272)", async () => {
+    test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
+    test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
+    test.setTimeout(150_000);
+
+    fixture = await setupTwoComputers({ probes: true });
+    const { desktop, computers } = await fixture.launchDesktop();
+    await signInAndConnect(fixture, desktop, computers);
+    const enrolled = trustedOn(fixture.remoteEnv);
+    await fixture.stopRemoteDaemon();
+
+    const signedOut = await desktop.client.accountSignOut("user_action");
+    expect(signedOut.phase).toBe("signedOut");
+    expect(signedOut.unreachedComputers).toEqual(["vps-tokyo"]);
+    expect(await deviceKeys(desktop)).toEqual([]);
+    // The computer was not told, so the row stays there for the user to remove.
+    expect(trustedOn(fixture.remoteEnv)).toEqual(enrolled);
+  });
+
   test("DP-090: multi-chunk image paste delivers exact PNG bytes across Relay v2 + Noise NK into remote PTY without touching local core", async () => {
     test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");

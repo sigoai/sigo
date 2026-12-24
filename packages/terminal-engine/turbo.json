@@ -1,0 +1,38 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build:wasm": {
+      "inputs": [
+        "package.json",
+        "tools.json",
+        "scripts/**",
+        "wasm/sigo_web_bindings.d.ts",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/.cargo/**",
+        "$TURBO_ROOT$/crates/sigo-web-bindings/**",
+        "$TURBO_ROOT$/crates/sigo-terminal-machine/**",
+        "$TURBO_ROOT$/crates/sigo-terminal-renderer/**",
+        "$TURBO_ROOT$/tooling/ghostty/**"
+      ],
+      "outputs": ["wasm/**"],
+      "env": ["CI"],
+      "passThroughEnv": [
+        "CARGO_BUILD_JOBS",
+        "CARGO_HOME",
+        "CARGO_INCREMENTAL",
+        "CARGO_TARGET_DIR",
+        "GHOSTTY_SRC",
+        "RUSTC_WRAPPER",
+        "RUSTUP_HOME",
+        "SCCACHE_*",
+        "XDG_CACHE_HOME"
+      ]
+    },
+    "test": {
+      "dependsOn": ["^build", "build:wasm"]
+    }
+  }
+}

@@ -9,6 +9,8 @@ targets = [
   "x86_64-apple-darwin",
   "aarch64-apple-darwin",
   "x86_64-unknown-linux-gnu",
+  # The Web workbench's binding crate (ADR-0098).
+  "wasm32-unknown-unknown",
 ]
 
 [advisories]

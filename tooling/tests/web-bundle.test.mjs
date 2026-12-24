@@ -81,6 +81,29 @@ test("生产构建不含组件 Gallery 路由与 fixture（SIGO-136）", () => {
   }
 });
 
+test("the production build has no terminal engine test page, and pages without a terminal load no wasm", () => {
+  const manifest = readManifest();
+  const testPage = Object.keys(manifest).filter(
+    (source) => source === "terminal-engine.html" || source.startsWith("src/terminal-engine/"),
+  );
+  assert.deepEqual(testPage, []);
+  assert.ok(!existsSync(resolve(dist, "terminal-engine.html")));
+
+  // Chunks that a page loads before it asks for more: the entry and its static imports.
+  const initial = new Set(Object.keys(manifest).filter((key) => manifest[key].isEntry));
+  assert.ok(initial.size > 0, "manifest is missing an entry chunk");
+  for (const key of initial) for (const next of manifest[key].imports ?? []) initial.add(next);
+  for (const key of initial) {
+    const { file, assets = [] } = manifest[key];
+    assert.deepEqual(
+      [file, ...assets].filter((name) => name.endsWith(".wasm")),
+      [],
+      `${key} loads wasm`,
+    );
+    assert.doesNotMatch(readFileSync(resolve(dist, file), "utf8"), /[\w-]+\.wasm\b/, key);
+  }
+});
+
 test("SPA 壳 index.html 没有内联脚本（CSP 只放行同源 script-src 'self'）", () => {
   const html = readFileSync(resolve(dist, "index.html"), "utf8");
   // Check only opening tags (case-insensitive): forms like `>` inside attribute values or single-quoted attributes either match src or fail here.

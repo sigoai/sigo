@@ -27,7 +27,6 @@
     "control_conflict",
     "control_denied",
     "core_unavailable",
-    "current_device",
     "decision_not_found",
     "decryption_failed",
     "delegated_answer_not_found",

@@ -17,11 +17,60 @@ function readDeviceKey(database: IDBDatabase, scope: string): Promise<CryptoKeyP
   });
 }
 
-/** Device keys are stored separately per `scope` (Service + Environment, see `EnvironmentClient.keyScope`). */
+const SCOPE_PREFIX = "device:";
+
+/** Device keys are stored separately per Service and Environment. */
+export function deviceKeyScope(serviceOrigin: string, environmentId: string): string {
+  return `${SCOPE_PREFIX}${serviceOrigin}:${environmentId}`;
+}
+
 export async function loadDeviceKey(scope: string): Promise<CryptoKeyPair | undefined> {
   const database = await openDeviceDatabase();
   try {
     return await readDeviceKey(database, scope);
+  } finally {
+    database.close();
+  }
+}
+
+function completed(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.addEventListener("abort", () => reject(transaction.error));
+  });
+}
+
+/** Computers of one Service that this browser holds a device key for. */
+export async function deviceKeyEnvironments(serviceOrigin: string): Promise<string[]> {
+  const database = await openDeviceDatabase();
+  try {
+    const transaction = database.transaction("keys");
+    const request = transaction.objectStore("keys").getAllKeys();
+    await completed(transaction);
+    const prefix = deviceKeyScope(serviceOrigin, "");
+    return request.result.flatMap((scope) => {
+      if (typeof scope !== "string" || !scope.startsWith(prefix)) return [];
+      const environmentId = scope.slice(prefix.length);
+      // `https://host` is also a prefix of `https://host:8443`.
+      return environmentId.includes(":") ? [] : [environmentId];
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function deleteDeviceKeys(
+  serviceOrigin: string,
+  environmentIds: readonly string[],
+): Promise<void> {
+  if (environmentIds.length === 0) return;
+  const database = await openDeviceDatabase();
+  try {
+    const transaction = database.transaction("keys", "readwrite");
+    const keys = transaction.objectStore("keys");
+    for (const environmentId of environmentIds)
+      keys.delete(deviceKeyScope(serviceOrigin, environmentId));
+    await completed(transaction);
   } finally {
     database.close();
   }

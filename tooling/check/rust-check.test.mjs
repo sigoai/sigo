@@ -92,6 +92,7 @@ test("a full run executes the whole checklist in order", () => {
     "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
     "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked --target wasm32-unknown-unknown -p sigo-web-bindings --lib -- -D warnings",
     "cargo nextest run --locked --workspace",
     "cargo test --doc --locked --workspace",
     'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --workspace',

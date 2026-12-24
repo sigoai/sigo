@@ -33,8 +33,8 @@ pub use crate::lifecycle::{
 };
 pub use crate::ports::{
     BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
-    DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, HttpServiceAccountPort, KeychainPort,
-    NoopSignOutListener, PlatformKeychainPort, ServiceAccountPort, SignOutEvent,
+    DESKTOP_KEYCHAIN_SERVICE, DeviceTrustPort, ExternalBrowserPort, HttpServiceAccountPort,
+    KeychainPort, NoopSignOutListener, PlatformKeychainPort, ServiceAccountPort, SignOutEvent,
     SignOutListenerPort, StoredDesktopSession, desktop_keychain_account_key,
 };
 pub use crate::sensitive::{

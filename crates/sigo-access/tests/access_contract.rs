@@ -22,10 +22,12 @@ use sigo_protocol::access::v1::{
     IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse, ListDevicesRequest, ListDevicesResponse,
     ListOwnerDevicesRequest, ListOwnerDevicesResponse, LogoutRequest, LogoutResponse,
     OwnerAccessServiceServer, RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse,
-    SetOwnerPolicyRequest, SetOwnerPolicyResponse, device_access_service, owner_access_service,
+    RevokeDeviceRequest, RevokeDeviceResponse, SetOwnerPolicyRequest, SetOwnerPolicyResponse,
+    device_access_service, owner_access_service,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
 use sigo_service_client::signing::DeviceKeyJwk;
+use sigo_types::error::codes;
 use sigo_types::time::FakeClock;
 use uuid::Uuid;
 
@@ -870,4 +872,76 @@ fn label_and_verification_helpers_match_wire_contract() {
     );
     assert_eq!(code.len(), 9);
     assert_eq!(&code[4..5], "-");
+}
+
+/// Signing out ends the device's own trust (ADR-0098): the computer answers the call, and the same
+/// key can neither keep using this channel nor enroll again.
+#[tokio::test]
+async fn a_trusted_device_can_end_its_own_trust() {
+    let dir = temp_state_dir("sigo-access-self-revoke");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "https://example.com",
+        "owner",
+    ));
+    let access = manager(&dir, clock, env);
+    let router = Arc::new(
+        RpcRouter::new(DaemonAuthorizer::new(access.clone(), false)).with_service(
+            DeviceAccessServiceServer::new(DeviceAccess::new(access.clone())),
+        ),
+    );
+    let id = device_id('a');
+    let enroll = |code: String| RedeemAddDeviceCodeRequest {
+        code,
+        device: None,
+        supports_approval: false,
+    };
+    let (rpc, _session, task) = relay_session(Arc::clone(&router), id.clone());
+    let redeemed: RedeemAddDeviceCodeResponse = rpc
+        .unary(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &enroll(access.issue_add_device_code().unwrap().code),
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(redeemed.trusted);
+
+    let revoked: RevokeDeviceResponse = rpc
+        .unary(
+            device_access_service::methods::REVOKE_DEVICE,
+            &RevokeDeviceRequest {
+                device_id: id.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(revoked.revoked);
+    assert!(
+        rpc.unary::<_, ListDevicesResponse>(
+            device_access_service::methods::LIST_DEVICES,
+            &ListDevicesRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .is_err()
+    );
+
+    let (rpc, _session, retry) = relay_session(router, id);
+    let refused = rpc
+        .unary::<_, RedeemAddDeviceCodeResponse>(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &enroll(access.issue_add_device_code().unwrap().code),
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        refused,
+        RpcError::Status { domain_code, .. } if domain_code == codes::DEVICE_REVOKED
+    ));
+    task.abort();
+    retry.abort();
 }

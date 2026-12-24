@@ -479,6 +479,28 @@ impl EnvironmentClient {
             .await
     }
 
+    /// Ends this device's own trust on a remote Environment, as signing out does (ADR-0098).
+    /// Succeeds when the Environment does not trust this device in the first place.
+    pub async fn end_own_trust(&self) -> Result<(), EnvironmentClientError> {
+        let timeout = self.inner.options.rpc_timeout;
+        let ended = async {
+            let conn = self.ensure_channel().await?;
+            let devices = conn.list_devices(timeout).await?;
+            let Some(device_id) = devices.current_device_id else {
+                return Err(EnvironmentClientError::NotConnected);
+            };
+            conn.revoke_device(&device_id, timeout).await
+        };
+        match ended.await {
+            Ok(_)
+            | Err(
+                EnvironmentClientError::DeviceRevoked
+                | EnvironmentClientError::ApprovalPending { .. },
+            ) => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).
     pub async fn confirm_owner_device(
         &self,

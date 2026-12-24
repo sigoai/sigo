@@ -1,7 +1,7 @@
 //! Single-owner `AccountClient` managing Desktop sign-in, Keychain bearer storage,
 //! 15-minute Account JWT caching/refresh, sign-out wipe, and native-confirmed sensitive actions.
 
-use std::sync::{Arc, RwLock as StdRwLock};
+use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
 
 use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::cloud::CloudUsageSummary;
@@ -24,8 +24,9 @@ use crate::lifecycle::{
     SignInFailure, generate_pkce, server_host_from_origin,
 };
 use crate::ports::{
-    ConfirmationDecision, ConfirmationPort, ExternalBrowserPort, KeychainPort, NoopSignOutListener,
-    ServiceAccountPort, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
+    ConfirmationDecision, ConfirmationPort, DeviceTrustPort, ExternalBrowserPort, KeychainPort,
+    NoopSignOutListener, ServiceAccountPort, SignOutEvent, SignOutListenerPort,
+    StoredDesktopSession,
 };
 use crate::sensitive::{
     SensitiveAction, SensitiveActionResult, build_confirmation_prompt, normalize_user_code,
@@ -63,6 +64,7 @@ struct AccountState {
     bearer: Option<SecretString>,
     cached_jwt: Option<AccountJwt>,
     linked_notice: Option<LinkedAccountNotice>,
+    unreached_computers: Vec<String>,
 }
 
 impl AccountState {
@@ -104,6 +106,7 @@ impl AccountState {
             bearer,
             cached_jwt: None,
             linked_notice,
+            unreached_computers: Vec::new(),
         }
     }
 
@@ -157,6 +160,7 @@ impl AccountState {
             can_manage_personal_access_tokens,
             has_cached_account_jwt: self.cached_jwt.is_some(),
             account_jwt_expires_at_ms: self.cached_jwt.as_ref().map(|jwt| jwt.expires_at_ms),
+            unreached_computers: self.unreached_computers.clone(),
         }
     }
 }
@@ -178,6 +182,7 @@ pub struct AccountClient {
     browser: Arc<dyn ExternalBrowserPort>,
     confirmation: Arc<dyn ConfirmationPort>,
     sign_out_listener: Arc<dyn SignOutListenerPort>,
+    device_trust: OnceLock<Arc<dyn DeviceTrustPort>>,
     clock: Arc<dyn Clock>,
     computer_name: Option<String>,
     state: Mutex<AccountState>,
@@ -213,6 +218,7 @@ impl AccountClient {
             browser: ports.browser,
             confirmation: ports.confirmation,
             sign_out_listener: ports.sign_out_listener,
+            device_trust: OnceLock::new(),
             clock: ports.clock,
             computer_name: ports.computer_name,
             state: Mutex::new(initial_state),
@@ -509,13 +515,40 @@ impl AccountClient {
         Ok(parsed)
     }
 
-    /// Signs out: calls Service sign-out (ignoring 401/network errors after attempting), wipes
-    /// Keychain bearer, clears cached JWT, transitions to `SignedOut`, and notifies listeners.
+    /// Binds the owner of this device's trust, which is built after the account client.
+    pub fn bind_device_trust(&self, port: Arc<dyn DeviceTrustPort>) {
+        if self.device_trust.set(port).is_err() {
+            tracing::warn!("device trust is already bound");
+        }
+    }
+
+    /// Forgets which computers the last sign-out could not reach, once the user has seen them.
+    pub async fn dismiss_unreached_computers(&self) -> AccountViewModel {
+        let mut guard = self.state.lock().await;
+        guard.unreached_computers.clear();
+        self.publish(&guard)
+    }
+
+    async fn forget_device(&self) {
+        if let Some(port) = self.device_trust.get() {
+            port.forget_device().await;
+        }
+    }
+
+    /// Signs out: ends this device's trust on reachable computers, calls Service sign-out (ignoring
+    /// 401/network errors after attempting), wipes Keychain bearer, clears cached JWT, transitions to
+    /// `SignedOut`, notifies listeners, and deletes the device key.
     pub async fn sign_out(&self, reason: &str) -> Result<(), AccountError> {
         let bearer = {
             let guard = self.state.lock().await;
             guard.bearer.clone()
         };
+        let mut unreached = Vec::new();
+        if bearer.is_some()
+            && let Some(port) = self.device_trust.get()
+        {
+            unreached = port.end_trust().await;
+        }
         let (_, _, service) = self.current_target();
         if let Some(bearer) = bearer
             && let Err(err) = service.sign_out(bearer.expose_secret()).await
@@ -527,7 +560,14 @@ impl AccountClient {
                 }
             }
         }
-        self.wipe_local_session(reason).await
+        self.wipe_local_session(reason).await?;
+        self.forget_device().await;
+        if !unreached.is_empty() {
+            let mut guard = self.state.lock().await;
+            guard.unreached_computers = unreached;
+            self.publish(&guard);
+        }
+        Ok(())
     }
 
     /// Executes a `SESSION_ONLY` sensitive account operation after explicit native confirmation.
@@ -647,6 +687,7 @@ impl AccountClient {
         match result {
             Ok(SensitiveActionResult::AccountDeletion(DeleteUserOutcome::Deleted)) => {
                 self.wipe_local_session("account_deleted").await?;
+                self.forget_device().await;
                 Ok(SensitiveActionResult::AccountDeletion(
                     DeleteUserOutcome::Deleted,
                 ))

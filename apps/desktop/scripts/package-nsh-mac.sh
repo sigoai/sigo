@@ -183,6 +183,7 @@ WEB_DIST_DEST="$APP_BUNDLE/Contents/Resources/web-dist"
 rm -rf -- "$WEB_DIST_DEST"
 mkdir -p "$WEB_DIST_DEST"
 ditto "$WEB_DIST_DIR" "$WEB_DIST_DEST"
+node "$REPO_ROOT/apps/desktop/scripts/check-no-web-workbench.mjs" "$APP_BUNDLE"
 
 # Remove extended attributes / quarantine flags that break codesign or notarization.
 /usr/bin/xattr -cr "$APP_BUNDLE"

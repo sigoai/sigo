@@ -594,6 +594,9 @@ pub(crate) async fn accept_relay_channel_with_token(
     .await;
 }
 
+/// Time for the last reply and its trailer to leave before the session closes.
+const REPLY_FLUSH: Duration = Duration::from_millis(50);
+
 /// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation,
 /// `session_token -> rpc_call_token` cancellation, and live `AccessRevocationWatch` linkage.
 async fn serve_relay_mux_session(
@@ -683,7 +686,7 @@ async fn serve_relay_mux_session(
     if logged_out {
         // Allow the Logout unary response frame and trailer to flush before closing;
         // `RelayDeviceContext::logged_out` already rejects all subsequent RPCs synchronously.
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(REPLY_FLUSH).await;
         session_token.cancel();
         session.close("device logged out");
         session_tracker.close();
@@ -694,6 +697,8 @@ async fn serve_relay_mux_session(
         session_token.cancel();
         session_tracker.close();
         let _ = tokio::time::timeout(Duration::from_millis(250), session_tracker.wait()).await;
+        // A device that ends its own trust (sign-out) must still receive the reply.
+        tokio::time::sleep(REPLY_FLUSH).await;
         session.close("device revoked");
         session_tracker.wait().await;
     } else {
@@ -1139,8 +1144,18 @@ mod tests {
             if domain_code == codes::OWNER_ONLY
         ));
 
-        // Revoking the device immediately tears down the live mux session!
-        assert!(access.revoke_known_device(&device_id).unwrap());
+        // Signing out revokes the calling device: the reply arrives before the live session closes.
+        let revoked: sigo_protocol::access::v1::RevokeDeviceResponse = rpc
+            .unary(
+                device_access_service::methods::REVOKE_DEVICE,
+                &sigo_protocol::access::v1::RevokeDeviceRequest {
+                    device_id: device_id.to_string(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(revoked.revoked);
         tokio::time::timeout(Duration::from_secs(1), client_session.closed())
             .await
             .expect("active Noise NK session must close immediately on revocation");

@@ -1,4 +1,3 @@
-import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import {
   ACCESS_REQUEST_MESSAGE_MAX_LENGTH,
   WORKSPACE_ERROR_CODES,
@@ -18,9 +17,13 @@ import { Lock, Mail } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { Alert, AlertDescription, Button, toast } from "../../ui/index.ts";
-import { signOut } from "../account/account-api.ts";
-import { saveReturnPath, useBrowserAccountSession } from "../account/account-session.ts";
+import {
+  saveReturnPath,
+  signedOutState,
+  useBrowserAccountSession,
+} from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { useSignOut } from "../account/sign-out.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 
 // DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
@@ -91,6 +94,7 @@ export interface WorkspaceNoAccessRequestCardProps {
   readonly message: string;
   readonly submitting: boolean;
   readonly withdrawing: boolean;
+  readonly switching: boolean;
   readonly error: string | undefined;
   readonly onMessageChange: (value: string) => void;
   readonly onSubmit: () => void;
@@ -105,6 +109,7 @@ export function WorkspaceNoAccessRequestCard({
   message,
   submitting,
   withdrawing,
+  switching,
   error,
   onMessageChange,
   onSubmit,
@@ -203,6 +208,7 @@ export function WorkspaceNoAccessRequestCard({
                   Signed in as {viewerEmail} ·{" "}
                   <button
                     type="button"
+                    disabled={switching}
                     onClick={onSwitchAccount}
                     className="cursor-pointer border-0 bg-transparent p-0 font-medium text-accent underline underline-offset-2"
                   >
@@ -244,6 +250,16 @@ export function WorkspaceNoAccessRequest({
   const [localPendingId, setLocalPendingId] = useState<string | undefined>(undefined);
 
   const viewerEmail = browserSession.data?.user.email;
+  const returnPath = `${location.pathname}${location.searchStr}`;
+  const switchAccount = useSignOut(service, async (unreached) => {
+    if (service) clearSessionInviteLinkSecrets(queryClient, service.origin);
+    await navigate({
+      to: "/login",
+      search: { redirect: returnPath },
+      state: signedOutState(unreached),
+      replace: true,
+    });
+  });
 
   const alreadyMember = status.data?.status === "alreadyMember";
 
@@ -320,17 +336,11 @@ export function WorkspaceNoAccessRequest({
       return;
     }
     if (!service) return;
-    const returnPath = `${location.pathname}${location.searchStr}`;
+    setError(undefined);
     saveReturnPath(service, returnPath);
-    void signOut(service)
-      .catch(() => {
-        // Local token is cleared even when the remote sign-out call fails.
-      })
-      .then(async () => {
-        clearSessionInviteLinkSecrets(queryClient, service.origin);
-        await clearServiceAccountQueries(queryClient, service.origin);
-        await navigate({ to: "/login", search: { redirect: returnPath }, replace: true });
-      });
+    switchAccount.mutate(undefined, {
+      onError: () => setError("Could not sign out. Try again."),
+    });
   }
 
   return (
@@ -340,6 +350,7 @@ export function WorkspaceNoAccessRequest({
       message={message}
       submitting={createRequest.isPending}
       withdrawing={withdrawRequest.isPending}
+      switching={switchAccount.isPending}
       error={error}
       onMessageChange={setMessage}
       onSubmit={handleSubmit}

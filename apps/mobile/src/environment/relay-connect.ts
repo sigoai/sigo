@@ -18,7 +18,12 @@ import { readServiceRelay } from "../account/service-relay.ts";
 import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import { EnvironmentError } from "./connection.ts";
 import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
-import { loadDevice, loadOrCreateDevice, type NativeDeviceSigner } from "./device-key.ts";
+import {
+  deviceScope,
+  loadDevice,
+  loadOrCreateDevice,
+  type NativeDeviceSigner,
+} from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused, type WaitingApproval } from "./join.ts";
 import type { PendingApproval, Target } from "./relay-target.ts";
@@ -70,7 +75,7 @@ export function createMobileConnector(
     if (!target) throw new EnvironmentError(401);
     const { service, environmentId } = target;
     const warmOnly = () => speculative.has(key);
-    const scope = `relay:${service.origin}|${environmentId}`;
+    const scope = deviceScope(service.origin, environmentId);
     const active = AbortSignal.any([signal, target.lifetime]);
     const prepare = AbortSignal.any([active, AbortSignal.timeout(ADMISSION_TIMEOUT_MS)]);
     prepare.throwIfAborted();

@@ -10,6 +10,7 @@ import { AccountAvatar, Brand, LaptopIcon, LockIcon } from "./account-chrome.tsx
 import {
   readAccountNotice,
   saveReturnPath,
+  unreachedComputersMessage,
   useBrowserAccountSession,
   type AccountNotice,
 } from "./account-session.ts";
@@ -142,6 +143,11 @@ export function SignInPage({
                 Account deleted. Trusted devices on your computers can still access them; you can
                 revoke them on each computer.
               </AlertDescription>
+            </Alert>
+          )}
+          {typeof notice === "object" && (
+            <Alert role="status">
+              <AlertDescription>{unreachedComputersMessage(notice.unreached)}</AlertDescription>
             </Alert>
           )}
           {notice === "sign-in-failed" && (

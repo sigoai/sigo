@@ -35,6 +35,9 @@ vi.mock("../../modules/device-key/index.ts", () => {
         native.keys.set(alias, secret);
         return describeKey(secret);
       },
+      deleteKey: async (alias: string) => {
+        native.keys.delete(alias);
+      },
       sign: async (alias: string, message: string) => {
         if (native.overrideDerSignature) {
           return btoa(String.fromCharCode(...native.overrideDerSignature));
@@ -54,7 +57,7 @@ vi.mock("expo-crypto", () => ({
     createHash("sha256").update(value).digest("hex"),
 }));
 
-const { loadDevice, loadOrCreateDevice } = await import("./device-key.ts");
+const { deleteDevice, loadDevice, loadOrCreateDevice } = await import("./device-key.ts");
 
 function verifies(key: object, message: Uint8Array, signature: Uint8Array) {
   const publicKey = createPublicKey({ key: { ...key }, format: "jwk" });
@@ -90,6 +93,16 @@ describe("硬件设备钥", () => {
     expect((await loadOrCreateDevice("relay:https://sigo.example|env-2")).key).not.toEqual(
       first.key,
     );
+  });
+
+  test("deleting a scope's key leaves other scopes alone, and the next key is a new device", async () => {
+    const first = await loadOrCreateDevice(SCOPE);
+    const other = await loadOrCreateDevice("relay:https://sigo.example|env-2");
+    await deleteDevice(SCOPE);
+    expect(await loadDevice(SCOPE)).toBeUndefined();
+    expect((await loadDevice("relay:https://sigo.example|env-2"))?.key).toEqual(other.key);
+    expect((await loadOrCreateDevice(SCOPE)).key).not.toEqual(first.key);
+    await expect(deleteDevice("relay:https://sigo.example|missing")).resolves.toBeUndefined();
   });
 
   test("没有设备钥时 loadDevice 不会新建", async () => {

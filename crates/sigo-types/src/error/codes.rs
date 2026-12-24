@@ -30,7 +30,6 @@ pub const CONNECTION_NOT_FOUND: &str = "connection_not_found";
 pub const CONTROL_CONFLICT: &str = "control_conflict";
 pub const CONTROL_DENIED: &str = "control_denied";
 pub const CORE_UNAVAILABLE: &str = "core_unavailable";
-pub const CURRENT_DEVICE: &str = "current_device";
 pub const DECISION_NOT_FOUND: &str = "decision_not_found";
 pub const DECRYPTION_FAILED: &str = "decryption_failed";
 pub const DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
@@ -178,7 +177,6 @@ pub const ALL: &[&str] = &[
     CONTROL_CONFLICT,
     CONTROL_DENIED,
     CORE_UNAVAILABLE,
-    CURRENT_DEVICE,
     DECISION_NOT_FOUND,
     DECRYPTION_FAILED,
     DELEGATED_ANSWER_NOT_FOUND,

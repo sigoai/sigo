@@ -295,6 +295,8 @@ const TEST_PASS_ALLOWS = [
 /** Tag of checks run by this Node process: always available, so never probed through cargo. */
 const NODE_TOOL = "node";
 
+const WASM_TARGET = "wasm32-unknown-unknown";
+
 const AUTOMATION_CLIPPY = ["clippy", "--locked", "-p", "sigo-native", "--features", "automation"];
 
 function buildChecks({ scoped, scope, packages, ci }) {
@@ -350,6 +352,24 @@ function buildChecks({ scoped, scope, packages, ci }) {
         "-D",
         "warnings",
         ...TEST_PASS_ALLOWS,
+      ],
+    },
+    // The Web binding crate is empty on every other target (ADR-0098).
+    {
+      tool: "clippy",
+      crate: "sigo-web-bindings",
+      target: WASM_TARGET,
+      args: [
+        "clippy",
+        "--locked",
+        "--target",
+        WASM_TARGET,
+        "-p",
+        "sigo-web-bindings",
+        "--lib",
+        "--",
+        "-D",
+        "warnings",
       ],
     },
     {
@@ -408,7 +428,7 @@ const LINUX_CROSS_DIR = fileURLToPath(new URL("linux-cross", import.meta.url));
 export function buildLinuxChecks(packages) {
   const scope = packages.flatMap((name) => ["-p", name]);
   return buildChecks({ scoped: true, scope, packages, ci: false })
-    .filter(({ tool }) => tool === "clippy")
+    .filter(({ tool, target }) => tool === "clippy" && target === undefined)
     .map(({ args: [subcommand, ...rest] }) => ({
       args: [subcommand, "--target", LINUX_TARGET, ...rest],
     }));

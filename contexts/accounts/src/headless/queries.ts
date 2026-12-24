@@ -212,20 +212,20 @@ export async function resetServiceAccountQueries(
   client.removeQueries(scope);
 }
 
-export function useEndAccountSession(
+export function useEndAccountSession<T = void>(
   origin: string,
-  endSession: () => Promise<void>,
-  after?: () => void | Promise<void>,
-): UseMutationResult<void, Error, void> {
+  endSession: () => Promise<T>,
+  after?: (result: T) => void | Promise<void>,
+): UseMutationResult<T, Error, void> {
   const client = useQueryClient();
   return useMutation({
     mutationKey: queryKeys.service(origin, "accounts", "end-session"),
     mutationFn: endSession,
     retry: false,
     networkMode: "always",
-    async onSuccess() {
+    async onSuccess(result) {
       await clearServiceAccountQueries(client, origin);
-      await after?.();
+      await after?.(result);
     },
   });
 }
