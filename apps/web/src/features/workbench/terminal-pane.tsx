@@ -22,6 +22,7 @@ import {
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { currentTerminalPalette, terminalFontFamily } from "../settings/terminal-appearance.ts";
 import { readTerminalExit } from "../settings/terminal-keyboard-preferences.ts";
+import { TerminalImageStatus } from "./terminal-image-status.tsx";
 import type { KeyPolicy } from "./terminal-input.ts";
 import type { WaitCause } from "./terminal-reconnect.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
@@ -290,6 +291,7 @@ function TerminalView({
               className="pointer-events-none absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-nowrap text-transparent caret-transparent opacity-0 outline-none"
             />
             <ViewportCapsules session={session} />
+            <TerminalImageStatus session={session} />
             {search && (
               <TerminalSearchBar
                 search={search}

@@ -16,6 +16,7 @@ import {
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
 import { InputUplink } from "./input-uplink.ts";
+import { PlacedImages } from "./placed-images.ts";
 import { ProgramClipboard } from "./program-clipboard.ts";
 import { ScreenComposer } from "./screen-composer.ts";
 import type { TypedInput } from "./terminal-input.ts";
@@ -36,6 +37,8 @@ export type FeedTerminal = Pick<
   | "encodeMouse"
   | "inputModes"
   | "takeScreen"
+  | "placements"
+  | "image"
   | "history"
   | "search"
   | "takeAnswers"
@@ -61,9 +64,11 @@ export function actionRecord(
     reference: TerminalReference;
     clientInstance: string;
     cursor?: TerminalResumeCursor | undefined;
+    /** The program asks for bracketed paste now. */
+    bracketed: () => boolean;
   },
 ): UpstreamRecord {
-  const { mountId, reference, clientInstance, cursor } = mount;
+  const { mountId, reference, clientInstance, cursor, bracketed } = mount;
   switch (action.kind) {
     case "mount":
       return {
@@ -86,6 +91,9 @@ export function actionRecord(
         bg: action.background,
         cursor: action.cursor,
       };
+    case "image":
+      return { ...action, mountId, bracketed: bracketed() };
+    case "paste_cancel":
     case "visibility":
     case "resize":
     case "cell":
@@ -105,8 +113,10 @@ const NO_BYTES = new Uint8Array(0);
 export class TerminalFeed {
   readonly #options: FeedOptions;
   readonly #composer = new ScreenComposer();
+  readonly #images = new PlacedImages();
   #terminal: FeedTerminal;
   #grid = { cols: 80, rows: 24 };
+  #cell = { cellWidth: 0, cellHeight: 0 };
   #transport: StreamTransport | undefined;
   #reference: TerminalReference | undefined;
   #clientInstance = "";
@@ -117,6 +127,8 @@ export class TerminalFeed {
   #heldBefore = 0;
   #held = 0;
   #window: TerminalWindow | undefined;
+  /** Image chunks that the computer did not answer yet. */
+  readonly #chunks = new Set<number>();
   #changed = false;
   #drawing = false;
   /** The lines dropped so far: the number of the oldest one kept. */
@@ -134,9 +146,11 @@ export class TerminalFeed {
     this.#uplink = new InputUplink({
       transmit: (action) => this.#send(action),
       lost: (openPaste) => options.post({ kind: "input-lost", openPaste }),
-      programPastes: () => this.#terminal.inputModes().bracketedPaste,
+      programPastes: this.#programPastes,
     });
   }
+
+  readonly #programPastes = (): boolean => this.#terminal.inputModes().bracketedPaste;
 
   handle(command: TerminalWorkerCommand, port?: MessagePort): void {
     switch (command.kind) {
@@ -162,11 +176,17 @@ export class TerminalFeed {
         this.#window = command.window;
         this.#changed = true;
         break;
+      case "cell":
+        this.#cell = { cellWidth: command.cellWidth, cellHeight: command.cellHeight };
+        this.#terminal.setCellSize(command.cellWidth, command.cellHeight);
+        this.#changed = true;
+        break;
       case "drawn":
         this.#drawing = false;
         break;
       case "redraw":
         this.#composer.reset();
+        this.#images.reset();
         this.#changed = this.#hasOutput;
         this.#drawing = false;
         break;
@@ -182,6 +202,7 @@ export class TerminalFeed {
     const transport = this.#transport;
     this.#transport = undefined;
     this.#uplink.reset();
+    this.#chunks.clear();
     transport?.close();
   }
 
@@ -249,11 +270,13 @@ export class TerminalFeed {
   #send(action: RecordAction): void {
     if (!this.#reference) return;
     if (action.kind === "mount") this.#mountId += 1;
+    if (action.kind === "image") this.#chunks.add(action.seq);
     const mount = {
       mountId: this.#mountId,
       reference: this.#reference,
       clientInstance: this.#clientInstance,
       cursor: this.#cursor,
+      bracketed: this.#programPastes,
     };
     this.#transport?.send(encodeTerminalRecord(actionRecord(action, mount)));
   }
@@ -284,7 +307,15 @@ export class TerminalFeed {
         const { seq, cols, rows } = record;
         return this.#options.post({ kind: "moved", seq, cols, rows });
       }
+      case "paste": {
+        const { pasteId, result } = record;
+        return this.#options.post({ kind: "image-result", pasteId, result });
+      }
       case "input_receipt":
+        if (this.#chunks.delete(record.seq)) {
+          const accepted = record.result === "accepted";
+          return this.#options.post({ kind: "image-receipt", seq: record.seq, accepted });
+        }
         if (record.result === "accepted") this.#clipboard.answered();
         return this.#uplink.receipt(
           record.seq,
@@ -308,7 +339,9 @@ export class TerminalFeed {
     this.#heldBefore = Math.max(this.#heldBefore, this.#held);
     this.#terminal.free();
     this.#terminal = this.#options.createTerminal(this.#grid.cols, this.#grid.rows);
+    this.#terminal.setCellSize(this.#cell.cellWidth, this.#cell.cellHeight);
     this.#composer.reset();
+    this.#images.reset();
     this.#hasOutput = false;
     this.#dropped = 0;
     this.#numbered = "";
@@ -321,10 +354,12 @@ export class TerminalFeed {
     if (this.#cursor) this.#cursor.offset += data.byteLength;
     this.#hasOutput = true;
     this.#changed = true;
-    // These answer programs that ask for images, which this browser does not show.
-    this.#terminal.takeAnswers();
     const text = this.#clipboard.output(this.#terminal.takeEvents(), performance.now());
     if (text !== undefined) this.#options.post({ kind: "copied", text });
+    // A question in stored output had its answer long ago.
+    const answers = this.#terminal.takeAnswers();
+    if (answers.length > 0 && this.#clipboard.live)
+      this.#options.post({ kind: "answers", answers });
   }
 
   #show(): void {
@@ -350,12 +385,14 @@ export class TerminalFeed {
       first,
       numbering: this.#numbering,
       output: this.#output,
+      images: this.#images.take(this.#terminal, composed),
     };
     this.#options.post({ kind: "screen", screen }, [
       info.buffer,
       rows.buffer,
       cells.buffer,
       extras.buffer,
+      ...screen.images.pixels.map(({ rgba }) => rgba.buffer),
     ]);
   }
 }

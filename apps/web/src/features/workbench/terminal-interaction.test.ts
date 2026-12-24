@@ -75,6 +75,7 @@ function screenOf(numbering: number, output: number): TerminalScreen {
     trimmed: false,
     numbering,
     output,
+    images: { placements: none, offset: 0, pixels: [] },
   };
 }
 

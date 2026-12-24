@@ -4,7 +4,7 @@ import { CELL_WORDS, CURSOR, EXTRA_WORDS, INFO } from "@sigo/terminal-vt/layout"
 import type { TerminalScreen, TerminalWindow } from "./terminal-port.ts";
 
 /** The window as the Worker counts lines: 0 is the oldest one kept. */
-type ComposedScreen = Omit<TerminalScreen, "first" | "numbering" | "output">;
+type ComposedScreen = Omit<TerminalScreen, "first" | "numbering" | "output" | "images">;
 type ScreenSource = Pick<VtTerminal, "takeScreen" | "history">;
 
 /** Builds the page's window over history and screen, sending only changed rows where it can. */

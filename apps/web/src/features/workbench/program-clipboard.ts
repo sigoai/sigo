@@ -27,6 +27,11 @@ export class ProgramClipboard {
     this.#live = true;
   }
 
+  /** Output is new, not a replay of stored output. */
+  get live(): boolean {
+    return this.#live;
+  }
+
   /** The text to copy after one piece of output, which arrived at `now` and gave these events. */
   output(events: readonly VtEvent[], now: number): string | undefined {
     if (this.#lastOutput !== undefined && now - this.#lastOutput >= REPLAY_GAP_MS)

@@ -14,6 +14,9 @@ export const terminalImageNotice = {
   lost: "The connection was lost before the image was uploaded. Paste the image again.",
   controlLost:
     "The image was not uploaded because control moved elsewhere. Take control, then paste the image again.",
+  hidden: "The image was not uploaded because the terminal was hidden. Paste the image again.",
+  unreadable: "Could not read the image. Paste or drop it again.",
+  otherFile: "Only images can be added to the terminal here. Use a PNG, JPEG, GIF or WebP image.",
   failed: "Could not finish uploading the image. Paste it again.",
   unsent: "The image was not added to the terminal. Paste it again.",
   pathInvalid: "Image uploaded, but the path returned by the remote machine cannot be pasted.",

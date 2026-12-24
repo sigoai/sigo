@@ -20,6 +20,8 @@ import type { StreamCloseReason } from "../environment/stream-channel-transports
 import { EarlyInput } from "./early-input.ts";
 import { GridHold } from "./grid-hold.ts";
 import { holderName } from "./holder-name.ts";
+import { followImageDrop } from "./image-drop.ts";
+import { ImageUploads } from "./image-uploads.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import { JustTyped } from "./just-typed.ts";
 import { runsTerminals } from "./runs-terminals.ts";
@@ -43,6 +45,7 @@ import { startTerminalWorker } from "./terminal-worker-client.ts";
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
 export class TerminalConnection {
   surface: TerminalSurface | undefined;
+  images: ImageUploads | undefined;
   readonly grid = new GridHold((grid) => this.#resized(grid));
   readonly #client: Pick<EnvironmentClient, "channel">;
   readonly #reference: TerminalReference;
@@ -120,6 +123,7 @@ export class TerminalConnection {
   }
 
   #sendVisible(): void {
+    if (!this.#visible()) this.images?.hidden();
     if (this.#machine) this.#send(this.#machine.setVisible(this.#visible()));
   }
 
@@ -141,6 +145,7 @@ export class TerminalConnection {
       this.#machine = new bindings.TerminalMachine();
       // Before the browser is asked for a GPU: the person may be typing already.
       this.#startInput(bindings);
+      this.#startImages(this.#machine);
     } catch {
       return this.#stop("engine");
     }
@@ -163,7 +168,10 @@ export class TerminalConnection {
         drawn: () => this.#command({ kind: "drawn" }),
         redraw: () => this.#command({ kind: "redraw" }),
         moved: (position) => this.#update(position),
-        measured: (grid) => this.grid.measured(grid),
+        measured: (grid) => {
+          this.#command({ ...grid, kind: "cell" });
+          this.grid.measured(grid);
+        },
         caret: (rect) => this.#input?.placeCaret(rect),
         mark: (renderer, lines) => this.#interaction?.mark(renderer, lines),
         failed: () => this.#stop("engine"),
@@ -193,6 +201,7 @@ export class TerminalConnection {
       policy: this.#keys,
       typed: (typed) => this.#command({ kind: "type", input: typed }),
       copy: () => this.#interaction?.copy(),
+      files: (files) => this.images?.add(files, "clipboard"),
       composing: (preedit) => {
         // The cursor, where the composed text is drawn, may be out of view.
         if (preedit.text) this.surface?.scrollToLatest();
@@ -208,6 +217,28 @@ export class TerminalConnection {
     });
   }
 
+  #startImages(machine: TerminalMachine): void {
+    this.images = new ImageUploads({
+      machine,
+      send: (actions) => {
+        this.surface?.scrollToLatest();
+        this.#send(actions);
+      },
+      transmit: (action) => this.#command({ kind: "send", actions: [action] }),
+      type: (bytes) => this.#type(machine, bytes),
+      connected: () => !this.waiting,
+      changed: (state) => this.#update(state),
+    });
+    followImageDrop(this.#elements, this.#abort.signal, {
+      over: (imageOver) => this.#update({ imageOver }),
+      dropped: (files) => this.images?.add(files, "drop"),
+    });
+  }
+
+  insert(text: string): void {
+    this.#command({ kind: "type", input: { kind: "paste", text } });
+  }
+
   #resized({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
     if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
   }
@@ -217,8 +248,10 @@ export class TerminalConnection {
   }
 
   #send(actions: readonly TerminalAction[]): void {
-    const records = actions.filter((action) => action.kind !== "inputRefused");
-    if (records.length < actions.length) this.#update({ inputCutOff: true });
+    const records = actions.filter(
+      (action) => action.kind !== "inputRefused" && action.kind !== "imageChunk",
+    );
+    if (actions.some(({ kind }) => kind === "inputRefused")) this.#update({ inputCutOff: true });
     if (records.length > 0) this.#command({ kind: "send", actions: records });
   }
 
@@ -233,6 +266,7 @@ export class TerminalConnection {
   #link(kind: "lost" | "live" | "paused"): void {
     const { link } = this.#store.getState();
     if (kind !== "live") {
+      this.images?.lost();
       this.#resume = undefined;
       this.#closingPaste = false;
       this.#justTyped.forget();
@@ -300,6 +334,12 @@ export class TerminalConnection {
       case "input-lost":
         this.#openPaste = event.openPaste;
         return this.#update({ inputCutOff: true });
+      case "answers":
+        return this.#send(event.answers.flatMap((answer) => machine.reply(answer)));
+      case "image-receipt":
+        return this.images?.receipt(event.seq, event.accepted);
+      case "image-result":
+        return this.images?.result(event.pasteId, event.result);
       case "unmounted":
         return this.#unmounted(machine, event.reason);
       case "closed":
@@ -379,6 +419,7 @@ export class TerminalConnection {
     if (kind !== "taking") this.#closingPaste = false;
     if (record.takeId === this.#resume) this.#resume = undefined;
     this.#update({ holder, controlled, restoring: this.#resume !== undefined });
+    this.images?.control();
   }
 
   #unmounted(machine: TerminalMachine, reason: UnmountReason): void {

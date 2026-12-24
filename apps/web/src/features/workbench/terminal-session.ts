@@ -20,6 +20,13 @@ export interface TerminalSession {
   /** While held, a new size of the pane waits: the program gets only the last one. */
   readonly setHeld: (held: boolean) => void;
   readonly scrollToLatest: () => void;
+  /** Paste text at the cursor. It takes control, and never lands inside another paste. */
+  readonly insert: (text: string) => void;
+  readonly images: {
+    readonly cancel: () => void;
+    /** Hide the notice about an image that did not arrive. */
+    readonly dismiss: () => void;
+  };
   /** Start again after a problem. While the page reconnects, try now. */
   readonly retry: () => void;
 }
@@ -67,6 +74,11 @@ export function createTerminalSession(options: {
     },
     setHeld: (held) => view?.grid.hold(held),
     scrollToLatest: () => view?.surface?.scrollToLatest(),
+    insert: (text) => view?.insert(text),
+    images: {
+      cancel: () => view?.images?.cancel(),
+      dismiss: () => store.setState({ imageNotice: undefined }),
+    },
     retry: () => (view?.waiting ? view.tryNow() : start()),
   };
 }

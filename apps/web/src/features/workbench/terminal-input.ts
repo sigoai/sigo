@@ -51,6 +51,8 @@ export interface TerminalInputOptions extends TerminalElements {
   readonly typed: (input: TypedInput) => void;
   /** Copy the selected text. */
   readonly copy: () => void;
+  /** Files from the clipboard: images, or others when there is no text to paste. */
+  readonly files: (files: readonly File[]) => void;
   /** The composed text changed. Empty text means that nothing is composed. */
   readonly composing: (preedit: Preedit) => void;
   readonly focused: (focused: boolean) => void;
@@ -320,8 +322,13 @@ export class TerminalInput {
   #paste(event: ClipboardEvent): void {
     this.#flushCommit();
     event.preventDefault();
+    if (this.#composing) return;
     const text = event.clipboardData?.getData("text/plain");
-    if (text && !this.#composing) this.#options.typed({ kind: "paste", text });
+    const files = [...(event.clipboardData?.files ?? [])];
+    // As on Desktop, a picture goes before its description.
+    if (files.some(({ type }) => type.startsWith("image/")) || (files.length > 0 && !text))
+      this.#options.files(files);
+    else if (text) this.#options.typed({ kind: "paste", text });
   }
 
   #blurred(): void {
