@@ -53,7 +53,7 @@ export interface ChatThreadProps {
    */
   tasksFolded?: string | undefined;
   onTasksFolded?: ((plan: string | undefined) => void) | undefined;
-  /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
+  /** Sends a composer message; resolving `false` (not sent) puts the text back ahead of anything typed since. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
   /** Normal or Detailed (decision 0150): `entries` already show it; Ctrl+O calls `onView` while Chat has focus. */
   view?: ChatView | undefined;
