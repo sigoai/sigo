@@ -40,6 +40,22 @@ describe("ending device trust on sign-out", () => {
     });
   });
 
+  it("reports a computer on Environment protocol 1, which refuses to let a device remove itself", async () => {
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(DeviceAccessService.method.listDevices, () => ({
+        currentDeviceId: DEVICE_ID,
+        policy: "approve",
+      }));
+      server.handleUnary(DeviceAccessService.method.revokeDevice, () => {
+        throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, "current_device", "");
+      });
+    });
+    const computers = [{ id: "old", name: "Studio", online: true }];
+    await expect(
+      endTrustOnComputers(computers, (_id, active) => endDeviceTrust(rpc, active)),
+    ).resolves.toEqual(["Studio"]);
+  });
+
   it("names offline, failing, and unresponsive computers without waiting past the deadline", async () => {
     const asked: string[] = [];
     const unreached = await endTrustOnComputers(

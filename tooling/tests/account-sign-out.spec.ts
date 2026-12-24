@@ -115,7 +115,7 @@ test("signing out from Settings revokes this browser and deletes its key; signin
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({
     timeout: 20_000,
   });
-  await expect(page.getByText("Could not reach")).toHaveCount(0);
+  await expect(page.getByText("stays in the device list")).toHaveCount(0);
   expect(trustedDevices()).toEqual([]);
   expect(await deviceKeyScopes(page)).toEqual([]);
 
@@ -145,7 +145,9 @@ test("signing out from the account page finishes while a computer is offline and
     timeout: 20_000,
   });
   await expect(
-    page.getByRole("status").filter({ hasText: `Could not reach ${environments[0]!.name}` }),
+    page
+      .getByRole("status")
+      .filter({ hasText: `can no longer connect to ${environments[0]!.name}` }),
   ).toBeVisible();
   expect(await deviceKeyScopes(page)).toEqual([]);
   // The computer was not told, so the row stays there for the user to remove.

@@ -1,13 +1,23 @@
 //! Isolated acceptance Host daemon of another protocol version: linked to the Relay as any other,
 //! it refuses this build in `Hello`. Takes `daemon run` like `sigo`, and the protocol version from
-//! `SIGO_FIXTURE_PROTOCOL_VERSION`.
+//! `SIGO_FIXTURE_PROTOCOL_VERSION`. Bots need `sigo` built beside it.
 
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon_speaking};
 
 #[tokio::main]
 async fn main() {
+    // A daemon starts its Bot Runtime by running its own executable, and only `sigo` has a Runtime.
+    if std::env::args().nth(1).as_deref() == Some("--internal-runtime") {
+        let own = std::env::current_exe().unwrap();
+        let sigo = own.ancestors().nth(2).unwrap().join("sigo");
+        let error = std::process::Command::new(sigo)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        panic!("Could not run the Bot Runtime of sigo: {error}");
+    }
     let version = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION").unwrap();
     // This build speaks 2, so 1 is an older computer and 3 is a newer one.
     let (protocol_versions, app_version): (&'static [u32], _) = match version.as_str() {

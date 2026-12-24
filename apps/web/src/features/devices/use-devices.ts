@@ -3,7 +3,6 @@ import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headl
 import { isDaemonRpcError, StatusCode, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import {
   confirmTrustedDevice,
-  decideDeviceApproval,
   listTrustedDevices,
   revokeTrustedDevice,
   setAccessPolicy,
@@ -12,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { decideApproval } from "./decide-approval.ts";
 
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
 const NOTICE_REFRESH_MS = 5_000;
@@ -69,10 +69,10 @@ export function useDeviceActions() {
   const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
   const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));
   const approve = useAccessMutation(scope, (asked: PendingApproval) =>
-    decideDeviceApproval(rpc, asked, "approve"),
+    decideApproval(rpc, asked, "approve"),
   );
   const deny = useAccessMutation(scope, (asked: PendingApproval) =>
-    decideDeviceApproval(rpc, asked, "deny"),
+    decideApproval(rpc, asked, "deny"),
   );
   const policy = useAccessMutation(scope, (next: AccessPolicy) => setAccessPolicy(rpc, next));
   return { confirm, revoke, approve, deny, policy };

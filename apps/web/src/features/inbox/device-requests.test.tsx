@@ -17,9 +17,19 @@ const request: PendingApproval = {
   expiresAt: 600_000,
 };
 
-function show(answer: (call: FakeRpcCall) => object) {
+/** What the computer says that this device asks now. */
+const listed = {
+  currentDeviceId: "b".repeat(64),
+  policy: "approve",
+  approvals: [
+    { deviceId: request.deviceId, code: request.code, expiresAtMs: request.expiresAt, state: 1 },
+  ],
+};
+
+function show(answer: (call: FakeRpcCall) => object, asks: object = listed) {
   const calls: FakeRpcCall[] = [];
   const connectedRpc = createFakeRpcClient((call) => {
+    if (call.method === "ListDevices") return asks;
     calls.push(call);
     return answer(call);
   });
@@ -58,6 +68,17 @@ test("an approval names the code that was compared, and its outcome stays", asyn
   ]);
   update({ gone: true, now: 700_000 });
   expect(screen.getByRole("status")).toHaveTextContent("iPad AirApproved");
+});
+
+test("a device that shows another code by now is not approved, also by a computer that ignores the code", async () => {
+  const [asked] = listed.approvals;
+  const { calls } = show(() => ({}), {
+    ...listed,
+    approvals: [{ ...asked, code: "ZZZZ-9999" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("the device now shows another code");
+  expect(calls).toHaveLength(0);
 });
 
 test("a failed approval keeps its reason, also after the request has gone", async () => {
