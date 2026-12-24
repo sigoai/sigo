@@ -27,6 +27,8 @@ export interface ComputerPlaces {
   readonly layouts: ComputerLayouts | undefined;
   /** Undefined until the first layouts arrive or are read from the offline snapshot. */
   readonly spaces: readonly PlacedSpace[] | undefined;
+  /** This page does not know the shape of what the computer publishes now. */
+  readonly unreadable: boolean;
 }
 
 /** Whether this browser reads the computer now, and does not only show what it saw last. */
@@ -68,6 +70,7 @@ export function useComputerPlaces(
     cores,
     layouts: followed?.layouts,
     spaces: followed && placeSpaces(cores, followed.spaces),
+    unreadable: followed?.unreadable === true,
   };
 }
 

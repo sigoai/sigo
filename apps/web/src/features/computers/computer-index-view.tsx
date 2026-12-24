@@ -175,6 +175,15 @@ export function ComputerIndexView() {
                 : "Turn it on and start Sigo there; this page connects by itself."}
             </p>
           )}
+          {live && places.unreadable && (
+            <p
+              role="alert"
+              className="m-0 border-b border-line-hair px-4 py-3 text-body text-fg-muted"
+            >
+              This page cannot read the Spaces of this computer. Reload the page. If that does not
+              help, update Sigo on the computer.
+            </p>
+          )}
           {target === "gone" && (
             <p className="m-0 border-b border-line-hair px-4 py-3 text-body text-fg-muted">
               This Space is closed. These are all terminals of the computer.
