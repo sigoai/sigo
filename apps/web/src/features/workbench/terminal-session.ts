@@ -17,6 +17,7 @@ import {
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
+import { holderName } from "./holder-name.ts";
 import { END_OF_PASTE } from "./input-uplink.ts";
 import {
   TerminalInput,
@@ -138,13 +139,6 @@ async function supportedBackend(): Promise<RendererBackend | undefined> {
 function unmountProblem(reason: UnmountReason): TerminalProblem {
   if (reason === "terminal_ended") return "ended";
   return reason === "limit" ? "limit" : "unavailable";
-}
-
-function holderName(record: ControlRecord): string | undefined {
-  if (record.owner !== "other") return undefined;
-  return record.holder.kind === "computer"
-    ? "This computer"
-    : (record.holder.name ?? "Another device");
 }
 
 /** One attached terminal: its Worker, its control machine and the records stream they share. */
