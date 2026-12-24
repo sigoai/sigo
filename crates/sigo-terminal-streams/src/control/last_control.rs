@@ -91,43 +91,74 @@ impl LastControlEntry {
 
 pub(crate) struct LastControls {
     state_dir: PathBuf,
+    state: StdMutex<State>,
+}
+
+#[derive(Default)]
+struct State {
     /// Read on first use: a Host daemon that finds another one running never touches the file.
-    terminals: StdMutex<Option<Vec<LastControlEntry>>>,
+    terminals: Option<Vec<LastControlEntry>>,
+    /// The file is older than `terminals`.
+    stale: bool,
+    /// Someone is in `write`, or about to be.
+    writing: bool,
 }
 
 impl LastControls {
     pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self {
             state_dir,
-            terminals: StdMutex::new(None),
+            state: StdMutex::new(State::default()),
         }
     }
 
     pub(crate) fn get(&self, terminal: &TerminalReference) -> Option<LastControl> {
-        self.terminals
+        self.state
             .lock_unpoisoned()
+            .terminals
             .get_or_insert_with(|| load(&self.state_dir))
             .iter()
             .find(|entry| entry.is_for(terminal))
             .and_then(LastControlEntry::last_control)
     }
 
-    /// Records a change of who controlled the terminal last. Changes are rare, so each one rewrites the file.
-    pub(crate) fn record(&self, terminal: &TerminalReference, last: &LastControl) {
-        let mut guard = self.terminals.lock_unpoisoned();
-        let terminals = guard.get_or_insert_with(|| load(&self.state_dir));
+    /// Records a change of who controlled the terminal last. Returns whether the caller must run `write`, on a thread
+    /// that may wait for the disk; otherwise a running one takes this change too.
+    #[must_use]
+    pub(crate) fn record(&self, terminal: &TerminalReference, last: &LastControl) -> bool {
+        let mut state = self.state.lock_unpoisoned();
+        let terminals = state.terminals.get_or_insert_with(|| load(&self.state_dir));
         terminals.retain(|entry| !entry.is_for(terminal));
         terminals.extend(LastControlEntry::new(terminal, last));
         let excess = terminals.len().saturating_sub(MAX_TERMINALS);
         terminals.drain(..excess);
-        let file = LastControlFile {
-            version: FORMAT_VERSION,
-            terminals: terminals.clone(),
-        };
-        if let Err(error) = save(&self.state_dir, &file) {
-            tracing::warn!(%error, "could not record who controls a terminal");
-            // A stale file could let an earlier holder resume after a restart.
-            let _ = fs::remove_file(self.state_dir.join(FILE));
+        state.stale = true;
+        !std::mem::replace(&mut state.writing, true)
+    }
+
+    /// Writes the file until it holds every recorded change. Changes are rare, so each time all of it. Control never
+    /// waits for this: the lock is not held while the disk works.
+    pub(crate) fn write(&self) {
+        while let Some(terminals) = self.next_write() {
+            let file = LastControlFile {
+                version: FORMAT_VERSION,
+                terminals,
+            };
+            if let Err(error) = save(&self.state_dir, &file) {
+                tracing::warn!(%error, "could not record who controls a terminal");
+                // A stale file could let an earlier holder resume after a restart.
+                let _ = fs::remove_file(self.state_dir.join(FILE));
+            }
+        }
+    }
+
+    fn next_write(&self) -> Option<Vec<LastControlEntry>> {
+        let mut state = self.state.lock_unpoisoned();
+        if std::mem::take(&mut state.stale) {
+            state.terminals.clone()
+        } else {
+            state.writing = false;
+            None
         }
     }
 }
@@ -217,13 +248,38 @@ mod tests {
         dir
     }
 
+    fn record(controls: &LastControls, terminal: &TerminalReference, last: &LastControl) {
+        if controls.record(terminal, last) {
+            controls.write();
+        }
+    }
+
+    #[test]
+    fn a_change_of_control_leaves_the_disk_to_one_writer() {
+        let dir = state_dir("writer");
+        let controls = LastControls::new(dir.clone());
+        assert!(controls.record(&terminal("t1"), &held_by(desktop())));
+        assert!(!dir.join(FILE).exists());
+        assert!(
+            !controls.record(&terminal("t1"), &held_by(phone())),
+            "the writer that starts takes this one too"
+        );
+        assert_eq!(controls.get(&terminal("t1")), Some(held_by(phone())));
+
+        controls.write();
+        let after = LastControls::new(dir.clone());
+        assert_eq!(after.get(&terminal("t1")), Some(held_by(phone())));
+        assert!(controls.record(&terminal("t2"), &held_by(phone())));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn the_last_holder_survives_the_process() {
         let dir = state_dir("restart");
         let before = LastControls::new(dir.clone());
-        before.record(&terminal("t1"), &held_by(desktop()));
-        before.record(&terminal("t2"), &held_by(desktop()));
-        before.record(&terminal("t1"), &held_by(phone()));
+        record(&before, &terminal("t1"), &held_by(desktop()));
+        record(&before, &terminal("t2"), &held_by(desktop()));
+        record(&before, &terminal("t1"), &held_by(phone()));
 
         let after = LastControls::new(dir.clone());
         assert_eq!(after.get(&terminal("t1")), Some(held_by(phone())));
@@ -236,8 +292,9 @@ mod tests {
     fn a_holder_that_cannot_return_replaces_the_one_before_it() {
         let dir = state_dir("anonymous");
         let controls = LastControls::new(dir.clone());
-        controls.record(&terminal("t1"), &held_by(desktop()));
-        controls.record(
+        record(&controls, &terminal("t1"), &held_by(desktop()));
+        record(
+            &controls,
             &terminal("t1"),
             &held_by(ControllerId::Anonymous { channel: 1 }),
         );
@@ -264,7 +321,7 @@ mod tests {
         let dir = state_dir("bounded");
         let controls = LastControls::new(dir.clone());
         for n in 0..=MAX_TERMINALS {
-            controls.record(&terminal(&n.to_string()), &held_by(desktop()));
+            record(&controls, &terminal(&n.to_string()), &held_by(desktop()));
         }
         assert_eq!(controls.get(&terminal("0")), None);
         assert!(controls.get(&terminal("1")).is_some());
