@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=input / output | desktop | partial | 0 |
 | state=input | web | partial | 0 |
-| state=output | web | not-started | 0 |
+| state=output | web | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/design/export/TerminalKeyboardAccess/`, 2×, not committed):
 
