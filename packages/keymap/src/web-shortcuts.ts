@@ -51,6 +51,7 @@ const webChords = {
   "toggle-right-panel": ["Meta+Alt+KeyB", "Ctrl+Alt+KeyB"],
   "toggle-files": ["Meta+Shift+KeyE", ""],
   "toggle-scratch": ["Meta+KeyJ", "Ctrl+`"],
+  "open-scratch-as-pane": ["Meta+Enter", ""],
   "next-attention": ["", ""],
   "open-ready-explainer": ["Meta+Shift+KeyX", "Ctrl+Shift+KeyX"],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
@@ -82,6 +83,7 @@ export function webShortcutChord(
     id === "toggle-right-panel" ||
     id === "toggle-files" ||
     id === "toggle-scratch" ||
+    id === "open-scratch-as-pane" ||
     id === "next-attention" ||
     id === "open-ready-explainer" ||
     id === "terminal-search" ||
@@ -114,8 +116,11 @@ export function matchWebShortcut(
     webShortcutChord("copy-terminal-id", apple, browser)
   )
     return "copy-terminal-id";
-  if (event.key === "Enter")
-    return !event.altKey && event.shiftKey ? "toggle-pane-zoom" : undefined;
+  if (event.key === "Enter") {
+    if (event.altKey) return undefined;
+    if (event.shiftKey) return "toggle-pane-zoom";
+    return apple ? "open-scratch-as-pane" : undefined;
+  }
   const delivered = desktopLayoutCharacter(event.key);
   if (!delivered) return undefined;
   let character: string | undefined;

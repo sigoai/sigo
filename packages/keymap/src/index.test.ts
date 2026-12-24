@@ -19,8 +19,17 @@ describe("终端焦点键与浏览器保留键", () => {
     expect(matchWebShortcut(mac, true)).toBe("toggle-pane-zoom");
     expect(matchWebShortcut(pc, false)).toBe("toggle-pane-zoom");
     expect(matchWebShortcut(pc, true)).toBeUndefined();
-    expect(matchWebShortcut({ ...mac, shiftKey: false }, true)).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, shiftKey: false }, false)).toBeUndefined();
     expect(matchWebShortcut({ ...pc, altKey: true }, false)).toBeUndefined();
+  });
+
+  test("Cmd+Enter opens Scratch as a pane on macOS, other platforms have no key for it", () => {
+    const mac = { ...press("Enter", { metaKey: true }), key: "Enter" };
+    const pc = { ...press("Enter", { ctrlKey: true }), key: "Enter" };
+    expect(webShortcutChord("open-scratch-as-pane", true)).toBe("Meta+Enter");
+    expect(webShortcutChord("open-scratch-as-pane", false)).toBeUndefined();
+    expect(matchWebShortcut(mac, true)).toBe("open-scratch-as-pane");
+    expect(matchWebShortcut(pc, false)).toBeUndefined();
   });
 
   test("地址栏与标签键按浏览器和精确修饰键放行", () => {
