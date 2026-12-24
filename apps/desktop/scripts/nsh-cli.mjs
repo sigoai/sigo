@@ -193,7 +193,8 @@ function ensureWebDist(env = process.env) {
   const distDir = join(REPO_ROOT, "apps", "web", "dist");
   const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
-    const build = spawnSync("pnpm", ["--filter", "@sigo/web", "build"], {
+    // Turbo also builds the workspace packages @sigo/web imports; a fresh checkout has none.
+    const build = spawnSync("pnpm", ["exec", "turbo", "run", "build", "--filter=@sigo/web..."], {
       cwd: REPO_ROOT,
       env,
       stdio: "inherit",
