@@ -37,6 +37,25 @@ pub(crate) struct ImageUpload {
     pub data: Vec<u8>,
 }
 
+/// An upload that waits until its pane holds control of the terminal.
+pub(crate) enum WaitingUpload {
+    Image(ImageUpload),
+    File {
+        paste_id: u32,
+        name: String,
+        data: Vec<u8>,
+    },
+}
+
+impl WaitingUpload {
+    pub(crate) fn paste_id(&self) -> u32 {
+        match self {
+            Self::Image(image) => image.paste_id,
+            Self::File { paste_id, .. } => *paste_id,
+        }
+    }
+}
+
 impl ImageUpload {
     /// The image as ordered `UpstreamRecord::Image` frames (`DP-089`, `DP-097`). `number` gives each
     /// one its epoch and sequence number, and `None` ends the upload.

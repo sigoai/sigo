@@ -54,6 +54,12 @@ export function permissionPromptCard(
   return { question: permission.question, options, tool };
 }
 
+/**
+ * Entry ids that the computer gives questions it read from a screen. They count per connection, so they name no
+ * question: `promptIdentity` uses the content instead, as the computer does (`question_name` in `sigo-conversations`).
+ */
+const SCREEN_PERMISSION = "screen-permission-";
+
 /** How far a hook's permission report and core's blocked time may lie apart and still be the same request. */
 const ASKED_NEAR_MS = 30_000;
 
@@ -93,7 +99,10 @@ export function chatPermission(
         tool: filesTool(asked.id, asked.files),
         source: asked.id,
       };
-    return { ...permissionPromptCard(asked.id, asked), source: asked.id };
+    return {
+      ...permissionPromptCard(asked.id, asked),
+      ...(!asked.id.startsWith(SCREEN_PERMISSION) && { source: asked.id }),
+    };
   }
   // The change is shown as if made: the row's diff body, without a status (the card is the status) or a way to open
   // the file, which does not have the change yet.

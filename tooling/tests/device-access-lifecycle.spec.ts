@@ -214,7 +214,7 @@ test("Trusted device denies pending, confirms and revokes another device with im
       expect(cli.devices.map((d) => d.id)).toContain(idB);
 
       // Step 6: device B ends its own trust, as signing out does. The computer answers before it
-      // closes the channel, and the same key cannot connect again.
+      // closes the channel. The same key is a stranger then, not one that the owner has to restore.
       const ended = await environmentRequest(
         target,
         "/api/devices/revoke",
@@ -226,8 +226,8 @@ test("Trusted device denies pending, confirms and revokes another device with im
       await reenrolling.closed.catch(() => undefined);
       cli = readCliDeviceList(env);
       expect(cli.devices.map((d) => d.id)).toEqual([idA]);
-      expect(cli.revoked.map((r) => r.id)).toContain(idB);
-      expect(await readTestDeviceTrust(target, deviceB)).toBe("revoked");
+      expect(cli.revoked.map((r) => r.id)).not.toContain(idB);
+      expect(await readTestDeviceTrust(target, deviceB)).toBe("untrusted");
     } finally {
       sessionA.close();
       sessionB.close();

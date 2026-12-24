@@ -12,9 +12,11 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon}
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    AgentState, GetInboxRequest, GetInboxResponse, InboxEntryIdentity, InboxGroup, InboxMarkAction,
-    MarkInboxRequest, MarkInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
-    inbox_service::methods as inbox_methods, stream_inbox_response,
+    AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxEntryIdentity, InboxGroup,
+    InboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind, InboxRequestStatus,
+    MarkInboxRequest, MarkInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest,
+    StreamInboxResponse, TerminalRef, inbox_service::methods as inbox_methods,
+    stream_inbox_response,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::UnixStream;
@@ -787,4 +789,149 @@ for line in sys.stdin:
     daemon.stop().await;
     run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
     let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_late_answer_to_an_earlier_question_never_reaches_the_next_one_against_real_core() {
+    let Some(hc) = resolve_hc() else {
+        eprintln!("skipping real-hc quick reply integration test: hc not found");
+        return;
+    };
+
+    let root = PathBuf::from("/tmp").join(format!("sigo-reply-e2e-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    ensure_private_socket_dir(&root).unwrap();
+    ensure_private_socket_dir(&state_dir).unwrap();
+    let hc_socket = root.join("hc.sock");
+    run_hc(&hc, &root, &hc_socket, &["server", "start"]);
+
+    // Stands in for Claude Code, with an input box like its own, because only registered agents answer a question once.
+    // It writes down every key it gets, and never reports that it works in between: one blocked request.
+    let typed = root.join("typed");
+    let probe_path = root.join("probe.py");
+    fs::write(
+        &probe_path,
+        r"
+import os, sys, tty
+tty.setraw(0)
+rule = '\u2500' * 40
+print('\x1b[2J\x1b[H' + rule + '\r\n\u276f \r\n' + rule + '\r\n', end='')
+print('\x1b]7501;state=blocked:app=claude-code:kind=question\x1b\\', end='', flush=True)
+with open(sys.argv[1], 'ab', buffering=0) as typed:
+    while key := os.read(0, 1): typed.write(key)
+",
+    )
+    .unwrap();
+    let run_out = run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &[
+            "run",
+            "--bg",
+            "--no-parent",
+            "--no-notify",
+            "python3",
+            "-u",
+            probe_path.to_str().unwrap(),
+            typed.to_str().unwrap(),
+        ],
+    );
+    let parsed_run: serde_json::Value = serde_json::from_str(&run_out).unwrap();
+    let address = parsed_run["address"].as_str().unwrap().to_owned();
+
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.1.0-test".to_owned(),
+        host: "cli".to_owned(),
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![hc_socket.clone()],
+        },
+        handoff_path: None,
+        inbox_snooze_ms: 60_000,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
+        panic!("daemon failed to start");
+    };
+    let session = connect_local_unix_mux(&daemon.socket_path).await;
+    let client = RpcClient::new(session.clone());
+
+    let mut request: Option<AgentRequest> = None;
+    for _ in 0..100 {
+        let got: GetInboxResponse = client
+            .unary(
+                inbox_methods::GET_INBOX,
+                &GetInboxRequest {},
+                RpcCallOptions::default(),
+            )
+            .await
+            .expect("GetInbox");
+        request = got
+            .inbox
+            .into_iter()
+            .flat_map(|inbox| inbox.entries)
+            .find(|entry| {
+                entry
+                    .reference
+                    .as_ref()
+                    .is_some_and(|reference| reference.terminal_id == address)
+            })
+            .and_then(|entry| entry.request);
+        if request.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let request = request.expect("the probe never waited for an answer");
+
+    let mut statuses = Vec::new();
+    for (question, key) in [
+        ("first", "1"),
+        ("second", "2"),
+        ("first", "3"),
+        ("third", "4"),
+    ] {
+        let reply: ReplyInboxResponse = client
+            .unary(
+                inbox_methods::REPLY_INBOX,
+                &ReplyInboxRequest {
+                    request: Some(request.clone()),
+                    input: Some(InboxQuickReplyInput {
+                        kind: InboxQuickReplyInputKind::Key as i32,
+                        value: key.to_owned(),
+                        keys: Vec::new(),
+                    }),
+                    question: question.to_owned(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .expect("ReplyInbox");
+        statuses.push(reply.status);
+    }
+    let mut got = Vec::new();
+    for _ in 0..60 {
+        got = fs::read(&typed).unwrap_or_default();
+        if got.ends_with(b"4") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    session.close("test done");
+    daemon.stop().await;
+    run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
+    let _ = fs::remove_dir_all(&root);
+
+    let (sent, handled) = (
+        InboxRequestStatus::Sent as i32,
+        InboxRequestStatus::Handled as i32,
+    );
+    assert_eq!(statuses, [sent, sent, handled, sent]);
+    assert_eq!(String::from_utf8_lossy(&got), "124");
 }
