@@ -248,6 +248,10 @@ export class LayoutScene {
      */
     openPeek(terminalId: string): void;
     /**
+     * The nearest pane on that side of the focused one, in the tab in front.
+     */
+    paneToward(direction: "left" | "right" | "up" | "down"): string | undefined;
+    /**
      * The edits that move a pane into another tab of its Space, or into a new one without
      * `targetTabId`. Undefined when it cannot leave its tab. `id` is a new UUID.
      */

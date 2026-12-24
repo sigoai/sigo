@@ -29,10 +29,15 @@ import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
-import { BrowserCommandPalette, BrowserPaletteContext } from "./browser-command-palette.tsx";
+import {
+  BrowserCommandPalette,
+  BrowserPaletteContext,
+  type BrowserPaletteController,
+} from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
+import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { BotRightRailBridgeContext, RightRailHostBridgeContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
@@ -180,13 +185,9 @@ function ShellFrame({
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
   const { sidebar } = drawer.layout;
 
-  const [palette, setPalette] = useState<{ open: boolean; scope?: Scope | undefined }>({
-    open: false,
-  });
-  const paletteController = useMemo(
-    () => ({ open: (scope?: Scope) => setPalette({ open: true, scope }) }),
-    [],
-  );
+  const places = placesInFront(inFront, params.botId);
+  useRecordedVisits(places[0], known);
+  const { palette, setPalette, controller: paletteController } = usePaletteState();
   const bots = useBotsOfAccount(service, session, opened, computers, trusted, activeBot?.botId);
   const onSearch = () => paletteController.open();
   const workspaceItems = useAccountWorkspaceInbox(true).items.length;
@@ -267,6 +268,12 @@ function ShellFrame({
               <CloseNotice />
               <SettingsDialog />
               <BrowserCommandPalette
+                service={service}
+                computers={computers}
+                readable={opened ? [opened, ...trusted] : trusted}
+                current={places}
+                returnFocus={palette.focus}
+                onOpen={paletteController.open}
                 open={palette.open}
                 onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
                 initialScope={palette.scope}
@@ -280,6 +287,30 @@ function ShellFrame({
       </BrowserPaletteContext>
     </AccountInboxContext>
   );
+}
+
+/** The palette, with what had the keyboard when it opened. */
+function usePaletteState() {
+  const [palette, setPalette] = useState<{
+    open: boolean;
+    scope?: Scope | undefined;
+    focus: HTMLElement | null;
+  }>({ open: false, focus: null });
+  const controller = useMemo<BrowserPaletteController>(
+    () => ({
+      open(this: void, scope?: Scope) {
+        const { activeElement } = document;
+        const focus = activeElement instanceof HTMLElement ? activeElement : null;
+        setPalette((current) => ({
+          open: true,
+          scope,
+          focus: current.open ? current.focus : focus,
+        }));
+      },
+    }),
+    [],
+  );
+  return { palette, setPalette, controller };
 }
 
 /** The Bots of the account and the way to a new one, also on a page without a computer. */

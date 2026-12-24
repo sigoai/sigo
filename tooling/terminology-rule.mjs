@@ -77,7 +77,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/web\/src\/routes\/(?:_shell\.index|join\.\$token|_shell\.computers\.\$environmentId)\.tsx$/,
   /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface|my-computers-page)\.tsx$/,
-  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette|web-shell)\.tsx$/,
+  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|palette-(?:groups|links)\.ts)$/,
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
   /^apps\/web\/src\/features\/shell\/sidebar\/(?:account-row|inbox-section)\.tsx$/,
   /^apps\/web\/src\/features\/inbox\/home-inbox\.tsx$/,

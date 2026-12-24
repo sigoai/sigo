@@ -16,6 +16,8 @@ import {
   isPaletteEntry,
   isShortcutId,
   isTerminalEditShortcut,
+  PANE_NAVIGATION_ACTIONS,
+  TAB_NAVIGATION_ACTIONS,
   type ShortcutId,
 } from "@sigo/keymap";
 
@@ -44,6 +46,43 @@ const TERMINAL_FOCUS_COMMANDS = new Set<ShortcutId>([
   "leave-terminal-input",
 ]);
 const DESKTOP_COMMANDS = new Set<ShortcutId>(DESKTOP_COMMAND_IDS);
+/** Commands on the tabs and panes behind whatever lies over them. */
+const TAB_AND_PANE_COMMANDS: ReadonlySet<ShortcutId> = new Set<ShortcutId>([
+  "new-tab",
+  "new-terminal",
+  "close-pane",
+  "close-tab",
+  "rename-tab",
+  "split-right",
+  "split-down",
+  "split-left",
+  "split-up",
+  ...TAB_NAVIGATION_ACTIONS,
+  ...PANE_NAVIGATION_ACTIONS,
+]);
+
+export function isTabOrPaneCommand(id: ShortcutId): boolean {
+  return TAB_AND_PANE_COMMANDS.has(id);
+}
+
+const WORKBENCH_COMMANDS: ReadonlySet<ShortcutId> = new Set<ShortcutId>([
+  ...TAB_AND_PANE_COMMANDS,
+  "toggle-scratch",
+  "copy-terminal-id",
+  // A close can leave nothing focused, or no workbench at all.
+  "reopen-closed",
+  "toggle-sidebar",
+  "toggle-files",
+  "show-changes",
+  "toggle-right-panel",
+  "rename-pane",
+]);
+
+/** Commands whose Web key also works outside a terminal, where the browser may have a use for it. */
+export function isWebWorkbenchCommand(id: ShortcutId): boolean {
+  return WORKBENCH_COMMANDS.has(id) || isPaletteEntry(id);
+}
+
 const PALETTE_UNAVAILABLE = "This computer's terminal directory is not available yet";
 
 const available: Availability = { available: true };

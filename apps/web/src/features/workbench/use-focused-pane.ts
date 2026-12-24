@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { readFocusedPane } from "../environment/terminal-place.ts";
 import type { CoreLayout } from "./core-layout.ts";
+import { typeInTab } from "./pane-keyboard.ts";
 import { paneNodes } from "./tab-stage.tsx";
 
 /**
@@ -22,9 +23,13 @@ export function useFocusedPane(
   const front = tab?.id === layoutTab ? tab : undefined;
   const panes = front ? paneNodes(front.root) : [];
   const wanted = panes.find(({ id }) => id === named)?.id;
+  const frontId = front?.id;
   useEffect(() => {
-    if (wanted) layout.focusPane(wanted);
-  }, [layout, wanted]);
+    if (!wanted || !frontId || layout.store.getState().focused[frontId] === wanted) return;
+    // A link or the back button chose this pane, so typing goes to it.
+    layout.focusPane(wanted);
+    requestAnimationFrame(() => typeInTab(frontId));
+  }, [layout, wanted, frontId]);
 
   const tabId = front?.id;
   const focused = useStore(layout.store, (state) => (tabId ? state.focused[tabId] : undefined));

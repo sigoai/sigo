@@ -11,8 +11,8 @@ use js_sys::JSON;
 use serde_json::json;
 use sigo_layout_machine as engine;
 use sigo_layout_machine::{
-    ClosedEntry, LayoutIntent, PaneSource, VersionedLayoutDocument, WorkbenchSceneMachine,
-    plan_pane_to_new_tab, plan_pane_to_tab,
+    ClosedEntry, LayoutIntent, PaneSource, SplitDirection, VersionedLayoutDocument,
+    WorkbenchSceneMachine, plan_pane_to_new_tab, plan_pane_to_tab,
 };
 use wasm_bindgen::prelude::*;
 
@@ -182,6 +182,23 @@ impl LayoutScene {
     #[wasm_bindgen(js_name = closePeek)]
     pub fn close_peek(&mut self) {
         self.inner.close_peek();
+    }
+
+    /// The nearest pane on that side of the focused one, in the tab in front.
+    #[wasm_bindgen(js_name = paneToward)]
+    pub fn pane_toward(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "\"left\" | \"right\" | \"up\" | \"down\"")]
+        direction: &str,
+    ) -> Option<String> {
+        let direction = match direction {
+            "left" => SplitDirection::Left,
+            "right" => SplitDirection::Right,
+            "up" => SplitDirection::Up,
+            "down" => SplitDirection::Down,
+            _ => return None,
+        };
+        self.inner.pane_toward(direction)
     }
 
     /// The edits that move a pane into another tab of its Space, or into a new one without
