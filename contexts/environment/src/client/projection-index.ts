@@ -84,7 +84,8 @@ export function sameProjectedMachine(
   );
 }
 
-function sameTerminalIdSet(
+/** The same terminals in the same order, and the same ones of them in Scratch, which no list has. */
+function sameListedTerminals(
   a: readonly ProjectedTerminal[],
   b: readonly ProjectedTerminal[],
 ): boolean {
@@ -92,6 +93,7 @@ function sameTerminalIdSet(
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {
     if (a[index]?.terminalId !== b[index]?.terminalId) return false;
+    if (!a[index]?.scratch !== !b[index]?.scratch) return false;
   }
   return true;
 }
@@ -219,7 +221,8 @@ function sameMachineStatus(a: MachineTargetStatus, b: MachineTargetStatus | unde
 }
 
 /**
- * Checks whether connection status, core list, machine online state, or per-core terminal address sets changed.
+ * Checks whether connection status, core list, machine online state, per-core terminal address sets, or
+ * which of the terminals are Scratch changed.
  * Single-terminal field updates (`title`, `cwd`, `name`, `state`, `exitCode`) preserve topology equality.
  */
 export function sameTopologyState(
@@ -276,7 +279,7 @@ export function sameTopologyState(
       ca.name !== cb.name ||
       ca.freshness !== cb.freshness ||
       !sameProjectedMachine(ca.machine, cb.machine) ||
-      !sameTerminalIdSet(ca.terminals, cb.terminals)
+      !sameListedTerminals(ca.terminals, cb.terminals)
     ) {
       return false;
     }
