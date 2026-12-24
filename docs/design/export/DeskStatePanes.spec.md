@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=typedElsewhere / observing / ended / offline | desktop | partial | 1 |
 | state=restarted / restartedNew | desktop | not-started | 0 |
 | state=typedElsewhere | ios | partial | 0 |
-| state=typedElsewhere | web | partial | 1 |
+| state=typedElsewhere | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskStatePanes` into `docs/design/export/DeskStatePanes/`, 2×, not committed):
 
