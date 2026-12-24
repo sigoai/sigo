@@ -12,6 +12,10 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import {
+  DecidePublicationConsentRequest_Choice,
+  ExplainerPublicationService,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountWebHost, startLocalService } from "./account-fixture.ts";
 import { cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import {
@@ -20,6 +24,7 @@ import {
   runSigoCapture,
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EVIDENCE_DIR = join(REPO_ROOT, ".scratch", "ticket", "SIGO-923");
@@ -384,27 +389,22 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     const readPtyState = () => ptyStateSchema.parse(JSON.parse(readFileSync(ptyState, "utf8")));
     await expect.poll(() => existsSync(ptyState), { timeout: 15_000 }).toBe(true);
 
-    // Open Owner Workbench on the linked Computer via Relay (auto-enrolls Trusted Device).
+    // Open the Computer page on the linked Computer via Relay (auto-enrolls Trusted Device).
     await signInAs(page, service, ownerBearer);
     const workbenchUrl = new URL(`/computers/${environmentId}`, webOrigin);
     workbenchUrl.searchParams.set("service", service.origin.origin);
     await page.goto(workbenchUrl.href);
+    // The computer trusts this browser once it has connected and lists its Spaces.
+    await expect(page.locator('[data-slot="space-row"]').first()).toBeVisible({ timeout: 25_000 });
 
     // Ensure the owner Explainer replica has completed its initial empty sync before publishing,
-    // so the new publication arrives as a live delta and raises the terminal corner ready card.
+    // so the new publication arrives as a live delta.
     const explainersNav = page.getByRole("link", { name: "Explainers", exact: true });
     await expect(explainersNav).toBeVisible({ timeout: 25_000 });
     await explainersNav.click();
     await expect(page.getByText("Ask an agent to explain something")).toBeVisible({
       timeout: 15_000,
     });
-    await page.goBack();
-
-    const terminalInput = page.getByRole("textbox", { name: "Terminal input" });
-    await expect(terminalInput).toBeVisible({ timeout: 25_000 });
-    await terminalInput.focus();
-    await expect(terminalInput).toBeFocused();
-    await page.waitForTimeout(400);
     const ptyBaseline = readPtyState();
 
     // 1. Publish from the agent terminal via real `sigo explainer publish` and approve first-use consent.
@@ -415,14 +415,21 @@ test("completes the primary Explainer scenario end to end with default-on flag a
       })
       .toBe("0");
 
-    const consentCorner = page.locator('[data-slot="explainer-publication-consent-corner"]');
-    await expect(
-      consentCorner.getByRole("region", { name: "Keep Explainers on Sigo?" }),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(terminalInput).toBeFocused();
-    expect(readPtyState()).toEqual(ptyBaseline);
-    await consentCorner.getByRole("button", { name: "Keep on Sigo", exact: true }).click();
-    await expect(consentCorner).toHaveCount(0, { timeout: 15_000 });
+    // The browser has had no card for this question since SIGO-1063.
+    const local = await connectProtoLocalDaemon(stateDir);
+    try {
+      const { getPublicationConsent, decidePublicationConsent } =
+        ExplainerPublicationService.method;
+      const pending = async () =>
+        (await local.rpc.unary(getPublicationConsent, {})).pending?.id ?? "";
+      await expect.poll(pending, { timeout: 20_000 }).not.toBe("");
+      await local.rpc.unary(decidePublicationConsent, {
+        id: await pending(),
+        choice: DecidePublicationConsentRequest_Choice.KEEP_ON_SIGO,
+      });
+    } finally {
+      local.close();
+    }
 
     // Confirm the approved outbox entry reached the Service with terminal provenance.
     await expect
@@ -439,22 +446,8 @@ test("completes the primary Explainer scenario end to end with default-on flag a
       )
       .toBe(1);
 
-    // 2. Open from terminal corner ready card without stealing focus or changing PTY dimensions.
-    const readyCard = page.locator('[data-slot="explainer-ready-card"]');
-    await expect(readyCard).toBeVisible({ timeout: 25_000 });
-    await expect(readyCard).toContainText(TITLE);
-    await expect(terminalInput).toBeFocused();
+    // 2. The publication does not change the PTY.
     expect(readPtyState()).toEqual(ptyBaseline);
-
-    await readyCard.getByRole("button", { name: /^Open/ }).click();
-    const peek = page.getByRole("dialog", { name: "Explainer Peek" });
-    await expect(peek).toBeVisible({ timeout: 15_000 });
-    await expect(
-      peek.frameLocator('iframe[title="Explainer content"]').getByText("idempotency"),
-    ).toBeVisible({ timeout: 15_000 });
-    expect(readPtyState()).toEqual(ptyBaseline);
-    await page.keyboard.press("Escape");
-    await expect(peek).toHaveCount(0);
 
     // End the initial publisher terminal and remove its conversation transcript (simulating returning
     // weeks later after the original conversation is gone) so follow-up delivery spawns a New agent.

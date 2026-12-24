@@ -13,6 +13,7 @@ import {
 
 import {
   openChannelPortTransport,
+  type MessageTimes,
   type StreamTransport,
 } from "../environment/stream-channel-transports.ts";
 import { InputUplink } from "./input-uplink.ts";
@@ -106,6 +107,9 @@ export function actionRecord(
 
 const NO_BYTES = new Uint8Array(0);
 
+const sameWindow = (one: TerminalWindow | undefined, other: TerminalWindow): boolean =>
+  one?.top === other.top && one.rows === other.rows;
+
 /**
  * One terminal inside its Worker: records in, packed screens out. It parses each message before it
  * asks the channel for the next one, and holds one screen until the page has drawn the last one.
@@ -137,6 +141,8 @@ export class TerminalFeed {
   #numbered = "";
   #numbering = 0;
   #output = 0;
+  /** Of the first output that the page has not got yet. */
+  #times: MessageTimes | undefined;
   readonly #clipboard = new ProgramClipboard();
   readonly #uplink: InputUplink;
 
@@ -173,6 +179,9 @@ export class TerminalFeed {
         this.#search(command);
         return;
       case "window":
+        // Every key reports the window again. A screen for it would use up the frame's one draw at
+        // once, and the echo would wait for the next frame.
+        if (sameWindow(this.#window, command.window)) return;
         this.#window = command.window;
         this.#changed = true;
         break;
@@ -213,8 +222,10 @@ export class TerminalFeed {
     const reader = new TerminalRecordReader(decodeDownstreamRecord);
     const transport = openChannelPortTransport(port, {
       open() {},
-      message: (bytes) => {
+      message: (bytes, times) => {
         if (this.#transport !== transport) return;
+        const { arrivedAt, sentAt } = times;
+        const output = this.#output;
         try {
           for (const record of reader.push(bytes)) this.#receive(record);
         } catch {
@@ -222,6 +233,7 @@ export class TerminalFeed {
           transport.close();
           return;
         }
+        if (this.#output !== output) this.#times ??= { arrivedAt, sentAt };
         this.#show();
       },
       close: (reason) => {
@@ -387,7 +399,9 @@ export class TerminalFeed {
       numbering: this.#numbering,
       output: this.#output,
       images: this.#images.take(this.#terminal, composed),
+      times: this.#times,
     };
+    this.#times = undefined;
     this.#options.post({ kind: "screen", screen }, [
       info.buffer,
       rows.buffer,

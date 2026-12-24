@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // The terminal page of the Web workbench, as the specs with a real core see it.
 
@@ -72,4 +72,10 @@ export async function paneGrid(page: Page): Promise<string> {
 export async function paste(page: Page, text: string) {
   await page.evaluate((value) => navigator.clipboard.writeText(value), text);
   await page.keyboard.press("Meta+V");
+}
+
+/** Every Mac has WebGPU, the CI machines too, so there a missing adapter is a failure and no skip. */
+export function skipWithoutWebGpu(missing: boolean): void {
+  if (process.platform === "darwin") expect(missing, "no WebGPU adapter").toBe(false);
+  test.skip(missing, "This browser has no WebGPU adapter.");
 }

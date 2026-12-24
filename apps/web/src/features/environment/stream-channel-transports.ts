@@ -6,9 +6,15 @@ type OperationError = Extract<z.infer<typeof operationOutput>, { kind: "error" }
 /** Why a stream closed: the channel Worker's reason, or `ended` when the computer finished it. */
 export type StreamCloseReason = OperationError | "ended";
 
+/** When a message left the channel, and when the last one before it was sent, by `epochNow`. */
+export interface MessageTimes {
+  readonly arrivedAt?: number | undefined;
+  readonly sentAt?: number | undefined;
+}
+
 export interface StreamTransportEvents {
   open(): void;
-  message(bytes: Uint8Array): void;
+  message(bytes: Uint8Array, times: MessageTimes): void;
   close(reason: StreamCloseReason): void;
 }
 
@@ -40,7 +46,7 @@ export function openChannelPortTransport(
       open = true;
       events.open();
     } else if (response.kind === "data" && open) {
-      events.message(new Uint8Array(response.bytes));
+      events.message(new Uint8Array(response.bytes), response);
     } else if (response.kind === "error") return finish(response.error);
     else return finish(response.kind === "end" ? "ended" : "closed");
     if (!closed) port.postMessage({ kind: "pull" });
