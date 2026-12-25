@@ -130,11 +130,13 @@ pub(crate) trait HostServicePort: Send + Sync {
     /// What the service manager lets the service do, or `None` when it does not answer.
     fn permission(&self) -> PortFuture<'_, Option<ServicePermission>>;
     /// Installs the bundled runtime and moves the service to it. It never turns the service on.
+    /// Returns when the workbench is connected again, or did not connect in time.
     fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     /// Returns when the daemon reports that no Bot turn runs.
     fn idle(&self) -> PortFuture<'_, ()>;
     /// Lets the service run and starts it, with the runtime that is installed, if there is one.
     fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    /// Returns like [`Self::update`].
     fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
     fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
@@ -153,6 +155,8 @@ struct Inner {
     /// When the Account lost this computer. It shows only while the service runs.
     lost_at_ms: std::sync::Mutex<Option<i64>>,
     state: watch::Sender<HostService>,
+    /// Sigo itself is replacing the daemon, so a connection that ends now was not lost.
+    restarts: watch::Sender<bool>,
 }
 
 /// Owner of the service state of this computer. Clones share it.
@@ -171,6 +175,7 @@ impl HostServiceStore {
                 update_waits: Notify::new(),
                 lost_at_ms: std::sync::Mutex::new(None),
                 state: watch::Sender::new(HostService::default()),
+                restarts: watch::Sender::new(false),
             }),
         }
     }
@@ -183,6 +188,29 @@ impl HostServiceStore {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<HostService> {
         self.inner.state.subscribe()
+    }
+
+    /// Whether Sigo restarts or updates the service right now.
+    #[must_use]
+    pub fn restarts(&self) -> bool {
+        *self.inner.restarts.borrow()
+    }
+
+    #[must_use]
+    pub(crate) fn subscribe_restarts(&self) -> watch::Receiver<bool> {
+        self.inner.restarts.subscribe()
+    }
+
+    /// Announces a planned restart until the guard drops. Needs the operation lock.
+    pub(crate) fn announce_restart(&self) -> impl Drop + use<> {
+        struct Announced(watch::Sender<bool>);
+        impl Drop for Announced {
+            fn drop(&mut self) {
+                self.0.send_replace(false);
+            }
+        }
+        self.inner.restarts.send_replace(true);
+        Announced(self.inner.restarts.clone())
     }
 
     /// Converges the service on the bundled runtime, then runs the updates that wait for a Bot. Run it
@@ -275,6 +303,7 @@ impl HostServiceStore {
 
     /// Runs the updater, and publishes `work` from `announce_at` on.
     async fn update(&self, work: HostService, announce_at: Option<Instant>) {
+        let _announced = self.announce_restart();
         let mut update = self.inner.port.update();
         let result = match announce_at {
             None => update.await,
@@ -313,6 +342,7 @@ impl HostServiceStore {
     /// `Reconnect`, when the other devices lost this computer.
     pub async fn reconnect(&self) {
         let _operation = self.inner.operation.lock().await;
+        let _announced = self.announce_restart();
         let result = self.inner.port.restart().await;
         self.look(result.err()).await;
     }

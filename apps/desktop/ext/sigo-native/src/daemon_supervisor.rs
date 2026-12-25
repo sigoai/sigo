@@ -276,8 +276,10 @@ impl ComputerController {
 
     async fn follow_service(&self) {
         let mut service = self.service.subscribe();
+        let mut restarts = self.service.subscribe_restarts();
         let mut failed_opens = 0;
         loop {
+            restarts.mark_unchanged();
             let state = service.borrow_and_update().clone();
             let _ = self.refresh_projection();
             if state.opens_workbench() {
@@ -302,6 +304,7 @@ impl ComputerController {
             let blocked = matches!(state, HostService::Blocked { .. });
             tokio::select! {
                 changed = service.changed() => if changed.is_err() { return },
+                changed = restarts.changed() => if changed.is_err() { return },
                 () = self.service.wait_until_allowed(), if blocked => {
                     self.try_service_again().await;
                 }
@@ -925,7 +928,9 @@ impl ComputerController {
         let power_state = self.power.current_state().label().to_owned();
 
         let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
-        let planned = planned_restart || env_snap.as_ref().is_some_and(|e| e.planned_restart);
+        let planned = planned_restart
+            || self.service.restarts()
+            || env_snap.as_ref().is_some_and(|e| e.planned_restart);
         // Keep the single reconnecting banner visible across a daemon restart until the Rust
         // Environment client reports its new generation connected and panes are resumed.
         let env_reconnecting = env_snap.as_ref().is_some_and(|env| {
@@ -986,9 +991,9 @@ impl ComputerController {
             .collect::<Vec<_>>()
             .join("; ");
 
-        let env_input_allowed = env_snap.as_ref().is_none_or(|env| {
-            env.connected || env.planned_restart || env.suppress_interruption_notice()
-        });
+        let env_input_allowed = env_snap
+            .as_ref()
+            .is_none_or(|env| env.connected || planned || env.suppress_interruption_notice());
         snap.input_allowed = service.opens_workbench()
             && !transport_banner
             && env_input_allowed
@@ -1713,8 +1718,9 @@ async fn handle_supervisor_environment_snapshot(
     } else {
         let was_connected = state.was_connected;
         state.was_connected = false;
-        if snap.planned_restart || snap.suppress_interruption_notice() {
-            if snap.planned_restart {
+        let planned = snap.planned_restart || controller.service.restarts();
+        if planned || snap.suppress_interruption_notice() {
+            if planned {
                 state.lost = LostConnection::No;
             }
         } else {
@@ -1758,19 +1764,32 @@ mod tests {
         assert_eq!(lost.look_at(), None);
     }
 
-    #[test]
-    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+    fn controller() -> ComputerController {
         let runtime = ShellRuntime::new().expect("runtime");
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
             .expect("account");
-        let controller = ComputerController::from_env(
+        ComputerController::from_env(
             workbench,
             account,
             store.clone(),
             UpdaterStore::disabled(store),
-        );
+        )
+    }
+
+    #[test]
+    fn a_restart_of_the_service_by_sigo_is_a_planned_one() {
+        let controller = controller();
+        let announced = controller.service.announce_restart();
+        assert!(controller.refresh_projection().planned_restart_in_flight);
+        drop(announced);
+        assert!(!controller.refresh_projection().planned_restart_in_flight);
+    }
+
+    #[test]
+    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+        let controller = controller();
         let health = |phase| CoreHealthSnapshot {
             phase,
             ..CoreHealthSnapshot::default()
