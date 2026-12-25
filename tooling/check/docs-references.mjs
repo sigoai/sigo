@@ -190,11 +190,14 @@ function binaryExists(dir, name) {
 }
 
 function pathExists(path) {
-  return expandBraces(path).every((candidate) =>
-    /[*?]/.test(candidate)
-      ? globSync(candidate, { cwd: REPO_ROOT }).length > 0
-      : existsSync(join(REPO_ROOT, candidate)),
-  );
+  return expandBraces(path).every((candidate) => {
+    // `dir/**` also matches `dir` itself, so check only `dir`: expanding the glob would walk
+    // node_modules and build output, which is slow enough to time out on a busy machine.
+    const target = candidate.replace(/(?:\/\*\*)+\/?$/, "");
+    return /[*?]/.test(target)
+      ? globSync(target, { cwd: REPO_ROOT }).length > 0
+      : existsSync(join(REPO_ROOT, target));
+  });
 }
 
 /** Paths matched by .gitignore are build output or local state; docs may cite them. */
