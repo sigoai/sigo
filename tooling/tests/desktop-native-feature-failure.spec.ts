@@ -137,7 +137,7 @@ test.describe("native NSH desktop with a failing feature @desktop-native", () =>
     events = followCoreEvents(env);
     const sizeEvents = () => events!.lines().filter(isSizeEvent).length;
     await expect.poll(() => events!.lines().length, { timeout: 10_000 }).toBeGreaterThan(0);
-    app = await launchNativeDesktop(root, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
+    app = await launchNativeDesktop(root!, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
     const { client } = app;
     await expect.poll(() => paneControl(client), { timeout: 20_000 }).toBe("Controlled");
     const [before] = await waitForStablePaneGrids(client, [{ paneId: PANE, probe: core!.probe }]);
