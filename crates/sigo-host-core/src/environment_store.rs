@@ -21,7 +21,7 @@ use sigo_service_client::signing::{
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_store::{
     Migration, SchemaPlan, StoreError, enforce_private_file_mode, open_query_only_existing,
-    rehearse_and_apply,
+    rehearse_and_apply, verify_migration_ledger,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::secret::{SecretBytes, SecretString};
@@ -332,6 +332,7 @@ impl EnvironmentStore {
             return Ok(None);
         }
         let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))?;
+        verify_migration_ledger(&db_path, &conn, &ENVIRONMENT_SCHEMA_PLAN)?;
         Ok(Some(conn))
     }
 
@@ -383,10 +384,8 @@ impl EnvironmentStore {
             return Ok(existing);
         }
 
-        let seed = fs::read_to_string(self.state_dir.join(LOCAL_ENV_ID_FILE))
-            .ok()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| Uuid::parse_str(s).is_ok())
+        let seed = self
+            .read_local_environment_id_file()
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
         let conn = self.open_rw()?;
@@ -400,6 +399,28 @@ impl EnvironmentStore {
             |row| row.get(0),
         )
         .map_err(EnvironmentStoreError::from)
+    }
+
+    fn read_local_environment_id_file(&self) -> Option<String> {
+        fs::read_to_string(self.state_dir.join(LOCAL_ENV_ID_FILE))
+            .ok()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| Uuid::parse_str(s).is_ok())
+    }
+
+    /// The Environment ID while the store cannot be read. Terminal references carry it, so it is
+    /// kept in `<state_dir>/local-environment-id`, which a new store later adopts.
+    pub fn fallback_environment_id(&self) -> String {
+        if let Some(id) = self.read_local_environment_id_file() {
+            return id;
+        }
+        let id = Uuid::new_v4().to_string();
+        let path = self.state_dir.join(LOCAL_ENV_ID_FILE);
+        // Linking a complete file into place never replaces the ID of a concurrent caller.
+        let temporary = self.state_dir.join(format!("{LOCAL_ENV_ID_FILE}.{id}"));
+        let _ = fs::write(&temporary, &id).and_then(|()| fs::hard_link(&temporary, &path));
+        let _ = fs::remove_file(&temporary);
+        self.read_local_environment_id_file().unwrap_or(id)
     }
 
     /// Explicitly sets or replaces the canonical `environment.id`.
@@ -639,6 +660,8 @@ impl EnvironmentStore {
             return None;
         }
         read_sqlite_snapshot(&path, &info, |conn| {
+            verify_migration_ledger(&path, conn, &ENVIRONMENT_SCHEMA_PLAN)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
             let sql = format!(
                 "SELECT {} FROM account_link WHERE singleton = 1",
                 account_link_columns(conn)

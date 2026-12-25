@@ -30,6 +30,10 @@ const PROTO_INPUT =
 const SYNC_CONTRACT_INPUT =
   /^(?:contexts\/(?:workspaces|tasks|documents|explainers)\/|apps\/server\/(?:scripts\/export-sync-contract|src\/workspace-sync-contract)\.ts$|crates\/sigo-service-client\/src\/sync_contract\.rs$|tooling\/check\/sync-contract)/;
 
+/** SQLite schema plans live in crate sources; the lock records their published migrations. */
+const MIGRATION_LOCK_INPUT =
+  /^(?:crates\/(?:[^/]+\/src\/|sigo-store\/migrations\.lock$)|tooling\/check\/migration-lock)/;
+
 const script = (name) => ({ name, script: name, command: "pnpm", args: ["run", "--silent", name] });
 
 /**
@@ -98,6 +102,7 @@ export function quickCheckSteps(cwd) {
       notices: /^\[sync-contract\] /,
       affected: SYNC_CONTRACT_INPUT,
     },
+    { ...script("check:migration-lock"), affected: MIGRATION_LOCK_INPUT },
     // Affected-only: the quick gate covers it through the tooling Vitest project (see above).
     { ...script("terms:check"), quick: false, affected: /^apps\/server\/migrations\// },
     {

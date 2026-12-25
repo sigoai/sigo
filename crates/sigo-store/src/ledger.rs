@@ -2,7 +2,7 @@
 //! are the ones of this build.
 //!
 //! `schema_migrations` is a persisted contract (ADR-0090) shared by every release that opens the
-//! file. Releases up to `desktop-v0.1.29` created it without `checksum` and name their columns in
+//! file. Releases up to `desktop-v0.1.30` created it without `checksum` and name their columns in
 //! every statement, so the column is nullable and added in place: they keep reading and appending
 //! to an upgraded ledger after a rollback, and the next checked start fills what they left empty.
 
@@ -124,16 +124,18 @@ pub(crate) struct LedgerState {
     pub pending: Vec<Migration>,
 }
 
-/// Lowercase hex sha256 of the exact SQL text.
-fn checksum(migration: &Migration) -> String {
-    use std::fmt::Write as _;
+impl Migration {
+    /// Lowercase hex sha256 of the exact SQL text.
+    pub fn checksum(&self) -> String {
+        use std::fmt::Write as _;
 
-    let digest = Sha256::digest(migration.sql.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(hex, "{byte:02x}");
+        let digest = Sha256::digest(self.sql.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            let _ = write!(hex, "{byte:02x}");
+        }
+        hex
     }
-    hex
 }
 
 fn has_column(conn: &Connection, column: &str) -> Result<bool, StoreError> {
@@ -176,7 +178,7 @@ fn mismatch(migration: &Migration, applied: &Applied) -> Option<LedgerMismatch> 
         });
     }
     let actual = applied.checksum.as_ref()?;
-    let expected = checksum(migration);
+    let expected = migration.checksum();
     (*actual != expected).then(|| LedgerMismatch::Checksum {
         expected,
         actual: actual.clone(),
@@ -276,7 +278,7 @@ pub(crate) fn record_applied(
             migration.version,
             migration.name,
             SystemClock.now().0,
-            checksum(migration)
+            migration.checksum()
         ],
     )?;
     Ok(())
@@ -289,7 +291,7 @@ pub(crate) fn record_checksum(
 ) -> Result<(), StoreError> {
     tx.execute(
         "UPDATE schema_migrations SET checksum = ?3 WHERE namespace = ?1 AND version = ?2",
-        params![namespace, migration.version, checksum(migration)],
+        params![namespace, migration.version, migration.checksum()],
     )?;
     Ok(())
 }

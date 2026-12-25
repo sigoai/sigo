@@ -48,11 +48,24 @@ impl StateDir {
         Connection::open(self.0.join("bots.sqlite")).unwrap()
     }
 
-    fn drift(&self, namespace: &str) {
+    /// Renames the first applied migration and returns the name it had.
+    fn drift(&self, namespace: &str) -> String {
+        let name: String = self
+            .conn()
+            .query_row(
+                "SELECT name FROM schema_migrations WHERE namespace = ?1 ORDER BY version LIMIT 1",
+                [namespace],
+                |row| row.get(0),
+            )
+            .unwrap();
+        self.rename(namespace, &name, "from_another_build");
+        name
+    }
+
+    fn rename(&self, namespace: &str, from: &str, to: &str) {
         self.sql(&format!(
-            "UPDATE schema_migrations SET name = 'from_another_build'
-             WHERE namespace = '{namespace}'
-               AND version = (SELECT MIN(version) FROM schema_migrations WHERE namespace = '{namespace}');"
+            "UPDATE schema_migrations SET name = '{to}'
+             WHERE namespace = '{namespace}' AND name = '{from}';"
         ));
     }
 }
@@ -181,6 +194,7 @@ async fn state_with_a_bot_and_a_due_routine() -> (StateDir, String, String) {
                 trigger: Some(RoutineTriggerInput {
                     trigger: Some(TriggerInputOneof::Schedule(ScheduleTrigger {
                         schedule_kind: "interval".to_owned(),
+                        has_interval_ms: true,
                         interval_ms: 3_600_000,
                         ..ScheduleTrigger::default()
                     })),
@@ -201,8 +215,7 @@ async fn state_with_a_bot_and_a_due_routine() -> (StateDir, String, String) {
 async fn drift_in_one_namespace_fails_only_its_own_service() {
     let (state, ..) = state_with_a_bot_and_a_due_routine().await;
     for drifted in NAMESPACES {
-        let saved = fs::read(state.0.join("bots.sqlite")).unwrap();
-        state.drift(drifted);
+        let original = state.drift(drifted);
         let runtime = Runtime::start(&state.0);
         for namespace in NAMESPACES {
             let result = runtime.read(namespace).await;
@@ -217,14 +230,14 @@ async fn drift_in_one_namespace_fails_only_its_own_service() {
         let degraded = sigo_runtime::degraded_capabilities(&state.0);
         assert_eq!(degraded.len(), 1, "{degraded:?}");
         assert_eq!(degraded[0].module, format!("{drifted}_store"));
-        assert_eq!(degraded[0].code, DegradedCapabilityCode::StoreDegraded as i32);
+        assert_eq!(
+            degraded[0].code,
+            DegradedCapabilityCode::StoreDegraded as i32
+        );
         assert!(degraded[0].recovery_action.contains("bots.sqlite"));
 
-        for suffix in ["-wal", "-shm"] {
-            let _ = fs::remove_file(state.0.join(format!("bots.sqlite{suffix}")));
-        }
-        fs::write(state.0.join("bots.sqlite"), saved).unwrap();
-        assert!(sigo_runtime::degraded_capabilities(&state.0).is_empty());
+        state.rename(drifted, "from_another_build", &original);
+        assert_eq!(sigo_runtime::degraded_capabilities(&state.0), vec![]);
     }
 }
 
@@ -251,7 +264,10 @@ async fn drifted_bots_answer_every_call_and_never_run() {
             .unwrap_err(),
         "bots",
     );
-    let streamed = match bots.stream_bots(&StreamBotsRequest::default(), options()).await {
+    let streamed = match bots
+        .stream_bots(&StreamBotsRequest::default(), options())
+        .await
+    {
         Ok(mut stream) => stream.recv().await.map(|_| ()).unwrap_err(),
         Err(err) => err,
     };
@@ -278,7 +294,13 @@ async fn drifted_bots_answer_every_call_and_never_run() {
         .unwrap();
     assert_eq!(wake.next_wake_at_ms, None);
     let run = RoutinesServiceClient::new(runtime.rpc.clone())
-        .run_routine_now(&RunRoutineNowRequest { routine_id }, options())
+        .run_routine_now(
+            &RunRoutineNowRequest {
+                routine_id,
+                ..RunRoutineNowRequest::default()
+            },
+            options(),
+        )
         .await
         .unwrap_err();
     assert_drift(&run, "bots");
@@ -305,8 +327,7 @@ async fn drifted_bots_answer_every_call_and_never_run() {
 async fn a_bot_does_not_move_while_one_of_its_namespaces_is_drifted() {
     let (state, bot_id, _) = state_with_a_bot_and_a_due_routine().await;
     for namespace in ["routines", "skills", "connectors"] {
-        let saved = fs::read(state.0.join("bots.sqlite")).unwrap();
-        state.drift(namespace);
+        let original = state.drift(namespace);
         let runtime = Runtime::start(&state.0);
         let err = BotSnapshotsServiceClient::new(runtime.rpc.clone())
             .export_migration(
@@ -322,7 +343,7 @@ async fn a_bot_does_not_move_while_one_of_its_namespaces_is_drifted() {
             .unwrap_err();
         assert_drift(&err, namespace);
         runtime.stop().await;
-        fs::write(state.0.join("bots.sqlite"), saved).unwrap();
+        state.rename(namespace, "from_another_build", &original);
     }
 }
 
@@ -331,7 +352,7 @@ async fn a_bot_does_not_move_while_one_of_its_namespaces_is_drifted() {
 fn an_upgrade_rehearsal_reports_drift_without_failing() {
     let state = StateDir::new();
     let path = state.0.join("bots.sqlite");
-    assert!(sigo_runtime::rehearse_bots_store(&path).unwrap().is_empty());
+    assert_eq!(sigo_runtime::rehearse_bots_store(&path).unwrap(), vec![]);
     state.drift("skills");
     let drifts = sigo_runtime::rehearse_bots_store(&path).unwrap();
     assert_eq!(drifts.len(), 1);

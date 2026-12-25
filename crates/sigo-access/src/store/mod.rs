@@ -15,7 +15,9 @@ use std::os::unix::fs::PermissionsExt;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use sigo_service_client::signing::random_token_b64u;
-use sigo_store::{Migration, SchemaPlan, open_query_only_existing, rehearse_and_apply};
+use sigo_store::{
+    Migration, SchemaPlan, open_query_only_existing, rehearse_and_apply, verify_migration_ledger,
+};
 use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, UnixMs};
@@ -156,12 +158,20 @@ fn open_rw(state_dir: &Path) -> Result<Connection, AccessError> {
     Ok(conn)
 }
 
-fn open_ro_existing(state_dir: &Path) -> Option<Connection> {
+/// Opens an existing database whose schema this build knows. Trust read from any other schema could
+/// let a revoked device in, so migration drift is an error here, and callers then trust nobody.
+fn open_ro_verified(state_dir: &Path) -> Result<Option<Connection>, AccessError> {
     let db_path = state_dir.join(ACCESS_DB_FILE);
     if !db_path.exists() {
-        return None;
+        return Ok(None);
     }
-    open_query_only_existing(&db_path, -1024, Duration::from_millis(500)).ok()
+    let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(500))?;
+    verify_migration_ledger(&db_path, &conn, &ACCESS_SCHEMA_PLAN)?;
+    Ok(Some(conn))
+}
+
+fn open_ro_existing(state_dir: &Path) -> Option<Connection> {
+    open_ro_verified(state_dir).ok().flatten()
 }
 
 fn with_immediate_tx<T>(
@@ -321,6 +331,11 @@ pub(crate) struct AccessStore {
 impl AccessStore {
     pub(crate) fn new(state_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self { state_dir, clock }
+    }
+
+    /// Fails when reads would silently report an empty store, so owner listings can say why.
+    pub(crate) fn require_readable(&self) -> Result<(), AccessError> {
+        open_ro_verified(&self.state_dir).map(|_| ())
     }
 
     pub(crate) fn now(&self) -> UnixMs {

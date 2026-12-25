@@ -25,6 +25,7 @@ use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_store::StoreError;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
@@ -228,12 +229,18 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     }
                 }
                 Err(err) => {
+                    let recovery = match &err {
+                        EnvironmentStoreError::Store(StoreError::MigrationDrift(drift)) => {
+                            drift.recovery_action()
+                        }
+                        _ => "sigo doctor".to_owned(),
+                    };
                     rpc_state.relay_state.set(RelayHealthState::Unknown);
                     rpc_state.supervision.degrade(
                         "environment_store",
                         DegradedCapabilityCode::StoreDegraded,
                         format!("Could not read environment.sqlite: {err}"),
-                        "sigo doctor",
+                        recovery,
                     );
                     tokio::select! {
                         biased;

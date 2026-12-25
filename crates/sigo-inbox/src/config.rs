@@ -77,9 +77,5 @@ impl Config {
 
 /// Inbox owns `inbox.sqlite` (marks, read/snooze/mute state) through this schema plan.
 pub const fn schema_plan() -> SchemaPlan {
-    let plan = INBOX_MARKS_SCHEMA;
-    SchemaPlan {
-        namespace: plan.namespace,
-        migrations: plan.migrations,
-    }
+    INBOX_MARKS_SCHEMA
 }

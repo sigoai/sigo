@@ -85,6 +85,10 @@ _Avoid_: Companion, sigod, background service, agent (in this sense)
 A computer that is online and serving its terminals while one of its features, such as Bots or Files, is unavailable. UI copy names the feature (`Bots unavailable`) with the action that restores it.
 _Avoid_: Degraded (in UI copy), partially offline, broken
 
+**Migration drift**:
+A local store whose migration ledger differs from the migrations in this build: a migration has another name or other SQL, is missing, or is unknown. The features of that namespace are unavailable until the owner acts, and the Host daemon keeps serving terminals. Versions newer than the build knows are not drift; a rolled-back update leaves them.
+_Avoid_: Corrupt store, schema mismatch
+
 **Sigo CLI**:
 The standalone Rust `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). `hc` remains the single-core terminal primitive.
 _Avoid_: Companion CLI, sigo client

@@ -68,13 +68,14 @@ impl OfflineAccess {
     }
 
     /// Complete owner-visible snapshot for offline CLI listing.
-    pub fn owner_devices(&self) -> OwnerDevicesSnapshot {
-        OwnerDevicesSnapshot {
+    pub fn owner_devices(&self) -> Result<OwnerDevicesSnapshot, AccessError> {
+        self.store.require_readable()?;
+        Ok(OwnerDevicesSnapshot {
             policy: self.policy(),
             devices: self.list_devices(),
             approvals: self.pending_approvals(),
             revoked: self.revoked_devices(),
-        }
+        })
     }
 
     /// Approves a pending device, optionally bounded to the approval the owner saw.

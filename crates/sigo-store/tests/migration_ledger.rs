@@ -329,16 +329,17 @@ fn a_changed_migration_is_drift() {
     assert_ne!(drift.details["expected"], CHECKSUMS[1]);
 }
 
+const WITHOUT_V2: SchemaPlan = SchemaPlan {
+    namespace: "notes",
+    migrations: &[CREATE_NOTES, ADD_COLOR],
+};
+
 #[test]
 fn a_hole_or_an_unknown_version_in_the_applied_prefix_is_drift() {
     let hole = TestDb::installed(&NOTES_V3);
     hole.edit("DELETE FROM schema_migrations WHERE version = 2;");
     assert_eq!(hole.drift(&NOTES_V3).details["version"], "2");
 
-    const WITHOUT_V2: SchemaPlan = SchemaPlan {
-        namespace: "notes",
-        migrations: &[CREATE_NOTES, ADD_COLOR],
-    };
     let unknown = TestDb::installed(&NOTES_V3);
     let drift = unknown.drift(&WITHOUT_V2);
     assert_eq!(drift.details["version"], "2");
@@ -415,7 +416,11 @@ fn a_crash_inside_the_upgrade_transaction_recovers_on_the_next_start() {
         drop(conn);
 
         crashed.open(&NOTES_V3).unwrap();
-        assert_eq!(crashed.checksums(), expected(3), "crash after step {reached}");
+        assert_eq!(
+            crashed.checksums(),
+            expected(3),
+            "crash after step {reached}"
+        );
         assert_eq!(crashed.body(), "kept");
     }
 }

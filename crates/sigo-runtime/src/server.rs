@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sigo_bots::BotSnapshotsServiceState;
 use sigo_bots::{
     BotSnapshotPublisher, BotSnapshotsRpc, BotsOpenError, BotsRpc, BotsServiceState,
-    Config as BotsConfig, SnapshotPublisherConfig, StreamEventEnvelope,
+    Config as BotsConfig, SnapshotPublisherConfig,
 };
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_connectors::{ConnectorsRpc, ConnectorsServiceState};
@@ -150,13 +150,17 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             source,
             RuntimeWakeSource::Schedule | RuntimeWakeSource::ConditionCheck
         );
-        if runs_due_work
-            && self.bots.ready().is_some()
-            && let Some(routines) = self.routines.ready()
-        {
-            routines.tick_due_work().await;
+        match (self.bots.ready(), self.routines.ready()) {
+            (Some(_), Some(routines)) if runs_due_work => routines.tick_due_work().await,
+            _ => {
+                self.refresh_next_wake();
+            }
         }
-        let next_wake_at_ms = self.refresh_next_wake();
+        // A wake only helps a Bot turn; repeating it for unreadable Bots would never end.
+        let next_wake_at_ms = self
+            .activity
+            .next_wake_at_ms()
+            .filter(|_| self.bots.ready().is_some());
         self.state_publisher.publish_now();
         Ok(WakeResponse {
             accepted: true,
@@ -545,10 +549,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             ))
             .with_service(notifying(
                 BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(Arc::new(
-                    BotSnapshotsServiceState::new(
-                        Arc::clone(&bots.state),
-                        bots.snapshots.clone(),
-                    ),
+                    BotSnapshotsServiceState::new(Arc::clone(&bots.state), bots.snapshots.clone()),
                 ))),
                 &state_publisher,
             )),

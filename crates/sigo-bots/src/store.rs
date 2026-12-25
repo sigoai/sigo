@@ -1075,29 +1075,41 @@ mod tests {
             .unwrap();
         }
 
+        // The daemon must not report a ledger that the next Runtime start repairs.
+        let legacy_db = legacy_dir.join(BOTS_SQLITE_FILE);
+        verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+        // A crash after the repair leaves the current names without checksums.
+        repair_pre_rust_bots_schema(&legacy_db).unwrap();
+        verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+
         let repaired = BotStore::open_in_state_dir(&legacy_dir).unwrap();
         assert_eq!(bot_table_columns(&repaired), bot_table_columns(&fresh));
 
-        let (names, bot_kept, stale_reason_readable): (Vec<String>, i64, i64) = repaired
-            .sqlite()
-            .write(|conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version",
-                )?;
-                let names = stmt
-                    .query_map([], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                let kept = conn.query_row("SELECT count(*) FROM bot_bots", [], |r| r.get(0))?;
-                let stale = conn.query_row(
-                    "SELECT count(stale_reason) FROM bot_decision_cards",
-                    [],
-                    |r| r.get(0),
-                )?;
-                Ok((names, kept, stale))
-            })
-            .unwrap();
-        let plan_names: Vec<String> = BOTS_MIGRATIONS.iter().map(|m| m.name.to_owned()).collect();
-        assert_eq!(names, plan_names);
+        let (applied, bot_kept, stale_reason_readable): (Vec<(String, String)>, i64, i64) =
+            repaired
+                .sqlite()
+                .write(|conn| {
+                    let mut stmt = conn.prepare(
+                        "SELECT name, checksum FROM schema_migrations
+                     WHERE namespace = 'bots' ORDER BY version",
+                    )?;
+                    let applied = stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<Result<_, _>>()?;
+                    let kept = conn.query_row("SELECT count(*) FROM bot_bots", [], |r| r.get(0))?;
+                    let stale = conn.query_row(
+                        "SELECT count(stale_reason) FROM bot_decision_cards",
+                        [],
+                        |r| r.get(0),
+                    )?;
+                    Ok((applied, kept, stale))
+                })
+                .unwrap();
+        let planned: Vec<(String, String)> = BOTS_MIGRATIONS
+            .iter()
+            .map(|m| (m.name.to_owned(), m.checksum()))
+            .collect();
+        assert_eq!(applied, planned);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
     }
