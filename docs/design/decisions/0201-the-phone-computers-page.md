@@ -22,6 +22,7 @@ The board drew computers, Spaces and agents. Real computers also hold worktrees,
 - **Rows keep the order of the tabs.** They never move when a state changes. A folded row shows what it hides.
 - **What a person opens or folds stays that way** while the app runs. Until then the first Space with agents is open.
 - **`+` opens the ways to add a computer**, the same steps as the empty page. Settings is on the first tab only.
+- **A lost connection is one gray line**, not a colored card (`state=reconnecting`). First only the heading says `Reconnecting…`; after 30 seconds in front of the person a sentence with `Try again` joins it. The list stays as it was.
 - **The iPad sidebar shows the same tree.**
 
 ## Rationale

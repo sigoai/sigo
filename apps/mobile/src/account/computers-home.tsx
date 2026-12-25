@@ -345,7 +345,6 @@ function ComputerSection({
           failedCoreIds={layouts.failedCoreIds}
           banner={connectionBanner}
           retryConnection={retryNotice}
-          reconnecting={reconnecting && !interrupted}
           onRetry={layouts.retry}
           entries={inbox?.inbox?.entries}
           off={off}

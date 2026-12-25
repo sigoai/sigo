@@ -3,7 +3,7 @@
 # iOS · Computers (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:3833289a6c01bfbf`
+- Source hash: `sha256:018d3b748ab55e31`
 - Page title: Phone · Computers
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,13 +17,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees / offlineMenu / remove / removeFailed | "open" |
+| `state` | enum | open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees / reconnecting / offlineMenu / remove / removeFailed | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees | ios | partial | 2 |
+| platform=ios, state=open / scrolled / offline / noConnection / nothingRuns / loading / waitingLong / long / worktrees / reconnecting | ios | partial | 2 |
 | platform=ios, state=offlineMenu / remove / removeFailed | ios | partial | 2 |
 | platform=android, state=open / worktrees | android | partial | 2 |
 | platform=android, state=offlineMenu / remove / removeFailed | android | partial | 2 |
@@ -50,6 +50,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=long | light | `IOSSpaces/platform-ios__state-long.light.png` |
 | platform=ios, state=worktrees | dark | `IOSSpaces/platform-ios__state-worktrees.dark.png` |
 | platform=ios, state=worktrees | light | `IOSSpaces/platform-ios__state-worktrees.light.png` |
+| platform=ios, state=reconnecting | dark | `IOSSpaces/platform-ios__state-reconnecting.dark.png` |
+| platform=ios, state=reconnecting | light | `IOSSpaces/platform-ios__state-reconnecting.light.png` |
 | platform=ios, state=offlineMenu | dark | `IOSSpaces/platform-ios__state-offlineMenu.dark.png` |
 | platform=ios, state=offlineMenu | light | `IOSSpaces/platform-ios__state-offlineMenu.light.png` |
 | platform=ios, state=remove | dark | `IOSSpaces/platform-ios__state-remove.dark.png` |
@@ -105,6 +107,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button role=“menuitem” type=“button” “Remove…”
       - if `{{c.foot}}`
         - p “{{c.foot}}”
+      - if `{{c.lost}}`
+        - div role=“status”
+          - “Could not reconnect. This is what was here last. Sigo keeps trying.”
+          - button type=“button” “Try again”
       - if `{{c.empty}}`
         - “Nothing runs here yet”
         - “Hand something off and it starts on this computer. You can also open a terminal yourself.”
@@ -162,6 +168,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “More for {{c.name}}”
 - “Remove…”
+- “Could not reconnect. This is what was here last. Sigo keeps trying.”
 - “Nothing runs here yet”
 - “Hand something off and it starts on this computer. You can also open a terminal yourself.”
 - “New terminal”
@@ -204,6 +211,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro”
 - “Mac mini”
 - “Offline 12 min”
+- “Reconnecting…”
 - “Its agents keep running. What they do shows up here when it is back.”
 - “Was running cargo test 12 minutes ago”
 - “M7 5v14M7 5.500a2 2 0 1 0 0-.010M7 18.500a2 2 0 1 0 0-.010M17 8a2 2 0 1 0 0-.010M17 10c0 4-10 2-10 6”

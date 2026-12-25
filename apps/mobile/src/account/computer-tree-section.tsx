@@ -7,7 +7,7 @@ import type { ComputerConnectionBanner } from "../environment/connection-scope.t
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNow } from "../inbox/use-now.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Callout, Card, Icon, SkeletonList } from "../ui/index.ts";
+import { Button, Callout, Card, Icon, SkeletonList } from "../ui/index.ts";
 import {
   OutsideTreeRow,
   SpaceTreeRow,
@@ -40,8 +40,6 @@ export interface ComputerTreeSectionProps {
   /** Environment-level four-scope connection and directory freshness banner. */
   readonly banner?: ComputerConnectionBanner | undefined;
   readonly retryConnection?: (() => void) | undefined;
-  /** Computer directory refresh failed: keep the previous list while reconnecting. */
-  readonly reconnecting?: boolean;
   /** Brief notice shown when an open Space was closed on another device. */
   readonly notice?: string | undefined;
   readonly onRetry: () => void;
@@ -67,7 +65,6 @@ export function ComputerTreeSection({
   failedCoreIds,
   banner,
   retryConnection,
-  reconnecting = false,
   notice,
   onRetry,
   approvals,
@@ -103,29 +100,18 @@ export function ComputerTreeSection({
           {notice}
         </Callout>
       )}
-      {banner ? (
-        <Callout
-          tone={banner.tone}
-          alert={retryConnection !== undefined || banner.tone === "neutral"}
-          icon={banner.detail !== ""}
-          {...(retryConnection && { action: { label: "Retry", onPress: retryConnection } })}
-          testID={`computer-banner-${banner.scope}`}
-        >
-          {banner.detail ? `${banner.title}. ${banner.detail}` : banner.title}
-        </Callout>
-      ) : (
-        reconnecting && (
-          <Callout tone="neutral" testID="computer-reconnecting">
-            Reconnecting. Showing the last loaded Spaces and terminals. They will sync automatically
-            once restored.
-          </Callout>
-        )
-      )}
-      {failed && banner?.scope !== "transport" && banner?.scope !== "local_core" && (
-        <Callout tone="neutral" action={{ label: "Retry", onPress: onRetry }} testID="layout-retry">
-          Could not load layout, reconnecting. The latest layout will appear once restored.
-        </Callout>
-      )}
+      {/* While it only reconnects, the heading of the computer says so. */}
+      {banner
+        ? (banner.detail !== "" || retryConnection) && (
+            <ConnectionNote testID={`computer-banner-${banner.scope}`} onRetry={retryConnection}>
+              {banner.detail ? `${banner.title}. ${banner.detail}` : banner.title}
+            </ConnectionNote>
+          )
+        : failed && (
+            <ConnectionNote testID="layout-retry" onRetry={onRetry}>
+              The Spaces could not be read. This is what was here last.
+            </ConnectionNote>
+          )}
       {loading && !anything && (
         <SkeletonList
           count={2}
@@ -171,6 +157,30 @@ export function ComputerTreeSection({
             </Text>
           </View>
         </Card>
+      )}
+    </View>
+  );
+}
+
+/** One quiet sentence about the connection; the list under it stays as it was. */
+function ConnectionNote({
+  children,
+  onRetry,
+  testID,
+}: {
+  readonly children: string;
+  readonly onRetry?: (() => void) | undefined;
+  readonly testID: string;
+}) {
+  return (
+    <View className="flex-row items-center gap-3 px-1" testID={testID}>
+      <Text accessibilityLiveRegion="polite" className="min-w-0 flex-1 text-label text-fg-muted">
+        {children}
+      </Text>
+      {onRetry && (
+        <Button size="small" variant="secondary" onPress={onRetry} testID={`${testID}-retry`}>
+          Try again
+        </Button>
       )}
     </View>
   );

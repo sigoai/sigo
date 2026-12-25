@@ -3309,7 +3309,7 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "ios",
-        "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees"
+        "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
       },
       "platform": "ios",
       "target": {
@@ -3321,7 +3321,7 @@
         {
           "state": {
             "platform": "ios",
-            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees"
+            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
           },
           "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
           "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0201)"
@@ -3329,7 +3329,7 @@
         {
           "state": {
             "platform": "ios",
-            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees"
+            "state": "open|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
           },
           "what": "Every computer has the laptop icon, and an agent on an offline computer keeps the line it said last instead of a sentence about the past",
           "reason": "The Account does not know the kind of a computer, and the app cannot rewrite what an agent said"
