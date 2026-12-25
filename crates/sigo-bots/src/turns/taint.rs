@@ -295,7 +295,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
             "args": req.args,
         }));
         let detail = if req.tainted {
-            "The Bot wrote this command after reading untrusted external content. Approving starts a task that runs it on this computer."
+            "The Bot wrote this command after it received text from outside. Approving starts a task that runs it on this computer."
         } else {
             "The Bot wrote this command. Approving starts a task that runs it on this computer."
         };
@@ -321,21 +321,21 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
         }));
         let (title, detail) = match req.tool_name {
             "bot_update_memory" => (
-                "Approve MEMORY.md update from untrusted turn".to_owned(),
-                "The Bot's context includes untrusted external content. Approve only if you trust this note in MEMORY.md.",
+                "Approve MEMORY.md update".to_owned(),
+                "The Bot received text from outside. Approve only if you trust this note in MEMORY.md.",
             ),
             "save_skill" => (
-                "Approve a skill from untrusted turn".to_owned(),
-                "The Bot's context includes untrusted content. Approving saves an untrusted SkillVersion; you can still review or cascade-revoke it later.",
+                "Approve a skill".to_owned(),
+                "The Bot received text from outside. Approving saves the skill marked as untrusted; you can still review or revoke it later.",
             ),
             _ => (
-                format!("Approve {} from untrusted turn", req.tool_name),
-                "The Bot's context includes untrusted external content, so this requires explicit human approval.",
+                format!("Approve {}", req.tool_name),
+                "The Bot received text from outside, so this needs your approval.",
             ),
         };
         return CapabilityGateDecision::ParkForDecision {
             rule_id: "tainted_write".to_owned(),
-            rule_label: "Untrusted content taint guard".to_owned(),
+            rule_label: "Text from outside in this conversation".to_owned(),
             title,
             text: text(),
             detail: detail.to_owned(),

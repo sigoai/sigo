@@ -95,7 +95,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
                     "tool": input.tool_name,
                     "args": input.args,
                 })),
-                detail: "The Bot's context includes untrusted external content; connector writes require explicit approval.".to_owned(),
+                detail: "The Bot received text from outside, so changes in a connected service need your approval.".to_owned(),
             };
         }
         let own_write_auto = input.grant.is_some_and(|g| g.own_write_auto);

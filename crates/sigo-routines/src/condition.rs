@@ -417,7 +417,7 @@ async fn run_readonly_git(args: &[&str], repo_path: &str, timeout: Duration) -> 
         GitRunOutcome::Success { stdout, .. } => {
             return GitRunResult::Ok(String::from_utf8_lossy(&stdout).into_owned());
         }
-        GitRunOutcome::Failed { stderr } => {
+        GitRunOutcome::Failed { stderr, .. } => {
             ("failed", String::from_utf8_lossy(&stderr).into_owned())
         }
         GitRunOutcome::SpawnFailed => ("spawn_failed", String::new()),

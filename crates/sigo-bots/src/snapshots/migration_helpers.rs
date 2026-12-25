@@ -1,4 +1,6 @@
-use super::migration::{BotCoreMigrationData, SkillsMigrationBinding, SkillsMigrationBundle};
+use super::migration::{
+    BotCoreMigrationData, ContextMigrationData, SkillsMigrationBinding, SkillsMigrationBundle,
+};
 use crate::presets::count_memory_notes;
 use crate::store::query_bot_by_id;
 use sigo_rpc::{StatusCode, Trailer};
@@ -543,16 +545,27 @@ pub(super) fn import_bot_core_tx(
         }
     }
 
-    if core.context_tainted {
-        // The turns that read untrusted content stay behind, so the checkpoint carries the taint.
-        tx.execute(
-            "INSERT INTO bot_compaction_mirror (
-                bot_id, compaction_epoch, summary, constraints_json,
-                compacted_through_seq, tainted, updated_at
-             ) VALUES (?1, 0, '', '[]', 0, 1, ?2)",
-            params![bot_id, timestamp],
-        )?;
-    }
+    let context = core
+        .context
+        .clone()
+        .unwrap_or_else(ContextMigrationData::unknown);
+    let constraints_json = serde_json::to_string(&context.constraints)
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    tx.execute(
+        "INSERT INTO bot_compaction_mirror (
+            bot_id, compaction_epoch, summary, constraints_json,
+            compacted_through_seq, tainted, updated_at
+         ) VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            bot_id,
+            context.summary,
+            constraints_json,
+            // A position after the last item would hide the messages that follow.
+            i64::from(context.compacted_through_seq).min(max_seq),
+            i32::from(context.tainted),
+            timestamp
+        ],
+    )?;
 
     // Append migration activity receipt item matching TS `bot-service-migration.ts`.
     let migration_line = format!("Migrated from {source_env_name} to {dest_label}");

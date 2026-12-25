@@ -2,13 +2,12 @@
 // Reused across BotConversation, full-screen Decision card page (page=card), and One-by-one queue mode.
 // Supports all 5 variants (question, guardrail, delivery, error, setting) and 4 visual states (open, resolved, resolvedElsewhere, stale).
 import {
-  approvalCause,
   formatDecisionResolvedLine,
   isTurnErrorCard,
-  reviewApproval,
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
+import { useApprovalReview } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 
@@ -121,15 +120,7 @@ export function BotDecisionCard({
   const colors = useThemeColors();
   const [composeMode, setComposeMode] = useState<ComposeMode>(null);
   const [draft, setDraft] = useState("");
-  const [openedText, setOpenedText] = useState<string | null>(null);
-
-  // A new version of the card can hold other text, so it has to be opened again.
-  const textKey = `${card.id}:${card.version}`;
-  const review =
-    card.kind === "guardrail" ? reviewApproval(card.payload, openedText === textKey) : undefined;
-
-  const cause =
-    card.kind === "guardrail" ? approvalCause(card.payload, botName ?? "The Bot") : undefined;
+  const { review, cause, showFullText } = useApprovalReview(card, botName);
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -271,7 +262,7 @@ export function BotDecisionCard({
         card={card}
         review={review}
         cause={cause}
-        onShowFullText={() => setOpenedText(textKey)}
+        onShowFullText={showFullText}
         isStale={isStale}
         disabled={disabled}
         previewBusy={previewBusy}

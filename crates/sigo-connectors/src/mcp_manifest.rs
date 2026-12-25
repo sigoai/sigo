@@ -322,6 +322,7 @@ pub(crate) fn freeze_mcp_manifest(
                 effect,
                 enabled: true,
                 drifted: false,
+                drift_kind: None,
                 drift_summary: None,
                 live_description: None,
                 live_input_schema_json: None,
@@ -345,8 +346,33 @@ pub(crate) fn freeze_mcp_manifest(
     }
 }
 
-/// Marks a stored tool that no review has covered yet.
+/// Why a stored tool is drifted, as `drift_kind` holds it.
+pub(crate) const DRIFT_ADDED: &str = "added";
+pub(crate) const DRIFT_CHANGED: &str = "changed";
+pub(crate) const DRIFT_REMOVED: &str = "removed";
+
 const ADDED_SUMMARY: &str = "New unreviewed tool added by remote MCP server.";
+const REMOVED_SUMMARY: &str = "Tool removed from remote MCP server.";
+const CHANGED_SUMMARY_START: &str = "Disabled automatically: ";
+
+/// The kind of a drift that was stored before kinds were, read from the sentence of that version.
+pub(crate) fn drift_kind_of_old_summary(summary: &str) -> Option<&'static str> {
+    match summary {
+        ADDED_SUMMARY => Some(DRIFT_ADDED),
+        REMOVED_SUMMARY => Some(DRIFT_REMOVED),
+        _ if summary.starts_with(CHANGED_SUMMARY_START) => Some(DRIFT_CHANGED),
+        _ => None,
+    }
+}
+
+/// Whether the owner approved the frozen text of a tool. A drift of unknown kind counts as not.
+fn was_reviewed(tool: &McpFrozenTool) -> bool {
+    !tool.drifted
+        || matches!(
+            tool.drift_kind.as_deref(),
+            Some(DRIFT_CHANGED | DRIFT_REMOVED)
+        )
+}
 
 /// Compares a live `tools/list` snapshot against a frozen `McpFrozenManifest`.
 /// Any tool whose description, input schema or effect changed (or that was removed/added) is
@@ -364,7 +390,7 @@ pub(crate) fn diff_mcp_manifest(
     let reviewed: Vec<&McpFrozenTool> = frozen
         .tools
         .iter()
-        .filter(|tool| tool.drift_summary.as_deref() != Some(ADDED_SUMMARY))
+        .filter(|tool| was_reviewed(tool))
         .collect();
     let frozen_names: HashSet<&str> = reviewed.iter().map(|tool| tool.name.as_str()).collect();
 
@@ -386,7 +412,13 @@ pub(crate) fn diff_mcp_manifest(
             let mut next = existing.clone();
             next.enabled = false;
             next.drifted = true;
-            next.drift_summary = Some("Tool removed from remote MCP server.".to_owned());
+            next.drift_kind = Some(DRIFT_REMOVED.to_owned());
+            next.drift_summary = Some(REMOVED_SUMMARY.to_owned());
+            // An earlier check can have left the text of a change here.
+            next.live_description = None;
+            next.live_input_schema_json = None;
+            next.live_schema_hash = None;
+            next.live_effect = None;
             next_tools.push(next);
             continue;
         };
@@ -426,6 +458,7 @@ pub(crate) fn diff_mcp_manifest(
                 existing.enabled
             };
             next.drifted = false;
+            next.drift_kind = None;
             next.drift_summary = None;
             next.live_description = None;
             next.live_input_schema_json = None;
@@ -451,10 +484,8 @@ pub(crate) fn diff_mcp_manifest(
             let mut next = existing.clone();
             next.enabled = false;
             next.drifted = true;
-            next.drift_summary = Some(format!(
-                "Disabled automatically: {}.",
-                reasons.join(" and ")
-            ));
+            next.drift_kind = Some(DRIFT_CHANGED.to_owned());
+            next.drift_summary = Some(format!("{CHANGED_SUMMARY_START}{}.", reasons.join(" and ")));
             next.live_description = Some(live_description);
             next.live_input_schema_json = Some(live_schema_json);
             next.live_schema_hash = Some(live_schema_hash);
@@ -491,6 +522,7 @@ pub(crate) fn diff_mcp_manifest(
             effect: live_effect.clone(),
             enabled: false,
             drifted: true,
+            drift_kind: Some(DRIFT_ADDED.to_owned()),
             drift_summary: Some(ADDED_SUMMARY.to_owned()),
             live_description: Some(live.description),
             live_input_schema_json: Some(live_schema_json),
@@ -749,5 +781,16 @@ mod tests {
         assert_eq!(diff.items[0].kind, "added");
         assert_eq!(second.live_manifest_hash, first.live_manifest_hash);
         assert!(second.live_manifest_hash.is_some());
+
+        // Another version may word the reason differently.
+        let mut reworded = first;
+        reworded.tools[1].drift_summary = Some("New tool.".to_owned());
+        let (third, _) = diff_mcp_manifest(&reworded, &live, 3);
+        assert!(third.has_drift && third.tools[1].drifted);
+        // A drift that does not say why it is there was not reviewed either.
+        reworded.tools[1].drift_kind = None;
+        let (fourth, diff) = diff_mcp_manifest(&reworded, &live, 4);
+        assert!(fourth.has_drift && fourth.tools[1].drifted);
+        assert_eq!(diff.items[0].kind, "added");
     }
 }

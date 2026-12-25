@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:da11de8fba68f904`
+- Source hash: `sha256:b453427220b7dd20`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -157,7 +157,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
   - main
     - if `{{onRevoked}}`
-      - section aria-label=“Disconnected”
+      - section aria-label=“Revoked”
         - “Old phone”
         - “Oct 14”
         - button type=“button” “Restore”
@@ -204,10 +204,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{d.menu}}`
             - div role=“menu” aria-label=“{{d.name}}”
               - p “Added with a QR code on Nov 2”
-              - button role=“menuitem” type=“button” “Disconnect…”
+              - button role=“menuitem” type=“button” “Revoke…”
         - if `{{hasRevoked}}`
           - a
-            - “Disconnected”
+            - “Revoked”
             - “1”
             - svg
       - section
@@ -215,11 +215,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
   - if `{{revoking}}`
     - div role=“alertdialog” aria-modal=“true”
-      - h2 “Disconnect iPhone?”
-      - p “It can't open this computer until you restore it from Disconnected. From then on, a new device waits for your approval. The device stays signed in to your account.”
+      - h2 “Revoke iPhone?”
+      - p “It disconnects now and can't open this computer until you restore it from Revoked. From then on, a new device waits for your approval. The device stays signed in to your account.”
       - button type=“button” “Cancel”
       - button type=“button”
-        - “Disconnect”
+        - “Revoke”
         - “⌘⏎”
   - if `{{linking}}`
     - div role=“dialog” aria-modal=“true”
@@ -274,7 +274,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add phone”
 - “More”
 - “Server without a screen…”
-- “Disconnected”
+- “Revoked”
 - “Old phone”
 - “Oct 14”
 - “Restore”
@@ -288,13 +288,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Development”
 - “Phones and browsers”
 - “Added with a QR code on Nov 2”
-- “Disconnect…”
+- “Revoke…”
 - “1”
 - “Ask before a new device connects”
-- “Disconnect iPhone?”
-- “It can't open this computer until you restore it from Disconnected. From then on, a new device waits for your approval. The device stays signed in to your account.”
+- “Revoke iPhone?”
+- “It disconnects now and can't open this computer until you restore it from Revoked. From then on, a new device waits for your approval. The device stays signed in to your account.”
 - “Cancel”
-- “Disconnect”
+- “Revoke”
 - “⌘⏎”
 - “Add a server without a screen”
 - “Run this on the server, then type the code it shows.”
@@ -336,7 +336,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It was not removed. Check your network, then try again.”
 - “vps-tokyo came back online just now, so it was not removed.”
 - “vps-tokyo is still signing off. Try again in a minute.”
-- “Disconnected”
+- “Revoked”
 - “Devices”
 - “Account”
 - “It was not replaced. Check your network, then try again.”

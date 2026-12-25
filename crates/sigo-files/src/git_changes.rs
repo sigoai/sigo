@@ -398,7 +398,7 @@ pub(crate) async fn compute_working_tree_changes(
             return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Timeout);
         }
         GitRunOutcome::Cancelled => return ComputeChangesOutcome::Cancelled,
-        GitRunOutcome::Failed { stderr } if is_unborn_head_stderr(&stderr) => {
+        GitRunOutcome::Failed { stderr, .. } if is_unborn_head_stderr(&stderr) => {
             let empty_args = [
                 "--no-optional-locks",
                 "diff",

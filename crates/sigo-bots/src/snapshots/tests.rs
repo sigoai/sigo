@@ -9,7 +9,10 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_host_core::EnvironmentStore;
-use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, ImportMigrationRequest};
+use sigo_protocol::bots::v1::{
+    BotAvatar, CompactBotContextRequest, CreateBotRequest, ImportMigrationRequest,
+    StartCleanBotContextRequest,
+};
 use sigo_protocol::routines::v1::{
     RoutineSummary, RoutineTrigger, WebhookTrigger, routine_trigger::Trigger,
 };
@@ -34,6 +37,7 @@ use super::crypto::{
 use super::migration::{build_migration_bundle, import_bot_migration};
 use super::publisher::{BotSnapshotPublisher, RevocationEpochPort, SnapshotPublisherConfig};
 use crate::config::{ActivityLease, ActivityPort, Config, ProposalCardOpener, RoutinesPort};
+use crate::turns::store::InsertUserTurnInput;
 use crate::{BotsServiceState, BotsStore};
 
 const HMAC_SECRET: &str = "sentinel-webhook-signing-secret";
@@ -202,6 +206,46 @@ impl Computer {
                 Ok(())
             })
             .unwrap();
+    }
+
+    /// The user writes `text` and the Bot answers `reply`. `tainted` as if it read text from outside.
+    fn talk(&self, bot_id: &str, turn_id: &str, text: &str, reply: &str, tainted: bool) {
+        let turns = &self.bots.core.turn_store;
+        turns
+            .insert_user_turn_and_message(InsertUserTurnInput {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                operation_id: format!("op_{turn_id}"),
+                display_text: text.to_owned(),
+                prompt_text: text.to_owned(),
+                steered_turn_id: None,
+                tainted,
+                taint_source: None,
+                reply_to_card_id: None,
+                reply_to_title: None,
+                now_ms: 2_000,
+            })
+            .unwrap()
+            .unwrap();
+        turns
+            .settle_turn_done(bot_id, turn_id, reply, &[], 10, 2_010)
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Everything the model gets with the next message `text`.
+    fn next_prompt(&self, bot_id: &str, text: &str) -> String {
+        self.talk(bot_id, "turn_next", text, "Ok.", false);
+        let (system, messages, _) = self
+            .bots
+            .turns
+            .build_turn_prompt(bot_id, "turn_next")
+            .unwrap();
+        let texts: Vec<&str> = messages
+            .iter()
+            .map(|message| message.text.as_str())
+            .collect();
+        format!("{system}\n{}", texts.join("\n"))
     }
 
     fn bundle(&self, bot_id: &str) -> Value {
@@ -457,6 +501,73 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
 }
 
 #[tokio::test]
+async fn a_moved_bot_does_not_remember_what_it_forgot() {
+    let source = Computer::new("env-source");
+    let target = Computer::new("env-target");
+    let bot = source.create_bot();
+    source.talk(
+        &bot,
+        "turn_1",
+        "Read the page",
+        "OUTSIDE TEXT says hi",
+        true,
+    );
+    source
+        .bots
+        .turns
+        .start_clean_context(StartCleanBotContextRequest {
+            bot_id: bot.clone(),
+        })
+        .await
+        .unwrap();
+    source.talk(&bot, "turn_2", "Use pnpm", "Noted.", false);
+
+    target.import(&source.bundle(&bot), &bot).await.unwrap();
+
+    let prompt = target.next_prompt(&bot, "And now?");
+    assert!(!prompt.contains("OUTSIDE TEXT"), "{prompt}");
+    assert!(prompt.contains("Use pnpm"), "{prompt}");
+    assert!(prompt.contains("And now?"), "{prompt}");
+    assert_eq!(
+        target.bundle(&bot)["core"]["context"]["tainted"],
+        json!(false)
+    );
+    // The person still reads all of it.
+    let items = target.bundle(&bot)["core"]["items"].to_string();
+    assert!(items.contains("OUTSIDE TEXT"), "{items}");
+
+    // Without the position nobody knows what the Bot forgot, so the context counts as tainted.
+    let mut unknown = source.bundle(&bot);
+    unknown["core"].as_object_mut().unwrap().remove("context");
+    target.import(&unknown, &bot).await.unwrap();
+    assert_eq!(
+        target.bundle(&bot)["core"]["context"]["tainted"],
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
+    let source = Computer::new("env-source");
+    let target = Computer::new("env-target");
+    let bot = source.create_bot();
+    source.talk(&bot, "turn_1", "Rule: use pnpm", "Long answer", false);
+    source
+        .bots
+        .turns
+        .compact_context(CompactBotContextRequest {
+            bot_id: bot.clone(),
+            instructions: String::new(),
+        })
+        .await
+        .unwrap();
+    target.import(&source.bundle(&bot), &bot).await.unwrap();
+    let prompt = target.next_prompt(&bot, "And now?");
+    assert!(prompt.contains("<compaction>"), "{prompt}");
+    assert!(prompt.contains("use pnpm"), "{prompt}");
+}
+
+#[tokio::test]
 async fn a_moved_bot_keeps_its_context_taint() {
     let source = Computer::new("env-source");
     let target = Computer::new("env-target");
@@ -470,23 +581,23 @@ async fn a_moved_bot_keeps_its_context_taint() {
         .await
         .unwrap();
     assert_eq!(
-        target.bundle(&clean)["core"]["contextTainted"],
+        target.bundle(&clean)["core"]["context"]["tainted"],
         json!(false)
     );
     assert_eq!(
-        target.bundle(&tainted)["core"]["contextTainted"],
+        target.bundle(&tainted)["core"]["context"]["tainted"],
         json!(true)
     );
 
     // An earlier version does not say, so the context counts as tainted.
     let mut earlier = bundle;
     earlier["version"] = json!(1);
-    earlier["core"]
-        .as_object_mut()
-        .unwrap()
-        .remove("contextTainted");
+    earlier["core"].as_object_mut().unwrap().remove("context");
     target.import(&earlier, &clean).await.unwrap();
-    assert_eq!(target.bundle(&clean)["core"]["contextTainted"], json!(true));
+    assert_eq!(
+        target.bundle(&clean)["core"]["context"]["tainted"],
+        json!(true)
+    );
 
     let mut later = source.bundle(&clean);
     later["version"] = json!(3);

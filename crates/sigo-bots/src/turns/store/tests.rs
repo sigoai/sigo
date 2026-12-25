@@ -167,20 +167,12 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             updated_at: 4_000,
         })
         .unwrap();
-    turn_store
-        .commit_compaction_checkpoint(
-            CompactionMirrorRecord {
-                bot_id: "bot_1".to_owned(),
-                compaction_epoch: 1,
-                summary: "Compacted".to_owned(),
-                constraints: Vec::new(),
-                compacted_through_seq: 2,
-                tainted: false,
-                updated_at: 5_000,
-            },
-            None,
-        )
+    let checkpoint = turn_store
+        .start_clean_context("bot_1", 5_000)
+        .unwrap()
+        .unwrap()
         .unwrap();
+    assert_eq!(checkpoint.compaction_epoch, 1);
     assert!(
         turn_store
             .get_cli_cursor("bot_1", "codex-app-server", 0)
@@ -267,6 +259,45 @@ fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
             TurnEffect::ExecuteTool { tainted: false, .. }
         ]
     ));
+
+    bot_store.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
+    let dir = std::env::temp_dir().join(format!("sigo-old-run-card-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    seed_test_bot(&bot_store, "bot_1");
+    let store = TurnStore::new(bot_store.sqlite().clone());
+    // The card names the words of the agent; the command it wants to run was not stored.
+    let payload = serde_json::json!({
+        "title": "Ship", "ruleId": "merge_main", "ruleLabel": "No merge", "runId": "run_1",
+        "actionCommand": "Run tests", "approveKeys": ["1"], "declineKeys": ["esc"],
+    });
+    bot_store
+        .sqlite()
+        .write(move |conn| {
+            conn.execute(
+                "INSERT INTO bot_decision_cards
+                    (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
+                 VALUES ('card_1', 'bot_1', 'guardrail', 'i1', 'pending', ?1, 1, 1)",
+                rusqlite::params![payload.to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    store.reconcile_on_startup(2_000, "Mac").unwrap();
+
+    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+    let card = state.cards.iter().find(|card| card.id == "card_1").unwrap();
+    assert_eq!(card.version, 2);
+    let approve = serde_json::json!({ "decision": "approve", "fullTextOpened": true });
+    assert!(validate_card_answer("guardrail", &card.payload, &approve).is_err());
+    let decline = serde_json::json!({ "decision": "reject" });
+    assert!(validate_card_answer("guardrail", &card.payload, &decline).is_ok());
 
     bot_store.close();
     let _ = std::fs::remove_dir_all(&dir);

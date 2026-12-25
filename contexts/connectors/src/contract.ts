@@ -94,6 +94,7 @@ export {
   type ConnectServicesSettingDetails,
   type FirstPartyConnectorId,
   type McpFrozenManifest,
+  type McpDriftKind,
   type McpFrozenTool,
   type McpManifestDiff,
   type McpToolDriftItem,

@@ -163,7 +163,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(guardrailCard).toBeVisible({ timeout: 15_000 });
-      await expect(guardrailCard).toContainText("Approve a skill from untrusted turn");
+      await expect(guardrailCard).toContainText("Approve a skill");
       // Before clicking Approve, the skill must NOT exist on disk.
       expect(existsSync(join(skillsDir, "derived-rule", "SKILL.md"))).toBe(false);
 
@@ -196,7 +196,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(memCard).toBeVisible({ timeout: 15_000 });
-      await expect(memCard).toContainText("Approve MEMORY.md update from untrusted turn");
+      await expect(memCard).toContainText("Approve MEMORY.md update");
       expect(readFileSync(memoryPath, "utf8")).not.toContain("keep audit logs");
 
       await memCard.getByRole("button", { name: /^Approve/ }).click();

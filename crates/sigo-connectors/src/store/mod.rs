@@ -12,6 +12,7 @@ use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_ap
 use sigo_types::secret::SecretString;
 use thiserror::Error;
 
+use crate::mcp_manifest::drift_kind_of_old_summary;
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
 
 pub(crate) const UNREADABLE_CREDENTIAL: &str =
@@ -205,6 +206,8 @@ struct StoredMcpFrozenTool {
     enabled: bool,
     drifted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    drift_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     drift_summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     live_description: Option<String>,
@@ -232,6 +235,7 @@ impl From<&McpFrozenTool> for StoredMcpFrozenTool {
             effect: tool.effect.clone(),
             enabled: tool.enabled,
             drifted: tool.drifted,
+            drift_kind: tool.drift_kind.clone(),
             drift_summary: tool.drift_summary.clone(),
             live_description: tool.live_description.clone(),
             live_input_schema,
@@ -248,6 +252,10 @@ impl From<StoredMcpFrozenTool> for McpFrozenTool {
         let live_input_schema_json = tool
             .live_input_schema
             .and_then(|v| serde_json::to_string(&v).ok());
+        let drift_kind = tool.drift_kind.or_else(|| {
+            let summary = tool.drift_summary.as_deref().filter(|_| tool.drifted)?;
+            drift_kind_of_old_summary(summary).map(ToOwned::to_owned)
+        });
         Self {
             name: tool.name,
             description: tool.description,
@@ -256,6 +264,7 @@ impl From<StoredMcpFrozenTool> for McpFrozenTool {
             effect: tool.effect,
             enabled: tool.enabled,
             drifted: tool.drifted,
+            drift_kind,
             drift_summary: tool.drift_summary,
             live_description: tool.live_description,
             live_input_schema_json,
@@ -756,6 +765,33 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn a_drift_stored_before_kinds_were_gets_one_from_its_sentence() {
+        let kind = |summary: Option<&str>| {
+            let mut row = serde_json::json!({
+                "name": "a", "description": "", "inputSchema": {}, "schemaHash": "h",
+                "effect": "read", "enabled": false, "drifted": true,
+            });
+            if let Some(summary) = summary {
+                row["driftSummary"] = summary.into();
+            }
+            let stored: StoredMcpFrozenTool = serde_json::from_value(row).unwrap();
+            McpFrozenTool::from(stored).drift_kind
+        };
+        let known = |summary| kind(Some(summary)).unwrap();
+        assert_eq!(
+            known("New unreviewed tool added by remote MCP server."),
+            "added"
+        );
+        assert_eq!(known("Tool removed from remote MCP server."), "removed");
+        assert_eq!(
+            known("Disabled automatically: description changed."),
+            "changed"
+        );
+        assert_eq!(kind(Some("Something else.")), None);
+        assert_eq!(kind(None), None);
+    }
 
     #[test]
     fn stored_connection_secret_never_renders_in_debug() {

@@ -1,12 +1,12 @@
 use super::{
     AgentStatusState, Arc, BotLivePreviewSpec, BotSummary, BotTask, BotTerminalRef,
     CaptureWorktreeDiffOptions, CommitDeliveryProofInput, InsertDelegatedInput, InsertRunInput,
-    MutexExt, Path, RunAsked, RunInterruptionDecision, RunPatch, SpawnRunInput, StartRunError,
-    TaskCoordinator, TaskPatch, Terminal, Value, bot_item_to_json, bot_summary_to_json,
-    capture_worktree_diff, evaluate_run_interruption, extract_terminal_status,
+    MutexExt, Path, RunInterruptionDecision, RunPatch, RunRequest, SpawnRunInput, StartRunError,
+    TaskCoordinator, TaskPatch, Terminal, Value, add_release, bot_item_to_json,
+    bot_summary_to_json, capture_worktree_diff, evaluate_run_interruption, extract_terminal_status,
     is_terminal_finished, short_hex_12,
 };
-use crate::approval_text::{ApprovalText, ApprovalTextTooLong, mark_unreadable};
+use crate::presets::is_valid_agent_driver;
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
@@ -145,18 +145,25 @@ impl TaskCoordinator {
                         i64::try_from(status_ms).ok().filter(|ms| *ms > 0),
                     )
                     .await;
-                let (full_prompt, run_asked) = match asked {
-                    Some((asked_q, a)) => {
-                        let combined = if prompt_text.contains(&asked_q) {
-                            prompt_text
-                        } else {
-                            format!("{asked_q}\n{prompt_text}")
-                        };
-                        (combined, Some(a))
-                    }
-                    None => (prompt_text, None),
+                let (full_prompt, request) = if let Some((asked_q, a)) = asked {
+                    let combined = if prompt_text.contains(&asked_q) {
+                        prompt_text
+                    } else {
+                        format!("{asked_q}\n{prompt_text}")
+                    };
+                    (combined, RunRequest::Asked(Box::new(a)))
+                } else {
+                    let app = terminal.status.as_ref().and_then(|s| s.app.as_deref());
+                    let request = if app.is_some_and(is_valid_agent_driver) {
+                        RunRequest::Unreadable { agent: true }
+                    } else if msg_opt.is_some_and(|msg| !msg.trim().is_empty()) {
+                        RunRequest::Said
+                    } else {
+                        RunRequest::Unreadable { agent: false }
+                    };
+                    (prompt_text, request)
                 };
-                self.handle_run_interruption(&run.id, &full_prompt, &prompt_key, None, run_asked)
+                self.handle_run_interruption(&run.id, &full_prompt, &prompt_key, request)
                     .await;
             }
             Some(AgentStatusState::Error) => {
@@ -185,13 +192,12 @@ impl TaskCoordinator {
         .await;
     }
 
-    pub async fn handle_run_interruption(
+    pub(super) async fn handle_run_interruption(
         self: &Arc<Self>,
         run_id: &str,
         prompt_text: &str,
         prompt_key: &str,
-        action_command: Option<&str>,
-        asked: Option<RunAsked>,
+        request: RunRequest,
     ) {
         let Ok(Some(run)) = self.task_store.get_run(run_id) else {
             return;
@@ -227,30 +233,17 @@ impl TaskCoordinator {
             space_id: run.space_id.clone(),
         };
 
-        let approve_keys = asked.as_ref().and_then(|a| {
-            a.options
-                .iter()
-                .find(|opt| opt.key == "1")
-                .and_then(|opt| opt.keys.clone())
-        });
-        let decline_keys = asked.as_ref().and_then(|a| {
-            a.options
-                .iter()
-                .find(|opt| opt.key == "esc")
-                .and_then(|opt| opt.keys.clone())
-        });
-
         let decision = evaluate_run_interruption(
             &bot.autonomy_level,
             &bot.guardrails,
             prompt_text,
             run_elapsed_ms,
-            action_command,
-            asked.as_ref(),
+            &request,
         );
 
         match decision {
             RunInterruptionDecision::Delegate {
+                question,
                 answer,
                 keys,
                 policy_reason,
@@ -277,7 +270,7 @@ impl TaskCoordinator {
                     task_id: task.id.clone(),
                     task_number: task.number,
                     run_id: Some(run.id.clone()),
-                    question: prompt_text.to_owned(),
+                    question,
                     answer,
                     policy_reason,
                     created_at: now_ms,
@@ -319,7 +312,7 @@ impl TaskCoordinator {
             RunInterruptionDecision::Guardrail {
                 rule_id,
                 rule_label,
-                action_command: cmd_excerpt,
+                releases,
                 detail,
             } => {
                 let mut payload = serde_json::json!({
@@ -332,16 +325,7 @@ impl TaskCoordinator {
                     "terminalRef": terminal_ref,
                     "runId": run.id,
                 });
-                match ApprovalText::for_agent_request(&cmd_excerpt) {
-                    Ok(text) => text.add_to(&mut payload),
-                    Err(ApprovalTextTooLong) => mark_unreadable(&mut payload),
-                }
-                if let (Some(approve), Some(decline)) = (approve_keys, decline_keys)
-                    && let Some(obj) = payload.as_object_mut()
-                {
-                    obj.insert("approveKeys".to_owned(), serde_json::json!(approve));
-                    obj.insert("declineKeys".to_owned(), serde_json::json!(decline));
-                }
+                add_release(&mut payload, releases.as_ref(), &request);
                 let intent_key = format!("{}:{prompt_key}:{rule_id}", run.id);
                 self.open_and_broadcast_card(&bot.id, "guardrail", &intent_key, payload, now_ms)
                     .await;
@@ -357,7 +341,7 @@ impl TaskCoordinator {
                     "terminalRef": terminal_ref,
                     "runId": run.id,
                 });
-                if let Some(a) = asked
+                if let RunRequest::Asked(a) = request
                     && let Some(obj) = payload.as_object_mut()
                 {
                     if let Some(header) = a.header {
@@ -659,8 +643,7 @@ impl TaskCoordinator {
                     &run.id,
                     "Single-session duration limit reached. Continue?",
                     &prompt_key,
-                    None,
-                    None,
+                    RunRequest::Nothing,
                 )
                 .await;
             }

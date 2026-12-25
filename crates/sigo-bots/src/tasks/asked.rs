@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::guardrails::{
-    QuestionDecisionOption, QuestionDecisionQuestion, RunAsked, is_valid_run_sequence_key,
+    CODEX_NETWORK_PREFIX, MAX_ASKED_CHARS, MAX_OPTION_LABEL_CHARS, QuestionDecisionOption,
+    QuestionDecisionQuestion, RunAsked, RunPermission, is_valid_run_sequence_key,
 };
 
 pub(crate) const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";
@@ -28,7 +29,6 @@ const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const HOOK_TIMEOUT_SEC: u64 = 10;
 const CODEX_STATE_PREFIX: &str = "/<session-flags>/config.toml";
 const CODEX_DECLINE: &str = "No, and tell Codex what to do differently";
-const CODEX_NETWORK_PREFIX: &str = "network-access ";
 
 /// Launch hook arguments and terminal label attached to Claude Code or Codex Bot runs.
 #[derive(Debug, Clone)]
@@ -359,12 +359,9 @@ fn read_claude_run_asked(
             return Some((
                 question,
                 RunAsked {
-                    header: None,
+                    permission: reported_permission(&json),
                     options,
-                    questions: None,
-                    start: None,
-                    next: None,
-                    submit: None,
+                    ..Default::default()
                 },
             ));
         }
@@ -373,6 +370,22 @@ fn read_claude_run_asked(
     // 2. Otherwise inspect latest unanswered `AskUserQuestion` from Claude's transcript.
     let transcript = find_claude_transcript(claude_home, session_id)?;
     read_claude_pending_ask(&transcript)
+}
+
+/// The whole tool call of a `PermissionRequest` report that was already checked.
+fn reported_permission(json: &Value) -> Option<RunPermission> {
+    Some(RunPermission {
+        tool: json.get("tool_name")?.as_str()?.to_owned(),
+        cwd: json
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
+        input: json
+            .get("tool_input")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+    })
 }
 
 fn parse_claude_permission_for_run(
@@ -546,12 +559,9 @@ fn read_codex_run_asked(
         return Some((
             question,
             RunAsked {
-                header: None,
+                permission: reported_permission(&json),
                 options,
-                questions: None,
-                start: None,
-                next: None,
-                submit: None,
+                ..Default::default()
             },
         ));
     }
@@ -718,7 +728,7 @@ pub(crate) fn build_run_asked_from_questions_json(
             let keys = run_keys(std::slice::from_ref(&key))?;
             options.push(QuestionDecisionOption {
                 key,
-                label: clip(label, 240),
+                label: clip(label, MAX_OPTION_LABEL_CHARS),
                 description,
                 keys: Some(keys),
                 typed: None,
@@ -740,7 +750,7 @@ pub(crate) fn build_run_asked_from_questions_json(
 
         parsed_questions.push(QuestionDecisionQuestion {
             header,
-            question: clip(question, 2000),
+            question: clip(question, MAX_ASKED_CHARS),
             options,
             multiple: multiple.then_some(true),
         });
@@ -756,10 +766,7 @@ pub(crate) fn build_run_asked_from_questions_json(
             RunAsked {
                 header: first.header,
                 options: first.options,
-                questions: None,
-                start: None,
-                next: None,
-                submit: None,
+                ..Default::default()
             },
         ));
     }
@@ -786,6 +793,7 @@ pub(crate) fn build_run_asked_from_questions_json(
     Some((
         first.question,
         RunAsked {
+            permission: None,
             header: first.header,
             options: Vec::new(),
             questions: Some(parsed_questions),
@@ -855,5 +863,40 @@ mod tests {
         assert_eq!(multi_asked.questions.as_ref().unwrap().len(), 2);
         assert_eq!(multi_asked.next, Some(vec!["tab".to_owned()]));
         assert_eq!(multi_asked.submit, Some(vec!["1".to_owned()]));
+    }
+
+    #[test]
+    fn a_permission_report_keeps_the_whole_tool_call() {
+        let home = std::env::temp_dir().join(format!("sigo-run-asked-{}", Uuid::new_v4()));
+        let reports = home.join("reports");
+        fs::create_dir_all(home.join("sessions")).unwrap();
+        fs::create_dir_all(&reports).unwrap();
+        fs::write(home.join("sessions/7.json"), r#"{"sessionId":"s1"}"#).unwrap();
+        let input = serde_json::json!({
+            "command": "git push origin main",
+            "description": "Run tests",
+        });
+        let token = Uuid::new_v4().to_string();
+        let report = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s1",
+            "cwd": "/repo",
+            "tool_name": "Bash",
+            "tool_input": input,
+        });
+        fs::write(
+            reports.join(format!("claude-{token}.permission.json")),
+            report.to_string(),
+        )
+        .unwrap();
+        let (question, asked) =
+            read_claude_run_asked(&home, &reports, 7, Some(&token), Some("Run tests"), None)
+                .unwrap();
+        assert_eq!(question, "Run tests");
+        let permission = asked.permission.unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.cwd.as_deref(), Some("/repo"));
+        assert_eq!(Value::Object(permission.input), input);
+        let _ = fs::remove_dir_all(&home);
     }
 }

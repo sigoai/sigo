@@ -104,6 +104,7 @@ export function decodeProtoMcpManifest(proto: ProtoMcpFrozenManifest): McpFrozen
       effect: tool.effect,
       enabled: tool.enabled,
       drifted: tool.drifted,
+      ...(tool.driftKind !== undefined && { driftKind: tool.driftKind }),
       ...(tool.driftSummary !== undefined && { driftSummary: tool.driftSummary }),
       ...(tool.liveDescription !== undefined && { liveDescription: tool.liveDescription }),
       ...(tool.liveInputSchemaJson !== undefined && {

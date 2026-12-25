@@ -40,7 +40,11 @@ export function reviewDriftedTools(manifest: McpFrozenManifest): readonly McpRev
 
 function reviewDriftedTool(tool: McpFrozenTool): McpReviewTool {
   const { name, liveDescription, liveInputSchema, liveEffect } = tool;
-  if (liveDescription === undefined || liveInputSchema === undefined) {
+  if (
+    tool.driftKind === "removed" ||
+    liveDescription === undefined ||
+    liveInputSchema === undefined
+  ) {
     return { name, note: "The server no longer has this tool.", fields: [] };
   }
   const live = {
@@ -52,9 +56,14 @@ function reviewDriftedTool(tool: McpFrozenTool): McpReviewTool {
   const descriptionChanged = tool.description !== live.description;
   const schemaChanged = tool.schemaHash !== tool.liveSchemaHash;
   const effectChanged = tool.effect !== live.effect;
-  if (!descriptionChanged && !schemaChanged && !effectChanged) {
-    const [added] = reviewNewTools([live]);
-    return { name, note: `New tool. ${effectText(live.effect)}`, fields: added?.fields ?? [] };
+  // An older Host daemon does not name the kind, and stores the text of a new tool as both texts.
+  const added =
+    tool.driftKind === undefined
+      ? !descriptionChanged && !schemaChanged && !effectChanged
+      : tool.driftKind === "added";
+  if (added) {
+    const [review] = reviewNewTools([live]);
+    return { name, note: `New tool. ${effectText(live.effect)}`, fields: review?.fields ?? [] };
   }
   return {
     name,

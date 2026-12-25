@@ -396,3 +396,104 @@ async fn only_a_linked_worktree_of_one_space_can_go() {
     assert!(Path::new(&repo).join("README.md").exists());
     let _ = fs::remove_dir_all(root);
 }
+
+/// A folder that a clone brings along and that looks like a bare repository is not used as one, and
+/// a repository that is bare on purpose still works through its worktrees.
+#[tokio::test]
+async fn an_embedded_bare_repository_is_no_place_and_a_bare_main_repository_keeps_working() {
+    let root = temp_dir("sigo-wt-bare");
+    let seed = root.join("seed");
+    run_git(&root, &["init", "-q", "-b", "main", seed.to_str().unwrap()]);
+    fs::write(seed.join("a.txt"), "a\n").unwrap();
+    run_git(&seed, &["add", "a.txt"]);
+    run_git(&seed, &["commit", "-q", "-m", "init"]);
+    let trap = seed.join("fixtures/trap");
+    run_git(&seed, &["init", "-q", "--bare", trap.to_str().unwrap()]);
+    run_git(&trap, &["config", "core.worktree", root.to_str().unwrap()]);
+    assert_eq!(git_location(trap.to_str().unwrap()).await, Ok(None));
+
+    let bare = root.join("demo.git");
+    run_git(
+        &root,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            seed.to_str().unwrap(),
+            bare.to_str().unwrap(),
+        ],
+    );
+    let tree = root.join("tree");
+    run_git(
+        &bare,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "topic",
+            tree.to_str().unwrap(),
+        ],
+    );
+    let tree = tree.to_str().unwrap();
+    let doc = serde_json::json!({ "spaces": [{ "id": "sp", "folder": tree, "tabs": [] }] });
+    let (repos, _) = project_space_repositories(Some(&doc), &HashMap::new()).await;
+    let projected: Value = serde_json::from_str(&repos["sp"]).unwrap();
+    assert_eq!(projected["checkout"]["branch"], "topic");
+
+    let removal = plan_worktree_removal(tree, &[]).await.unwrap();
+    assert_eq!(removal.refusal, WorktreeRemovalRefusal::Unspecified);
+    delete_worktree(&removal, false).await.unwrap();
+    assert!(!Path::new(tree).exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A partial clone without the files of a branch cannot open it, and the person reads why.
+#[tokio::test]
+async fn a_branch_with_missing_files_is_refused_with_the_next_step() {
+    let root = temp_dir("sigo-wt-partial");
+    let repo = root.join("repo");
+    run_git(&root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    run_git(&repo, &["add", "a.txt"]);
+    run_git(&repo, &["commit", "-q", "-m", "init"]);
+    run_git(&repo, &["checkout", "-q", "-b", "topic"]);
+    fs::write(repo.join("a.txt"), "topic\n").unwrap();
+    run_git(&repo, &["commit", "-q", "-a", "-m", "topic"]);
+    let blob = run_git(&repo, &["rev-parse", "HEAD:a.txt"]);
+    run_git(&repo, &["checkout", "-q", "main"]);
+    let (dir, file) = blob.trim().split_at(2);
+    fs::remove_file(repo.join(".git/objects").join(dir).join(file)).unwrap();
+    let marker = root.join("ran-ssh");
+    let ssh = format!("touch '{}'; false", marker.display());
+    for (key, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", "ssh://host.invalid/repo"),
+        ("core.sshCommand", &ssh),
+    ] {
+        run_git(&repo, &["config", key, value]);
+    }
+
+    let place = git_location(repo.to_str().unwrap()).await.unwrap().unwrap();
+    let catalog = read_git_catalog(&place).await.unwrap();
+    let target = root.join("repo.worktrees/topic");
+    let refused = resolve_or_create_branch_checkout(
+        &catalog,
+        "topic",
+        WorktreeBranchPlanKind::ExistingBranch,
+        target.to_str().unwrap(),
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert!(!marker.exists(), "the transport command ran");
+    assert_eq!(refused.domain_code, codes::WORKTREE_FAILED);
+    assert!(
+        refused.message.contains("git checkout"),
+        "{}",
+        refused.message
+    );
+    let _ = fs::remove_dir_all(&root);
+}

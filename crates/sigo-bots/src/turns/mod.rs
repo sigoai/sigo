@@ -90,7 +90,7 @@ enum BrainTargetError {
 
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
-enum TurnContextError {
+pub(crate) enum TurnContextError {
     #[error(transparent)]
     Document(#[from] io::Error),
     #[error(transparent)]

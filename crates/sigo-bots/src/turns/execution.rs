@@ -801,7 +801,7 @@ impl TurnEngine {
         self.emit_bots_updated();
     }
 
-    pub(super) fn build_turn_prompt(
+    pub(crate) fn build_turn_prompt(
         &self,
         bot_id: &str,
         turn_id: &str,

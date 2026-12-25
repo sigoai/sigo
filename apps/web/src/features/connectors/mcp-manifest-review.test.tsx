@@ -81,6 +81,24 @@ test("an added tool shows all of its text and a removed one says so", () => {
   expect(removed?.note).toBe("The server no longer has this tool.");
 });
 
+test("the Host daemon says which tools are new and which are gone", () => {
+  const live = {
+    liveDescription: "Search everything",
+    liveInputSchema: base.inputSchema,
+    liveSchemaHash: base.schemaHash,
+    liveEffect: base.effect,
+  };
+  const [added, removed] = reviewDriftedTools(
+    manifest([
+      { ...base, ...live, driftKind: "added" },
+      { ...base, ...live, driftKind: "removed" },
+    ]),
+  );
+  expect(added?.note).toContain("New tool.");
+  expect(added?.fields).toContainEqual({ label: "Description", value: "Search everything" });
+  expect(removed?.note).toBe("The server no longer has this tool.");
+});
+
 test("text hidden in a long input schema has to be opened before the approval", async () => {
   const onApprove = renderReview(
     reviewNewTools([

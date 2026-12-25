@@ -351,68 +351,6 @@ impl TurnStore {
             .read(move |conn| query_compaction_mirror(conn, &bot_id))
     }
 
-    /// Commits a compaction checkpoint atomically in one SQLite WAL transaction, latching
-    /// `tainted` monotonically and clearing stale CLI session cursors.
-    pub fn commit_compaction_checkpoint(
-        &self,
-        record: CompactionMirrorRecord,
-        active_turn_id: Option<&str>,
-    ) -> Result<CompactionMirrorRecord, StoreError> {
-        let active_turn_id = active_turn_id.map(ToOwned::to_owned);
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let prev = query_compaction_mirror(&tx, &record.bot_id)?;
-            let prev_tainted = prev.as_ref().is_some_and(|m| m.tainted);
-            let effective_tainted = record.tainted || prev_tainted;
-            let constraints_json = serde_json::to_string(&record.constraints)
-                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-
-            tx.execute(
-                "INSERT INTO bot_compaction_mirror (
-                    bot_id, compaction_epoch, summary, constraints_json,
-                    compacted_through_seq, tainted, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id) DO UPDATE SET
-                    compaction_epoch = excluded.compaction_epoch,
-                    summary = excluded.summary,
-                    constraints_json = excluded.constraints_json,
-                    compacted_through_seq = excluded.compacted_through_seq,
-                    tainted = CASE WHEN bot_compaction_mirror.tainted != 0 THEN 1 ELSE excluded.tainted END,
-                    updated_at = excluded.updated_at",
-                params![
-                    record.bot_id,
-                    record.compaction_epoch,
-                    record.summary,
-                    constraints_json,
-                    record.compacted_through_seq,
-                    i32::from(effective_tainted),
-                    record.updated_at,
-                ],
-            )?;
-
-            tx.execute(
-                "DELETE FROM bot_cli_cursors WHERE bot_id = ?1 AND compaction_epoch < ?2",
-                params![record.bot_id, record.compaction_epoch],
-            )?;
-
-            if let Some(ref turn_id) = active_turn_id {
-                tx.execute(
-                    "UPDATE bot_turns
-                     SET status = 'running',
-                         tainted = CASE WHEN ?1 != 0 THEN 1 ELSE tainted END,
-                         updated_at = ?2
-                     WHERE id = ?3 AND status = 'compacting'",
-                    params![i32::from(effective_tainted), record.updated_at, turn_id],
-                )?;
-            }
-
-            let saved = query_compaction_mirror(&tx, &record.bot_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("mirror missing")))?;
-            tx.commit()?;
-            Ok(saved)
-        })
-    }
-
     pub fn list_turn_messages(
         &self,
         bot_id: &str,

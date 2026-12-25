@@ -166,10 +166,16 @@ pub(crate) async fn prepare_isolated_worktree(
     let added = run_worktree_git(
         &["add", "--detach", &wt_str, &git_ref],
         &repo_root,
+        None,
         GIT_WORKTREE_TIMEOUT,
     )
     .await;
     if !matches!(added, GitRunOutcome::Success { .. }) {
+        if let GitRunOutcome::Failed { stderr, .. } = &added {
+            let said = String::from_utf8_lossy(stderr);
+            let said = said.lines().next().unwrap_or_default();
+            tracing::warn!(run_id, said, "Task Run works in the repository itself");
+        }
         let _ = fs::remove_dir_all(&worktree_path);
         return PreparedWorktree {
             run_cwd: cwd.to_path_buf(),
@@ -201,6 +207,7 @@ pub(crate) async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
     let _ = run_worktree_git(
         &["remove", "--force", &wt_str],
         &entry.repo_root,
+        None,
         GIT_WORKTREE_TIMEOUT,
     )
     .await;

@@ -19,6 +19,7 @@ sigo-rpc.workspace = true
 sigo-store.workspace = true
 sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
