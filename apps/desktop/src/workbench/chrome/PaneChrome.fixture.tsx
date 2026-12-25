@@ -290,7 +290,7 @@ mount(() => (
               testID="btn-p1-replace-terminal"
               size="sm"
               label="Replace Terminal"
-              onPress={() => patchLivePane("p1", { terminalId: "t9" })}
+              onPress={() => patchLivePane("p1", { mountKey: 2 })}
             />
             <Button
               testID="btn-p1-solo"

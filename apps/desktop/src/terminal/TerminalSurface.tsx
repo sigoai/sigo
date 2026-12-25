@@ -17,22 +17,22 @@ const DEFAULT_PADDING: TerminalPadding = { x: 8, top: 8, bottom: 8 };
 
 const PaneSurface = nativeComponent<{
   readonly paneId: string;
-  readonly terminalId: string;
+  readonly mountKey: number;
   readonly visible: boolean;
   readonly focused: boolean;
   readonly padding: TerminalPadding;
   readonly palette: ReturnType<typeof terminalPalette>;
   readonly defaultColors: { readonly foreground: string; readonly background: string };
 }>("sigo.pane", {
-  props: ["padding", "paneId", "terminalId", "visible", "focused", "palette", "defaultColors"],
+  props: ["padding", "paneId", "mountKey", "visible", "focused", "palette", "defaultColors"],
 });
 
 const shell = await SigoShell.snapshot();
 
 interface TerminalSurfaceProps {
   readonly paneId: string;
-  /** The mounted terminal. Set it where a pane can get another terminal while it stays open. */
-  readonly terminalId?: string;
+  /** `mountKey` of the pane's snapshot: the surface binds to the mounted terminal each time it changes. */
+  readonly mountKey: number | undefined;
   readonly visible: boolean;
   readonly focused: boolean;
   readonly minHeight?: number;
@@ -71,7 +71,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       class="flex-1"
       style={{ minHeight: props.minHeight ?? 0 }}
       paneId={props.paneId}
-      terminalId={props.terminalId ?? ""}
+      mountKey={props.mountKey ?? 0}
       visible={props.visible}
       focused={props.focused}
       padding={props.padding ?? DEFAULT_PADDING}

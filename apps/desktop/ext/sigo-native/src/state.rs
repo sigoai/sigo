@@ -121,6 +121,8 @@ pub struct PaneSummarySnapshot {
     pub pane_id: String,
     /// Backing terminal identifier in `herdr-core`.
     pub terminal_id: String,
+    /// Changes each time a terminal is mounted into this pane, even the same terminal id.
+    pub mount_key: u32,
     /// Coalesced terminal title.
     pub title: String,
     /// Current terminal columns.

@@ -362,10 +362,10 @@ impl NativeComponent for PaneComponent {
                     self.pane_id = None;
                 }
             }
-            "terminalId" => {
+            "mountKey" => {
                 let mounted = value
-                    .and_then(JsonValue::as_str)
-                    .is_some_and(|id| !id.is_empty());
+                    .and_then(JsonValue::as_f64)
+                    .is_some_and(|key| key > 0.0);
                 if mounted && let Some(pane_id) = self.pane_id.clone() {
                     self.attach_pane(&pane_id);
                 }

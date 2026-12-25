@@ -2579,6 +2579,7 @@ impl WorkbenchManager {
                     pane_summaries.push(PaneSummarySnapshot {
                         pane_id: vm.pane_id,
                         terminal_id: vm.terminal_id,
+                        mount_key: pane.mount_key(),
                         title: vm.title,
                         cols: vm.cols,
                         rows: vm.rows,

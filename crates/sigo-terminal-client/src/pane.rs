@@ -120,6 +120,8 @@ enum CaptureScope {
     Full,
 }
 
+static NEXT_MOUNT_KEY: AtomicU32 = AtomicU32::new(1);
+
 /// Thread-safe handle for one mounted terminal pane.
 ///
 /// Owns `sigo-vt::Terminal`, `KeyEncoder`, `MouseController`, `ScrollbackState`, `SelectionState`,
@@ -127,6 +129,7 @@ enum CaptureScope {
 pub struct TerminalPane {
     pane_id: String,
     mount_id: u32,
+    mount_key: u32,
     address: TerminalAddress,
     upstream_tx: Mutex<mpsc::UnboundedSender<UpstreamRecord>>,
     input_refused: AtomicBool,
@@ -242,6 +245,7 @@ impl TerminalPane {
         let pane = Self {
             pane_id: config.pane_id.clone(),
             mount_id,
+            mount_key: NEXT_MOUNT_KEY.fetch_add(1, Ordering::Relaxed),
             address: config.address.clone(),
             upstream_tx: Mutex::new(upstream_tx),
             input_refused: AtomicBool::new(false),
@@ -315,6 +319,13 @@ impl TerminalPane {
     #[must_use]
     pub const fn mount_id(&self) -> u32 {
         self.mount_id
+    }
+
+    /// Differs for every pane that this process mounts, over all sessions. A reused pane or
+    /// terminal id never hides that a surface shows a pane that was replaced.
+    #[must_use]
+    pub const fn mount_key(&self) -> u32 {
+        self.mount_key
     }
 
     /// Target terminal address.

@@ -414,3 +414,11 @@ async fn attention_on_a_hidden_pane_waits_until_it_shows() {
     );
     session.shutdown().await;
 }
+
+#[tokio::test]
+async fn mounts_with_the_same_ids_differ_over_sessions() {
+    let (_first_session, first, _first_host) = open(None, true).await;
+    let (_second_session, second, _second_host) = open(None, true).await;
+    assert_eq!(first.mount_id(), second.mount_id());
+    assert_ne!(first.mount_key(), second.mount_key());
+}

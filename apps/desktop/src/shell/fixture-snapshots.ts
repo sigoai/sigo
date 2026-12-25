@@ -55,6 +55,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
           {
             paneId: "p1",
             terminalId: "t1",
+            mountKey: 1,
             title: "claude",
             cols: 120,
             rows: 36,
