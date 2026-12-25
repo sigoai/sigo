@@ -29,7 +29,7 @@ use sigo_layout_client::{
     SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
     presize_grid_from_rect, solve_layout_geometry_with_overrides,
 };
-use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
+use sigo_terminal_client::{ControlPhase, KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -1845,7 +1845,7 @@ impl LayoutController {
                                         .locate_pane(&pane_id)
                                         .and_then(|(_, _, pane)| pane.terminal_id())
                                         == Some(pane.address().terminal_id.as_str())
-                                    && pane.view_model().control_state == "Unmounted"
+                                    && pane.view_model().control_state == ControlPhase::Unmounted
                             })
                         {
                             self.inner.workbench.unmount_pane_if_present(&pane_id);
@@ -3202,7 +3202,7 @@ impl LayoutController {
         let Some(pane) = self.inner.workbench.terminal_pane(fid) else {
             return true;
         };
-        pane.view_model().control_state != "Observing"
+        pane.view_model().control_state != ControlPhase::Observing
     }
 
     fn apply_drag_presize(
@@ -3351,7 +3351,7 @@ impl LayoutController {
                             Some(vm) => (
                                 vm.cols,
                                 vm.rows,
-                                vm.control_state.to_owned(),
+                                vm.control_state.label().to_owned(),
                                 vm.unmounted_reason.is_some(),
                             ),
                             None => (80, 24, String::from("Observing"), false),

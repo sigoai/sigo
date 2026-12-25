@@ -75,11 +75,51 @@ impl ReplicaCredentialPort for ReplicaCredentialProvider {
 ///
 /// A corrupt non-core store degrades ONLY its module (`DegradedCapabilityCode::StoreDegraded`)
 /// and never terminates the Host daemon (ADR-0068, ADR-0072).
-const SUPERVISED_NON_CORE_STORES: &[(&str, &str)] = &[
+pub(crate) const SUPERVISED_NON_CORE_STORES: &[(&str, &str)] = &[
     ("bots_store", "bots.sqlite"),
     ("daemon_store", "daemon-state.sqlite"),
     ("workspace_replica", "workspace-replica.sqlite"),
 ];
+
+/// A database that the Host daemon opens itself, and the module that is degraded without it.
+#[derive(Clone, Copy)]
+pub(crate) struct OwnedStore {
+    pub module: &'static str,
+    file: &'static str,
+    pub plan: SchemaPlan,
+}
+
+pub(crate) fn owned_stores() -> [OwnedStore; 6] {
+    let store = |module, file, plan| OwnedStore { module, file, plan };
+    [
+        store("access_store", "access.sqlite", *sigo_access::schema_plan()),
+        store(
+            "environment_store",
+            sigo_host_core::ENVIRONMENT_DB_FILE,
+            sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
+        ),
+        store(
+            "explainer_outbox",
+            "explainer-outbox.sqlite",
+            crate::explainer_outbox::store::SCHEMA_PLAN,
+        ),
+        store(
+            sigo_inbox::INBOX_MARKS_MODULE,
+            sigo_inbox::INBOX_DB_FILE,
+            sigo_inbox::schema_plan(),
+        ),
+        store(
+            "notifications_store",
+            sigo_notifications::NOTIFICATIONS_DB_FILE,
+            *sigo_notifications::schema_plan(),
+        ),
+        store(
+            "workspace_replica",
+            "workspace-replica.sqlite",
+            *sigo_workspace_replica::schema_plan(),
+        ),
+    ]
+}
 
 /// Configuration for running the foreground Host daemon.
 #[derive(Debug, Clone)]
@@ -818,25 +858,8 @@ pub(crate) fn supervise_non_core_stores(state_dir: &Path, supervision: &Supervis
             || verify_existing_wal_database(&path),
         );
     }
-    for (module, filename, plan) in [
-        (
-            "workspace_replica",
-            "workspace-replica.sqlite",
-            sigo_workspace_replica::schema_plan(),
-        ),
-        ("access_store", "access.sqlite", sigo_access::schema_plan()),
-        (
-            "environment_store",
-            "environment.sqlite",
-            &sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
-        ),
-        (
-            "explainer_outbox",
-            "explainer-outbox.sqlite",
-            &crate::explainer_outbox::store::SCHEMA_PLAN,
-        ),
-    ] {
-        if let Some(drift) = find_migration_drift(&state_dir.join(filename), plan) {
+    for OwnedStore { module, file, plan } in owned_stores() {
+        if let Some(drift) = find_migration_drift(&state_dir.join(file), &plan) {
             tracing::error!(module, %drift, "Migration drift");
             supervision.degrade(
                 module,
@@ -890,24 +913,14 @@ pub(crate) async fn record_failure_and_backoff(
 mod tests {
     use super::*;
 
-    /// The remaining daemon-owned stores; `sigo`'s `migration_drift` test covers the others.
     #[test]
     fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
         let dir = std::env::temp_dir().join(format!("sigo-daemon-drift-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
-        for (file, plan) in [
-            (
-                "workspace-replica.sqlite",
-                sigo_workspace_replica::schema_plan(),
-            ),
-            (
-                "explainer-outbox.sqlite",
-                &crate::explainer_outbox::store::SCHEMA_PLAN,
-            ),
-        ] {
+        for OwnedStore { file, plan, .. } in owned_stores() {
             let store = sigo_store::SqliteStore::open(
                 dir.join(file),
-                Some(plan),
+                Some(&plan),
                 sigo_store::StoreConfig::default(),
             )
             .unwrap();
@@ -924,25 +937,37 @@ mod tests {
         let reported: Vec<_> = supervision
             .snapshot()
             .into_iter()
-            .map(|item| (item.module, item.recovery_action))
+            .map(|item| (item.module, item.message, item.recovery_action))
             .collect();
-        let command = |file: &str| {
-            let path = dir.join(file).display().to_string();
-            format!("sigo daemon stop && mv '{path}' '{path}.drift' && sigo daemon start")
-        };
-        assert_eq!(
-            reported,
-            [
-                (
-                    "explainer_outbox".to_owned(),
-                    command("explainer-outbox.sqlite")
-                ),
-                (
-                    "workspace_replica".to_owned(),
-                    command("workspace-replica.sqlite")
-                ),
-            ]
-        );
+        for ((module, message, next), (expected, namespace, file)) in reported.iter().zip([
+            ("access_store", "access", "access.sqlite"),
+            ("environment_store", "environment", "environment.sqlite"),
+            (
+                "explainer_outbox",
+                "explainer-outbox",
+                "explainer-outbox.sqlite",
+            ),
+            ("inbox_marks", "inbox_marks", "inbox.sqlite"),
+            (
+                "notifications_store",
+                "notifications",
+                "notifications.sqlite",
+            ),
+            (
+                "workspace_replica",
+                "workspace_replica",
+                "workspace-replica.sqlite",
+            ),
+        ]) {
+            assert_eq!(module, expected);
+            assert!(
+                message.starts_with(&format!("Migration drift in namespace '{namespace}'")),
+                "{message}"
+            );
+            assert!(next.starts_with("sigo daemon stop && "), "{next}");
+            assert!(next.contains(&format!("{file}.drift")), "{next}");
+        }
+        assert_eq!(reported.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

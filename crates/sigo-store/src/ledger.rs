@@ -90,10 +90,33 @@ impl MigrationDrift {
     }
 
     /// Command that moves the database aside, so its data is kept, and starts with a new one.
+    ///
+    /// The database goes into a directory of its own together with `-wal` and `-shm`, which can hold
+    /// committed pages, and `mkdir` stops the command when that directory exists. `find` moves the
+    /// files that are there in any shell; after a clean stop there is only the database.
     pub fn recovery_action(&self) -> String {
-        let path = self.path.display();
-        format!("sigo daemon stop && mv '{path}' '{path}.drift' && sigo daemon start")
+        let directory = self.path.parent().unwrap_or(Path::new(""));
+        let file = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let aside = (1..=u32::MAX)
+            .map(|copy| match copy {
+                1 => directory.join(format!("{file}.drift")),
+                _ => directory.join(format!("{file}.drift-{copy}")),
+            })
+            .find(|path| !path.exists())
+            .unwrap_or_default();
+        format!(
+            "sigo daemon stop && mkdir {aside} && find {directory} -maxdepth 1 -type f \\( -name {file} -o -name {sidecars} \\) -exec mv {{}} {aside} \\; && sigo daemon start",
+            aside = shell_quote(&aside.to_string_lossy()),
+            directory = shell_quote(&directory.to_string_lossy()),
+            sidecars = shell_quote(&format!("{file}-*")),
+            file = shell_quote(&file),
+        )
     }
+}
+
+/// One shell word, whatever `text` contains.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 impl IntoDomainError for MigrationDrift {

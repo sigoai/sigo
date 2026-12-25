@@ -161,7 +161,7 @@ fn assert_drift(err: &RpcError, namespace: &str) {
     assert_eq!(*status, StatusCode::FailedPrecondition as i32);
     assert!(message.contains(&format!("'{namespace}'")), "{message}");
     assert!(message.contains("from_another_build"), "{message}");
-    assert!(message.contains("sigo daemon stop && mv"), "{message}");
+    assert!(message.contains("sigo daemon stop && mkdir"), "{message}");
 }
 
 /// A Runtime state directory with one Bot and one Routine that is due.

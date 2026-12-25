@@ -50,22 +50,29 @@ pub(crate) fn link_still_current(
         && current.linked_at == expected.linked_at
 }
 
+/// Whether the other Computer answered that it does not accept this one.
+fn refuses_device(err: &RpcError) -> bool {
+    matches!(err, RpcError::Status { status, domain_code, .. }
+        if domain_code != codes::REMOTE_WRITE_DISABLED
+            && (*status == StatusCode::Unauthenticated as i32
+                || *status == StatusCode::PermissionDenied as i32
+                || domain_code == codes::SESSION_REQUIRED
+                || domain_code == codes::DEVICE_REVOKED))
+}
+
+/// Whether a failed call says that the trust behind its Secure channel is gone. No other answer
+/// ends the channel (ADR-0095).
+pub(crate) fn refuses_trust(err: &RpcError) -> bool {
+    refuses_device(err)
+        || matches!(err, RpcError::Status { domain_code, .. } if domain_code == codes::LINK_CHANGED)
+}
+
 pub(crate) fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
     match err {
         RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
             "remote_write_disabled"
         }
-        RpcError::Status {
-            status,
-            domain_code,
-            ..
-        } if *status == StatusCode::Unauthenticated as i32
-            || *status == StatusCode::PermissionDenied as i32
-            || domain_code == codes::SESSION_REQUIRED
-            || domain_code == codes::DEVICE_REVOKED =>
-        {
-            "device_revoked"
-        }
+        _ if refuses_device(err) => "device_revoked",
         RpcError::Status { status, .. } if *status == StatusCode::Unimplemented as i32 => {
             "update_daemon"
         }
@@ -83,13 +90,13 @@ pub(crate) fn classify_inflight_write_error(err: &RpcError) -> Option<&'static s
     }
 }
 
-pub(crate) fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
+pub(crate) fn classify_remote_update_rpc_error(err: &RpcError) -> &'static str {
     match err {
         RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
-            ("remote_write_disabled", false)
+            "remote_write_disabled"
         }
         RpcError::Status { domain_code, .. } if domain_code == codes::LINK_CHANGED => {
-            ("link_changed", true)
+            "link_changed"
         }
         RpcError::Status {
             status,
@@ -99,20 +106,10 @@ pub(crate) fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str,
             || *status == StatusCode::Unimplemented as i32
             || *status == StatusCode::NotFound as i32 =>
         {
-            ("update_unavailable", false)
+            "update_unavailable"
         }
-        RpcError::Status {
-            status,
-            domain_code,
-            ..
-        } if *status == StatusCode::Unauthenticated as i32
-            || *status == StatusCode::PermissionDenied as i32
-            || domain_code == codes::SESSION_REQUIRED
-            || domain_code == codes::DEVICE_REVOKED =>
-        {
-            ("device_revoked", true)
-        }
-        _ => ("unconfirmed", true),
+        _ if refuses_device(err) => "device_revoked",
+        _ => "unconfirmed",
     }
 }
 
@@ -365,11 +362,14 @@ pub(crate) async fn prepare_peer(
                 }));
             }
             Err(err) => {
-                cache_evict(tx, &scope, &peer).await;
+                let ended = refuses_trust(&err) || peer.ended_under(&err).await;
+                if ended {
+                    cache_evict(tx, &scope, &peer).await;
+                }
                 if let Some(code) = status_refusal(&err) {
                     return PrepareOutcome::Error(code);
                 }
-                if was_cached && attempt == 0 {
+                if ended && was_cached && attempt == 0 {
                     continue;
                 }
                 return PrepareOutcome::Error("computer_offline");
@@ -479,11 +479,7 @@ fn status_refusal(err: &RpcError) -> Option<&'static str> {
         Some(codes::UPDATE_CLIENT)
     } else if *status == StatusCode::Unimplemented as i32 {
         Some(codes::UPDATE_DAEMON)
-    } else if *status == StatusCode::Unauthenticated as i32
-        || *status == StatusCode::PermissionDenied as i32
-        || domain_code == codes::SESSION_REQUIRED
-        || domain_code == codes::DEVICE_REVOKED
-    {
+    } else if refuses_device(err) {
         Some(codes::DEVICE_REVOKED)
     } else {
         None

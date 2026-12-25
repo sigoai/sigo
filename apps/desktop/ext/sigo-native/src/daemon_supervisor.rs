@@ -276,8 +276,10 @@ impl ComputerController {
 
     async fn follow_service(&self) {
         let mut service = self.service.subscribe();
+        let mut restarts = self.service.subscribe_restarts();
         let mut failed_opens = 0;
         loop {
+            restarts.mark_unchanged();
             let state = service.borrow_and_update().clone();
             let _ = self.refresh_projection();
             if state.opens_workbench() {
@@ -302,6 +304,7 @@ impl ComputerController {
             let blocked = matches!(state, HostService::Blocked { .. });
             tokio::select! {
                 changed = service.changed() => if changed.is_err() { return },
+                changed = restarts.changed() => if changed.is_err() { return },
                 () = self.service.wait_until_allowed(), if blocked => {
                     self.try_service_again().await;
                 }
@@ -925,7 +928,9 @@ impl ComputerController {
         let power_state = self.power.current_state().label().to_owned();
 
         let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
-        let planned = planned_restart || env_snap.as_ref().is_some_and(|e| e.planned_restart);
+        let planned = planned_restart
+            || self.service.restarts()
+            || env_snap.as_ref().is_some_and(|e| e.planned_restart);
         // Keep the single reconnecting banner visible across a daemon restart until the Rust
         // Environment client reports its new generation connected and panes are resumed.
         let env_reconnecting = env_snap.as_ref().is_some_and(|env| {
@@ -986,9 +991,9 @@ impl ComputerController {
             .collect::<Vec<_>>()
             .join("; ");
 
-        let env_input_allowed = env_snap.as_ref().is_none_or(|env| {
-            env.connected || env.planned_restart || env.suppress_interruption_notice()
-        });
+        let env_input_allowed = env_snap
+            .as_ref()
+            .is_none_or(|env| env.connected || planned || env.suppress_interruption_notice());
         snap.input_allowed = service.opens_workbench()
             && !transport_banner
             && env_input_allowed
@@ -1323,6 +1328,7 @@ impl ComputerController {
         tracker.spawn_on(
             async move {
                 let mut cursor = None;
+                let mut retry = StreamRetry::default();
                 // The last generation on which the core was seen connected.
                 let mut core_seen_on = None;
                 let mut rx = env.subscribe();
@@ -1344,31 +1350,15 @@ impl ComputerController {
                         continue;
                     }
                     let generation = snap.generation;
-                    let stream = match env.stream_environment(cursor.clone()).await {
-                        Ok(stream) => stream,
-                        Err(err) if err.domain_code() == Some("core_unavailable") => {
-                            // The local Host connection is healthy; only the core is unavailable.
-                            // Retry after a cancellable delay until a core appears.
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                            }
-                            continue;
+                    let Ok(stream) = env.stream_environment(cursor.clone()).await else {
+                        // The channel can stay healthy, for example without a local core, so
+                        // nothing but the next try finds out when the stream works again.
+                        if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                            break;
                         }
-                        Err(_) => {
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                changed = rx.changed() => {
-                                    if changed.is_err() {
-                                        break;
-                                    }
-                                }
-                            }
-                            continue;
-                        }
+                        continue;
                     };
+                    let opened_at = Instant::now();
                     let mut active_stream = Some(stream);
                     loop {
                         let outcome = {
@@ -1480,26 +1470,6 @@ impl ComputerController {
                                 }
                                 let _ = controller.refresh_projection();
                             }
-                            Wait::Event(Err(err))
-                                if err.domain_code() == Some("core_unavailable") =>
-                            {
-                                // No local core exists yet. Keep the environment connection healthy;
-                                // retry stream readiness after a cancellable delay or snapshot change.
-                                if let Some(stream) = active_stream.take() {
-                                    stream.close();
-                                }
-                                tokio::select! {
-                                    () = task_cancel.cancelled() => return,
-                                    () = shutdown.cancelled() => return,
-                                    changed = rx.changed() => {
-                                        if changed.is_err() {
-                                            return;
-                                        }
-                                    }
-                                    () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                                }
-                                break;
-                            }
                             Wait::Event(Ok(None) | Err(_)) => {
                                 // Server streams may end or fail independently of the healthy local
                                 // mux connection (for example a core-selection change closes the
@@ -1507,6 +1477,10 @@ impl ComputerController {
                                 // observed by the connection close watcher.
                                 if let Some(stream) = active_stream.take() {
                                     stream.close();
+                                }
+                                retry.ended_after(opened_at.elapsed());
+                                if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                                    return;
                                 }
                                 break;
                             }
@@ -1517,6 +1491,49 @@ impl ComputerController {
             handle,
         );
         cancel
+    }
+}
+
+/// The pauses between the tries to open the Environment stream on a channel that stays healthy.
+#[derive(Default)]
+struct StreamRetry {
+    failures: u32,
+}
+
+impl StreamRetry {
+    /// A stream that ended sooner than this did not work, so the pauses keep growing.
+    const WORKED: Duration = Duration::from_secs(5);
+
+    fn ended_after(&mut self, lived: Duration) {
+        if lived >= Self::WORKED {
+            self.failures = 0;
+        }
+    }
+
+    fn next_pause(&mut self) -> Duration {
+        self.failures = self.failures.saturating_add(1);
+        Duration::from_millis(BackoffConfig::default().delay_ms(self.failures, jitter_seed()))
+    }
+
+    /// Waits for the next try. A change of the connection ends the pause, and a new connection
+    /// starts with short ones. Returns `false` when there is nothing more to follow.
+    async fn wait(
+        &mut self,
+        connection: &mut watch::Receiver<EnvironmentConnectionSnapshot>,
+        cancel: &CancellationToken,
+        shutdown: &CancellationToken,
+    ) -> bool {
+        let generation = connection.borrow().generation;
+        let moved = connection.wait_for(|now| !now.connected || now.generation != generation);
+        tokio::select! {
+            () = cancel.cancelled() => false,
+            () = shutdown.cancelled() => false,
+            moved = moved => {
+                self.failures = 0;
+                moved.is_ok()
+            }
+            () = tokio::time::sleep(self.next_pause()) => true,
+        }
     }
 }
 
@@ -1713,8 +1730,9 @@ async fn handle_supervisor_environment_snapshot(
     } else {
         let was_connected = state.was_connected;
         state.was_connected = false;
-        if snap.planned_restart || snap.suppress_interruption_notice() {
-            if snap.planned_restart {
+        let planned = snap.planned_restart || controller.service.restarts();
+        if planned || snap.suppress_interruption_notice() {
+            if planned {
                 state.lost = LostConnection::No;
             }
         } else {
@@ -1743,6 +1761,44 @@ async fn handle_supervisor_environment_snapshot(
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_fails_on_a_healthy_channel_is_opened_again_ever_more_rarely() {
+        let connected = EnvironmentConnectionSnapshot {
+            connected: true,
+            generation: 1,
+            ..EnvironmentConnectionSnapshot::default()
+        };
+        let (connection, mut rx) = watch::channel(connected.clone());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let mut retry = StreamRetry::default();
+        let started = tokio::time::Instant::now();
+        for _ in 0..10 {
+            // The stream opens and ends at once.
+            retry.ended_after(Duration::ZERO);
+            assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        }
+        let waited = started.elapsed();
+        assert!(waited > Duration::from_secs(20), "{waited:?}");
+        assert!(waited < Duration::from_secs(50), "{waited:?}");
+
+        // A stream that worked, and a new connection, are tried soon.
+        retry.ended_after(Duration::from_secs(60));
+        assert!(retry.next_pause() < Duration::from_millis(200));
+        retry.failures = 10;
+        connection.send_replace(EnvironmentConnectionSnapshot {
+            generation: 2,
+            ..connected
+        });
+        let started = tokio::time::Instant::now();
+        rx.mark_unchanged();
+        connection.send_modify(|now| now.connected = false);
+        assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        assert_eq!(started.elapsed(), Duration::ZERO);
+
+        cancel.cancel();
+        assert!(!retry.wait(&mut rx, &cancel, &shutdown).await);
+    }
+
     #[test]
     fn a_connection_that_stays_away_asks_for_one_look_at_the_service() {
         let now = Instant::now();
@@ -1758,19 +1814,32 @@ mod tests {
         assert_eq!(lost.look_at(), None);
     }
 
-    #[test]
-    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+    fn controller() -> ComputerController {
         let runtime = ShellRuntime::new().expect("runtime");
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
             .expect("account");
-        let controller = ComputerController::from_env(
+        ComputerController::from_env(
             workbench,
             account,
             store.clone(),
             UpdaterStore::disabled(store),
-        );
+        )
+    }
+
+    #[test]
+    fn a_restart_of_the_service_by_sigo_is_a_planned_one() {
+        let controller = controller();
+        let announced = controller.service.announce_restart();
+        assert!(controller.refresh_projection().planned_restart_in_flight);
+        drop(announced);
+        assert!(!controller.refresh_projection().planned_restart_in_flight);
+    }
+
+    #[test]
+    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+        let controller = controller();
         let health = |phase| CoreHealthSnapshot {
             phase,
             ..CoreHealthSnapshot::default()

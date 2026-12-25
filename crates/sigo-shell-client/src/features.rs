@@ -8,12 +8,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient, EnvironmentClientError,
-    InboxStreamEvent, InboxStreamPort,
+    BackoffConfig, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
+    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, jitter_seed,
 };
 use sigo_types::error::{ErrorKind, codes};
 use tokio::sync::Notify;
-use tokio_util::sync::CancellationToken;
 
 use crate::error::ShellClientError;
 use crate::ports::{BoxFuture, ShellInboxStreamPort};
@@ -93,19 +92,12 @@ impl ShellFeaturesPort for EnvironmentClient {
     }
 }
 
-/// Growing pause between two tries of one feature.
-struct Pause(Duration);
-
-impl Pause {
-    const FIRST: Duration = Duration::from_secs(1);
-    const LONGEST: Duration = Duration::from_secs(30);
-
-    async fn wait(&mut self) {
-        let pause = self.0;
-        self.0 = pause.saturating_mul(2).min(Self::LONGEST);
-        tokio::time::sleep(pause).await;
-    }
-}
+/// The pauses between two tries of one feature.
+const PAUSES: BackoffConfig = BackoffConfig {
+    initial_ms: 1_000,
+    max_ms: 30_000,
+    max_jitter_percent: 20,
+};
 
 /// The first failure can be a passing one, so it is not shown before the next try fails too.
 const FAILURES_SHOWN: u32 = 2;
@@ -154,7 +146,7 @@ impl WorkbenchProjection {
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
-        let mut pause = Pause(Pause::FIRST);
+        let mut attempt = 0;
         let mut failures = 0;
         loop {
             let mut worked = false;
@@ -163,7 +155,7 @@ impl WorkbenchProjection {
                 Feature::Inbox => self.follow_inbox(environment_id, port, &mut worked).await,
             };
             if worked {
-                pause = Pause(Pause::FIRST);
+                attempt = 0;
                 failures = 0;
             }
             match ended {
@@ -180,9 +172,11 @@ impl WorkbenchProjection {
                     return lost;
                 }
             }
+            attempt += 1;
+            let pause = Duration::from_millis(PAUSES.delay_ms(attempt, jitter_seed()));
             tokio::select! {
-                () = pause.wait() => {}
-                () = retry.notified() => pause = Pause(Pause::FIRST),
+                () = tokio::time::sleep(pause) => {}
+                () = retry.notified() => attempt = 0,
             }
         }
     }
@@ -229,11 +223,7 @@ impl WorkbenchProjection {
             environment_id,
             worked,
         };
-        // Dropping the watcher closes the stream, so nothing cancels it here.
-        match self
-            .ingest_inbox_stream(environment_id, &mut stream, CancellationToken::new())
-            .await
-        {
+        match self.ingest_inbox_stream(environment_id, &mut stream).await {
             Err(ShellClientError::Environment(error)) => Err(error),
             Ok(()) | Err(ShellClientError::StreamClosed { .. }) => Ok(()),
         }

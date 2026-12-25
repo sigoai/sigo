@@ -49,14 +49,21 @@ mod structured_concurrency_tests;
 
 /// Schema plans of the databases that the Host daemon opens itself.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
-    vec![
-        *sigo_access::schema_plan(),
-        sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
-        explainer_outbox::store::SCHEMA_PLAN,
-        sigo_inbox::schema_plan(),
-        *sigo_notifications::schema_plan(),
-        *sigo_workspace_replica::schema_plan(),
-    ]
+    daemon::owned_stores().map(|store| store.plan).to_vec()
+}
+
+/// Every module that the Host daemon can report as degraded by itself. Clients have a name for each
+/// of them; `sigo`'s `module_names` test compares the lists.
+pub fn supervised_modules() -> Vec<&'static str> {
+    ["core", "relay", runtime_supervisor::RUNTIME_MODULE_NAME]
+        .into_iter()
+        .chain(daemon::owned_stores().map(|store| store.module))
+        .chain(
+            daemon::SUPERVISED_NON_CORE_STORES
+                .iter()
+                .map(|&(module, _)| module),
+        )
+        .collect()
 }
 
 pub use core_probe::CoreConfig;

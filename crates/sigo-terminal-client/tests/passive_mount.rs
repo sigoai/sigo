@@ -160,7 +160,10 @@ async fn a_pane_without_a_measured_grid_does_not_mount() {
     let (session, pane, mut host) = open(None, true).await;
     assert_eq!(host.sent().await, Vec::new());
     // The pane waits for its place on screen; it is not disconnected.
-    assert_eq!(pane.view_model().control_state, "Mounting");
+    assert_eq!(
+        pane.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Mounting
+    );
 
     // A new connection does not mount it either.
     let (stream, mut next) = Host::open();
@@ -274,7 +277,10 @@ async fn an_observing_pane_draws_at_the_size_of_the_pty() {
     // The phone takes control back: the pane shows the phone's size again.
     host.control(0, TakeResult::None, phone());
     let _ = host.sent().await;
-    assert_eq!(pane.view_model().control_state, "Observing");
+    assert_eq!(
+        pane.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Observing
+    );
     assert_eq!(grid(&pane), (72, 22));
     session.shutdown().await;
 }

@@ -200,11 +200,18 @@ async fn failing_bots_back_off_alone() {
     .await;
 
     let tries = computer.bot_tries.lock().unwrap().clone();
-    let pauses: Vec<u64> = tries
+    let pauses: Vec<f64> = tries
         .windows(2)
-        .map(|pair| (pair[1] - pair[0]).as_secs())
+        .map(|pair| (pair[1] - pair[0]).as_secs_f64())
         .collect();
-    assert_eq!(pauses, [1, 2, 4, 8, 16, 30, 30]);
+    assert_eq!(pauses.len(), 7, "{pauses:?}");
+    // The jitter adds up to a fifth.
+    for (pause, shortest) in pauses.iter().zip([1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0]) {
+        assert!(
+            (shortest..=shortest * 1.2 + 0.01).contains(pause),
+            "{pauses:?}"
+        );
+    }
     assert_eq!(
         projection.sidebar_bots().problem,
         Some(FeatureProblem::Failing)

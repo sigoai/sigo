@@ -76,7 +76,7 @@ pub fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
 #[must_use]
 pub fn project_control_snapshot(machine: &TerminalMachine) -> PaneControlSnapshot {
     PaneControlSnapshot {
-        state_label: machine.state().label(),
+        state_label: machine.state().phase().label(),
         epoch: machine.state().epoch(),
         is_observing: machine.is_observing(),
         is_controlled: machine.is_controlled(),

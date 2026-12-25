@@ -15,7 +15,7 @@ use sigo_records::records::{
 use sigo_terminal_input::selection::{line_span, word_span};
 use sigo_terminal_input::{LineEdit, encode_text_paste};
 use sigo_terminal_machine::{
-    CellSize, ControlState, DefaultColors, GridSize, TerminalAction, TerminalEvent,
+    CellSize, ControlPhase, ControlState, DefaultColors, GridSize, TerminalAction, TerminalEvent,
     TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
@@ -138,7 +138,7 @@ pub struct TerminalPane {
     pending_redraw_token: Arc<AtomicU32>,
     core: Mutex<PaneCore>,
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
-    visible: AtomicBool,
+    drawn: AtomicBool,
     focused: AtomicBool,
     input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
@@ -216,9 +216,9 @@ impl TerminalPane {
             title: String::new(),
             cols,
             rows,
-            visible: config.visible,
+            drawn: config.visible,
             focused: config.focused,
-            control_state: control_label(&machine),
+            control_state: control_phase(&machine),
             other_holder: None,
             viewers: Vec::new(),
             viewer_presence_label: None,
@@ -286,7 +286,7 @@ impl TerminalPane {
                 clipboard_writes: Vec::new(),
             }),
             wake_sink: Mutex::new(None),
-            visible: AtomicBool::new(config.visible),
+            drawn: AtomicBool::new(config.visible),
             focused: AtomicBool::new(config.focused),
             input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
@@ -336,8 +336,8 @@ impl TerminalPane {
 
     /// Whether the screen of this pane is drawn.
     #[must_use]
-    pub fn is_visible(&self) -> bool {
-        self.visible.load(Ordering::Acquire)
+    pub fn is_drawn(&self) -> bool {
+        self.drawn.load(Ordering::Acquire)
     }
 
     /// Whether this pane currently holds keyboard focus.
@@ -416,7 +416,7 @@ impl TerminalPane {
             .wake_sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sink);
-        self.notify_render_if_visible();
+        self.notify_render_if_drawn();
     }
 
     /// Detaches `sink` if it is still the attached one. A view that is replaced can be freed after
@@ -453,7 +453,7 @@ impl TerminalPane {
     pub fn set_drawn(&self, drawn: bool) {
         {
             let mut core = self.lock_core();
-            if self.visible.swap(drawn, Ordering::AcqRel) == drawn {
+            if self.drawn.swap(drawn, Ordering::AcqRel) == drawn {
                 return;
             }
             if drawn {
@@ -482,7 +482,7 @@ impl TerminalPane {
                 .transition(TerminalEvent::FocusChanged { focused });
             self.publish_view_model_locked(&core);
         }
-        if self.visible.load(Ordering::Acquire) {
+        if self.drawn.load(Ordering::Acquire) {
             self.mark_dirty_and_wake();
         }
     }
@@ -518,7 +518,7 @@ impl TerminalPane {
     /// Releases this pane's mount and viewer presence immediately upon leaving the terminal view
     /// (`DP-075`).
     pub fn leave_view(&self) {
-        self.visible.store(false, Ordering::Release);
+        self.drawn.store(false, Ordering::Release);
         {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::LeaveView);
@@ -1918,7 +1918,7 @@ impl TerminalPane {
         let mapped_viewers = map_control_holders(viewers);
         let changed = {
             let mut core = self.lock_core();
-            let before = core.machine.state().label();
+            let before = core.machine.state().phase();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
                 epoch,
                 take_id,
@@ -1936,7 +1936,7 @@ impl TerminalPane {
             if core.machine.is_observing() {
                 self.refuse_waiting_uploads_locked(&mut core);
             }
-            refitted || core.machine.state().label() != before
+            refitted || core.machine.state().phase() != before
         };
         if changed {
             self.mark_dirty_and_wake();
@@ -2093,11 +2093,11 @@ impl TerminalPane {
 
     fn mark_dirty_and_wake(&self) {
         self.dirty_generation.fetch_add(1, Ordering::AcqRel);
-        self.notify_render_if_visible();
+        self.notify_render_if_drawn();
     }
 
-    fn notify_render_if_visible(&self) {
-        if !self.visible.load(Ordering::Acquire) {
+    fn notify_render_if_drawn(&self) {
+        if !self.drawn.load(Ordering::Acquire) {
             return;
         }
         let sink = self
@@ -2211,9 +2211,9 @@ impl TerminalPane {
             title: core.title.clone(),
             cols: grid.cols,
             rows: grid.rows,
-            visible: self.visible.load(Ordering::Acquire),
+            drawn: self.drawn.load(Ordering::Acquire),
             focused: self.focused.load(Ordering::Acquire),
-            control_state: control_label(&core.machine),
+            control_state: control_phase(&core.machine),
             other_holder,
             viewers: core.machine.viewers().to_vec(),
             viewer_presence_label: core.machine.viewer_presence_label(),
@@ -2241,11 +2241,11 @@ impl TerminalPane {
 }
 
 /// A pane that waits for its first measured grid is on its way, not disconnected.
-fn control_label(machine: &TerminalMachine) -> &'static str {
+fn control_phase(machine: &TerminalMachine) -> ControlPhase {
     if machine.awaits_first_mount() {
-        ControlState::Mounting.label()
+        ControlPhase::Mounting
     } else {
-        machine.state().label()
+        machine.state().phase()
     }
 }
 

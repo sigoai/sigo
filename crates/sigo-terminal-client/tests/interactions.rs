@@ -132,7 +132,7 @@ async fn setup_controlled_pane(cols: u16, rows: u16) -> PaneSetup {
 
     let mut vm_rx = pane.subscribe_view_model();
     tokio::time::timeout(Duration::from_secs(2), async {
-        while vm_rx.borrow().control_state != "Controlled" {
+        while vm_rx.borrow().control_state != sigo_terminal_client::ControlPhase::Controlled {
             vm_rx.changed().await.unwrap();
         }
     })
@@ -630,7 +630,7 @@ async fn lose_control_to_phone(down_tx: &mpsc::UnboundedSender<Vec<u8>>, pane: &
         .unwrap();
     let mut vm_rx = pane.subscribe_view_model();
     tokio::time::timeout(Duration::from_secs(2), async {
-        while vm_rx.borrow().control_state != "Observing" {
+        while vm_rx.borrow().control_state != sigo_terminal_client::ControlPhase::Observing {
             vm_rx.changed().await.unwrap();
         }
     })
@@ -700,7 +700,10 @@ async fn observing_wheel_scrolls_local_history_and_never_takes_control() {
 
     let records = drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150)).await;
     assert!(records.is_empty(), "scrolling sent {records:?}");
-    assert_eq!(pane.view_model().control_state, "Observing");
+    assert_eq!(
+        pane.view_model().control_state,
+        sigo_terminal_client::ControlPhase::Observing
+    );
 
     session.shutdown().await;
 }

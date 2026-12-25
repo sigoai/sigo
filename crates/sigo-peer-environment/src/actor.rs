@@ -32,6 +32,11 @@ pub(crate) enum PoolCommand {
         scope: PeerScopeKey,
         peer: Arc<CachedRemotePeer>,
     },
+    /// Evicts `peer` when it no longer answers at all.
+    CheckAlive {
+        scope: PeerScopeKey,
+        peer: Arc<CachedRemotePeer>,
+    },
     PeerClosed {
         scope: PeerScopeKey,
         peer: Arc<CachedRemotePeer>,
@@ -46,7 +51,7 @@ enum ActorTask {
         key: PeerLockKey,
         outcome: PrepareOutcome,
     },
-    WatcherDone,
+    Detached,
 }
 
 struct WaitEntry {
@@ -183,7 +188,7 @@ impl Actor {
                             peer: watch_peer,
                         })
                         .await;
-                    ActorTask::WatcherDone
+                    ActorTask::Detached
                 });
                 let _ = reply.send(true);
             }
@@ -194,6 +199,15 @@ impl Actor {
                 {
                     self.peers.remove(&scope);
                 }
+            }
+            PoolCommand::CheckAlive { scope, peer } => {
+                let tx = self.tx.clone();
+                self.jobs.spawn(async move {
+                    if !peer.answers().await {
+                        let _ = tx.send(PoolCommand::CacheEvict { scope, peer }).await;
+                    }
+                    ActorTask::Detached
+                });
             }
             PoolCommand::PeerClosed { scope, peer } => {
                 peer.mark_closed();
@@ -247,7 +261,7 @@ impl Actor {
                     );
                 }
             }
-            ActorTask::WatcherDone => {}
+            ActorTask::Detached => {}
         }
     }
 

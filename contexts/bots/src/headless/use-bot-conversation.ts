@@ -135,6 +135,7 @@ export function useBotConversationSubscription(
     void runBotStream(client.rpc, {
       botId,
       signal: controller.signal,
+      onWorking: () => setStreamFailure(undefined),
       onEvent(event) {
         if (event.kind === "heartbeat") return;
         if (event.kind === "snapshot" && event.environmentId !== client.environmentId) return;

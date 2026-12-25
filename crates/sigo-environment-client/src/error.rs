@@ -59,7 +59,7 @@ impl EnvironmentClientError {
 }
 
 /// Why there is no usable Secure channel to an Environment.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum ChannelError {
     /// Local Unix socket does not exist yet.
     #[error("local Host daemon socket is missing")]

@@ -900,7 +900,7 @@ impl WorkbenchManager {
     /// history. The session follows its connection by itself (ADR-0093); this only waits for it,
     /// and resumes streams that a closed window had suspended.
     pub async fn recover_terminal_session(&self) -> Result<(), ShellError> {
-        let Some(session) = self.own_open_session().await? else {
+        let Some(session) = self.resume_own_session().await? else {
             return Ok(());
         };
         session
@@ -914,7 +914,7 @@ impl WorkbenchManager {
     /// Mounts every pane of this Computer again on new streams: its core came back on the same
     /// connection, or the user asked for a retry.
     pub async fn remount_terminal_session(&self) -> Result<(), ShellError> {
-        let Some(session) = self.own_open_session().await? else {
+        let Some(session) = self.resume_own_session().await? else {
             return Ok(());
         };
         session
@@ -925,9 +925,9 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    /// The session on this Computer while a window shows it. `None` also after its suspended streams
-    /// resumed: that mounted every pane on new streams.
-    async fn own_open_session(&self) -> Result<Option<TerminalSession>, ShellError> {
+    /// Resumes the suspended streams of this Computer's session. Returns the session when a window
+    /// shows it and nothing had to resume: a resume mounts every pane on new streams.
+    async fn resume_own_session(&self) -> Result<Option<TerminalSession>, ShellError> {
         if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
             return Ok(None);
         }
@@ -1295,9 +1295,9 @@ impl WorkbenchManager {
                 terminal_id: vm.terminal_id,
                 cols: vm.cols,
                 rows: vm.rows,
-                visible: vm.visible,
+                visible: vm.drawn,
                 focused: vm.focused,
-                control_state: vm.control_state.to_owned(),
+                control_state: vm.control_state.label().to_owned(),
                 last_take: crate::state::last_take_label(&pane),
                 render_count,
                 render_thread_alive,
@@ -1456,12 +1456,13 @@ impl WorkbenchManager {
         self.cancel_pending_connect();
         self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
-        self.shutdown_session().await;
-        self.shutdown_environment().await;
-        let unopened = self.inner.local_connect.lock().await.take();
-        if let Some(env) = unopened {
+        // A connect that is under way installs its client under this lock, so it must end first.
+        let mut unopened = self.inner.local_connect.lock().await;
+        if let Some(env) = unopened.take() {
             env.shutdown().await;
         }
+        self.shutdown_session().await;
+        self.shutdown_environment().await;
     }
 
     /// Whether this computer answers although its workbench did not open.
@@ -2203,7 +2204,7 @@ impl WorkbenchManager {
                     !shell.panes.iter().any(|published| {
                         &published.pane_id == id
                             && published.terminal_id == live.terminal_id
-                            && published.control_state == live.control_state
+                            && published.control_state == live.control_state.label()
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
                             && published.at_bottom == live.at_bottom
@@ -2247,9 +2248,9 @@ impl WorkbenchManager {
                         title: vm.title,
                         cols: vm.cols,
                         rows: vm.rows,
-                        visible: vm.visible,
+                        visible: vm.drawn,
                         focused: vm.focused,
-                        control_state: vm.control_state.to_owned(),
+                        control_state: vm.control_state.label().to_owned(),
                         input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm
@@ -2393,6 +2394,26 @@ mod tests {
         workbench.disconnect_local().await;
         assert!(!host.client.snapshot().connected);
         assert!(!workbench.has_unopened_connection().await);
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_ends_the_client_of_a_connect_that_was_under_way() {
+        let host = crate::fake_host::FakeHost::connect("env-local").await;
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let connecting = workbench.inner.local_connect.lock().await;
+        let shutdown = workbench.shutdown_async();
+        tokio::pin!(shutdown);
+        tokio::select! {
+            biased;
+            () = &mut shutdown => panic!("the shutdown did not wait for the connect"),
+            () = tokio::task::yield_now() => {}
+        }
+        // The connect finishes: it installs its client under the lock.
+        *workbench.inner.environment.write().unwrap() = Some(host.client.clone());
+        drop(connecting);
+        shutdown.await;
+        assert!(!host.client.snapshot().connected);
+        assert!(workbench.active_environment().is_none());
     }
 
     #[tokio::test]

@@ -1266,7 +1266,7 @@ impl WorkbenchProjection {
         }
     }
 
-    /// Consumes an Inbox stream port until clean completion, cancellation, or error.
+    /// Consumes an Inbox stream port until clean completion or error. Dropping the future ends it.
     ///
     /// If the Secure channel is lost, the Computer is marked offline while preserving its last
     /// Inbox snapshot. A failed call says nothing about the Computer and leaves it online. The next stream that delivers an event ends that offline state:
@@ -1275,17 +1275,9 @@ impl WorkbenchProjection {
         &self,
         environment_id: &str,
         stream: &mut P,
-        cancel: CancellationToken,
     ) -> Result<(), ShellClientError> {
         loop {
-            let next = tokio::select! {
-                () = cancel.cancelled() => {
-                    stream.close();
-                    return Ok(());
-                }
-                res = stream.next_event() => res,
-            };
-            match next {
+            match stream.next_event().await {
                 Ok(Some(event)) => {
                     self.apply_inbox_event(environment_id, event);
                 }

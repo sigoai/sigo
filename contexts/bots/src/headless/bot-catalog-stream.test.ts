@@ -163,6 +163,40 @@ test("Try again asks at once, and an answer ends the problem", async () => {
   expect(bots.problem()).toBeUndefined();
 });
 
+test("one unreadable event does not end the subscription", async () => {
+  let tries = 0;
+  const bots = watch((call) =>
+    open(call, ++tries === 1 ? [snapshot(reset()), frame({ kind: "?" })] : [snapshot(reset())]),
+  );
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(bots.streams).toHaveBeenCalledTimes(2);
+  expect(bots.problem()).toBeUndefined();
+});
+
+test.each([
+  ["as the first event", [frame({ kind: "?" })]],
+  ["after a readable snapshot", [snapshot(reset()), frame({ kind: "?" })]],
+])("Bots that stay unreadable %s are a problem of the Bots", async (_, frames) => {
+  let broken = true;
+  const bots = watch((call) =>
+    open(
+      call,
+      broken ? frames : [snapshot(reset()), frame({ kind: "heartbeat", revision: 1, at: 1 })],
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(1_000);
+  // Every try from here on meets the same event.
+  for (let second = 0; second < 60; second++) {
+    expect(bots.problem()).toBe("failing");
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+  expect(bots.streams.mock.calls.length).toBeLessThanOrEqual(8);
+  broken = false;
+  bots.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bots.problem()).toBeUndefined();
+});
+
 test("a lost connection is the computer's, not a problem of its Bots", async () => {
   const bots = watch(() => {
     throw new Error("The connection was lost.");

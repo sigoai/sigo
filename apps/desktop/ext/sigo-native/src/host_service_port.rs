@@ -32,6 +32,8 @@ use crate::workbench::WorkbenchManager;
 const SERVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a build that does not own the service waits at launch for the daemon of its tooling.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the workbench may take to connect to a daemon that serves.
+const REJOIN_TIMEOUT: Duration = Duration::from_secs(5);
 const SERVE_POLL: Duration = Duration::from_millis(100);
 const ACTIVITY_RETRY: Duration = Duration::from_secs(1);
 
@@ -177,6 +179,21 @@ impl SystemHostService {
                 ServiceError::Blocked => UpdateFailure::Blocked,
                 error => failure(&error),
             })
+    }
+
+    /// Dials the replaced daemon now instead of after the pause of the client, and waits for it, so
+    /// that the end of a planned restart does not look like a lost connection.
+    async fn rejoin(&self) {
+        let Some(environment) = self.workbench.active_environment() else {
+            return;
+        };
+        if environment.snapshot().connected {
+            return;
+        }
+        environment.request_reconnect();
+        let mut connection = environment.subscribe();
+        let connected = connection.wait_for(|snapshot| snapshot.connected);
+        let _ = tokio::time::timeout(REJOIN_TIMEOUT, connected).await;
     }
 
     async fn run_updater(&self) -> Result<(), UpdateFailure> {
@@ -339,7 +356,11 @@ impl HostServicePort for SystemHostService {
     }
 
     fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
-        Box::pin(self.run_updater())
+        Box::pin(async {
+            let result = self.run_updater().await;
+            self.rejoin().await;
+            result
+        })
     }
 
     fn idle(&self) -> PortFuture<'_, ()> {
@@ -375,6 +396,7 @@ impl HostServicePort for SystemHostService {
             if self.manages() {
                 self.service(restart_service).await?;
                 let _ = self.serving_within(SERVE_TIMEOUT).await;
+                self.rejoin().await;
             }
             Ok(())
         })

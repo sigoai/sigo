@@ -13,6 +13,7 @@ mod formatting;
 mod migration_drift;
 mod migration_lock;
 mod model_access_runtime;
+mod module_names;
 mod project_cli;
 mod runtime_host;
 mod update_rollback;

@@ -153,7 +153,7 @@ fn assert_drift<T: std::fmt::Debug>(result: &Result<T, RpcError>, namespace: &st
     };
     assert_eq!(domain_code, DRIFT_CODE, "{result:?}");
     assert_eq!(details["namespace"], namespace);
-    assert!(details["recovery_action"].starts_with("sigo daemon stop && mv "));
+    assert!(details["recovery_action"].starts_with("sigo daemon stop && "));
 }
 
 #[tokio::test]

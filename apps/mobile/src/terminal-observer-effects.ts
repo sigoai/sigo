@@ -6,6 +6,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -23,6 +24,7 @@ import {
   type Viewer,
 } from "./terminal-observer-surface.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
+import { TerminalRetryDelay } from "./terminal-retry-delay.ts";
 
 /** Everything the observer reacts to after render: timers, upstream transitions, and transient banners. */
 export function useObserverLifecycleEffects(
@@ -81,11 +83,18 @@ export function useObserverLifecycleEffects(
     fontScale,
   } = ctx;
 
+  const [retryDelay] = useState(() => new TerminalRetryDelay());
+  // A terminal that is shown again, or whose computer came back, is tried soon.
+  useEffect(() => {
+    if (active && visible && !upstreamBlocked) retryDelay.reset();
+  }, [active, visible, upstreamBlocked]);
+
   // A terminal stream can close while the computer's directory connection stays healthy.
   useEffect(() => {
+    if (status === "observing") retryDelay.live();
     if (!active || !visible || status !== "disconnected" || upstreamBlocked || connectionProbe)
       return;
-    const timer = setTimeout(() => setAutoReconnect((current) => current + 1), 1_000);
+    const timer = setTimeout(() => setAutoReconnect((current) => current + 1), retryDelay.next());
     return () => clearTimeout(timer);
   }, [active, visible, status, upstreamBlocked, connectionProbe]);
 
