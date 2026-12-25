@@ -161,7 +161,7 @@ test("classifies an old response before parsing legacy reply fields", async () =
   expect(readConversation).toHaveBeenCalledOnce();
 });
 
-test("rejects old sealed conversation versions and stops retrying an incompatible live stream", async () => {
+test("rejects old sealed conversation versions and reports an incompatible live stream at once", async () => {
   expect(() => parseBotReadSnapshot({ ...snapshot, version: 1 })).toThrow(BotConversationError);
   expect(parseBotReadSnapshot(snapshot)).toEqual(snapshot);
   const target = targetForSnapshot();
@@ -169,9 +169,11 @@ test("rejects old sealed conversation versions and stops retrying an incompatibl
     { eventJson: JSON.stringify({ kind: "snapshot", bots: [] }) },
   ]);
   const onEvent = vi.fn();
-  const onDisconnect = vi.fn();
+  const controller = new AbortController();
+  // An update of the computer can end this state, so without the abort the next try would follow.
+  const onDisconnect = vi.fn(() => controller.abort());
   await runBotStream(target.rpc, {
-    signal: new AbortController().signal,
+    signal: controller.signal,
     onEvent,
     onDisconnect,
   });

@@ -57,7 +57,10 @@ function waitForReconnect(delay: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Keep a Bot subscription open with exponential reconnects; a conversation error ends it. */
+/** The next try can repair one unreadable event, so the first one is not reported. */
+const UNREADABLE_REPORTED = 2;
+
+/** Keep a Bot subscription open with exponential reconnects; only a missing Bot ends it. */
 export async function runBotStream(
   rpc: DaemonRpcClient,
   options: {
@@ -65,14 +68,22 @@ export async function runBotStream(
     readonly includeInbox?: boolean | undefined;
     readonly signal: AbortSignal;
     readonly onEvent: BotEventHandler;
+    /**
+     * The subscription works. After an unreadable event a snapshot alone does not prove that, because
+     * the same event can follow it again.
+     */
+    readonly onWorking?: (() => void) | undefined;
     /** Every failed attempt, before `onDisconnect`. */
     readonly onFailure?: ((error: unknown) => void) | undefined;
+    /** `error` is set when the user has to know the reason. */
     readonly onDisconnect: (error?: BotConversationError) => void;
   },
 ): Promise<void> {
-  const { signal, botId, includeInbox, onEvent, onFailure, onDisconnect } = options;
+  const { signal, botId, includeInbox, onEvent, onWorking, onFailure, onDisconnect } = options;
   let attempt = 0;
+  let unreadable = 0;
   while (!signal.aborted) {
+    let reported: BotConversationError | undefined;
     try {
       await streamBots(rpc, {
         botId,
@@ -80,7 +91,11 @@ export async function runBotStream(
         signal,
         onEvent(event, inbox) {
           if (signal.aborted) return;
-          attempt = 0;
+          if (unreadable === 0 || event.kind !== "snapshot") {
+            attempt = 0;
+            unreadable = 0;
+            onWorking?.();
+          }
           onEvent(event, inbox);
         },
       });
@@ -88,12 +103,14 @@ export async function runBotStream(
       if (signal.aborted) return;
       onFailure?.(error);
       if (error instanceof BotConversationError) {
-        onDisconnect(error);
-        return;
+        if (error.kind === "invalid_response") unreadable++;
+        if (error.kind !== "invalid_response" || unreadable >= UNREADABLE_REPORTED)
+          reported = error;
       }
     }
     if (signal.aborted) return;
-    onDisconnect();
+    onDisconnect(reported);
+    if (reported?.kind === "not_found") return;
     await waitForReconnect(Math.min(15_000, 1_000 * 2 ** attempt), signal);
     attempt = Math.min(attempt + 1, 4);
   }

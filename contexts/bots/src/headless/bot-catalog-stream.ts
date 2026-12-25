@@ -76,8 +76,6 @@ function followCatalog(
   let failures = 0;
   let streamsInbox = false;
   const onEvent: BotEventHandler = (event, inbox) => {
-    failures = 0;
-    store.setProblem(key, undefined);
     if (event.kind === "heartbeat") return;
     applyCatalogEvent(client, store, target, event);
     if (event.kind === "snapshot") streamsInbox = inbox !== undefined;
@@ -88,6 +86,10 @@ function followCatalog(
     includeInbox: true,
     signal,
     onEvent,
+    onWorking() {
+      failures = 0;
+      store.setProblem(key, undefined);
+    },
     onFailure(error) {
       const problem = botsProblem(error);
       failures = problem ? failures + 1 : 0;
