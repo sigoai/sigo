@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:d7a3cc98b207ddec`
+- Source hash: `sha256:f9059c2a7cb14f3b`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -87,7 +87,7 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 
 ## Shared components
 
-- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, offline-machine={{offlineMachine}}, header-end={{headerEnd}})
+- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, change-count={{changeCount}}, offline-machine={{offlineMachine}}, header-end={{headerEnd}})
 - **ChangeCounts** (theme={{theme}}, added={{total.added}}, removed={{total.removed}}, title=Compared with the last commit)
 - **Scrollbar** (theme={{theme}}, height=420)
 - **ChangeCounts** (theme={{theme}}, added={{c.added}}, removed={{c.removed}})
@@ -105,19 +105,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{railOpen}}`
   - aside aria-label=“Files”
     - header
-      - div role=“tablist” aria-label=“Right rail view”
-        - button role=“tab” aria-label=“Files” aria-selected=“{{filesTabOn}}” type=“button” title=“Files” “Files”
-        - button role=“tab” aria-label=“Changes” aria-selected=“{{changedOn}}” type=“button” title=“Changes since the last commit”
-          - “Changes”
-          - “{{changeCount}}”
+      - h2 “{{root.name}}”
+      - “{{root.detail}}”
+      - if `{{hasCounts}}`
+        - component **ChangeCounts**
       - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
         - svg
       - button aria-label=“Keep this folder” aria-pressed=“{{kept}}” type=“button” title=“Keep this folder”
         - svg
-    - “{{root.name}}”
-    - “{{root.detail}}”
-    - if `{{hasCounts}}`
-      - component **ChangeCounts**
     - if `{{filterOn}}`
       - svg
       - label “Filter files”
@@ -195,13 +190,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Files”
-- “Right rail view”
-- “Changes”
-- “Changes since the last commit”
+- “Compared with the last commit”
 - “Filter files”
 - “Filter files /”
 - “Keep this folder”
-- “Compared with the last commit”
 - “Showing the first 2,000”
 - “Could not load files”
 - “The folder is not available. Open a terminal in it and try again.”

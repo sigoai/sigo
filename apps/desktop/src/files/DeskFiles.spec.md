@@ -10,8 +10,8 @@ Files of the Space in front, as a card at the right of the panes ([DeskFiles.dc.
 ## Structure
 
 - A 264px card on `surface-pane` with `radius-card`, 8px from the panes and the window edges. `DeskRightRailHost` draws the card. It has no resize handle.
-- Header (`role="tablist"`), 44px: `Files` and `Changes` with the number of changed files, and at its end the filter (`/`) and `Keep this folder`. The selected word is `fg` and semibold, without a fill.
-- Root bar: the folder, its branch or computer, and in `Changes` the sum of the changed lines ([ChangeCounts](./ChangeCounts.spec.md)), compared with the last commit.
+- Above the card, at the end of the tabs: `Files` and `Changes` with the number of changed files (`FilesViewButtons`, `aria-pressed`). A press on the open one closes the card.
+- Header, 44px: the folder, its branch or computer, in `Changes` the sum of the changed lines ([ChangeCounts](./ChangeCounts.spec.md)), compared with the last commit, then the filter (`/`) and `Keep this folder`.
 - `Files`: a virtual list of the lazy `FilesService/ListDir` tree.
 - `Changes`: one 44px row for each file with its name, its folder (`Folder root` when it has none) and its counts. A long name is cut in the middle and its folder at the start, so the counts keep their column and are never cut; the tooltip has the whole path ([decision 0195](../../../../docs/design/decisions/0195-files-and-agents-read-at-a-glance.md)). An added name is green; a removed one is red with a line through it. A dot after the name says that an agent works on the file. Without rows it says `No working-tree changes` or `Not a Git repository`, and it shows skeleton rows until the computer has answered.
 - Filter: asks Host for up to 2,000 files and shows how many match, with `Showing the first 2,000` when there are more. Without a query there is no number.

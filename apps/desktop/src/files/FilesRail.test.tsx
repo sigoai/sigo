@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-test("DeskFiles right rail toggles Files/Changes tabs, filter, and keyboard selection", async () => {
+test("DeskFiles right rail shows Files or Changes, filter, and keyboard selection", async () => {
   const app = await open("./DeskFiles.fixture.tsx", {
     width: 1440,
     height: 900,
@@ -15,13 +15,16 @@ test("DeskFiles right rail toggles Files/Changes tabs, filter, and keyboard sele
   expect(app.shows("id:desk-files-rail")).toBe(true);
   expect(app.shows("id:files-tree-list")).toBe(true);
 
-  // Switch to Changes tab
-  await app.press("id:files-tab-changes");
+  // The two views are chosen above the card; the card starts with its folder.
+  await app.press("id:tab-changes");
   await app.waitFor("id:files-changes-view");
   expect(app.shows("id:files-changes-list")).toBe(true);
+  expect(app.shows("id:files-changes-lines")).toBe(true);
+  expect(app.layout("id:files-rail-header")?.height).toBe(44);
 
-  // Switch back to Files tab and open inline filter
-  await app.press("id:files-tab-files");
+  // Back to Files, and open the filter
+  await app.press("id:tab-files");
+  expect(app.shows("id:files-changes-lines")).toBe(false);
   await app.press("id:files-filter-toggle");
   await app.waitFor("id:files-filter-bar");
 });

@@ -8,10 +8,8 @@ import { formatFileCount } from "./file-helpers.ts";
 
 export interface FilesRailHeaderProps {
   readonly slice: Accessor<FilesRailSliceVm>;
-  readonly isFilesTab: Accessor<boolean>;
   readonly isChangesTab: Accessor<boolean>;
   readonly filterOpen: Accessor<boolean>;
-  readonly onSelectTab: (tab: "files" | "changes") => void;
   readonly onToggleFilter: () => void;
   readonly onFilterChange: (query: string) => void;
   readonly onCloseFilter: () => void;
@@ -35,66 +33,25 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
 
   return (
     <>
-      <View
-        testID="files-rail-header"
-        class="h-[44px] shrink-0 flex-row items-center pl-[3px] pr-0.5"
-      >
-        <View
-          role="tablist"
-          accessibilityLabel="Right rail view"
-          class="flex-row items-center gap-0.5"
-        >
-          <View
-            testID="files-tab-files"
-            role="tab"
-            accessibilityLabel="Files"
-            accessibilityState={{ selected: props.isFilesTab() }}
-            class="h-[28px] px-[9px] flex-row items-center gap-1.5 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
-            onPress={() => props.onSelectTab("files")}
-          >
-            <Icon name="file" size="sm" tone={props.isFilesTab() ? "default" : "muted"} />
-            <Text
-              class={
-                props.isFilesTab()
-                  ? "text-(--text-body) font-medium text-fg select-none"
-                  : "text-(--text-body) text-fg-muted select-none"
-              }
-            >
-              Files
-            </Text>
-          </View>
-
-          <View
-            testID="files-tab-changes"
-            role="tab"
-            accessibilityLabel={`Changes, ${formatFileCount(props.slice().changesFileCount)}`}
-            accessibilityState={{ selected: props.isChangesTab() }}
-            class="h-[28px] px-[9px] flex-row items-center gap-1.5 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
-            onPress={() => props.onSelectTab("changes")}
-          >
-            <Icon name="git-branch" size="sm" tone={props.isChangesTab() ? "default" : "muted"} />
-            <Text
-              class={
-                props.isChangesTab()
-                  ? "text-(--text-body) font-medium text-fg select-none"
-                  : "text-(--text-body) text-fg-muted select-none"
-              }
-            >
-              Changes
-            </Text>
-            {() =>
-              props.slice().changesFileCount > 0 ? (
-                <Text
-                  testID="files-changes-count"
-                  class="text-(--text-label) text-fg-subtle tabular-nums select-none"
-                >
-                  {`${props.slice().changesFileCount}`}
-                </Text>
-              ) : null
-            }
-          </View>
-        </View>
-        <View class="flex-1" />
+      <View testID="files-rail-header" class="h-[44px] shrink-0 flex-row items-center pl-3 pr-0.5">
+        <Text class="max-w-[130px] shrink-0 text-(--text-body) font-semibold text-fg truncate select-none">
+          {() => props.slice().rootName || "Files"}
+        </Text>
+        <Text class="flex-1 min-w-0 mx-1.5 text-(--text-label) text-fg-subtle truncate select-none">
+          {() => props.slice().rootDetail}
+        </Text>
+        {() =>
+          props.isChangesTab() && props.slice().changesFileCount > 0 ? (
+            <View class="shrink-0 mr-1">
+              <ChangeCounts
+                testID="files-changes-lines"
+                tooltip="Compared with the last commit"
+                added={props.slice().changesAdded}
+                removed={props.slice().changesRemoved}
+              />
+            </View>
+          ) : null
+        }
         <IconButton
           testID="files-filter-toggle"
           icon="search"
@@ -113,28 +70,6 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
           accessibilityLabel="Keep this folder"
           onPress={props.onTogglePin}
         />
-      </View>
-
-      <View
-        testID="files-rail-root-row"
-        class="h-[28px] shrink-0 flex-row items-center gap-1.5 pl-3 pr-2"
-      >
-        <Text class="max-w-[130px] text-(--text-body) font-semibold text-fg truncate select-none">
-          {() => props.slice().rootName || "Files"}
-        </Text>
-        <Text class="flex-1 text-(--text-label) text-fg-subtle truncate select-none">
-          {() => props.slice().rootDetail}
-        </Text>
-        {() =>
-          props.isChangesTab() && props.slice().changesFileCount > 0 ? (
-            <ChangeCounts
-              testID="files-changes-lines"
-              tooltip="Compared with the last commit"
-              added={props.slice().changesAdded}
-              removed={props.slice().changesRemoved}
-            />
-          ) : null
-        }
       </View>
 
       {/* `If` keeps the field while its text changes; a ternary builds a new one for each key. */}

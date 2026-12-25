@@ -62,7 +62,6 @@ import monitorSvg from "./assets/icons/monitor.svg";
 import moonSvg from "./assets/icons/moon.svg";
 import moreHorizontalSvg from "./assets/icons/more-horizontal.svg";
 import panelLeftSvg from "./assets/icons/panel-left.svg";
-import panelRightSvg from "./assets/icons/panel-right.svg";
 import paperclipSvg from "./assets/icons/paperclip.svg";
 import pencilSvg from "./assets/icons/pencil.svg";
 import pinOffSvg from "./assets/icons/pin-off.svg";
@@ -163,7 +162,6 @@ export const ICON_ASSETS = {
   moon: moonSvg,
   "more-horizontal": moreHorizontalSvg,
   "panel-left": panelLeftSvg,
-  "panel-right": panelRightSvg,
   paperclip: paperclipSvg,
   pencil: pencilSvg,
   pin: pinSvg,

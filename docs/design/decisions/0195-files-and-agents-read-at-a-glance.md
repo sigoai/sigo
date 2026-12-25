@@ -19,7 +19,8 @@ date: 2026-12-25
 
 ## Decision
 
-- **The Files rail has two rows, on both tabs.** 44px: `Files`, `Changes` and its number, then search and pin at the right. 28px: the folder, its branch, and in Changes the lines added and removed. What they are compared with is their tooltip. All of it, and the rows below, start at one edge.
+- **`Files` and `Changes` stand at the end of the tabs, above their card**, as in Herdr App: 28px, a 14px icon and the word. The one that is open is filled. A press on the other changes the view, a press on the open one closes the card, so there is no button for the card itself. While the card is open, `Changes` has the number of changed files. Where the strip is under 700px the words go and their tooltips say them.
+- **The Files rail has one row, 44px, in both views**: the folder, its branch, in Changes the lines added and removed, then search and pin. What the lines are compared with is their tooltip. All of it, and the rows below, start at one edge.
 - **Lines added and removed have one look everywhere** (`ChangeCounts`): 12px, figures of one width, a comma in thousands, a real minus, a zero side left out. In a row they stand at the right and never shrink.
 - **In a list of changed files a long name is cut in the middle**, so its start, its end and its extension stay. A long folder loses its first parts. A row that is cut off has the whole path as its tooltip ([0197](./0197-dialogs-blur-the-window-and-hints-say-only-what-is-cut-off.md)).
 - **`Needs you`, `Working`, `Done` and `Idle` are always there, in this order.** An empty one looks like the others, with `0` and nothing to fold. `Pinned`, `Snoozed` and `Without a tab` show while they hold something. Without any agent, `Agents` is its name and one line, `Whoever works in your Spaces.`, as an empty group is ([0186](./0186-an-empty-sidebar-has-one-way-on.md)).
@@ -36,6 +37,8 @@ A list is read by its left edge and by what stays in its place. So the groups ke
 
 ## Rejected alternatives
 
+- **`Files` and `Changes` in the head of the card, and a button for the card above it.** Tried for a day: two rows for one thing, and two presses to see the changes.
+- **The number on `Changes` while the card is closed.** Nobody watches the folder then, so the number would be old.
 - **Two lines for each agent**, the title and under it its Space and time. A title such as `Check what is not pushed yet` fits, but the owner wants the list compact: 44px a row shows a third fewer agents.
 - **A mark or an icon before the name of a group.** It repeats what the word says, and the rows below have the mark already.
 - **An empty group in a lighter gray than the others.** One more look for a head, and `0` says it.

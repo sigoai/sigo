@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:fa7528c2e8a772fe`
+- Source hash: `sha256:83c0f585340d2e25`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -41,6 +41,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `panes` | data | — | — |
 | `viewer` | data | — | — |
 | `filesToggle` | data | — | — |
+| `changeCount` | data | — | — |
 | `headerEnd` | data | — | — |
 | `offlineMachine` | data | — | — |
 | `offlineFor` | data | — | — |
@@ -341,8 +342,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{c.label}}”
               - “{{c.note}}”
     - if `{{stripFiles}}`
-      - button aria-label=“Files” aria-pressed=“{{railPressed}}” type=“button” title=“Files of {{tabSpace}}”
-        - svg
+      - div role=“group” aria-label=“Beside the panes”
+        - each `{{railTabs}}` as `v`
+          - button aria-label=“{{v.label}}” aria-pressed=“{{v.pressed}}” type=“button” title=“{{v.tip}}”
+            - svg
+            - if `{{v.word}}` “{{v.word}}”
+            - if `{{v.count}}` “{{v.count}}”
   - each `{{panes}}` as `p`
     - component **PaneCard**
   - each `{{dividers}}` as `dv`
@@ -407,8 +412,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close ⌘W”
 - “New in {{tabSpace}}”
 - “New in {{tabSpace}} ⌘T”
-- “Files”
-- “Files of {{tabSpace}}”
+- “Beside the panes”
 - “{{dv.a}}%”
 - “{{dv.b}}%”
 
@@ -510,6 +514,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Run e2e regression”
 - “e2e shard 2”
 - “Compare API docs”
+- “Files”
+- “M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5”
+- “Changes”
+- “M15 6a9 9 0 0 0-9 9V3M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
 - “Terminal”
 - “⌘T”
 - “Start an agent”

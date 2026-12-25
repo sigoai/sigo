@@ -211,7 +211,12 @@ body{margin:0}
         </div>
         <span style="flex: 1"></span>
         <sc-if value="{{stripFiles}}" hint-placeholder-val="{{ true }}">
-          <button type="button" class="shell-ib" aria-label="Files" title="Files of {{tabSpace}}" aria-pressed="{{railPressed}}" style="{{filesStyle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.files}}"></path></svg></button>
+          <!-- The two views of the Files card, as in herdr-app: the one that is open is filled, and a press on it closes the card -->
+          <div role="group" aria-label="Beside the panes" style="flex: none; display: flex; align-items: center; gap: 2px">
+            <sc-for list="{{railTabs}}" as="v" hint-placeholder-count="2">
+              <button type="button" aria-label="{{v.label}}" title="{{v.tip}}" aria-pressed="{{v.pressed}}" style="{{v.style}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{v.icon}}"></path></svg><sc-if value="{{v.word}}" hint-placeholder-val="{{ true }}"><span>{{v.word}}</span></sc-if><sc-if value="{{v.count}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{v.count}}</span></sc-if></button>
+            </sc-for>
+          </div>
         </sc-if>
       </div>
     </sc-if>
@@ -285,7 +290,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -417,8 +422,8 @@ class Component extends DCLogic {
     const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
     const fullScreen = isDesktop && !!this.props.fullScreen;
     const showTrafficLights = isDesktop && !fullScreen;
-    // filesToggle: 'open' = the Files rail takes 264px at the right of the panes; headerEnd = room for window controls drawn by the page
-    const railOpen = this.props.filesToggle === 'open';
+    // filesToggle: 'open' = the Files rail takes 264px at the right of the panes, 'changes' = so does its other view; changeCount = files that differ, known only while the rail is open; headerEnd = room for window controls drawn by the page
+    const railOpen = this.props.filesToggle === 'open' || this.props.filesToggle === 'changes';
     const plain = solo && sourcePanes[0].id === 'zsh';
     // The agent in the first pane; a board that names its pane renames its row too
     const lead = allPanes.find((p) => p.id === 'claude');
@@ -523,7 +528,7 @@ class Component extends DCLogic {
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
     // What fits at 132px each; the front one is always among them
-    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - 132;
+    const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
     const shownTabs = openHere.length <= fits ? openHere : openHere.slice(0, fits - 1).some((t) => t.name === front) ? openHere.slice(0, fits) : [...openHere.slice(0, fits - 1), openHere.find((t) => t.name === front)];
     const moreTabs = openHere.filter((t) => !shownTabs.includes(t)).map((t, i) => ({ ...t, state: t.needs ? 'needs' : t.works ? 'working' : t.done ? 'done' : '', img: agentIcons[t.agent]?.img ?? '',
@@ -539,6 +544,11 @@ class Component extends DCLogic {
     });
     // The strip is level with the window controls, so it makes room for them and the cards do not. Files belongs to the Space, so its button is up here too; the menu of the name no longer lists the tabs
     const stripFiles = hasTabs && this.props.filesToggle !== false;
+    const railTabs = [
+      { word: 'Files', icon: 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5', on: this.props.filesToggle === 'open', count: '' },
+      { word: 'Changes', icon: 'M15 6a9 9 0 0 0-9 9V3M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6', on: this.props.filesToggle === 'changes', count: railOpen ? this.props.changeCount ?? '5' : '' }
+    ].map((v) => ({ ...v, label: v.count ? v.word + ', ' + v.count + ' files' : v.word, tip: v.word + ' of ' + tabSpace, word: width === 'narrow' ? '' : v.word, pressed: String(v.on),
+      style: 'height: 28px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 ' + (width === 'narrow' ? 7 : 9) + 'px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; ' + (v.on ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));
     if (hasTabs) panes.forEach((p) => { p.lead = 0; p.tail = 0; p.files = ''; p.siblings = []; });
 
     // The + menu, in the order of herdr-app: a terminal, the agents found on this computer, then the rest
@@ -692,7 +702,7 @@ class Component extends DCLogic {
       moreTabs, hasMoreTabs: hasTabs && !bare && moreTabs.length > 0, moreTabsCount: String(moreTabs.length), moreTabsLabel: moreTabs.length + ' more tabs' + (moreNeed ? ', ' + moreNeed + (moreNeed === 1 ? ' needs you' : ' need you') : '') + (moreWork ? ', ' + moreWork + ' working' : ''),
       moreTabsTail: moreNeed || moreWork ? tailDots(moreWork > 0, 6) : '', moreTabsTailStyle: 'display: block; color: var(' + (moreNeed ? '--status-attention' : '--status-active') + ')', moreTabsOpen: tabsMode === 'list',
       moreTabsStyle: 'height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (tabsMode === 'list' ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;',
-      stripFiles, railPressed: String(railOpen), filesStyle: railOpen ? iconBtn.replace('background: transparent; color: var(--fg-subtle)', 'background: var(--fill-selected); color: var(--fg)') : iconBtn,
+      stripFiles, railTabs,
       tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
       sheetStyle: 'flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;' + (blank ? ' border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : ''),
       // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes

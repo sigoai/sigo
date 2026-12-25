@@ -2,9 +2,10 @@ import { expect, open, test } from "nsh/test";
 
 const SIZE = { width: 1168, height: 160 } as const;
 
-function openStrip(state: Readonly<Record<string, unknown>> = {}, size = SIZE) {
+function openStrip(state: Readonly<Record<string, unknown>> = {}, width: number = SIZE.width) {
   return open("./TabStrip.fixture.tsx", {
-    ...size,
+    ...SIZE,
+    width,
     platform: "macos",
     storage: { sigo_fixture_state: JSON.stringify(state) },
   });
@@ -100,19 +101,19 @@ test("arrow keys go through the tabs, a drag or the menu moves one", async () =>
 
 test("tabs that do not fit are behind a number, and the front one is always in view", async () => {
   const app = await openStrip({ tabs: "many" });
-  expect(app.shows("label:3 more tabs, 1 needs you, 1 working")).toBe(true);
+  expect(app.shows("label:4 more tabs, 1 needs you, 1 working")).toBe(true);
   expect(app.shows("id:tab-tab-8")).toBe(false);
   await app.press("id:tab-more");
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Move the pairing page to the new dialog (needs you) | Update dependencies | Check the Android build (working)",
+      "Tidy up the design review notes | Move the pairing page to the new dialog (needs you) | Update dependencies | Check the Android build (working)",
     ),
   ).toBe(true);
   await app.press("id:pick-tab-tab-8");
   expect(app.shows("id:tab-close-tab-8")).toBe(true);
-  expect(app.shows("id:tab-tab-7")).toBe(false);
-  expect(app.shows("id:tab-tab-6")).toBe(true);
+  expect(app.shows("id:tab-tab-6")).toBe(false);
+  expect(app.shows("id:tab-tab-5")).toBe(true);
 });
 
 test("+ starts a terminal or an agent found on the computer; the missing ones come last", async () => {
@@ -129,11 +130,27 @@ test("+ starts a terminal or an agent found on the computer; the missing ones co
   expect(app.shows('{"type":"createAgentTab","preset":"codex","spaceId":"space-1"}')).toBe(true);
 });
 
-test("Files is at the end of the strip and stays pressed while its card is open", async () => {
+test("Files and Changes end the strip; the open one is filled, and a press on it closes the card", async () => {
   const app = await openStrip();
-  expect(app.viewStyle("id:tab-files")?.backgroundColor ?? null).toBe(null);
+  const filled = () =>
+    ["files", "changes"].filter((view) => app.viewStyle(`id:tab-${view}`)?.backgroundColor);
+  expect(filled()).toEqual([]);
+  expect(app.shows("Changes")).toBe(true);
+  // A closed card is not kept up, so there is no number to show.
+  expect(app.shows("id:tab-changes-count")).toBe(false);
   await app.press("id:tab-files");
-  expect(app.viewStyle("id:tab-files")?.backgroundColor ?? null).not.toBe(null);
+  expect(filled()).toEqual(["files"]);
+  expect(app.shows("id:tab-changes-count")).toBe(true);
+  await app.press("id:tab-changes");
+  expect(filled()).toEqual(["changes"]);
+  await app.press("id:tab-changes");
+  expect(filled()).toEqual([]);
+});
+
+test("a short strip keeps the icons and leaves out the words", async () => {
+  const app = await openStrip({}, 640);
+  await app.waitUntil(() => (app.layout("id:tab-changes")?.width ?? 0) === 28);
+  expect(app.accessibility("id:tab-files")?.label).toBe("Files");
 });
 
 test("the menu of an agent's tab has the rows of the agent, and closes it", async () => {

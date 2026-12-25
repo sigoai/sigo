@@ -26,13 +26,15 @@ const ids = (tabs: readonly { readonly id: string }[]) => tabs.map((item) => ite
 test("the front tab takes the last place in view when it would be out of it", () => {
   const tabs = ["a", "b", "c", "d", "e", "f"].map((id) => tab(id, { active: id === "e" }));
   // Room for three at 132px, beside the tools.
-  const room = 3 * 134 + 132;
+  const room = 3 * 134 + 182;
   expect(ids(splitTabs(tabs, room).shown)).toBe("abe");
   expect(ids(splitTabs(tabs, room).hidden)).toBe("cdf");
   expect(ids(splitTabs(tabs, 0).shown)).toBe("e");
   expect(splitTabs(tabs, Number.POSITIVE_INFINITY).hidden.length).toBe(0);
   const none = tabs.map(({ id }) => tab(id));
   expect(ids(splitTabs(none, room).shown)).toBe("abc");
+  // With the words of Files and Changes there is less room for tabs.
+  expect(ids(splitTabs(none, 700).shown)).toBe("abc");
 });
 
 test("only work has a mark on the front tab, and idle has none on any", () => {

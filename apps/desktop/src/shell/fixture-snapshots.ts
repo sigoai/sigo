@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import type {
   ComputerSnapshot,
+  FilesRailSliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
@@ -11,6 +12,7 @@ import type {
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { EMPTY_FILES_RAIL_SLICE } from "../files/index.ts";
 import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { isPending } from "../inbox/index.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
@@ -18,15 +20,20 @@ import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
-export function makeFixtureSidebarChrome(initial: Partial<SidebarChromeSnapshot> = {}) {
+export function makeFixtureSidebarChrome(
+  initial: Partial<SidebarChromeSnapshot> = {},
+  rail: FilesRailSliceVm = EMPTY_FILES_RAIL_SLICE,
+) {
+  const filesRail = signal<FilesRailSliceVm>(rail);
   const sidebarChrome = signal<SidebarChromeSnapshot>({ ...DEFAULT_SIDEBAR_CHROME, ...initial });
   const change = (next: Partial<SidebarChromeSnapshot>) =>
     sidebarChrome.set({ ...sidebarChrome(), ...next });
   const chromeActions: ShellChromeActions = {
     toggleSidebar: () => change({ sidebarCollapsed: !sidebarChrome().sidebarCollapsed }),
     setFilesRailOpen: (filesRailOpen) => change({ filesRailOpen }),
+    setFilesRailView: (activeTab) => filesRail.set({ ...filesRail(), activeTab }),
   };
-  return { sidebarChrome, chromeActions };
+  return { sidebarChrome, chromeActions, filesRail };
 }
 
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
