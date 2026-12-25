@@ -17,7 +17,7 @@ Run the child from the implementation worktree root. Replace `<active-model>` wi
 ```sh
 hc run --bg --json --name sigo-<n> --outlive-parent --label pipeline=SIGO-<p> --cwd "$PWD" \
   claude --model "<active-model>" --permission-mode auto -n "SIGO-<n> <ticket title>" \
-  "/ship-ticket SIGO-<n> Start with \`start SIGO-<n> --here\`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check:full on the final tree; stop and report once close passes with all ✓."
+  "/ship-ticket SIGO-<n> Start with \`start SIGO-<n> --here\`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check on the final tree; stop and report once close passes with all ✓."
 ```
 
 - `--permission-mode auto` avoids stalling on routine permission prompts.

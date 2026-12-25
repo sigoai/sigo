@@ -54,7 +54,7 @@ Follow [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and
 Select verification scope from the actual diff, acceptance criteria, and the available platforms reported by `pnpm harness status --json`:
 
 - Iterate with `pnpm check:affected` (and targeted Vitest files if narrower feedback is needed) while implementing.
-- Before closing, run the full local gate `pnpm check` (required for `close --in-review`). Run `pnpm check:full` when closing directly as `done`.
+- Before closing, run the full local gate `pnpm check` (required for both `close` and `close --in-review`). The full suite runs in scheduled CI; `pnpm check:full` is not required to close.
 - For UI, protocol, or native changes, run the matching verification skill (`verify`, `verify-web`, `verify-mobile`, `verify-desktop`, `design-review`) and affected Playwright specs for every available platform.
 - If a platform required by the diff or acceptance criteria is unavailable in `harness status --json`, mark it explicitly as Unverified in `.scratch/ticket/<ID>/evidence.md` and include the exact `remedy` command from `harness status --json` (and leave any affected acceptance criterion unchecked `[ ]`).
 - For live or terminal-protocol verification, use an isolated `herdr-core` (temporary `HOME`/XDG and explicit `HC_SOCKET`) per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and clean up only resources started by this session. Never interact with the developer's daily `HC_SOCKET`.
@@ -72,8 +72,7 @@ Fix any issues found and rerun affected checks before committing.
 
 Commit via the [commit](../commit/SKILL.md) skill: explicit file paths only, `scan-staged.sh` secret scan passed, Conventional Commit subject ending in `(SIGO-<n>)`. Never push automatically or pass `--no-verify`.
 
-- For default standalone closing (`close --in-review`), ensure `pnpm check` passes on the final committed tree.
-- When closing as `done` (for example, in `ticket-pipeline` or when explicitly requested), run `pnpm check:full` on the **final committed tree** to record the tree-hash proof required by `close`. If you edit files after `pnpm check:full`, recommit and rerun it.
+- Ensure `pnpm check` passes on the **final committed tree**, whether you close as `done` or `in_review`. `close` reuses the record for the same tree and runs `pnpm check` itself when there is none. If you edit files afterwards, recommit and rerun it.
 
 ## 6. Evidence & Close
 
@@ -92,7 +91,7 @@ Stop all background shells, Metro, Host daemon, NSH Desktop, and isolated cores 
 
 ```sh
 $T close <ID> --in-review          # default standalone close -> in_review with evidence
-$T close <ID>                      # fully verified with pnpm check:full -> done
+$T close <ID>                      # every acceptance criterion verified -> done
 $T close <ID> --blocked "<reason>" # blocked externally (does not require commits or check)
 ```
 
