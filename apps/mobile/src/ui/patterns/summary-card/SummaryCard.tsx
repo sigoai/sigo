@@ -1,7 +1,7 @@
 // Inbox summary card (decision 0036): one card per row, matching the desktop summary card fields (0035) -- status, title, question or last summary,
 // elapsed time, and worktree. iOS follows the IOSInbox board (radius 20, padding 14, amber thin ring when attention is needed); Android follows
 // the AndroidInbox board (Material 3: radius 16, padding 16, same thin ring). Request text has a "?" prefix and up to three lines.
-// In-card actions (reply keys) live in a footer outside the main pressable area so tapping a key does not trigger card navigation.
+// What answers the request lives below the main pressable area, so a tap on an option does not open the card.
 import type { ReactNode } from "react";
 import {
   Pressable,
@@ -14,18 +14,7 @@ import {
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import { MIN_HIT_TARGET } from "../../foundation/hitTarget.ts";
 import { RAD } from "../../foundation/radius.ts";
-
-interface SummaryCardReplyKey {
-  glyph: string;
-  label: string;
-  onPress: () => void;
-  wide?: boolean;
-  disabled?: boolean;
-  busy?: boolean;
-  testID?: string;
-}
 
 export interface SummaryCardProps {
   /** Leading square tile (InitialTile). */
@@ -44,11 +33,8 @@ export interface SummaryCardProps {
   meta: string;
   /** Needs you: amber thin ring + "?" prefix on request, expanded to 3 lines. */
   attention?: boolean;
-  /** Quick reply keys below the body, each independently accessible; outside the card pressable area. */
-  replyKeys?: readonly SummaryCardReplyKey[];
-  replyKeysTestID?: string;
-  /** Footer hint below reply keys; outside the card pressable area. */
-  footer?: ReactNode;
+  /** The question and its answers below the body, as wide as the card; outside the card pressable area. */
+  answer?: ReactNode;
   /** Sidebar card shares inset and corner radius so switching selection does not shift content. */
   variant?: "sidebar";
   /** Item currently shown in the detail pane: subtle accent tint background. */
@@ -62,7 +48,7 @@ export interface SummaryCardProps {
   accessibilityState?: AccessibilityState;
   accessibilityActions?: PressableProps["accessibilityActions"];
   onAccessibilityAction?: PressableProps["onAccessibilityAction"];
-  /** Attached to the card body pressable; action keys use `${testID}-key-...` naming. */
+  /** Attached to the card body pressable. */
   testID?: string;
 }
 
@@ -75,9 +61,7 @@ export function SummaryCard({
   tag,
   meta,
   attention = false,
-  replyKeys,
-  replyKeysTestID,
-  footer,
+  answer,
   variant,
   selected = false,
   dimmed = false,
@@ -93,7 +77,6 @@ export function SummaryCard({
   const colors = useThemeColors();
   const platform = useMobilePlatform();
   const spec = styles[platform];
-  const hasReplyKeys = replyKeys !== undefined && replyKeys.length > 0;
   return (
     <View
       style={[
@@ -163,44 +146,7 @@ export function SummaryCard({
           </Text>
         )}
       </Pressable>
-      {(hasReplyKeys || footer !== undefined) && (
-        <View style={[styles.common.footer, spec.footer]}>
-          {hasReplyKeys && (
-            <View
-              accessibilityRole="toolbar"
-              accessibilityLabel="Reply keys"
-              style={styles.common.keys}
-              testID={replyKeysTestID}
-            >
-              {replyKeys.map((key) => {
-                const keyDisabled = disabled || (key.disabled ?? false);
-                return (
-                  <Pressable
-                    key={key.label}
-                    testID={key.testID}
-                    accessibilityRole="button"
-                    accessibilityLabel={key.label}
-                    accessibilityState={{ disabled: keyDisabled, busy: key.busy ?? false }}
-                    disabled={keyDisabled}
-                    hitSlop={KEY_HIT_SLOP}
-                    onPress={key.onPress}
-                    style={[
-                      styles.common.key,
-                      spec.key,
-                      { backgroundColor: colors.fillKey },
-                      key.wide && styles.common.wideKey,
-                      keyDisabled && styles.common.dimmed,
-                    ]}
-                  >
-                    <Text className="text-body text-fg font-mono-medium">{key.glyph}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-          {footer}
-        </View>
-      )}
+      {answer}
     </View>
   );
 }
@@ -212,9 +158,6 @@ function timeClass(platform: "ios" | "android", attention: boolean): string {
     ? `shrink-0 text-label ${weight} text-status-attention`
     : `shrink-0 text-label text-fg-subtle`;
 }
-
-// Regular keys in a 320pt sidebar can be slightly narrower than 44pt, padded via the 8pt gap between adjacent keys.
-const KEY_HIT_SLOP = { left: 2, right: 2 };
 
 const styles = {
   common: StyleSheet.create({
@@ -229,16 +172,6 @@ const styles = {
     header: { flexDirection: "row", alignItems: "center" },
     body: { flex: 1, minWidth: 0, gap: 1 },
     line: { flexDirection: "row", alignItems: "center", gap: 6 },
-    footer: { paddingTop: 12, gap: 8 },
-    keys: { flexDirection: "row", gap: 8 },
-    key: {
-      flex: 1,
-      minWidth: 0,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 12,
-    },
-    wideKey: { flex: 1.2 },
     dimmed: { opacity: 0.55 },
   }),
   sidebar: StyleSheet.create({
@@ -250,15 +183,11 @@ const styles = {
     press: { padding: 14, gap: 8 },
     header: { gap: 10 },
     leading: {},
-    key: { minHeight: MIN_HIT_TARGET },
-    footer: { paddingHorizontal: 14, paddingBottom: 14 },
   }),
   android: StyleSheet.create({
     card: { borderRadius: 16 },
     press: { padding: 16, gap: 8 },
     header: { gap: 12 },
     leading: {},
-    key: { minHeight: 48 },
-    footer: { paddingHorizontal: 16, paddingBottom: 16 },
   }),
 } as const;

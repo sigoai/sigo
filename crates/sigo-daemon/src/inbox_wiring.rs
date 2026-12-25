@@ -5,12 +5,14 @@ use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use sigo_conversations::AgentScreen;
 use sigo_inbox::{
-    AgentContext, AgentProjectionManager, ApprovalAuthority, ApprovalOriginPort, ApprovalScopePort,
-    CallerClassifierPort, CallerIdentityPort, CallerOrigin, CallerPeer, Config, CoreFeedEvent,
-    CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
-    InboxMarksStore, InboxNotificationsPort, InboxScreenState, InboxService, OperationApprovals,
-    PortFuture, ScreenPermissionPort, TerminalCorePort,
+    AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalOriginPort,
+    ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, CallerOrigin, CallerPeer, Config,
+    CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder,
+    InboxAccessPort, InboxMarksStore, InboxNotificationsPort, InboxPermissionOption,
+    InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals, PortFuture,
+    TerminalCorePort,
 };
 use sigo_types::id::DeviceId;
 use sigo_types::time::SystemClock;
@@ -320,48 +322,29 @@ impl InboxNotificationsPort for DaemonNotificationsPort {
     }
 }
 
-/// Screen-classification port backed by the shared Conversations Chat adapter registry.
-pub(crate) struct DaemonScreenPermissionPort {
-    adapters: Arc<sigo_conversations::ChatAdapterRegistry>,
-}
+/// Reads agents' screens for the Inbox with the reader that Chat uses.
+struct AgentScreens;
 
-impl DaemonScreenPermissionPort {
-    pub(crate) fn new(adapters: Arc<sigo_conversations::ChatAdapterRegistry>) -> Self {
-        Self { adapters }
-    }
-}
-
-impl ScreenPermissionPort for DaemonScreenPermissionPort {
-    fn checks_screen_before_send(&self, app: &str) -> bool {
-        self.adapters
-            .get(app)
-            .is_some_and(|adapter| adapter.checks_screen_before_send())
+impl AgentScreenPort for AgentScreens {
+    fn asks_silently(&self, app: &str) -> bool {
+        sigo_conversations::asks_silently(app)
     }
 
-    fn screen_only_permissions(&self, app: &str) -> bool {
-        self.adapters
-            .get(app)
-            .is_some_and(|adapter| adapter.screen_only_permissions())
-    }
-
-    fn detect_screen(&self, app: &str, screen_text: &str) -> InboxScreenState {
-        let Some(adapter) = self.adapters.get(app) else {
-            return InboxScreenState::NeedsTerminal;
-        };
-        match adapter.detect_screen(screen_text) {
-            sigo_conversations::ScreenState::Ready => InboxScreenState::Ready,
-            sigo_conversations::ScreenState::RecognizedPrompt => InboxScreenState::RecognizedPrompt,
-            sigo_conversations::ScreenState::PendingPermission(entry) => {
-                InboxScreenState::PendingPermission(entry)
-            }
-            sigo_conversations::ScreenState::NeedsTerminal { .. } => {
-                InboxScreenState::NeedsTerminal
-            }
-        }
-    }
-
-    fn question_name(&self, asked: &sigo_protocol::conversations::v1::PermissionEntry) -> String {
-        sigo_conversations::question_name(asked)
+    fn read(&self, app: &str, text: &str) -> Option<InboxScreen> {
+        Some(match sigo_conversations::read_agent_screen(app, text)? {
+            AgentScreen::Open => InboxScreen::Open,
+            AgentScreen::Other => InboxScreen::Other,
+            AgentScreen::Asks(prompt) => InboxScreen::Asks(InboxPermissionPrompt {
+                question: prompt.question,
+                command: prompt.command,
+                options: prompt
+                    .options
+                    .into_iter()
+                    .map(|(key, text)| InboxPermissionOption { key, text })
+                    .collect(),
+                escape: prompt.escape,
+            }),
+        })
     }
 }
 
@@ -417,9 +400,6 @@ pub(crate) fn build_inbox_stack(
     let notifications = make_notifications(&agents, &marks, &access, &handoff);
     let access_port = Arc::new(DaemonInboxAccessPort::new(access));
     let notifications_port = Arc::new(DaemonNotificationsPort::new(notifications.clone()));
-    let screen_port = Arc::new(DaemonScreenPermissionPort::new(Arc::new(
-        sigo_conversations::ChatAdapterRegistry::with_builtin_adapters(),
-    )));
     let inbox = InboxService::new(
         config,
         agents.clone(),
@@ -428,7 +408,7 @@ pub(crate) fn build_inbox_stack(
         operation_approvals.clone(),
         access_port,
         notifications_port,
-        screen_port,
+        Arc::new(AgentScreens),
     );
     InboxStack {
         agents,

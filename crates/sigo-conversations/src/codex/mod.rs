@@ -1,0 +1,582 @@
+//! Codex: where its conversations, settings and limits are (ADR-0102).
+
+pub(crate) mod transcript;
+
+use std::fs;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde_json::Value;
+use sigo_protocol::chat::v1::ChatChoice;
+
+use self::transcript::{
+    CodexLineParser, codex_base_history, codex_permission_entry, codex_session_meta,
+    read_first_line,
+};
+use crate::adapter::{
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
+    PermissionReport, Setting, Settings, TerminalFacts, VersionRange,
+};
+use crate::claude::transcript::read_permission_report;
+use crate::commands::list_commands;
+use crate::hooks::codex_permission_path;
+use crate::keys::{KeyFacts, OwnWords, Refusal};
+use crate::limits::{Reading, Window, seconds};
+use crate::log::Source;
+use crate::look::ScreenFacts;
+use crate::paint::Screen;
+use crate::proc_files::open_files_for_pid;
+use crate::words;
+use crate::{CODEX_APP, CODEX_CHAT_LABEL};
+
+pub(crate) static ADAPTER: Adapter = Adapter {
+    app: CODEX_APP,
+    name: "Codex",
+    versions: VersionRange {
+        from: [0, 174, 0],
+        below: [1, 0, 0],
+    },
+    screen: ScreenFacts {
+        marks: &['\u{203a}'],
+        examples: &[],
+        suggests: false,
+        command_heads: &[],
+    },
+    keys: KeyFacts {
+        focus: Some("shift+left"),
+        own_words: OwnWords::Anywhere,
+        refusal: Refusal::Message,
+        stop: None,
+        hands_back: false,
+    },
+    find,
+    commands: |terminal, paths| {
+        list_commands(
+            BUILT_IN,
+            '$',
+            &[
+                terminal.cwd.join(".codex"),
+                terminal.cwd.join(".agents"),
+                paths.codex_home.clone(),
+            ],
+        )
+    },
+    settings: |_, paths| {
+        Box::new(CodexSettings {
+            catalog: paths.codex_home.join("models_cache.json"),
+            now: None,
+        })
+    },
+    limits,
+    limits_every: None,
+    asks_silently: false,
+};
+
+const BUILT_IN: &[(&str, &str)] = &[
+    ("model", "Choose the model and how long it thinks"),
+    ("status", "Show the session's settings and token usage"),
+    ("permissions", "Choose what Codex may do"),
+    ("diff", "Show the git diff, with untracked files"),
+    ("skills", "Choose a skill"),
+    ("resume", "Resume a saved chat"),
+    ("mcp", "List MCP tools"),
+    ("fast", "Twice the speed, for more usage"),
+    ("presets", "Run or save prompts and commands"),
+    ("ide", "Include the open files and selection of your editor"),
+    ("keymap", "Change the shortcuts"),
+    ("vim", "Vim mode in the message field"),
+    ("experimental", "Experimental features"),
+    ("approve", "Try a denied action once more"),
+    ("memories", "Set up memories"),
+    ("import", "Import settings and chats from Claude Code"),
+    ("hooks", "Manage hooks"),
+    ("review", "Review the current changes"),
+    ("rename", "Rename this chat"),
+    ("new", "Start a new chat"),
+    ("archive", "Archive this chat"),
+    ("delete", "Delete this chat for good"),
+    ("fork", "Fork this chat"),
+    ("worktree", "Go on in a new worktree"),
+    ("app", "Go on in the Codex app"),
+    ("init", "Write an AGENTS.md for Codex"),
+    ("compact", "Summarize the conversation to free up context"),
+    ("config", "Open settings"),
+    ("recap", "Summarize the conversation now"),
+    ("plan", "Switch to Plan mode"),
+    ("voice", "Start or stop voice"),
+    ("goal", "Work towards a goal for a long time"),
+    ("persistent", "Turn on persistent mode"),
+    ("agents", "Open the agents"),
+    ("side", "Start a side conversation"),
+    ("copy", "Copy the last response"),
+    ("export", "Export the conversation as Markdown"),
+    ("raw", "Raw scrollback"),
+    ("tui", "Choose the interface for the next start"),
+    ("mention", "Mention a file"),
+    ("daemon", "Manage the background server"),
+    ("rc", "Manage remote control"),
+    ("warnings", "Show warnings"),
+    ("cd", "Change the working directory"),
+    ("pwd", "Show the working directory"),
+    ("usage", "Show the account's usage"),
+    ("title", "Set up the terminal title"),
+    ("statusline", "Set up the status line"),
+    ("theme", "Choose a color theme"),
+    ("pets", "Choose or hide the pet"),
+    ("plugins", "Browse plugins"),
+    ("logout", "Log out of Codex"),
+    ("exit", "Exit Codex"),
+    ("feedback", "Send logs to the maintainers"),
+    ("ps", "List background terminals"),
+    ("stop", "Stop all background terminals"),
+];
+
+/// The rollout its process holds open; what the hook wrote is second best.
+fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
+    let sessions = fs::canonicalize(paths.codex_home.join("sessions")).ok();
+    let open = terminal
+        .pid
+        .and_then(|pid| open_files_for_pid(pid).ok())
+        .unwrap_or_default();
+    let permission = terminal
+        .label(CODEX_CHAT_LABEL)
+        .and_then(|token| codex_permission_path(&paths.reports, token));
+    let rollout = sessions
+        .and_then(|sessions| newest_rollout(open, &sessions))
+        .or_else(|| reported_rollout(permission.as_deref()?));
+    let Some(path) = rollout else {
+        return if terminal.pid.is_none() || runs_without_daemon(&terminal.argv) {
+            Found::NotStarted
+        } else {
+            Found::Unreadable(
+                "Codex runs in its daemon mode, where Sigo cannot tell which conversation this is. Start it from Sigo, or run codex --no-daemon.",
+            )
+        };
+    };
+    let head = read_first_line(&path).unwrap_or_default();
+    if head.is_empty() {
+        return Found::NotStarted;
+    }
+    let Some(meta) = codex_session_meta(&head) else {
+        return Found::Unreadable("Sigo could not read this conversation of Codex.");
+    };
+    if meta
+        .version
+        .as_deref()
+        .is_some_and(|version| !ADAPTER.versions.contains(version))
+    {
+        return Found::Unreadable(NEWER_THAN_KNOWN);
+    }
+    let mut watch = vec![path.clone()];
+    watch.extend(permission.clone());
+    Found::Open(Box::new(Conversation {
+        id: meta.id,
+        started_at: 0,
+        source: Source {
+            path,
+            parser: Box::new(|| {
+                let mut parser = CodexLineParser::new();
+                Box::new(move |line| parser.parse(line))
+            }),
+            first_line_counts: true,
+            before: Some(|path| codex_base_history(path, 0)),
+        },
+        permission: permission.map(|path| PermissionReport {
+            path,
+            read: |path, session| {
+                read_permission_report(path, |json, at| codex_permission_entry(json, session, at))
+            },
+        }),
+        subagents: None,
+        watch,
+    }))
+}
+
+fn reported_rollout(report: &Path) -> Option<PathBuf> {
+    let report: Value = serde_json::from_str(&fs::read_to_string(report).ok()?).ok()?;
+    let path = report.get("transcript_path")?.as_str()?;
+    path.starts_with('/').then(|| PathBuf::from(path))
+}
+
+/// Sigo's launch flag, on Codex itself or inside the login shell that Sigo starts it with.
+fn runs_without_daemon(argv: &[String]) -> bool {
+    argv.iter().any(|arg| arg == "--no-daemon")
+        || (argv.get(3).is_some_and(|arg| arg == "sigo-agent")
+            && argv.get(4).is_some_and(|command| {
+                command
+                    .split_whitespace()
+                    .any(|word| word.trim_matches(['\'', '"']) == "--no-daemon")
+            }))
+}
+
+fn is_rollout(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "jsonl")
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("rollout-"))
+}
+
+/// `rollout-<time>-<id>.jsonl`: the name sorts by when the conversation began. After `/new` the
+/// process may still hold the one before.
+fn newest_rollout(paths: Vec<PathBuf>, sessions: &Path) -> Option<PathBuf> {
+    paths
+        .into_iter()
+        .filter(|path| path.starts_with(sessions) && is_rollout(path))
+        .max_by(|a, b| a.file_name().cmp(&b.file_name()))
+}
+
+/// Codex keeps its model catalog here, with the levels each model takes.
+struct CodexSettings {
+    catalog: PathBuf,
+    /// The model and the level the screen showed last. A menu can hide the line that says it.
+    now: Option<(String, String)>,
+}
+
+struct Model {
+    slug: String,
+    name: String,
+    description: String,
+    levels: Vec<(String, String)>,
+}
+
+impl CodexSettings {
+    fn models(&self) -> Vec<Model> {
+        let catalog = fs::read_to_string(&self.catalog)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let text = |value: &Value, key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let list = |value: &Value, key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let mut models: Vec<(i64, Model)> = catalog
+            .map(|catalog| list(&catalog, "models"))
+            .unwrap_or_default()
+            .iter()
+            .filter(|model| text(model, "visibility") != "hide" && is_word(&text(model, "slug")))
+            .map(|model| {
+                let order = model.get("priority").and_then(Value::as_i64).unwrap_or(0);
+                let levels = list(model, "supported_reasoning_levels")
+                    .iter()
+                    .map(|level| (text(level, "effort"), text(level, "description")))
+                    .filter(|(level, _)| is_word(level))
+                    .collect();
+                let model = Model {
+                    slug: text(model, "slug"),
+                    name: text(model, "display_name"),
+                    description: text(model, "description"),
+                    levels,
+                };
+                (order, model)
+            })
+            .collect();
+        models.sort_by_key(|(order, _)| *order);
+        models.into_iter().map(|(_, model)| model).collect()
+    }
+
+    fn current<'a>(&self, models: &'a [Model]) -> Option<&'a Model> {
+        let (name, _) = self.now.as_ref()?;
+        models
+            .iter()
+            .find(|model| model.name == *name || model.slug == *name)
+    }
+}
+
+/// It becomes part of a command, so it is one plain word.
+fn is_word(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+const LEVELS: &[&str] = &[
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+];
+
+/// `GPT-6.3-Astra low · ~/work/app`, the line under the message field.
+fn read_model_line(screen: &Screen) -> Option<(String, String)> {
+    screen.texts().iter().rev().find_map(|line| {
+        let (model, _) = line.trim().split_once(" \u{b7} ")?;
+        let (name, level) = model.rsplit_once(' ')?;
+        LEVELS
+            .contains(&level)
+            .then(|| (name.trim().to_owned(), level.to_owned()))
+    })
+}
+
+impl Settings for CodexSettings {
+    fn now(&mut self, screen: &Screen) -> Vec<Setting> {
+        if let Some(now) = read_model_line(screen) {
+            self.now = Some(now);
+        }
+        let (model, level) = self.now.clone().unwrap_or_default();
+        vec![
+            Setting {
+                id: "model",
+                value: model,
+            },
+            Setting {
+                id: "effort",
+                value: words::effort(&level),
+            },
+        ]
+    }
+
+    fn choices(&mut self, setting: &str) -> Choices {
+        let models = self.models();
+        let current = self.current(&models);
+        let choices = if setting == "model" {
+            models
+                .iter()
+                .map(|model| ChatChoice {
+                    id: model.slug.clone(),
+                    label: model.name.clone(),
+                    description: model.description.clone(),
+                    current: current.is_some_and(|now| now.slug == model.slug),
+                })
+                .collect()
+        } else {
+            let now = self.now.as_ref().map(|(_, level)| level.as_str());
+            current
+                .map(|model| model.levels.as_slice())
+                .unwrap_or_default()
+                .iter()
+                .map(|(level, description)| ChatChoice {
+                    id: level.clone(),
+                    label: words::effort(level),
+                    description: description.clone(),
+                    current: now == Some(level),
+                })
+                .collect()
+        };
+        Choices::Known(choices, "/model")
+    }
+
+    fn change(&mut self, setting: &str, choice: &str) -> Option<Change> {
+        let models = self.models();
+        let level = self.now.as_ref().map(|(_, level)| level.as_str());
+        let (model, level) = match setting {
+            "model" => {
+                let model = models.iter().find(|model| model.slug == choice)?;
+                // The level stays when the new model has it.
+                let kept = model.levels.iter().find(|(l, _)| Some(l.as_str()) == level);
+                (model, kept.map(|(level, _)| level.as_str()))
+            }
+            "effort" => {
+                let model = self.current(&models)?;
+                let (level, _) = model.levels.iter().find(|(level, _)| level == choice)?;
+                (model, Some(level.as_str()))
+            }
+            _ => return None,
+        };
+        Some(Change::Type(match level {
+            Some(level) => format!("/model {} --reasoning={level}", model.slug),
+            None => format!("/model {}", model.slug),
+        }))
+    }
+}
+
+/// How many conversations are searched for limits when this one has none yet.
+const LIMIT_FILES: usize = 8;
+const LIMIT_TAIL_BYTES: u64 = 512 * 1024;
+
+fn limits(_: &TerminalFacts, paths: &AdapterPaths, transcript: &Path) -> Option<Reading> {
+    read_limits(transcript).or_else(|| {
+        recent_rollouts(&paths.codex_home.join("sessions"))
+            .iter()
+            .find_map(|path| read_limits(path))
+    })
+}
+
+/// The rollouts written to last. A conversation stays in the folder of the day it began, so every
+/// folder is looked at, but no file is opened.
+fn recent_rollouts(sessions: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, found: &mut Vec<(SystemTime, PathBuf)>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if depth > 0 {
+                walk(&path, depth - 1, found);
+            } else if is_rollout(&path)
+                && let Ok(at) = entry.metadata().and_then(|meta| meta.modified())
+            {
+                found.push((at, path));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(sessions, 3, &mut found);
+    found.sort_by(|a, b| b.cmp(a));
+    found.truncate(LIMIT_FILES);
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
+fn read_limits(rollout: &Path) -> Option<Reading> {
+    let mut file = fs::File::open(rollout).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(LIMIT_TAIL_BYTES)))
+        .ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    String::from_utf8_lossy(&tail)
+        .lines()
+        .rev()
+        .filter(|line| line.contains("\"token_count\""))
+        .find_map(read_limit_line)
+}
+
+fn read_limit_line(line: &str) -> Option<Reading> {
+    let line: Value = serde_json::from_str(line).ok()?;
+    let limits = line.pointer("/payload/rate_limits")?;
+    let windows: Vec<Window> = ["primary", "secondary"]
+        .iter()
+        .filter_map(|key| {
+            let window = limits.get(*key)?;
+            Some(Window {
+                minutes: window
+                    .get("window_minutes")
+                    .and_then(Value::as_u64)
+                    .and_then(|minutes| u32::try_from(minutes).ok())
+                    .unwrap_or(0),
+                used: window.get("used_percent")?.as_f64()?,
+                resets_at: seconds(window.get("resets_at")),
+            })
+        })
+        .collect();
+    let has = |key: &str| {
+        limits
+            .pointer(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    (!windows.is_empty()).then(|| Reading {
+        at: words::at_ms(line.get("timestamp").and_then(Value::as_str)),
+        groups: vec![(String::new(), windows)],
+        credits: has("/credits/has_credits") || has("/credits/unlimited"),
+        from_another: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log::tests::TestDir;
+
+    #[test]
+    fn knows_sigos_flag_on_codex_and_inside_the_login_shell() {
+        let argv = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+        assert!(runs_without_daemon(&argv(&["codex", "--no-daemon"])));
+        assert!(!runs_without_daemon(&argv(&["codex"])));
+        assert!(!runs_without_daemon(&argv(&[
+            "codex",
+            "explain --no-daemon"
+        ])));
+        assert!(runs_without_daemon(&argv(&[
+            "/bin/sh",
+            "-c",
+            "exec ...",
+            "sigo-agent",
+            "codex '--no-daemon' '-c' 'check_for_update_on_startup=false'",
+        ])));
+    }
+
+    #[test]
+    fn takes_the_newest_rollout_inside_the_sessions_folder() {
+        let sessions = Path::new("/codex/sessions");
+        let older = sessions.join("2026/12/17/rollout-2026-12-17T09-00-00-a.jsonl");
+        let newer = sessions.join("2026/12/16/rollout-2026-12-17T10-30-00-b.jsonl");
+        let picked = newest_rollout(
+            vec![
+                PathBuf::from("/tmp/rollout-2099-01-01T00-00-00-outside.jsonl"),
+                newer.clone(),
+                older,
+                sessions.join("2026/12/17/not-a-rollout.jsonl"),
+            ],
+            sessions,
+        );
+        assert_eq!(picked, Some(newer));
+    }
+
+    #[test]
+    fn a_change_keeps_the_other_setting_where_the_model_has_it() {
+        let dir = TestDir::new();
+        let catalog = dir.join("models_cache.json");
+        fs::write(
+            &catalog,
+            r#"{"models":[
+                {"slug":"gpt-6-luna","display_name":"GPT-6-Luna","priority":9,"visibility":"list",
+                 "supported_reasoning_levels":[{"effort":"low","description":"Fast"}]},
+                {"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","priority":1,"visibility":"list",
+                 "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},
+                {"slug":"hidden","display_name":"Hidden","visibility":"hide"}]}"#,
+        )
+        .unwrap();
+        let mut settings = CodexSettings { catalog, now: None };
+        let shown = settings.now(&Screen::parse(
+            "\u{203a} Ask Codex to do anything\r\n\r\n  GPT-6.3-Astra high \u{b7} ~/work/app\r\n",
+        ));
+        assert_eq!(
+            shown.iter().map(|s| s.value.as_str()).collect::<Vec<_>>(),
+            ["GPT-6.3-Astra", "High"]
+        );
+        let Choices::Known(models, _) = settings.choices("model") else {
+            panic!("the catalog names them");
+        };
+        assert_eq!(
+            models
+                .iter()
+                .map(|c| (c.id.as_str(), c.current))
+                .collect::<Vec<_>>(),
+            [("gpt-6.3-astra", true), ("gpt-6-luna", false)]
+        );
+        let typed = |text: &str| Some(Change::Type(text.to_owned()));
+        assert_eq!(
+            settings.change("effort", "low"),
+            typed("/model gpt-6.3-astra --reasoning=low")
+        );
+        assert_eq!(
+            settings.change("model", "gpt-6-luna"),
+            typed("/model gpt-6-luna")
+        );
+        assert_eq!(settings.change("model", "gpt-6-luna; rm"), None);
+        assert_eq!(settings.change("effort", "max"), None);
+    }
+
+    #[test]
+    fn a_used_up_window_with_credits_is_read_with_them() {
+        let reading = read_limit_line(
+            r#"{"timestamp":"2026-12-25T01:02:03.004Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100.0,"window_minutes":10080,"resets_at":1798761600},"secondary":null,"credits":{"has_credits":true,"unlimited":false}}}}"#,
+        )
+        .unwrap();
+        assert!(reading.credits);
+        assert_eq!(reading.at, 1_798_160_523_004);
+        let (_, windows) = &reading.groups[0];
+        assert_eq!(
+            windows.as_slice(),
+            [Window {
+                minutes: 10_080,
+                used: 100.0,
+                resets_at: 1_798_761_600_000,
+            }]
+        );
+    }
+}

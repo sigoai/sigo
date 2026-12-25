@@ -34,7 +34,13 @@ export interface TerminalDestinations {
   readonly panes?: { readonly count: number; readonly open: () => void } | undefined;
 }
 
-type MenuChoice = TerminalToolKey | TerminalView | "changes" | "panes";
+type MenuChoice = TerminalToolKey | TerminalView | "changes" | "settings" | "panes";
+
+const SETTINGS_ROW = {
+  value: "settings",
+  label: "Model and limits",
+  icon: "options-outline",
+} as const satisfies ChoiceOption<MenuChoice>;
 
 interface TerminalToolsMenuProps {
   readonly address: string;
@@ -45,6 +51,8 @@ interface TerminalToolsMenuProps {
   readonly computer: string | undefined;
   readonly viewSwitch?: TerminalViewSwitch | undefined;
   readonly destinations?: TerminalDestinations | undefined;
+  /** Chat, when the agent has settings or limits to show. */
+  readonly onSettings?: (() => void) | undefined;
   readonly onReadScreen?: (() => void) | undefined;
   readonly history?: { readonly on: boolean; readonly toggle: () => void } | undefined;
 }
@@ -59,6 +67,7 @@ export function useTerminalTools({
   computer,
   viewSwitch,
   destinations,
+  onSettings,
   onReadScreen,
   history,
 }: TerminalToolsMenuProps) {
@@ -86,6 +95,7 @@ export function useTerminalTools({
   const fileCount = iosDestinations?.changes.count;
   const changesCount =
     fileCount === undefined ? undefined : `${fileCount} ${fileCount === 1 ? "file" : "files"}`;
+  const settingsRows = onSettings ? [SETTINGS_ROW] : [];
   const destinationsRows: ChoiceOption<MenuChoice>[] = iosDestinations
     ? [
         {
@@ -94,6 +104,7 @@ export function useTerminalTools({
           icon: "git-compare-outline",
           ...(changesCount !== undefined && { description: changesCount }),
         },
+        ...settingsRows,
         ...(iosDestinations.panes
           ? [
               {
@@ -109,7 +120,7 @@ export function useTerminalTools({
   const copyRows = tools.filter(({ value }) => value === "copy-id" || value === "copy");
   const primaryRows = iosDestinations
     ? destinationsRows
-    : tools.filter(({ value }) => value === "read" || value === "history");
+    : [...settingsRows, ...tools.filter(({ value }) => value === "read" || value === "history")];
   const options = [
     ...primaryRows,
     ...copyRows.map((row, index) =>
@@ -139,6 +150,9 @@ export function useTerminalTools({
         break;
       case "changes":
         iosDestinations?.changes.open();
+        break;
+      case "settings":
+        onSettings?.();
         break;
       case "panes":
         iosDestinations?.panes?.open();

@@ -1,455 +1,421 @@
-//! Antigravity (`agy`) native TUI Chat adapter (ADR-0086, SIGO-1033, SIGO-1038).
-//!
-//! Submodule layout (split cleanly so SIGO-1035/1036/1037/1038 extend separate files):
-//! - [`resolve`]: live presence-lock (`presence/<conversation>.lock`) discovery and version probing.
-//! - [`transcript`]: `transcript_full.jsonl` parser (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`).
-//! - [`screen`]: normal-input readiness check before sending (extended in SIGO-1035/1036/1037).
-//! - [`settings`]: Decision 0114 agent settings reader, live tracker, and command builder (SIGO-1038).
+//! Antigravity (`agy`): where its conversations, settings and limits are (ADR-0102).
 
 pub(crate) mod resolve;
-pub(crate) mod screen;
-pub(crate) mod settings;
 pub(crate) mod transcript;
 
-use std::io;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use herdr_client::session::{CoreRpcCallOptions, CoreSession};
-use herdr_client::types::{METHOD_TERMINAL_SEND, SendResult, TerminalSendParams};
-use sigo_protocol::conversations::v1::{ConfigFailureReason, ConfigOption, UnavailableReason};
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use serde_json::Value;
+use sigo_protocol::chat::v1::ChatChoice;
 
+use self::resolve::{
+    agy_transcript_path, detect_agy_version, find_agy_lock_for_pid, resolve_agy_binary, run_agy,
+};
+use self::transcript::AgyLineParser;
 use crate::ANTIGRAVITY_APP;
 use crate::adapter::{
-    AdapterPaths, BoxFuture, CORE_INPUT_TIMEOUT, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
-    ResolvedConversation, ResolvedSession, ScreenState, StopAction, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN, Setting,
+    Settings, TerminalFacts, VersionRange,
 };
-use crate::agy::resolve::{agy_transcript_path, detect_agy_version, find_agy_lock_for_pid};
-use crate::agy::screen::{detect_agy_screen, read_agy_input_draft};
-use crate::agy::settings::{AgySettingsTracker, agy_setting_command, read_initial_agy_config};
-use crate::agy::transcript::open_agy_transcript_reader_with_settings;
-use crate::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
-use crate::raw_watch::{RawDirectoryWatcher, RawFsEvent};
-use crate::tail::TranscriptReader;
+use crate::commands::list_commands;
+use crate::keys::{KeyFacts, OwnWords, Refusal};
+use crate::limits::{Reading, Window};
+use crate::log::Source;
+use crate::look::ScreenFacts;
+use crate::paint::Screen;
+use crate::words;
 
-/// Verified Antigravity CLI semver range `[1.5.32, 1.7.0)` (ADR-0086, SIGO-1033).
-pub(crate) const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 7, 0]);
-
-/// Fallback interval for checking whether the process switched to a pre-existing `.lock` file
-/// (e.g. `/resume` on macOS where `open()`/`flock()` on an existing file does not fire FSEvents).
-/// Transcript reads themselves are strictly driven by OS filesystem watcher events.
-const LOCK_RECHECK_INTERVAL: Duration = Duration::from_millis(300);
-
-#[derive(Debug, Clone)]
-struct AgyResolved {
-    pid: u32,
-    agy_home: PathBuf,
-    argv: Vec<String>,
-    allow_live_probe: bool,
-    conversation_id: String,
-    transcript_path: PathBuf,
-}
-
-/// [`ChatAdapter`] implementation for native Antigravity (`agy`) terminals (ADR-0086, SIGO-1033).
-#[derive(Debug, Default, Clone)]
-pub struct AgyAdapter {
-    home_override: Option<PathBuf>,
-    version: AgyVersionSource,
-}
-
-/// Where [`AgyAdapter`] gets the `agy` version from.
-#[derive(Debug, Default, Clone)]
-enum AgyVersionSource {
-    /// Ask the terminal's `agy` binary.
-    #[default]
-    Detect,
-    /// A fixed version for tests (`None`: no version).
-    Fixed(Option<String>),
-}
-
-impl AgyAdapter {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Creates an isolated [`AgyAdapter`] for tests with explicit `agy_home` and version override
-    /// (avoiding process-global env mutation or dependence on any host-installed `agy` binary).
-    pub fn for_test(agy_home: PathBuf, version: Option<&str>) -> Self {
-        Self {
-            home_override: Some(agy_home),
-            version: AgyVersionSource::Fixed(version.map(ToOwned::to_owned)),
-        }
-    }
-}
-
-impl ChatAdapter for AgyAdapter {
-    fn app(&self) -> &str {
-        ANTIGRAVITY_APP
-    }
-
-    fn version_range(&self) -> VersionRange {
-        AGY_VERSION_RANGE
-    }
-
-    fn resolve<'a>(
-        &'a self,
-        terminal: &'a TerminalFacts,
-        paths: &'a AdapterPaths,
-    ) -> BoxFuture<'a, ResolvedConversation> {
-        let Some(pid) = terminal.pid else {
-            return Box::pin(async {
-                ResolvedConversation::Unavailable(UnavailableReason::NoForegroundProcess)
-            });
-        };
-        let agy_home = self
-            .home_override
-            .clone()
-            .unwrap_or_else(|| paths.agy_home.clone());
-        let allow_live_probe =
-            self.home_override.is_none() && matches!(self.version, AgyVersionSource::Detect);
-        let version_source = self.version.clone();
-        let argv = terminal.argv.clone();
-        let range = self.version_range();
-
-        Box::pin(async move {
-            let res = tokio::task::spawn_blocking(move || {
-                let version = match version_source {
-                    AgyVersionSource::Fixed(v) => v,
-                    AgyVersionSource::Detect => detect_agy_version(&argv),
-                };
-                if let Err(reason) = range.check_required(version.as_deref()) {
-                    return ResolvedConversation::Unavailable(reason);
-                }
-                match find_agy_lock_for_pid(pid, &agy_home) {
-                    Ok(Some(conversation_id)) => {
-                        let transcript_path = agy_transcript_path(&agy_home, &conversation_id);
-                        let resolved = AgyResolved {
-                            pid,
-                            agy_home,
-                            argv,
-                            allow_live_probe,
-                            conversation_id: conversation_id.clone(),
-                            transcript_path: transcript_path.clone(),
-                        };
-                        ResolvedConversation::Open(
-                            ResolvedSession::new(conversation_id)
-                                .with_version(version)
-                                .with_transcript_path(Some(transcript_path))
-                                .with_metadata(resolved),
-                        )
-                    }
-                    Ok(None) => ResolvedConversation::NotStarted,
-                    Err(_) => {
-                        ResolvedConversation::Unavailable(UnavailableReason::NoForegroundProcess)
-                    }
-                }
-            })
-            .await;
-
-            res.unwrap_or(ResolvedConversation::Unavailable(
-                UnavailableReason::NoForegroundProcess,
-            ))
+pub(crate) static ADAPTER: Adapter = Adapter {
+    app: ANTIGRAVITY_APP,
+    name: "Antigravity",
+    versions: VersionRange {
+        from: [1, 5, 32],
+        below: [1, 7, 0],
+    },
+    screen: ScreenFacts {
+        marks: &['>', '\u{276f}'],
+        examples: &[],
+        suggests: false,
+        command_heads: &["Requesting permission for:"],
+    },
+    keys: KeyFacts {
+        focus: None,
+        own_words: OwnWords::OpensField,
+        refusal: Refusal::Tab,
+        stop: Some("esc"),
+        hands_back: false,
+    },
+    find,
+    commands: |_, _| list_commands(BUILT_IN, '/', &[]),
+    settings: |terminal, paths| {
+        Box::new(AgySettings {
+            file: paths.agy_home.join("settings.json"),
+            binary: resolve_agy_binary(&terminal.argv),
+            catalog: None,
+            now: None,
         })
-    }
+    },
+    limits,
+    limits_every: Some(Duration::from_mins(5)),
+    asks_silently: true,
+};
 
-    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
-        Box::pin(async move {
-            let Ok(resolved) = request.resolved.metadata.downcast::<AgyResolved>() else {
-                return Err(UnavailableReason::UnreadableTranscript);
-            };
-            start_agy_feed(*resolved, request.latest_count, request.event_tx)
-                .await
-                .map_err(|_| UnavailableReason::UnreadableTranscript)
-        })
-    }
+const BUILT_IN: &[(&str, &str)] = &[
+    ("clear", "Start a new conversation"),
+    ("resume", "Resume an earlier conversation"),
+    ("model", "Choose the model"),
+    ("effort", "Choose how long it thinks"),
+    ("usage", "Show how much of the plan is used"),
+    ("config", "Open settings"),
+];
 
-    fn checks_screen_before_send(&self) -> bool {
-        true
-    }
-
-    fn screen_only_permissions(&self) -> bool {
-        true
-    }
-
-    fn detect_screen(&self, screen_text: &str) -> ScreenState {
-        detect_agy_screen(screen_text)
-    }
-
-    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
-        read_agy_input_draft(screen_text)
-    }
-
-    fn stop_action(&self) -> StopAction {
-        StopAction::Keys(vec!["esc".to_owned()])
-    }
-
-    fn supports_config(&self) -> bool {
-        true
-    }
-
-    fn initial_config<'a>(
-        &'a self,
-        terminal: &'a TerminalFacts,
-        paths: &'a AdapterPaths,
-    ) -> BoxFuture<'a, Vec<ConfigOption>> {
-        let agy_home = self
-            .home_override
-            .clone()
-            .unwrap_or_else(|| paths.agy_home.clone());
-        let allow_live_probe =
-            self.home_override.is_none() && matches!(self.version, AgyVersionSource::Detect);
-        let pid = terminal.pid;
-        let argv = terminal.argv.clone();
-        Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
-                read_initial_agy_config(pid, &agy_home, &argv, allow_live_probe)
-            })
-            .await
-            .unwrap_or_default()
-        })
-    }
-
-    fn set_config<'a>(
-        &'a self,
-        session: &'a CoreSession,
-        terminal_address: &'a str,
-        config_id: &'a str,
-        value: &'a str,
-    ) -> BoxFuture<'a, Result<(), ConfigFailureReason>> {
-        let command = agy_setting_command(config_id, value);
-        Box::pin(async move {
-            let Some(command) = command else {
-                return Err(ConfigFailureReason::Failed);
-            };
-            let opts = CoreRpcCallOptions {
-                timeout: Some(CORE_INPUT_TIMEOUT),
-                write: true,
-            };
-            match session
-                .call_typed::<_, SendResult>(
-                    METHOD_TERMINAL_SEND,
-                    &TerminalSendParams {
-                        caller: None,
-                        condition: None,
-                        force: Some(false),
-                        text: command,
-                        terminal: terminal_address.to_owned(),
-                        timeout: None,
-                        wait: Some(false),
-                    },
-                    opts,
-                )
-                .await
-            {
-                Ok(_) => Ok(()),
-                Err(err) if err.is_write_outcome_unknown() => Err(ConfigFailureReason::Unknown),
-                Err(_) => Err(ConfigFailureReason::Failed),
-            }
-        })
-    }
-}
-
-async fn start_agy_feed(
-    resolved: AgyResolved,
-    latest_count: usize,
-    event_tx: mpsc::UnboundedSender<FeedEvent>,
-) -> io::Result<OpenFeed> {
-    // Start the OS filesystem watcher BEFORE reading the initial snapshot so appends occurring
-    // during startup are never missed.
-    let watcher_res = RawDirectoryWatcher::start(&resolved.agy_home);
-
-    let initial_path = resolved.transcript_path.clone();
-    let agy_home_for_init = resolved.agy_home.clone();
-    let argv_for_init = resolved.argv.clone();
-    let pid_for_init = resolved.pid;
-    let allow_live_probe = resolved.allow_live_probe;
-    let (reader, history, unreadable, settings_tracker) = tokio::task::spawn_blocking(move || {
-        let opened = open_agy_transcript_reader_with_settings(&initial_path)?;
-        let tracker = AgySettingsTracker::new(
-            pid_for_init,
-            agy_home_for_init,
-            argv_for_init,
-            allow_live_probe,
-            opened.settings,
-        );
-        Ok::<_, io::Error>((opened.reader, opened.entries, opened.unreadable, tracker))
-    })
-    .await
-    .map_err(io::Error::other)??;
-
-    let initial_entries = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
-    let from = history.len().saturating_sub(initial_entries.len());
-    let initial_config = settings_tracker.current_options();
-
-    let cancel = CancellationToken::new();
-    let tasks = TaskTracker::new();
-
-    if !unreadable {
-        let watcher_cancel = cancel.clone();
-        tasks.spawn(run_agy_watcher(
-            resolved.pid,
-            resolved.agy_home,
-            resolved.conversation_id.clone(),
-            reader,
-            settings_tracker,
-            latest_count,
-            watcher_res.ok(),
-            event_tx,
-            watcher_cancel,
-        ));
-    }
-
-    Ok(OpenFeed {
-        conversation_id: resolved.conversation_id,
-        initial_entries,
-        initial_more: from > 0,
-        initial_config,
-        unreadable,
-        history,
-        from,
-        cancel,
-        tasks,
-        tails: Arc::new(StdMutex::new(Vec::new())),
-    })
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
-async fn run_agy_watcher(
-    pid: u32,
-    agy_home: PathBuf,
-    initial_conversation_id: String,
-    initial_reader: TranscriptReader,
-    initial_settings: AgySettingsTracker,
-    latest_count: usize,
-    watcher: Option<(RawDirectoryWatcher, mpsc::UnboundedReceiver<RawFsEvent>)>,
-    event_tx: mpsc::UnboundedSender<FeedEvent>,
-    cancel: CancellationToken,
-) {
-    // Keep `_os_watcher` alive for the lifetime of this task; dropping it tears down FSEvents/inotify.
-    let (_os_watcher, mut fs_rx) = match watcher {
-        Some((w, rx)) => (Some(w), Some(rx)),
-        None => (None, None),
+/// The lock its process holds names the conversation. It is asked for every time, because `/clear`
+/// and `/resume` change it.
+fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
+    let Some(pid) = terminal.pid else {
+        return Found::NotStarted;
     };
+    if !detect_agy_version(&terminal.argv)
+        .is_some_and(|version| ADAPTER.versions.contains(&version))
+    {
+        return Found::Unreadable(NEWER_THAN_KNOWN);
+    }
+    let Ok(Some(id)) = find_agy_lock_for_pid(pid, &paths.agy_home) else {
+        return Found::NotStarted;
+    };
+    let path = agy_transcript_path(&paths.agy_home, &id);
+    Found::Open(Box::new(Conversation {
+        id,
+        started_at: 0,
+        source: Source {
+            path: path.clone(),
+            parser: Box::new(|| {
+                let mut parser = AgyLineParser::default();
+                Box::new(move |line| parser.parse(line))
+            }),
+            first_line_counts: false,
+            before: None,
+        },
+        permission: None,
+        subagents: None,
+        watch: vec![path, paths.agy_home.join("presence")],
+    }))
+}
 
-    let mut current_conversation_id = initial_conversation_id;
-    let mut reader = initial_reader;
-    let mut settings_tracker = initial_settings;
-    let mut lock_ticker = tokio::time::interval(LOCK_RECHECK_INTERVAL);
-    lock_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    lock_ticker.tick().await;
+const LEVELS: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
 
-    loop {
-        let fs_event = async {
-            if let Some(ref mut rx) = fs_rx {
-                rx.recv().await
-            } else {
-                std::future::pending::<Option<RawFsEvent>>().await
-            }
-        };
+struct AgySettings {
+    file: PathBuf,
+    binary: Option<PathBuf>,
+    /// What `agy models` printed.
+    catalog: Option<Vec<Model>>,
+    /// The model and the level the screen showed last. A dialog hides the line that says it.
+    now: Option<(String, String)>,
+}
 
-        let is_fs_event = tokio::select! {
-            () = cancel.cancelled() => break,
-            ev = fs_event => {
-                if ev.is_none() {
-                    // OS watcher channel closed unexpectedly; fall back cleanly.
-                    fs_rx = None;
-                    false
-                } else {
-                    if let Some(ref mut rx) = fs_rx {
-                        while rx.try_recv().is_ok() {}
-                    }
-                    true
-                }
-            }
-            _ = lock_ticker.tick() => false,
-        };
+/// One model with one level: `gemini-4-neon-high` is `Gemini 4 Neon (High)`.
+#[derive(Debug, Clone, PartialEq)]
+struct Model {
+    slug: String,
+    name: String,
+    level: String,
+}
 
-        if cancel.is_cancelled() {
-            break;
-        }
-
-        // Check whether the process switched to a different presence lock (`/clear` or `/resume`).
-        let home_for_lock = agy_home.clone();
-        let next_lock = tokio::task::spawn_blocking(move || {
-            find_agy_lock_for_pid(pid, &home_for_lock).ok().flatten()
+/// `Gemini 4 Neon (High)` is the model `Gemini 4 Neon` at `high`.
+fn split_level(name: &str) -> (&str, String) {
+    name.rsplit_once(" (")
+        .and_then(|(model, level)| {
+            let level = level.strip_suffix(')')?.to_lowercase();
+            LEVELS.contains(&level.as_str()).then_some((model, level))
         })
-        .await
-        .ok()
-        .flatten();
+        .unwrap_or((name, String::new()))
+}
 
-        if cancel.is_cancelled() {
-            break;
-        }
-
-        if let Some(new_conv_id) = next_lock
-            && new_conv_id != current_conversation_id
-        {
-            let new_path = agy_transcript_path(&agy_home, &new_conv_id);
-            let step = tokio::task::spawn_blocking(move || {
-                let reopened = open_agy_transcript_reader_with_settings(&new_path).ok();
-                let next_config = reopened
-                    .as_ref()
-                    .map(|opened| settings_tracker.switch_transcript(Arc::clone(&opened.settings)));
-                (settings_tracker, reopened, next_config)
+fn read_models(printed: &str) -> Vec<Model> {
+    printed
+        .lines()
+        .filter_map(|line| {
+            let (slug, name) = line.trim().split_once("  ")?;
+            let plain = !slug.is_empty()
+                && slug
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+            let (name, level) = split_level(name.trim());
+            plain.then(|| Model {
+                slug: slug.to_owned(),
+                name: name.to_owned(),
+                level,
             })
-            .await;
-            let Ok((next_tracker, reopened, next_config)) = step else {
-                break;
-            };
-            settings_tracker = next_tracker;
-            if let Some(opened) = reopened {
-                current_conversation_id = new_conv_id.clone();
-                reader = opened.reader;
-                if opened.unreadable {
-                    let _ = event_tx.send(FeedEvent::Unreadable);
-                    break;
-                }
-                let _ = event_tx.send(FeedEvent::Reopened {
-                    conversation_id: new_conv_id,
-                    history: opened.entries,
-                    latest_count,
-                    initial_config: next_config.unwrap_or_default(),
-                });
-            }
-            continue;
-        }
-
-        // Read incremental transcript delta and check settings sources when triggered by OS
-        // filesystem events (or fallback when OS watcher is unavailable on unsupported platforms).
-        if !is_fs_event && fs_rx.is_some() {
-            continue;
-        }
-
-        let step = tokio::task::spawn_blocking(move || {
-            let res = reader.read_delta();
-            let config_update = settings_tracker.poll_update();
-            (reader, settings_tracker, res, config_update)
         })
-        .await;
-        let Ok((next_reader, next_tracker, delta_res, config_update)) = step else {
-            break;
-        };
-        reader = next_reader;
-        settings_tracker = next_tracker;
+        .collect()
+}
 
-        if let Ok(delta) = delta_res {
-            if delta.became_unreadable {
-                let _ = event_tx.send(FeedEvent::Unreadable);
-                break;
-            }
-            if !delta.entries.is_empty() {
-                let _ = event_tx.send(FeedEvent::Entries(delta.entries));
-            }
+/// `auto · Gemini Neon · high`, the end of the line under the message field.
+fn read_model_line(screen: &Screen) -> Option<(String, String)> {
+    let texts = screen.texts();
+    let line = texts.iter().rfind(|line| !line.trim().is_empty())?;
+    let mut parts = line.trim().rsplit(" \u{b7} ");
+    let level = parts.next()?;
+    let model = parts.next()?;
+    LEVELS
+        .contains(&level)
+        .then(|| (model.trim().to_owned(), level.to_owned()))
+}
+
+impl AgySettings {
+    fn catalog(&mut self) -> Vec<Model> {
+        if self.catalog.is_none() {
+            self.catalog = self
+                .binary
+                .as_deref()
+                .and_then(|binary| run_agy(binary, &["models"], Duration::from_secs(10)))
+                .map(|printed| read_models(&printed))
+                .filter(|models| !models.is_empty());
         }
-        if let Some(options) = config_update {
-            let _ = event_tx.send(FeedEvent::Config(options));
+        self.catalog.clone().unwrap_or_default()
+    }
+
+    /// The levels of one model, the lowest first.
+    fn levels(models: &[Model], name: &str) -> Vec<Model> {
+        let mut levels: Vec<Model> = models
+            .iter()
+            .filter(|model| model.name == name)
+            .cloned()
+            .collect();
+        levels.sort_by_key(|model| LEVELS.iter().position(|level| *level == model.level));
+        levels
+    }
+}
+
+impl Settings for AgySettings {
+    fn now(&mut self, screen: &Screen) -> Vec<Setting> {
+        if let Some(now) = read_model_line(screen) {
+            self.now = Some(now);
+        } else if self.now.is_none() {
+            // An older version does not say it on the screen.
+            self.now = fs::read_to_string(&self.file)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .and_then(|settings| {
+                    let (model, level) = split_level(settings.get("model")?.as_str()?);
+                    Some((model.to_owned(), level))
+                });
         }
+        let (model, level) = self.now.clone().unwrap_or_default();
+        vec![
+            Setting {
+                id: "model",
+                value: model,
+            },
+            Setting {
+                id: "effort",
+                value: words::effort(&level),
+            },
+        ]
+    }
+
+    fn choices(&mut self, setting: &str) -> Choices {
+        let models = self.catalog();
+        let (now, level) = self.now.clone().unwrap_or_default();
+        let choices = if setting == "model" {
+            let mut choices: Vec<ChatChoice> = Vec::new();
+            for model in &models {
+                if !choices.iter().any(|choice| choice.id == model.name) {
+                    choices.push(ChatChoice {
+                        id: model.name.clone(),
+                        label: model.name.clone(),
+                        description: String::new(),
+                        current: model.name == now,
+                    });
+                }
+            }
+            choices
+        } else {
+            Self::levels(&models, &now)
+                .into_iter()
+                .filter(|model| !model.level.is_empty())
+                .map(|model| ChatChoice {
+                    label: words::effort(&model.level),
+                    description: String::new(),
+                    current: model.level == level,
+                    id: model.level,
+                })
+                .collect()
+        };
+        Choices::Known(choices, "/model")
+    }
+
+    fn change(&mut self, setting: &str, choice: &str) -> Option<Change> {
+        if setting == "effort" {
+            return LEVELS
+                .contains(&choice)
+                .then(|| Change::Type(format!("/effort {choice}")));
+        }
+        let level = self.now.as_ref().map(|(_, level)| level.clone());
+        let models = Self::levels(&self.catalog(), choice);
+        // The level stays when the new model has it.
+        let model = models
+            .iter()
+            .find(|model| Some(&model.level) == level.as_ref())
+            .or_else(|| models.first())?;
+        (setting == "model").then(|| Change::Type(format!("/model {}", model.slug)))
+    }
+}
+
+/// Set when asking for the limits cost a model turn, which it must never do again.
+static ASKING_COSTS: AtomicBool = AtomicBool::new(false);
+
+fn limits(terminal: &TerminalFacts, _: &AdapterPaths, _: &Path) -> Option<Reading> {
+    if ASKING_COSTS.load(Ordering::Relaxed) {
+        return None;
+    }
+    let binary = resolve_agy_binary(&terminal.argv)?;
+    let args = [
+        "-p",
+        "/usage",
+        "--output-format",
+        "json",
+        "--print-timeout",
+        "20s",
+    ];
+    let printed = run_agy(&binary, &args, Duration::from_secs(30))?;
+    match read_usage(&printed) {
+        Usage::Cost => {
+            ASKING_COSTS.store(true, Ordering::Relaxed);
+            None
+        }
+        Usage::Groups(groups) if !groups.is_empty() => Some(Reading {
+            at: words::system_ms(std::time::SystemTime::now()),
+            groups,
+            ..Reading::default()
+        }),
+        Usage::Groups(_) => None,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Usage {
+    /// It was sent to a model as a message.
+    Cost,
+    Groups(Vec<(String, Vec<Window>)>),
+}
+
+fn read_usage(printed: &str) -> Usage {
+    let Some(report) = printed
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+        .find(Value::is_object)
+    else {
+        return Usage::Groups(Vec::new());
+    };
+    let turned = report
+        .get("num_turns")
+        .and_then(Value::as_f64)
+        .is_some_and(|turns| turns > 0.0);
+    let talked = report
+        .get("conversation_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty());
+    if turned || talked {
+        return Usage::Cost;
+    }
+    let array =
+        |value: Option<&Value>| value.and_then(Value::as_array).cloned().unwrap_or_default();
+    let window = |bucket: &Value| {
+        if bucket.get("disabled").and_then(Value::as_bool) == Some(true) {
+            return None;
+        }
+        let left = bucket.get("remaining_fraction")?.as_f64()?;
+        Some(Window {
+            minutes: match bucket.get("window").and_then(Value::as_str) {
+                Some("5h") => 300,
+                Some("weekly") => 10_080,
+                _ => 0,
+            },
+            used: ((1.0 - left) * 100.0).round(),
+            resets_at: words::at_ms(bucket.get("reset_time").and_then(Value::as_str)),
+        })
+    };
+    Usage::Groups(
+        array(report.pointer("/command/data/groups"))
+            .iter()
+            .filter_map(|group| {
+                let windows: Vec<Window> = array(group.get("buckets"))
+                    .iter()
+                    .filter_map(window)
+                    .collect();
+                let name = group
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                (!windows.is_empty()).then(|| (name.to_owned(), windows))
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_keeps_the_level_where_the_model_has_it() {
+        let printed = include_str!("../../tests/fixtures/conversations/agy/1.5.32/models.txt");
+        let mut settings = AgySettings {
+            file: PathBuf::new(),
+            binary: None,
+            catalog: Some(read_models(printed)),
+            now: None,
+        };
+        let shown = settings.now(&Screen::parse(
+            ">\r\n? for shortcuts      auto \u{b7} Gemini 4 Neon \u{b7} xhigh\r\n",
+        ));
+        assert_eq!(
+            shown.iter().map(|s| s.value.as_str()).collect::<Vec<_>>(),
+            ["Gemini 4 Neon", "Extra high"]
+        );
+        let Choices::Known(levels, _) = settings.choices("effort") else {
+            panic!("they are known");
+        };
+        assert_eq!(
+            levels.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh"]
+        );
+        let typed = |text: &str| Some(Change::Type(text.to_owned()));
+        assert_eq!(
+            settings.change("model", "Gemini 4 Hydrogen"),
+            typed("/model gemini-4-hydrogen-xhigh")
+        );
+        assert_eq!(
+            settings.change("model", "Gemini 4 Carbon"),
+            typed("/model gemini-4-carbon-low")
+        );
+        assert_eq!(settings.change("model", "Nothing"), None);
+        assert_eq!(settings.change("effort", "low"), typed("/effort low"));
+        assert_eq!(settings.change("effort", "low; x"), None);
+    }
+
+    #[test]
+    fn usage_that_cost_a_turn_is_told_apart() {
+        let report = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"window":"5h","remaining_fraction":0.72,"reset_time":"2026-12-25T10:00:00Z"},{"window":"weekly","disabled":true,"remaining_fraction":0.1}]}]}},"num_turns":0}"#;
+        assert_eq!(
+            read_usage(report),
+            Usage::Groups(vec![(
+                "Gemini".to_owned(),
+                vec![Window {
+                    minutes: 300,
+                    used: 28.0,
+                    resets_at: 1_798_192_800_000,
+                }]
+            )])
+        );
+        assert_eq!(
+            read_usage(&report.replace("\"num_turns\":0", "\"num_turns\":1")),
+            Usage::Cost
+        );
+        assert_eq!(read_usage("nothing"), Usage::Groups(Vec::new()));
     }
 }

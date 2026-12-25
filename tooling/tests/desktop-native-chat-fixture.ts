@@ -21,8 +21,9 @@ def report(state):
     print('\x1b]7501;state=' + state + ':app=claude-code\x1b\\', end='', flush=True)
 
 def draw_prompt(draft='', gap=' '):
-    rule = '\u2500' * 48
-    print('\x1b[2J\x1b[H' + rule + '\n\u276f' + gap + draft + '\n' + rule, flush=True)
+    # The cursor stands in the field, as with Claude Code.
+    rule = '\u2500' * 24
+    print('\x1b[2J\x1b[H' + rule + '\n\u276f' + gap + '\x1b7' + draft + '\n' + rule + '\x1b8', end='', flush=True)
 
 def strip_ansi_and_ctrl(raw):
     # Strip bracketed paste wrappers and line-clear control bytes sent by replace_draft.
@@ -31,11 +32,16 @@ def strip_ansi_and_ctrl(raw):
     cleaned = re.sub(r'[\x00-\x1f\x7f]', '', cleaned)
     return cleaned.strip()
 
+def draw_permission():
+    rows = [('\u276f ' if at == perm_at else '  ') + name for at, name in enumerate(['1. Yes', '2. No'])]
+    print('\x1b[2J\x1b[HDo you want to proceed?\n\n  cargo test\n\n' + '\n'.join(rows) + '\n\nEsc to cancel', flush=True)
+
 report('idle')
 draw_prompt()
 append_n = 0
 typed_n = 0
 awaiting_perm = False
+perm_at = 0
 
 fd = sys.stdin.fileno()
 old_attrs = termios.tcgetattr(fd)
@@ -47,14 +53,22 @@ try:
         ch = os.read(fd, 1)
         if not ch:
             break
-        if awaiting_perm and ch in (b'1', b'2'):
-            choice = ch.decode('ascii')
+        if ch == b'\x15' and not awaiting_perm:
+            buf.clear()
+            draw_prompt()
+            continue
+        if awaiting_perm and ch in (b'A', b'B') and buf[-2:] in (b'\x1b[', b'\x1bO'):
+            perm_at = 0 if ch == b'A' else 1
+            buf.clear()
+            draw_permission()
+            continue
+        if awaiting_perm and ch in (b'1', b'2', b'\r', b'\n'):
+            choice = ch.decode('ascii') if ch in (b'1', b'2') else str(perm_at + 1)
             awaiting_perm = False
             buf.clear()
             report('idle')
             draw_prompt()
             reply = 'permission confirmed choice ' + choice
-            print(reply, flush=True)
             rec = {
                 'type': 'assistant',
                 'uuid': 'perm-confirmed-' + choice,
@@ -95,9 +109,10 @@ try:
                 f.write(json.dumps(rec) + '\n')
         elif line == 'b':
             awaiting_perm = True
+            perm_at = 0
             msg_b64 = base64.b64encode('Allow cargo test?'.encode()).decode()
             report('blocked:kind=permission:msg=' + msg_b64)
-            print('\x1b[2J\x1b[HDo you want to proceed?\n\n  cargo test\n\n\u276f 1. Yes\n  2. No\n\nEsc to cancel', flush=True)
+            draw_permission()
         elif line == 't':
             print('\x1b[2J\x1b[HDo you trust the files in this folder?\n\n/work/app\n\n\u276f 1. Yes, proceed\n  2. No, exit\n\nEnter to confirm', flush=True)
         elif line == 'd':
@@ -106,9 +121,9 @@ try:
             report('idle')
             draw_prompt()
         elif line == 'n':
-            # Ends a turn with a suggestion for the next message, which Claude Code sets off with a
-            # no-break space.
-            draw_prompt('run the tests', '\u00a0')
+            # Ends a turn with a suggestion for the next message, which Claude Code draws dim, after
+            # a no-break space.
+            draw_prompt('\x1b[2mrun the tests\x1b[0m', '\u00a0')
             rec = {
                 'type': 'assistant',
                 'uuid': 'suggesting-turn',
@@ -205,8 +220,10 @@ def show_permission():
     sys.stdout.write("\x1b[2J\x1b[H")
     sys.stdout.write("Would you like to run the following command?\n\n")
     sys.stdout.write("  $ cargo test --workspace\n\n")
-    sys.stdout.write("\u203a 1. Yes, proceed\n")
-    sys.stdout.write("  2. No, and tell Codex what to do differently\n\n")
+    names = ["1. Yes, proceed", "2. No, and tell Codex what to do differently"]
+    for at, name in enumerate(names):
+        sys.stdout.write(("\u203a " if at == perm_at else "  ") + name + "\n")
+    sys.stdout.write("\n")
     sys.stdout.write("Press enter to confirm or esc to cancel\n")
     sys.stdout.flush()
 
@@ -214,6 +231,7 @@ report("idle")
 show_prompt()
 
 waiting_perm = False
+perm_at = 0
 seq = 0
 in_fd = sys.stdin.fileno()
 old_attrs = termios.tcgetattr(in_fd)
@@ -225,8 +243,13 @@ try:
         ch = os.read(in_fd, 1)
         if not ch:
             break
-        if waiting_perm and ch in (b"1", b"2"):
-            choice = ch.decode("ascii")
+        if waiting_perm and ch in (b"A", b"B") and buf[-2:] in (b"\x1b[", b"\x1bO"):
+            perm_at = 0 if ch == b"A" else 1
+            buf.clear()
+            show_permission()
+            continue
+        if waiting_perm and ch in (b"1", b"2", b"\r", b"\n"):
+            choice = ch.decode("ascii") if ch in (b"1", b"2") else str(perm_at + 1)
             waiting_perm = False
             buf.clear()
             seq += 1
@@ -256,6 +279,7 @@ try:
             continue
         if line == "b":
             waiting_perm = True
+            perm_at = 0
             show_permission()
             msg_b64 = base64.b64encode("Allow Codex cargo test?".encode()).decode()
             report("blocked:kind=permission:msg=" + msg_b64)
@@ -291,54 +315,58 @@ finally:
     termios.tcsetattr(in_fd, termios.TCSADRAIN, old_attrs)
 `;
 
-export const chatRowSchema = z.object({
+const chatRequestSchema = z.looseObject({
   id: z.string(),
-  kind: z.string(),
-  role: z.string(),
-  title: z.string(),
-  text: z.string(),
-  status: z.string(),
-});
-
-export const chatPermissionSchema = z.object({
-  entryId: z.string(),
-  source: z.string(),
-  question: z.string(),
-  options: z.array(
-    z.object({
-      label: z.string(),
-      keys: z.array(z.string()),
+  command: z.string(),
+  questions: z.array(
+    z.looseObject({
+      id: z.string(),
+      options: z.array(z.looseObject({ id: z.string(), label: z.string() })),
     }),
   ),
-  settled: z.boolean(),
-  settledLabel: z.string().nullable(),
 });
+export type NativeChatRequest = z.infer<typeof chatRequestSchema>;
 
-export const chatSnapshotSchema = z.object({
-  version: z.number(),
-  status: z.string(),
-  conversationId: z.string(),
-  terminalLabel: z.string(),
-  agentName: z.string(),
-  rows: z.array(chatRowSchema),
-  activePermission: chatPermissionSchema.nullable(),
-  composerState: z.string(),
-  draftConflict: z.string().nullable(),
-  unavailableReason: z.string().nullable(),
-  unavailableMessage: z.string().nullable(),
-  needsTerminalReason: z.string().nullable(),
-  needsTerminalMessage: z.string().nullable(),
-  lastError: z.string().nullable(),
-  streaming: z.boolean(),
-  reopenCount: z.number(),
-  stats: z.object({
-    totalEvents: z.number(),
-    snapshotsPublished: z.number(),
-    rowCount: z.number(),
-    hasCodeBlock: z.boolean(),
-    hasDiff: z.boolean(),
-    hasPermission: z.boolean(),
-  }),
+/** `chat.snapshot`: the Chat state of the Host daemon, as the app draws it (ADR-0102). */
+export const chatSnapshotSchema = z
+  .object({
+    rows: z.array(
+      z.looseObject({
+        id: z.string(),
+        kind: z.looseObject({ value: z.looseObject({ text: z.string().default("") }) }).nullable(),
+      }),
+    ),
+    view: z.looseObject({
+      connection: z.string(),
+      state: z
+        .looseObject({
+          status: z
+            .looseObject({
+              phase: z
+                .looseObject({
+                  case: z.string(),
+                  value: z.looseObject({ request: chatRequestSchema.nullish() }),
+                })
+                .nullable(),
+            })
+            .nullable(),
+        })
+        .nullable(),
+    }),
+  })
+  .transform(({ rows, view }) => {
+    const phase = view.state?.status?.phase;
+    return {
+      connection: view.connection,
+      phase: phase?.case ?? "",
+      request: phase?.value.request ?? null,
+      rows: rows.map(({ id, kind }) => ({ id, text: kind?.value.text ?? "" })),
+    };
+  });
+
+/** `chat.send` and `chat.answer`: why it did not go in, or null. */
+export const chatRefusalSchema = z.object({
+  refusal: z.object({ code: z.number(), text: z.string(), draft: z.string() }).nullable(),
 });
 
 export const viewModeResultSchema = z.object({
