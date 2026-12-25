@@ -12,7 +12,7 @@ import { readFixtureState } from "./fixture-state.ts";
 /** This computer at the top of General (`DeskComputerService.dc.html`). */
 export const FIXTURE_BOARD = "DeskComputerService";
 export const FIXTURE_WINDOW_ID = "fixture";
-export const FIXTURE_SIZE = { width: 540, height: 240 } as const;
+export const FIXTURE_SIZE = { width: 512, height: 137 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { state: "running", login: "chosen" },
