@@ -37,13 +37,14 @@ Manifest records (`docs/design/manifest.json`):
 | agent=codex, state=command / commandMore / skill / skillFilter | web | partial | 0 |
 | agent=claude, state=idle / working / limitNear | desktop | partial | 0 |
 | agent=claude, state=typing / image / imageWaiting / notSent / queue | desktop | partial | 0 |
-| agent=claude, state=command / mention / plus | desktop | partial | 0 |
+| agent=claude, state=command / commandFilter / commandLoading / commandNone / commandFailed | desktop | partial | 0 |
+| agent=claude, state=commandMore | desktop | partial | 0 |
+| agent=claude, state=mention / plus | desktop | partial | 0 |
 | agent=claude, state=model / effort / settingFailed | desktop | partial | 0 |
 | agent=claude, state=limits | desktop | partial | 0 |
 | agent=codex, state=idle / model / effort | desktop | partial | 0 |
-| agent=codex, state=command / skill | desktop | partial | 0 |
-| agent=claude, state=commandMore / commandFilter / commandLoading / commandNone / commandFailed | desktop | not-started | 0 |
-| agent=codex, state=commandMore / commandFilter / skillFilter | desktop | not-started | 0 |
+| agent=codex, state=command / commandFilter / skill / skillFilter | desktop | partial | 0 |
+| agent=codex, state=commandMore | desktop | partial | 0 |
 | agent=codex, state=permissions | desktop | not-started | 0 |
 | agent=agy, state=idle / model / effort / limits | desktop | partial | 0 |
 

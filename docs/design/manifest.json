@@ -1635,11 +1635,37 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "command|mention|plus"
+        "state": "command|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatCommandList.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "commandMore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "mention|plus"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatPlusMenu"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
@@ -1687,7 +1713,20 @@
       "board": "ChatComposer",
       "state": {
         "agent": "codex",
-        "state": "command|skill"
+        "state": "command|commandFilter|skill|skillFilter"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatCommandList.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "codex",
+        "state": "commandMore"
       },
       "platform": "desktop",
       "target": {
@@ -1695,26 +1734,6 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
-    },
-    {
-      "board": "ChatComposer",
-      "state": {
-        "agent": "claude",
-        "state": "commandMore|commandFilter|commandLoading|commandNone|commandFailed"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "ChatComposer",
-      "state": {
-        "agent": "codex",
-        "state": "commandMore|commandFilter|skillFilter"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
     },
     {
       "board": "ChatComposer",

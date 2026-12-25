@@ -1,156 +1,263 @@
-import { takeAgentCommand } from "@sigo/commands/agent";
-import { type Accessor, computed, effect, keymap, type ListRef, signal, Text, View } from "nsh";
+import { agentCommandSource } from "@sigo/commands/agent";
+import {
+  type Accessor,
+  cleanup,
+  computed,
+  effect,
+  type ListRef,
+  signal,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 
-import { Icon, type IconName, List, Popover } from "../ui/index.ts";
-import type { ChatCommand, ChatCommands } from "./chat-state.ts";
-import { completionTrigger, matchingCommands } from "./completions.ts";
+import {
+  CutText,
+  CutTooltip,
+  Icon,
+  type IconName,
+  List,
+  Popover,
+  WorkingText,
+} from "../ui/index.ts";
+import type { CommandMenu, CommandMenuWords } from "./chat-commands.ts";
+import type { ChatCommand } from "./chat-state.ts";
 
 const MENU_ROW =
   "min-h-[28px] flex-row items-center gap-2 rounded-(--radius-inner) px-2 py-[5px] cursor-default";
-/** Height of one command, and of as many as show at once. */
+/** Height of one command, of the name of a group with the space above it, and of the whole menu. */
 const COMMAND_HEIGHT = 28;
-const COMMANDS_HEIGHT = 280;
+const GROUP_HEIGHT = 26;
+const GROUP_SPACE = 4;
+const MENU_HEIGHT = 280;
+/** Between the rows and the edge of the menu. */
+const MENU_ROOM = 4;
 
-export interface CommandMenu {
-  readonly items: Accessor<readonly ChatCommand[]>;
-  readonly selected: Accessor<number>;
-  /** Puts the command into the field, or runs one that needs no more words. */
-  readonly pick: (command: ChatCommand, how: "run" | "complete") => void;
-  /** Picks the selected command; false while no list is open. */
-  readonly pickSelected: (how: "run" | "complete") => boolean;
-  readonly close: () => void;
+/** One line of the list. Its place is known before it is drawn, so a key can move the list to it. */
+interface MenuLine {
+  readonly key: string;
+  readonly top: number;
+  readonly height: number;
+  /** The name of a group; undefined for a command. */
+  readonly group: string | undefined;
+  readonly command: ChatCommand | undefined;
 }
 
-export interface CommandMenuOptions {
-  /** The field takes a message and has the keyboard. */
-  readonly enabled: Accessor<boolean>;
-  readonly draft: Accessor<string>;
-  readonly read: () => Promise<ChatCommands>;
-  readonly onWrite: (draft: string) => void;
-  readonly onRun: (command: string) => void;
+function menuLines(menu: CommandMenu): readonly MenuLine[] {
+  const lines: MenuLine[] = [];
+  let top = MENU_ROOM;
+  const add = (line: Omit<MenuLine, "top">) => {
+    lines.push({ ...line, top });
+    top += line.height;
+  };
+  for (const { name, commands } of menu.groups()) {
+    if (name !== undefined) {
+      const height = GROUP_HEIGHT + (lines.length > 0 ? GROUP_SPACE : 0);
+      add({ key: `group ${name}`, height, group: name, command: undefined });
+    }
+    for (const command of commands) {
+      add({ key: command.name, height: COMMAND_HEIGHT, group: undefined, command });
+    }
+  }
+  return lines;
 }
 
-/** The agent's commands after `/` and its skills after `$`. The field keeps the keyboard. */
-export function createCommandMenu(options: CommandMenuOptions): CommandMenu {
-  const commands = signal<readonly ChatCommand[]>([]);
-  /** Where the word starts that Esc closed the list for. */
-  const closedAt = signal(-1);
-  const choice = signal({ query: "", row: 0 });
-  const trigger = computed(() => (options.enabled() ? completionTrigger(options.draft()) : null));
-  const mark = computed(() => trigger()?.mark ?? "");
-  // Read each time a list opens, so a new command or skill shows up.
-  effect(() => {
-    if (mark() === "") return;
-    let over = false;
-    void options.read().then(
-      (list) => {
-        if (!over && list.problem === null) commands.set(list.commands);
-      },
-      // Without a list there is no menu, and typing goes on.
-      () => undefined,
-    );
-    return () => {
-      over = true;
-      closedAt.set(-1);
-    };
-  });
-  const items = computed(() => {
-    const word = trigger();
-    return word && closedAt() !== word.start ? matchingCommands(commands(), word) : [];
-  });
-  const query = () => trigger()?.query ?? "";
-  const selected = computed(() =>
-    choice().query === query() ? Math.min(choice().row, items().length - 1) : 0,
-  );
-  const move = (step: number) => {
-    const count = items().length;
-    choice.set({ query: query(), row: (selected() + step + count) % count });
-  };
-  const pick: CommandMenu["pick"] = (command, how) => {
-    const draft = options.draft();
-    const start = trigger()?.start ?? 0;
-    const taken = takeAgentCommand(command, how, draft, draft.length, { start });
-    options.onWrite(taken.draft);
-    if (taken.run !== undefined) options.onRun(taken.run);
-  };
-  const pickSelected: CommandMenu["pickSelected"] = (how) => {
-    const command = items()[selected()];
-    if (command) pick(command, how);
-    return command !== undefined;
-  };
-  const isOpen = computed(() => items().length > 0);
-  effect(() => {
-    if (!isOpen()) return;
-    const how = { when: "always", forFocus: true } as const;
-    const unbind = [
-      keymap.bind("down", () => move(1), { ...how, repeat: true }),
-      keymap.bind("up", () => move(-1), { ...how, repeat: true }),
-      keymap.bind("tab", () => void pickSelected("complete"), how),
-    ];
-    return () => {
-      for (const stop of unbind) stop();
-    };
-  });
-  return {
-    items,
-    selected,
-    pick,
-    pickSelected,
-    close: () => closedAt.set(trigger()?.start ?? -1),
-  };
-}
-
+/** The agent's commands and skills over the message field, or one line of words in their place. */
 export function ChatCommandList(props: { readonly menu: CommandMenu }) {
   const { menu } = props;
-  const list = signal<ListRef | undefined>(undefined);
-  /** The first row in view, so a key moves the list only when the choice leaves it. */
-  let top = 0;
-  effect(() => {
-    const at = menu.selected() * COMMAND_HEIGHT;
-    const height = COMMANDS_HEIGHT - COMMAND_HEIGHT;
-    const next = Math.max(at - height, Math.min(top, at));
-    if (next === top) return;
-    top = next;
-    list()?.scrollToOffset({ offset: next });
-  });
-  const skills = () => menu.items()[0]?.name.startsWith("$") ?? false;
   return (
     <View
       testID="chat-commands"
-      role="listbox"
-      accessibilityLabel={skills() ? "Skills" : "Commands"}
-      class="absolute inset-x-0 bottom-full mb-1.5 rounded-(--radius-card) corner-squircle border border-line bg-surface-popover shadow-lg p-1"
+      class="absolute inset-x-0 bottom-full mb-1.5 rounded-(--radius-card) corner-squircle border border-line-overlay bg-surface-popover shadow-lg"
     >
-      <View style={{ height: Math.min(COMMANDS_HEIGHT, menu.items().length * COMMAND_HEIGHT) }}>
-        <List
-          class="flex-1"
-          each={menu.items()}
-          keyExtractor={(command) => command.name}
-          estimatedItemSize={COMMAND_HEIGHT}
-          ref={(ref) => list.set(ref)}
+      <If when={menu.words()} else={<CommandRows menu={menu} />}>
+        {(words) => <CommandWords words={words} onRetry={menu.retry} />}
+      </If>
+    </View>
+  );
+}
+
+function CommandWords(props: {
+  readonly words: Accessor<CommandMenuWords>;
+  readonly onRetry: () => void;
+}) {
+  const { words } = props;
+  return (
+    <View class="min-h-[36px] flex-row items-center gap-2 px-3 py-[9px]">
+      <View role="status" accessibilityLiveRegion="polite" class="min-w-0 shrink">
+        <If
+          when={words().busy}
+          else={<Text class="text-(--text-body) text-fg-muted">{words().text}</Text>}
         >
-          {(command, index) => (
-            <View
-              testID={`chat-command-${index()}`}
-              role="option"
-              accessibilityState={{ selected: index() === menu.selected() }}
-              class={`h-[28px] ${MENU_ROW} ${index() === menu.selected() ? "bg-fill-strong" : "hover:bg-fill-hover"}`}
-              onPress={() => menu.pick(command(), "run")}
-            >
-              <Text
-                class={`${skills() ? "min-w-[128px]" : "min-w-[100px]"} shrink-0 font-mono text-(--text-body-sm) text-fg-on-popover select-none`}
-              >
-                {command().hint === "" ? command().name : `${command().name} ${command().hint}`}
-              </Text>
-              <Text
-                class={`min-w-0 flex-1 truncate text-(--text-label) select-none ${index() === menu.selected() ? "text-fg-muted" : "text-fg-subtle"}`}
-              >
-                {command().description}
-              </Text>
-            </View>
-          )}
-        </List>
+          <WorkingText class="text-(--text-body)" text={words().text} />
+        </If>
       </View>
+      <If when={words().retry}>
+        <View
+          testID="chat-commands-retry"
+          role="button"
+          accessibilityLabel="Try again"
+          // The keyboard stays in the field, where Tab does the same.
+          focusable={false}
+          class="h-[24px] shrink-0 justify-center rounded-(--radius-capsule) bg-fill-regular px-2.5 hover:bg-fill-strong active:opacity-80 cursor-default"
+          onPress={props.onRetry}
+        >
+          <Text class="text-(--text-label) text-fg select-none">Try again</Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function CommandRows(props: { readonly menu: CommandMenu }) {
+  const { menu } = props;
+  const list = signal<ListRef | undefined>(undefined);
+  const lines = computed(() => menuLines(menu));
+  const height = () => {
+    const last = lines().at(-1);
+    return Math.min(MENU_HEIGHT, last ? last.top + last.height + MENU_ROOM : 0);
+  };
+
+  // A key moves the list only when the choice leaves it, and as far as it has to.
+  const place = computed(() => {
+    const at = lines().findIndex(({ key }) => key === menu.selected());
+    const line = lines()[at];
+    if (!line) return "";
+    // The first row of a group comes with the name of the group.
+    const from = lines()[at - 1]?.group === undefined ? line.top : (lines()[at - 1]?.top ?? 0);
+    return JSON.stringify([from - MENU_ROOM, line.top + line.height + MENU_ROOM]);
+  });
+  const reveal = async (view: ListRef, from: number, to: number) => {
+    const at = await view.measureScrollPosition();
+    if (!at) return;
+    const top = (lines()[at.index]?.top ?? 0) + at.offset;
+    const next = Math.min(from, Math.max(top, to - height()));
+    if (Math.abs(next - top) > 0.5) view.scrollToOffset({ offset: next, animated: false });
+  };
+  effect(() => {
+    const view = list();
+    menu.typed();
+    if (!view || place() === "") return;
+    const [from, to] = JSON.parse(place()) as [number, number];
+    // A list that is gone by then has nothing to move.
+    void reveal(view, from, to).catch(() => undefined);
+  });
+
+  // Rows are drawn again for other commands, so what the pointer is on is kept here.
+  const hovered = signal("");
+  const cut = signal(false);
+  return (
+    <View
+      role="listbox"
+      accessibilityLabel={menu.label()}
+      class="overflow-hidden rounded-(--radius-card)"
+      style={{ height: height() }}
+    >
+      <List
+        testID="chat-commands-list"
+        class="flex-1"
+        each={lines()}
+        keyExtractor={(line) => line.key}
+        estimatedItemSize={COMMAND_HEIGHT}
+        contentStyle={{ padding: MENU_ROOM }}
+        ref={(ref) => list.set(ref)}
+      >
+        {(line) => (
+          <If
+            when={line().command}
+            else={
+              <View
+                role="header"
+                accessibilityLabel={line().group ?? ""}
+                class="justify-end px-2 pb-1"
+                style={{ height: line().height }}
+              >
+                <Text class="text-(--text-label) font-medium text-fg-subtle select-none">
+                  {line().group ?? ""}
+                </Text>
+              </View>
+            }
+          >
+            {(command) => (
+              <CommandRow
+                command={command()}
+                selected={command().name === menu.selected()}
+                hovered={command().name === hovered()}
+                cut={cut()}
+                onCut={(isCut) => cut.set(isCut)}
+                onHover={(inside) => {
+                  if (inside) hovered.set(command().name);
+                  else if (hovered() === command().name) hovered.set("");
+                }}
+                onRow={menu.addRow}
+                onPress={() => menu.pick(command(), "run")}
+              />
+            )}
+          </If>
+        )}
+      </List>
+    </View>
+  );
+}
+
+/** Every read goes through `props`, because the list gives a cell other commands. */
+function CommandRow(props: {
+  readonly command: ChatCommand;
+  readonly selected: boolean;
+  readonly hovered: boolean;
+  readonly cut: boolean;
+  readonly onCut: (cut: boolean) => void;
+  readonly onHover: (inside: boolean) => void;
+  readonly onRow: CommandMenu["addRow"];
+  readonly onPress: () => void;
+}) {
+  const view = signal<ViewRef | null>(null);
+  cleanup(props.onRow(view, () => props.command.name));
+  const quiet = () => (props.selected ? "text-fg-muted" : "text-fg-subtle");
+  const source = () => agentCommandSource(props.command);
+  return (
+    <View
+      ref={(mounted: ViewRef) => view.set(mounted)}
+      testID={`chat-command-${props.command.name}`}
+      role="option"
+      focusable={false}
+      accessibilityLabel={[props.command.name, source()].filter((part) => part !== "").join(", ")}
+      accessibilityDescription={props.command.description}
+      accessibilityState={{ selected: props.selected }}
+      tooltip={
+        <CutTooltip
+          placement="top"
+          cut={props.hovered && props.cut}
+          text={props.command.description}
+        />
+      }
+      class={`h-[28px] ${MENU_ROW} ${props.selected ? "bg-fill-strong" : "hover:bg-fill-hover"}`}
+      onMouseEnter={() => props.onHover(true)}
+      onMouseLeave={() => props.onHover(false)}
+      onPress={props.onPress}
+    >
+      <View class="min-w-[196px] max-w-[60%] shrink-0 flex-row gap-1.5 overflow-hidden">
+        {/* A long hint is cut before the name is. */}
+        <Text class="max-w-full shrink-0 truncate font-mono text-(--text-body-sm) text-fg-on-popover select-none">
+          {props.command.name}
+        </Text>
+        <If when={props.command.hint !== ""}>
+          <Text
+            class={`min-w-0 shrink truncate font-mono text-(--text-body-sm) select-none ${quiet()}`}
+          >
+            {props.command.hint}
+          </Text>
+        </If>
+      </View>
+      <Text class={`w-[56px] shrink-0 text-(--text-body-sm) select-none ${quiet()}`}>
+        {source()}
+      </Text>
+      <CutText
+        text={props.command.description}
+        class={`min-w-0 flex-1 truncate text-(--text-body-sm) select-none ${quiet()}`}
+        hovered={props.hovered}
+        onCut={props.onCut}
+      />
     </View>
   );
 }

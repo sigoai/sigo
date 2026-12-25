@@ -14,7 +14,7 @@ The bottom of a chat: one card with what waits on top and the message field as i
 - `ChatComposerAttachments`: the pictures of the message, each uploading as soon as it is attached (decision 0090).
 - `ChatField`: `+`, the text, and `Send` or `Stop`. The same field takes a message, an answer in own words, or what is typed into the agent's screen.
 - `ChatSettingsRow`: one menu for each `status.settings` entry, read with `ReadChoices` when it opens, and `ChatLimits` at the end.
-- The menu over the card has the agent's commands and skills, read with `ReadCommands`.
+- `ChatCommandList` over the card: the agent's commands and skills, read with `ReadCommands`, or one line of words in their place. `createCommandMenu` (`chat-commands.ts`) keeps its state, and `@sigo/commands/agent` has the rules that all clients share: when it opens, what it shows in which order, and what a choice does.
 
 ## Variants
 
@@ -25,7 +25,12 @@ None.
 - `agent`: claude / codex / agy
 - `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
-`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0201](../../../../docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from, and one line of words when there is no list. `ChatCommandList` still draws one flat list, and nothing at all while there is none, until SIGO-1305. What a choice does is `takeAgentCommand` of `@sigo/commands/agent`: only a built-in command that takes nothing is sent at once.
+`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0201](../../../../docs/design/decisions/0201-chat-commands-and-skills-from-the-agent.md):
+
+- It opens for the word before the caret, and what is after the caret stays when a row is taken.
+- The list is read again at each opening. The one from before stands there meanwhile, and a newer one keeps the highlighted row by its name. A read that fails leaves the list as it is.
+- The list belongs to the terminal, its agent and its folder. Another one in the same pane starts with `Loading commands and skills`.
+- A built-in command that takes nothing goes out at once only while a message can go out. Otherwise it goes into the draft.
 
 ## Props mapping
 
@@ -48,24 +53,30 @@ None.
 - `surface-popover`: the card
 - `surface-popover`: the menus
 - `fg`: what is written
-- `fg-muted`: the settings, and the ring of the limits
-- `fg-subtle`: placeholders and notes
+- `fg-muted`: the settings, the ring of the limits, the words in place of the list, and the highlighted row beside its name
+- `fg-subtle`: placeholders and notes, group names, and what stands beside the name of a row
+- `fg-on-popover`: the name of a row
 - `fg-terminal`: the agent's own screen
 - `danger`: why something did not go in, and a limit that is used up
 - `fill-primary`: `Send` with something to send
 - `fg-on-primary`: the words on it
-- `fill-regular`: `Stop`, and `Send` with nothing to send
-- `fill-strong`: the bar of a limit
+- `fill-regular`: `Stop`, `Send` with nothing to send, and `Try again`
+- `fill-strong`: the bar of a limit, and the highlighted row
 - `fill-hover`: a row under the pointer
+- `line-overlay`: around the list of commands
 - `line-hair`: between the top of the card and the field
 - `line-focus`: keyboard focus
 - `radius-panel`: the card
+- `radius-card`: the list of commands
+- `radius-inner`: a row in it
 - `radius-capsule`: `Send` and `Stop`
 
 ## Accessibility
 
 - The name of the field says what it takes: a message, an answer, or text for the agent's screen.
-- Commands are a `listbox` with `option`s, settings a `menu` with `menuitemradio`s. `Up`, `Down`, `Return`, `Tab` and `Escape` work in them without leaving the field.
+- Commands are a `listbox` with `option`s, named `<name>, <source>` and described by what they do. The name of a group is a `header`, and the words in place of the list are a `status`. The field names the highlighted row as its active one. Settings are a `menu` with `menuitemradio`s. `Up`, `Down`, `Return`, `Tab` and `Escape` work in them without leaving the field.
+- While the list did not load, `Tab` is `Try again`, which the pointer presses without taking the keyboard from the field. `Return` sends what is written.
+- While an input method composes, the arrow keys, `Tab`, `Return` and `Escape` are its own.
 - `Tab` takes the agent's suggestion while the field is empty. It moves the focus in every other case, as `Shift+Tab` always does.
 - The ring of the limits is a stop of the keyboard, and its name has every window: `Limits: 5 hours 34%, This week 12%`.
 

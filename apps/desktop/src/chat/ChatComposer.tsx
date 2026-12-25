@@ -1,9 +1,10 @@
 import { type Accessor, computed, effect, type InputRef, signal, untracked, View } from "nsh";
 
 import type { OperationApprovalVm } from "../inbox/index.ts";
+import { createCommandMenu } from "./chat-commands.ts";
 import type { ChatModel } from "./chat-model.ts";
 import { ChatApproval } from "./ChatApproval.tsx";
-import { ChatCommandList, createCommandMenu } from "./ChatComposerMenus.tsx";
+import { ChatCommandList } from "./ChatComposerMenus.tsx";
 import { ChatField } from "./ChatField.tsx";
 import type { OpenChatFile } from "./ChatLines.tsx";
 import { ChatNextStep, type ChatNextStepProps } from "./ChatNextStep.tsx";
@@ -15,6 +16,8 @@ import { ChatProblem, ChatSide } from "./ChatSide.tsx";
 export interface ChatComposerProps extends Omit<ChatNextStepProps, "keysWork" | "onSay"> {
   readonly chat: ChatModel;
   readonly computer: Accessor<string>;
+  /** The terminal and the folder of its agent: each has a list of commands and skills of its own. */
+  readonly place: Accessor<string>;
   /** The operation that this agent asks approval for. */
   readonly approval: Accessor<OperationApprovalVm | null>;
   /** This Chat has the keyboard of its window. */
@@ -33,11 +36,21 @@ export function ChatComposer(props: ChatComposerProps) {
   const { compose } = chat;
   const focused = signal(false);
   const field = signal<InputRef | undefined>(undefined);
+  const composing = signal(false);
+  const caret = signal(0);
   const menu = createCommandMenu({
     enabled: () => compose.target() === "message" && focused(),
+    composing,
     draft: compose.value,
+    caret,
+    owner: () => `${chat.agent()} ${props.place()}`,
+    runs: compose.canSend,
     read: chat.session.readCommands,
-    onWrite: compose.setValue,
+    onWrite: (draft, at) => {
+      compose.setValue(draft);
+      caret.set(at);
+      field()?.setSelection(at);
+    },
     onRun: compose.say,
   });
   const keysWork = computed(() => props.takesKeys() && !focused());
@@ -61,7 +74,7 @@ export function ChatComposer(props: ChatComposerProps) {
       <If when={props.approval()}>{(approval) => <ChatApproval approval={approval} />}</If>
       <If when={chat.top() !== "none" || chat.hasField()}>
         <View class="relative">
-          <If when={menu.items().length > 0}>
+          <If when={menu.open()}>
             <ChatCommandList menu={menu} />
           </If>
           <View
@@ -86,6 +99,8 @@ export function ChatComposer(props: ChatComposerProps) {
                 chat={chat}
                 menu={menu}
                 focused={focused}
+                composing={composing}
+                onCaret={(at) => caret.set(at)}
                 inFront={props.inFront}
                 onRef={(node) => field.set(node)}
               />
