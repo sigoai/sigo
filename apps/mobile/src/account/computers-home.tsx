@@ -209,6 +209,7 @@ function ComputerSection({
     banner,
     projection,
     retry,
+    active,
     terminalShowsConnection,
   );
   const showReconnect = reconnecting && (!interrupted || Boolean(connectionBanner));

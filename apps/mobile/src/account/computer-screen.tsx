@@ -209,6 +209,7 @@ function ComputerSpaces({
     banner,
     projection,
     retryConnection,
+    active,
     terminalShowsConnection,
   );
   const layoutsActive = active && !interrupted;

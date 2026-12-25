@@ -101,6 +101,7 @@ export function SpaceDetailScreen({
     banner,
     projection,
     retry,
+    active,
   );
   const layoutsActive = active && state.kind === "ready" && !interrupted;
   const layouts = useComputerLayouts(connection, queryCores, layoutsActive);
