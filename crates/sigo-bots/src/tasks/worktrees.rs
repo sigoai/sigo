@@ -166,6 +166,7 @@ pub(crate) async fn prepare_isolated_worktree(
     let added = run_worktree_git(
         &["add", "--detach", &wt_str, &git_ref],
         &repo_root,
+        None,
         GIT_WORKTREE_TIMEOUT,
     )
     .await;
@@ -206,6 +207,7 @@ pub(crate) async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
     let _ = run_worktree_git(
         &["remove", "--force", &wt_str],
         &entry.repo_root,
+        None,
         GIT_WORKTREE_TIMEOUT,
     )
     .await;

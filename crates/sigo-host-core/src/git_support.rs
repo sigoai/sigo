@@ -345,20 +345,34 @@ pub async fn run_scoped_readonly_git(
 }
 
 /// Runs `git worktree add` or `git worktree remove`, the only commands that write (ADR-0008).
-/// `args` starts with the action. No hook, filter or submodule of the repository runs. The user's
+/// `args` starts with the action. `git_dir` names the repository when `cwd` can be a bare one, which
+/// Git does not use on its own. No hook, filter or submodule of the repository runs. The user's
 /// system and global filters do, so `git-lfs` files are checked out with their content. Files that a
 /// partial clone does not have are not fetched: the failure then says how to get them.
-pub async fn run_worktree_git(args: &[&str], cwd: &Path, timeout: Duration) -> GitRunOutcome {
+pub async fn run_worktree_git(
+    args: &[&str],
+    cwd: &Path,
+    git_dir: Option<&str>,
+    timeout: Duration,
+) -> GitRunOutcome {
     if !matches!(args.first(), Some(&("add" | "remove"))) {
         return refused(&GitArgsError::new("Disallowed git worktree action."));
     }
     let (_keep_open, mut cancel) = watch::channel(false);
     let started = Instant::now();
+    // Before it removes a worktree, Git reads the changes there with the config of that worktree.
+    let checkout = match args {
+        ["remove", .., path] if Path::new(path).is_dir() => Path::new(path),
+        _ => cwd,
+    };
     let mut argv =
-        match local_command_overrides(GitReadScope::UserConfig, cwd, timeout, &mut cancel).await {
+        match local_command_overrides(GitReadScope::UserConfig, checkout, timeout, &mut cancel)
+            .await
+        {
             Ok(overrides) => overrides,
             Err(outcome) => return outcome,
         };
+    argv.extend(git_dir.map(|dir| format!("--git-dir={dir}")));
     argv.extend(GIT_HARDENING.iter().map(|&arg| arg.to_owned()));
     argv.extend(
         [
@@ -398,15 +412,6 @@ fn missed_an_object(stderr: &[u8]) -> bool {
         || said
             .lines()
             .any(|line| line.starts_with("fatal: transport '") && line.ends_with("' not allowed"))
-}
-
-/// The overrides for the repository at `cwd`, for a caller that runs its own hardened Git process.
-/// `None` means the config could not be read or a command in it cannot be turned off.
-pub async fn repository_overrides(cwd: &Path, timeout: Duration) -> Option<Vec<String>> {
-    let (_keep_open, mut cancel) = watch::channel(false);
-    local_command_overrides(GitReadScope::UserConfig, cwd, timeout, &mut cancel)
-        .await
-        .ok()
 }
 
 fn refused(err: &GitArgsError) -> GitRunOutcome {
@@ -776,6 +781,7 @@ mod tests {
         let outcome = run_worktree_git(
             &["add", "--detach", target.to_str().unwrap(), "HEAD"],
             &repo,
+            None,
             Duration::from_secs(20),
         )
         .await;
@@ -808,7 +814,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_worktree_runner_refuses_other_actions() {
-        let outcome = run_worktree_git(&["prune"], Path::new("/"), Duration::from_secs(5)).await;
+        let outcome =
+            run_worktree_git(&["prune"], Path::new("/"), None, Duration::from_secs(5)).await;
         assert!(
             matches!(outcome, GitRunOutcome::Failed { .. }),
             "{outcome:?}"

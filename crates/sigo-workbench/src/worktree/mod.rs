@@ -68,17 +68,6 @@ const SCRATCH_CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKGROUND_DISCOVERY_INTERVAL: Duration = Duration::from_secs(30);
 const AGY_INTERVAL: Duration = Duration::from_mins(5);
 
-const GIT_HARDENING: &[&str] = &[
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "diff.external=",
-    "-c",
-    "core.pager=cat",
-];
-
 const PROBE_MARKER: &str = "sigo-host-runtime:";
 const HOST_RUNTIME_DISCOVERY_COMMAND: &str = concat!(
     "exec /bin/sh -c '",
@@ -246,9 +235,9 @@ use enter_support::{
     resolve_or_create_branch_checkout,
 };
 use git::{
-    checkout_worktree, compute_branch_intent, git_behind_count, git_has_local_branch, git_location,
-    git_short_head, git_symbolic_branch, git_valid_branch, git_worktree_list, read_git_catalog,
-    repository_filter_overrides, run_hardened_git, verify_git_checkout,
+    GitOutput, checkout_worktree, compute_branch_intent, git_behind_count, git_has_local_branch,
+    git_location, git_short_head, git_symbolic_branch, git_valid_branch, git_worktree_list,
+    read_git, read_git_catalog, verify_git_checkout,
 };
 use helpers::{
     canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,

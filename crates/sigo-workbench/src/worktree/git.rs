@@ -1,13 +1,10 @@
 use super::{
-    BranchIntent, Command, Duration, GIT_ADD_TIMEOUT, GIT_HARDENING, GIT_READ_TIMEOUT, GitCatalog,
-    GitWorktreeEntry, Path, PathKind, Stdio, WorktreeLocation, canonicalize_path, local_path_kind,
-    short_sha,
+    BranchIntent, GIT_ADD_TIMEOUT, GIT_READ_TIMEOUT, GitCatalog, GitWorktreeEntry, Path, PathKind,
+    WorktreeLocation, canonicalize_path, local_path_kind, short_sha, watch,
 };
-use sigo_host_core::git_support::repository_overrides;
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 
-// ---------------------------------------------------------------------------
-// Hardened Git primitives
-// ---------------------------------------------------------------------------
+const GIT_READ_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) struct GitOutput {
     pub(super) ok: bool,
@@ -16,61 +13,73 @@ pub(super) struct GitOutput {
     pub(super) stderr: String,
 }
 
-pub(super) async fn run_hardened_git(
-    args: &[&str],
-    cwd: &str,
-    timeout: Duration,
-) -> Result<GitOutput, ()> {
-    let mut cmd = Command::new("git");
-    cmd.args(GIT_HARDENING)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("GIT_") {
-            cmd.env_remove(key);
+impl GitOutput {
+    /// `Err` when Git did not finish, so nothing is known.
+    pub(super) fn of(outcome: GitRunOutcome) -> Result<Self, ()> {
+        let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+        match outcome {
+            GitRunOutcome::Success { stdout, stderr } => Ok(Self {
+                ok: true,
+                exit_code: Some(0),
+                stdout: text(stdout),
+                stderr: text(stderr),
+            }),
+            GitRunOutcome::Failed { code, stderr } => Ok(Self {
+                ok: false,
+                exit_code: code,
+                stdout: String::new(),
+                stderr: text(stderr),
+            }),
+            GitRunOutcome::MaxBufferExceeded
+            | GitRunOutcome::Timeout
+            | GitRunOutcome::Cancelled
+            | GitRunOutcome::SpawnFailed => Err(()),
         }
     }
-    cmd.env("LC_ALL", "C")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0");
 
-    let output = tokio::time::timeout(timeout, cmd.output())
-        .await
-        .map_err(|_| ())?
-        .map_err(|_| ())?;
-    Ok(GitOutput {
-        ok: output.status.success(),
-        exit_code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
+    /// The first line that Git said, without its `fatal:` mark.
+    pub(super) fn said(&self) -> &str {
+        let line = self.stderr.lines().next().unwrap_or_default();
+        line.trim_start_matches("fatal: ")
+            .trim_start_matches("error: ")
+    }
+}
+
+pub(super) async fn read_git(args: &[&str], cwd: &str) -> Result<GitOutput, ()> {
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let outcome = run_readonly_git_full(
+        args,
+        Path::new(cwd),
+        None,
+        GIT_READ_MAX_BYTES,
+        GIT_READ_TIMEOUT,
+        &mut cancel,
+    )
+    .await;
+    GitOutput::of(outcome)
 }
 
 pub(super) async fn git_location(place: &str) -> Result<Option<WorktreeLocation>, ()> {
     if !Path::new(place).is_absolute() {
         return Err(());
     }
-    let top = run_hardened_git(&["rev-parse", "--show-toplevel"], place, GIT_READ_TIMEOUT).await?;
+    let top = read_git(&["rev-parse", "--show-toplevel"], place).await?;
     if !top.ok {
         if top.exit_code == Some(128)
             && (top.stderr.starts_with("fatal: not a git repository")
                 || top
                     .stderr
-                    .starts_with("fatal: this operation must be run in a work tree"))
+                    .starts_with("fatal: this operation must be run in a work tree")
+                || top.stderr.starts_with("fatal: cannot use bare repository"))
         {
             return Ok(None);
         }
         return Err(());
     }
     let checkout_raw = top.stdout.trim_end_matches('\n');
-    let common = run_hardened_git(
+    let common = read_git(
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         place,
-        GIT_READ_TIMEOUT,
     )
     .await?;
     if !common.ok {
@@ -89,18 +98,12 @@ pub(super) async fn git_location(place: &str) -> Result<Option<WorktreeLocation>
 }
 
 pub(super) async fn git_worktree_list(cwd: &str) -> Result<Vec<GitWorktreeEntry>, ()> {
-    let out = run_hardened_git(
-        &["worktree", "list", "--porcelain", "-z"],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await?;
+    let out = read_git(&["worktree", "list", "--porcelain", "-z"], cwd).await?;
     if out.ok {
         return Ok(parse_worktree_list_z(&out.stdout));
     }
     if out.exit_code == Some(129) {
-        let legacy =
-            run_hardened_git(&["worktree", "list", "--porcelain"], cwd, GIT_READ_TIMEOUT).await?;
+        let legacy = read_git(&["worktree", "list", "--porcelain"], cwd).await?;
         if legacy.ok {
             return Ok(parse_worktree_list_lines(&legacy.stdout));
         }
@@ -199,12 +202,7 @@ pub(super) fn apply_worktree_porcelain_field(
 }
 
 pub(super) async fn git_valid_branch(branch: &str, cwd: &str) -> Result<bool, ()> {
-    let out = run_hardened_git(
-        &["check-ref-format", "--branch", branch],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await?;
+    let out = read_git(&["check-ref-format", "--branch", branch], cwd).await?;
     if out.ok {
         return Ok(out.stdout.trim_end_matches('\n') == branch);
     }
@@ -216,12 +214,7 @@ pub(super) async fn git_valid_branch(branch: &str, cwd: &str) -> Result<bool, ()
 
 pub(super) async fn git_has_local_branch(branch: &str, cwd: &str) -> Result<bool, ()> {
     let ref_name = format!("refs/heads/{branch}");
-    let out = run_hardened_git(
-        &["show-ref", "--verify", "--quiet", &ref_name],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await?;
+    let out = read_git(&["show-ref", "--verify", "--quiet", &ref_name], cwd).await?;
     if out.ok {
         return Ok(true);
     }
@@ -232,13 +225,9 @@ pub(super) async fn git_has_local_branch(branch: &str, cwd: &str) -> Result<bool
 }
 
 pub(super) async fn git_behind_count(cwd: &str) -> Option<u64> {
-    let out = run_hardened_git(
-        &["rev-list", "--count", "HEAD..@{upstream}"],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await
-    .ok()?;
+    let out = read_git(&["rev-list", "--count", "HEAD..@{upstream}"], cwd)
+        .await
+        .ok()?;
     if !out.ok {
         return None;
     }
@@ -246,22 +235,7 @@ pub(super) async fn git_behind_count(cwd: &str) -> Option<u64> {
 }
 
 pub(super) async fn git_symbolic_branch(cwd: &str) -> Option<String> {
-    let out = run_hardened_git(
-        &["symbolic-ref", "-q", "--short", "HEAD"],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await
-    .ok()?;
-    if !out.ok {
-        return None;
-    }
-    let trimmed = out.stdout.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
-
-pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
-    let out = run_hardened_git(&["rev-parse", "--short=7", "HEAD"], cwd, GIT_READ_TIMEOUT)
+    let out = read_git(&["symbolic-ref", "-q", "--short", "HEAD"], cwd)
         .await
         .ok()?;
     if !out.ok {
@@ -271,45 +245,35 @@ pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-/// Git options that keep the filters and hooks a repository's config brings along from running.
-pub(super) async fn repository_filter_overrides(cwd: &str) -> Option<Vec<String>> {
-    repository_overrides(Path::new(cwd), GIT_READ_TIMEOUT).await
+pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
+    let out = read_git(&["rev-parse", "--short=7", "HEAD"], cwd)
+        .await
+        .ok()?;
+    if !out.ok {
+        return None;
+    }
+    let trimmed = out.stdout.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
+/// Checks `branch` out at `target`. `Err` holds what Git said, empty when it did not finish.
 pub(super) async fn checkout_worktree(
     base: &str,
     target: &str,
     branch: &str,
     create_branch: bool,
-) -> bool {
-    let Some(mut args) = repository_filter_overrides(base).await else {
-        return false;
+) -> Result<(), String> {
+    let args = if create_branch {
+        ["add", "--quiet", "-b", branch, "--", target, "HEAD"].to_vec()
+    } else {
+        ["add", "--quiet", "--no-guess-remote", "--", target, branch].to_vec()
     };
-    args.push("-c".to_owned());
-    args.push("submodule.recurse=false".to_owned());
-    args.push("-c".to_owned());
-    args.push("gc.auto=0".to_owned());
-    args.push("worktree".to_owned());
-    args.push("add".to_owned());
-    args.push("--quiet".to_owned());
-    if create_branch {
-        args.push("-b".to_owned());
-        args.push(branch.to_owned());
-    } else {
-        args.push("--no-guess-remote".to_owned());
+    let outcome = run_worktree_git(&args, Path::new(base), None, GIT_ADD_TIMEOUT).await;
+    match GitOutput::of(outcome) {
+        Ok(out) if out.ok => Ok(()),
+        Ok(out) => Err(out.said().to_owned()),
+        Err(()) => Err(String::new()),
     }
-    args.push("--".to_owned());
-    args.push(target.to_owned());
-    args.push(if create_branch {
-        "HEAD".to_owned()
-    } else {
-        branch.to_owned()
-    });
-
-    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    run_hardened_git(&refs, base, GIT_ADD_TIMEOUT)
-        .await
-        .is_ok_and(|out| out.ok)
 }
 
 pub(super) async fn verify_git_checkout(

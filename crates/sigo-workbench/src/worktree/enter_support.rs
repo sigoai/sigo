@@ -77,7 +77,7 @@ pub(super) async fn resolve_or_create_branch_checkout(
         ));
     }
 
-    let _ = checkout_worktree(
+    let checked_out = checkout_worktree(
         &catalog.source.checkout,
         &target_path,
         branch,
@@ -115,7 +115,12 @@ pub(super) async fn resolve_or_create_branch_checkout(
         _ => Err(Trailer::error(
             StatusCode::FailedPrecondition,
             codes::WORKTREE_FAILED,
-            "Git could not create the checkout.",
+            match checked_out {
+                Err(said) if !said.is_empty() => {
+                    format!("Git could not create the checkout. {said}")
+                }
+                _ => "Git could not create the checkout.".to_owned(),
+            },
         )),
     }
 }

@@ -210,11 +210,11 @@ pub(crate) async fn project_space_repositories(
 
 pub(super) async fn compute_repository_projection_json(place: &str) -> Option<String> {
     let location = git_location(place).await.ok()??;
-    let entries = git_worktree_list(&location.common_dir).await.ok()?;
+    let entries = git_worktree_list(&location.checkout).await.ok()?;
     let main = entries.first()?;
 
     let main_behind = if main.branch.is_some() {
-        git_behind_count(&location.common_dir).await
+        git_behind_count(&main.path).await
     } else {
         None
     };
@@ -345,7 +345,8 @@ pub(crate) async fn add_new_worktree(
         return Err("worktree_exists");
     }
 
-    if !checkout_worktree(base_dir, &target, branch, true).await {
+    if let Err(said) = checkout_worktree(base_dir, &target, branch, true).await {
+        tracing::warn!(said, "Git could not create a worktree");
         return Err("worktree_failed");
     }
 

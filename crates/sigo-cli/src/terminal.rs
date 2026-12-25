@@ -7,6 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::Serialize;
+use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::terminals::v1::{
     EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,
@@ -126,8 +127,10 @@ pub fn read_reference_context() -> ReferenceContext {
     };
 
     let checkout_directory = std::env::current_dir().ok().and_then(|cwd| {
+        let args = build_hardened_readonly_git_args(&["rev-parse", "--show-toplevel"]).ok()?;
         let out = Command::new("git")
-            .args(["rev-parse", "--show-toplevel"])
+            .args(args)
+            .envs(NO_FETCH_ENV.iter().copied())
             .current_dir(cwd)
             .output()
             .ok()?;
