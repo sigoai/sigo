@@ -19,7 +19,8 @@ const PREVIEW_SECURITY_HEADERS = {
 };
 
 /**
- * The only headers of a proxied page that reach the browser as the host sent them. Desktop reads
+ * The headers of a proxied page that reach the browser as the host sent them. Besides these only
+ * `Location` passes, with a preview path rewritten to the Relay's own. Desktop reads
  * `X-Sigo-Live-Preview` to tell a proxied page from an error of Sigo itself.
  */
 const PASSED_APP_HEADERS = [
