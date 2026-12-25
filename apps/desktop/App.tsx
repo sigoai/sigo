@@ -118,7 +118,6 @@ mount(() => (
       trayProjection={trayProjection}
       held={trayHeld}
       onOpenWindow={openMainWindow}
-      onOpenSettings={() => openSettings()}
     />
     <UpdateHandoff layout={layout} webSurface={webSurface} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />

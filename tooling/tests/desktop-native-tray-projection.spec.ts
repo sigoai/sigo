@@ -35,7 +35,6 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
     root = mkdtempSync("/tmp/sigo-tray-");
     session = await launchNativeDesktop(root, {
       env: {
-        SIGO_MANAGE_HOST_DAEMON: "0",
         SIGO_DISABLE_AUTO_UPDATE: "1",
       },
     });
@@ -71,8 +70,8 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
     expect((await session.client.traySnapshot()).clickedIds).toContain("diagnostic-only");
 
     // A displayed status/action change commits promptly, once, without JSON projection fetches.
-    const offline = await computerClient(session.client).computerGoOffline();
-    expect(offline.servicePhase).toBe("offline");
+    const offline = await computerClient(session.client).computerTurnOff();
+    expect(offline.service.kind).toBe("turnedOff");
     await expect
       .poll(async () => (await readMetrics()).tray.commits - steady.tray.commits, {
         timeout: 10_000,
@@ -82,7 +81,7 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
     expect(afterChange.tray.equivalentCommits - steady.tray.equivalentCommits).toBe(0);
     expect(afterChange.tray.projectionFetches - steady.tray.projectionFetches).toBe(0);
     const tray = await session.client.traySnapshot();
-    expect(tray.status).toBe("Offline");
-    expect(tray.items.map((item) => item.action)).toContain("go-online");
+    expect(tray.status).toBe("Sigo is turned off on this computer");
+    expect(tray.items.map((item) => item.action)).toContain("turn-on");
   });
 });

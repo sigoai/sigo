@@ -68,7 +68,6 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
           "test.externalUrls",
           "test.deepLink",
           "test.loginItem",
-          "test.quitDialog",
           "test.tray",
           "test.motion",
           "app.quit",
@@ -109,22 +108,15 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       expect(await session.client.keychainDelete("account-bearer")).toBe(true);
       expect(await session.client.keychainGet("account-bearer")).toBeNull();
 
-      // Login-item, tray probe, reduced motion, and quit dialog hooks.
+      // Login-item, tray probe, and reduced motion hooks.
       expect(await session.client.loginItem()).toBe(false);
       expect(await session.client.setLoginItem(true)).toBe(true);
       expect(await session.client.setReducedMotion(false)).toBe(false);
 
       const tray = await session.client.traySnapshot();
-      expect(tray.labels).toEqual(["Open Sigo", "Quit Sigo"]);
+      expect(tray.labels).toEqual(["Open Sigo", "New agent", "Quit Sigo"]);
       const afterTray = await session.client.clickTray("open-sigo");
       expect(afterTray.statusLabel).toBe("Tray action: open-sigo");
-
-      await session.client.dispatchIntent({ type: "requestQuit", reason: "Active agents running" });
-      const dialogs = await session.client.quitDialogs();
-      expect(dialogs).toHaveLength(1);
-      expect(dialogs[0]?.answer).toBeNull();
-      await session.client.answerQuitDialog("cancel");
-      expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
       // Pane grid returns a structured error for an unmounted pane, while the demand-allocated
       // Web surface stays cold until first open and then evaluates JS via the automation seam.

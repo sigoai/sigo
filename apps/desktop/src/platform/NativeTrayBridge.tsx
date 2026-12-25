@@ -1,27 +1,28 @@
 import { type Accessor, effect } from "nsh";
 import { Application, type MenuItem, Tray } from "nsh/desktop";
-import { SigoComputer, SigoNativeMetrics, SigoUpdater } from "sigo-native";
+import { SigoComputer, SigoNativeMetrics, SigoShortcuts, SigoUpdater } from "sigo-native";
 import { z } from "zod";
 
 import type { TrayItemAction } from "../../types/sigo-native/platform.d.ts";
 import { openSettings } from "../settings/index.ts";
-import { confirmAlert, getBrandAsset } from "../ui/index.ts";
-import { isJsonRecord } from "./json-record.ts";
+import trayDimmed from "../ui/assets/brands/sigo-dimmed.svg";
+import { getBrandAsset } from "../ui/index.ts";
 
 export type { TrayItemAction };
 
-export const TRAY_ITEM_ACTIONS = [
+const trayItemActionSchema = z.enum([
   "none",
   "open-window",
-  "go-offline",
-  "go-online",
+  "new-agent",
+  "sign-in",
+  "turn-off",
+  "turn-on",
+  "reconnect",
   "update-download",
   "update-install",
   "update-open-download",
   "quit",
-] as const satisfies readonly TrayItemAction[];
-
-const trayItemActionSchema = z.enum(TRAY_ITEM_ACTIONS);
+] satisfies readonly TrayItemAction[]);
 const trayItemProjectionSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -43,14 +44,6 @@ export interface TrayItemProjection {
 export interface TrayProjection {
   readonly status: string;
   readonly items: readonly TrayItemProjection[];
-}
-
-export interface QuitEvaluation {
-  readonly proceed: boolean;
-  readonly stopManagedDaemon: boolean;
-  readonly needsConfirmation: boolean;
-  readonly dialogId: number;
-  readonly message: string;
 }
 
 function parseTrayProjectionValue(value: unknown): TrayProjection | null {
@@ -75,39 +68,10 @@ export function parseTrayProjection(rawJson: string): TrayProjection | null {
   }
 }
 
-export function parseQuitEvaluation(rawJson: string): QuitEvaluation {
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    if (!isJsonRecord(parsed)) {
-      return {
-        proceed: true,
-        stopManagedDaemon: false,
-        needsConfirmation: false,
-        dialogId: 0,
-        message: "",
-      };
-    }
-    return {
-      proceed: parsed["proceed"] === true,
-      stopManagedDaemon: parsed["stopManagedDaemon"] === true,
-      needsConfirmation: parsed["needsConfirmation"] === true,
-      dialogId: typeof parsed["dialogId"] === "number" ? parsed["dialogId"] : 0,
-      message: typeof parsed["message"] === "string" ? parsed["message"] : "",
-    };
-  } catch {
-    return {
-      proceed: true,
-      stopManagedDaemon: false,
-      needsConfirmation: false,
-      dialogId: 0,
-      message: "",
-    };
-  }
-}
-
 export interface TrayMenuHandlers {
   readonly onOpenWindow: () => void;
-  readonly onOpenSettings: () => void;
+  readonly onNewAgent: () => void;
+  readonly onSignIn: () => void;
   readonly onOpenUpdates: () => void;
   readonly onClickItem: (itemId: string) => void;
   readonly onUpdateAction: (action: TrayItemAction) => void;
@@ -141,11 +105,16 @@ export function buildNativeTrayMenuItems(
           handlers.onClickItem(item.id);
         },
       });
+      continue;
+    }
+    if (item.action === "new-agent" || item.action === "sign-in") {
+      const select = item.action === "new-agent" ? handlers.onNewAgent : handlers.onSignIn;
       menu.push({
-        label: "Settings...",
+        label: item.label,
+        disabled: !item.enabled,
         onSelect: () => {
           handlers.onOpenWindow();
-          handlers.onOpenSettings();
+          select();
         },
       });
       continue;
@@ -210,6 +179,8 @@ function buildTrayProjectionSignature(tray: TrayProjection): string {
 
 export interface NativeTrayCommit {
   readonly tooltip: string;
+  /** The terminals of this computer are off, or not there yet. */
+  readonly dimmed: boolean;
   readonly menu: MenuItem[];
   readonly signature: string;
 }
@@ -230,49 +201,10 @@ export function createNativeTrayPresenter(
     if (signature === lastSignature) return false;
     lastSignature = signature;
     const menu = buildNativeTrayMenuItems(tray, handlers);
-    onCommit({ tooltip: `Sigo - ${tray.status}`, menu, signature });
+    const dimmed = !tray.items.some(({ action }) => action === "turn-off");
+    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed, menu, signature });
     return true;
   };
-}
-
-/**
- * Executes the managed Host daemon quit guard using native `AlertDialog.show` when confirmation
- * is required (`DF-05`, `DP-016`, `DP-017`, `SIGO-1119`).
- */
-export async function runNativeQuitFlow(deps?: {
-  readonly requestQuit?: (force: boolean) => Promise<string>;
-  readonly resolveQuitDialog?: (dialogId: number, confirmed: boolean) => Promise<string>;
-  readonly confirm?: typeof confirmAlert;
-  readonly quitApp?: () => void;
-}): Promise<boolean> {
-  const requestQuit = deps?.requestQuit ?? ((force) => SigoComputer.requestQuit(force));
-  const resolveQuitDialog =
-    deps?.resolveQuitDialog ?? ((id, ok) => SigoComputer.resolveQuitDialog(id, ok));
-  const confirm = deps?.confirm ?? confirmAlert;
-  const quitApp = deps?.quitApp ?? (() => Application.quit());
-
-  const evaluation = parseQuitEvaluation(await requestQuit(false));
-  if (evaluation.proceed) {
-    quitApp();
-    return true;
-  }
-  if (!evaluation.needsConfirmation) {
-    return false;
-  }
-  const confirmed = await confirm({
-    title: "Quit Sigo?",
-    description:
-      evaluation.message ||
-      "This computer's Sigo service will stop and your phone will not be able to connect while Sigo is closed.",
-    confirmLabel: "Quit Sigo",
-    cancelLabel: "Cancel",
-    destructive: true,
-  });
-  await resolveQuitDialog(evaluation.dialogId, confirmed);
-  if (confirmed) {
-    quitApp();
-  }
-  return confirmed;
 }
 
 export interface NativeTrayBridgeProps {
@@ -285,15 +217,14 @@ export interface NativeTrayBridgeProps {
       readonly action: string;
     }[];
   }>;
-  /** While true, the menu bar item is not created yet. The quit guard works regardless. */
+  /** While true, the menu bar item is not created yet. Quitting works regardless. */
   readonly held?: Accessor<boolean>;
   readonly onOpenWindow: () => void;
-  readonly onOpenSettings: () => void;
 }
 
 /**
- * Mounts the app-owned macOS `NSStatusItem` system tray (`Tray.set`) and native quit
- * confirmation hook (`Application.on("quitRequest")`) backed by Rust's typed latest-value tray
+ * Mounts the app-owned macOS `NSStatusItem` system tray (`Tray.set`) and the quit hook
+ * (`Application.on("quitRequest")`), which asks nothing (decision 0196), backed by Rust's typed latest-value tray
  * projection (`DF-05`, `DF-06`, `DU-014`, `SIGO-1119`, `SIGO-1143`).
  */
 export function NativeTrayBridge(props: NativeTrayBridgeProps) {
@@ -302,9 +233,11 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
   const triggerQuit = () => {
     if (quitInFlight) return;
     quitInFlight = true;
-    void runNativeQuitFlow().finally(() => {
-      quitInFlight = false;
-    });
+    void SigoComputer.requestQuit()
+      .then(() => Application.quit())
+      .finally(() => {
+        quitInFlight = false;
+      });
   };
 
   effect(() => {
@@ -319,7 +252,8 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
   const present = createNativeTrayPresenter(
     {
       onOpenWindow: props.onOpenWindow,
-      onOpenSettings: props.onOpenSettings,
+      onNewAgent: () => void SigoShortcuts.setNewTerminalDialogState(true, ""),
+      onSignIn: () => openSettings("account"),
       onOpenUpdates: () => openSettings("general"),
       onClickItem: (itemId) => {
         void SigoComputer.clickTrayItem(itemId);
@@ -342,7 +276,7 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
         // Measurement hook is best-effort outside native runtime builds.
       }
       Tray.set({
-        icon: getBrandAsset("sigo"),
+        icon: commit.dimmed ? trayDimmed : getBrandAsset("sigo"),
         tooltip: commit.tooltip,
         menu: commit.menu,
       });

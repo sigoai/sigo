@@ -149,10 +149,7 @@ async function withHandoffScene(verify: (scene: HandoffScene) => Promise<void>):
     app = await launchNativeDesktop(root, {
       coreSocket,
       serviceOrigin: site.service.origin.origin,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
     const desktop = app;
 

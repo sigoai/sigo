@@ -143,13 +143,9 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 });
 
 const computerSnap = signal<ComputerSnapshot>({
-  servicePhase: initialKind === "noCore" ? "offline" : "starting",
-  startupRecovery: false,
-  canUpdateComputer: false,
-  incompatibleDaemonVersion: "",
+  service: { kind: "running" },
   actionError: "",
   actionInFlight: false,
-  daemonHolder: "desktop",
   daemonPid: 0,
   transportBannerVisible: false,
   plannedRestartInFlight: false,
@@ -160,11 +156,6 @@ const computerSnap = signal<ComputerSnapshot>({
   directoryFreshness: "fresh",
   powerState: "idle",
   inputAllowed: initialKind !== "noCore",
-  startupFailureVersion: "",
-  startupFailureCode: "",
-  startupFailureMessage: "",
-  startupFailureCount: 0,
-  startupFailureAtMs: 0,
   degradedCount: 0,
   degradedSummary: "",
   degradedModules: [],

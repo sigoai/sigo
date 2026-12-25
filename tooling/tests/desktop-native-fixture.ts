@@ -2,6 +2,7 @@
 // Unix-socket automation endpoint (`sigo.automation.v1`, ADR-0087 section 7).
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
@@ -62,6 +63,7 @@ import {
   type WindowScreenshotResult,
   type WindowSizeSnapshot,
 } from "./desktop-native-schemas.ts";
+import { startDesktopDaemon } from "./host-daemon-fixture.ts";
 
 export * from "./desktop-native-app-binaries.ts";
 export * from "./desktop-native-layout-schemas.ts";
@@ -101,6 +103,11 @@ export interface NativeDesktopLaunchOptions {
   readonly coreSocket?: string;
   /** Local test Service origin when online; omitted for offline runs. */
   readonly serviceOrigin?: string;
+  /**
+   * Starts the compiled Host daemon for the app's state directory, and stops it on `close`. Desktop
+   * never runs one itself (ADR-0101).
+   */
+  readonly daemon?: boolean | string;
   /** Startup timeout waiting for the automation socket to become ready. */
   readonly launchTimeoutMs?: number;
   /**
@@ -576,25 +583,6 @@ export class NativeDesktopClient {
     return res.openAtLogin;
   }
 
-  async quitDialogs() {
-    const res = z
-      .object({
-        dialogs: z.array(
-          z.object({
-            id: z.number(),
-            reason: z.string(),
-            answer: z.string().nullable(),
-          }),
-        ),
-      })
-      .parse(await this.call("test.quitDialog.list"));
-    return res.dialogs;
-  }
-
-  async answerQuitDialog(answer: "quit" | "cancel") {
-    return this.call("test.quitDialog.answer", { answer });
-  }
-
   async traySnapshot(): Promise<TraySnapshot> {
     return traySnapshotSchema.parse(await this.call("test.tray.snapshot"));
   }
@@ -872,6 +860,13 @@ export async function launchNativeDesktop(
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 
+  const daemon = options.daemon
+    ? await startDesktopDaemon(
+        isolatedEnv,
+        typeof options.daemon === "string" ? options.daemon : undefined,
+      )
+    : undefined;
+
   let output = "";
   // After one crash macOS asks "reopen windows?" before the first window of every later launch, which
   // blocks the main thread; tests never restore windows.
@@ -899,6 +894,7 @@ export async function launchNativeDesktop(
   } catch (error) {
     child.kill("SIGKILL");
     await waitForProcessesExit([pid], "native desktop startup failure");
+    await daemon?.stop();
     throw error;
   }
 
@@ -936,21 +932,13 @@ export async function launchNativeDesktop(
         } catch {
           // App may already be shutting down; fall through to process wait/kill.
         }
-        const exitedGracefully = await new Promise<boolean>((resolveExit) => {
-          if (child.exitCode !== null || child.signalCode !== null) {
-            resolveExit(true);
-            return;
-          }
-          const timer = setTimeout(() => {
-            child.off("exit", onExit);
-            resolveExit(false);
-          }, 2_500);
-          const onExit = () => {
-            clearTimeout(timer);
-            resolveExit(true);
-          };
-          child.once("exit", onExit);
-        });
+        const exitedGracefully =
+          child.exitCode !== null ||
+          child.signalCode !== null ||
+          (await once(child, "exit", { signal: AbortSignal.timeout(2_500) }).then(
+            () => true,
+            () => false,
+          ));
         if (!exitedGracefully) {
           child.kill("SIGTERM");
           try {
@@ -961,6 +949,7 @@ export async function launchNativeDesktop(
           }
         }
       }
+      await daemon?.stop();
     },
   };
 }

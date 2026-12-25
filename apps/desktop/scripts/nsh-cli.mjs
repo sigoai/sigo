@@ -124,7 +124,6 @@ export function testEnvironment(stateRoot, env = process.env) {
     ...inherited,
     SIGO_STATE_DIR: join(stateRoot, "state"),
     SIGO_TEST_DATA_DIR: join(stateRoot, "data"),
-    SIGO_MANAGE_HOST_DAEMON: "0",
   };
 }
 

@@ -99,7 +99,7 @@ test.describe("native NSH desktop pending split input @desktop-native", () => {
       proxy = await startCoreFaultProxy(coreSocket, join(root, "proxy.sock"));
       session = await launchNativeDesktop(root, {
         coreSocket: proxy.socketPath,
-        env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+        daemon: true,
       });
       const { client } = session;
       await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(2);

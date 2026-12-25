@@ -75,7 +75,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
 
     await expect
@@ -157,7 +157,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const comp = computerClient(client);
@@ -220,7 +220,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
 
     session = await launchNativeDesktop(root, {
       coreSocket: proxySocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
 
     await expect
@@ -304,7 +304,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     await daemon.origin;
 
     session = await launchNativeDesktop(root, {
-      env: { SIGO_STATE_DIR: stateDir, SIGO_MANAGE_HOST_DAEMON: "0" },
+      env: { SIGO_STATE_DIR: stateDir },
     });
 
     await expect
@@ -362,7 +362,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     mkdirSync(emptyCoreDir, { mode: 0o700 });
 
     session = await launchNativeDesktop(join(root, "app-no-core"), {
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
@@ -394,7 +394,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     try {
       session = await launchNativeDesktop(join(root, "app-empty-core"), {
         coreSocket: emptyCoreSocket,
-        env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+        daemon: true,
       });
       await expect
         .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
@@ -423,7 +423,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
 
     session = await launchNativeDesktop(join(root, "app-populated-core"), {
       coreSocket: populatedSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     await expect
       .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 20_000 })

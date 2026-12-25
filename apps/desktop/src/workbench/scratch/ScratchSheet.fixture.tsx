@@ -79,7 +79,7 @@ const computerSnap = signal<ComputerSnapshot>(
   isOffline
     ? {
         ...makeFixtureComputerSnapshot("connected"),
-        servicePhase: "offline",
+        service: { kind: "turnedOff" },
         trayStatus: "Offline",
       }
     : makeFixtureComputerSnapshot(isCoreLost ? "warning" : "connected"),

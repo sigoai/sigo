@@ -239,7 +239,9 @@ mount(() => (
               onPress={() => {
                 computerSnap.set({
                   ...computerSnap(),
-                  startupRecovery: !computerSnap().startupRecovery,
+                  service: {
+                    kind: computerSnap().service.kind === "running" ? "turnedOff" : "running",
+                  },
                 });
               }}
             />

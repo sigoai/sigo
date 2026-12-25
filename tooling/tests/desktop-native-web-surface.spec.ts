@@ -379,9 +379,8 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin!,
-        SIGO_MANAGE_HOST_DAEMON: "1",
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },

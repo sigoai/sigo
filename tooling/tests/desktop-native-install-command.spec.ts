@@ -36,7 +36,7 @@ test.describe("native install of the sigo command @desktop-native", () => {
     writeFileSync(runtime, `#!/bin/sh\necho "$HOME $*" >> "${runs}"\nexit ${exitCode}\n`);
     chmodSync(runtime, 0o755);
     session = await launchNativeDesktop(root, {
-      env: { SIGO_HOST_DAEMON_BIN: runtime, SIGO_MANAGE_HOST_DAEMON: "0" },
+      env: { SIGO_HOST_DAEMON_BIN: runtime },
     });
     const { client } = session;
     await expect.poll(() => client.applicationMenuItem(ITEM)).toBe(true);

@@ -121,14 +121,25 @@ export type LoginItemIssue =
   | "turnOffFailed"
   | "legacyItemKept";
 
+/** What the service of this computer does, one state at a time (ADR-0101). */
+export type HostService =
+  | { readonly kind: "loading" | "starting" | "updating" | "running" }
+  | { readonly kind: "unreachable"; readonly lostAtMs: number }
+  | { readonly kind: "updateFailed"; readonly terminalsOpen: boolean; readonly details: string }
+  | { readonly kind: "blocked"; readonly terminalsOpen: boolean }
+  | { readonly kind: "turnedOff" }
+  | {
+      readonly kind: "startFailed";
+      readonly attempts: number;
+      readonly damaged: boolean;
+      readonly details: string;
+    }
+  | { readonly kind: "updateDesktop" };
+
 export interface ComputerSnapshot {
-  readonly servicePhase: string;
-  readonly startupRecovery: boolean;
-  readonly canUpdateComputer: boolean;
-  readonly incompatibleDaemonVersion: string;
+  readonly service: HostService;
   readonly actionError: string;
   readonly actionInFlight: boolean;
-  readonly daemonHolder: string;
   readonly daemonPid: number;
   readonly transportBannerVisible: boolean;
   readonly plannedRestartInFlight: boolean;
@@ -139,11 +150,6 @@ export interface ComputerSnapshot {
   readonly directoryFreshness: string;
   readonly powerState: string;
   readonly inputAllowed: boolean;
-  readonly startupFailureVersion: string;
-  readonly startupFailureCode: string;
-  readonly startupFailureMessage: string;
-  readonly startupFailureCount: number;
-  readonly startupFailureAtMs: number;
   readonly degradedCount: number;
   readonly degradedSummary: string;
   readonly degradedModules: readonly DegradedModuleSnapshot[];
@@ -161,8 +167,11 @@ export interface ComputerSnapshot {
 export type TrayItemAction =
   | "none"
   | "open-window"
-  | "go-offline"
-  | "go-online"
+  | "new-agent"
+  | "sign-in"
+  | "turn-off"
+  | "turn-on"
+  | "reconnect"
   | "update-download"
   | "update-install"
   | "update-open-download"
@@ -199,10 +208,14 @@ export type InstallCommandOutcome = "installed" | "failed";
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
+  /** Retries the local core at once. */
   retry(): Promise<ComputerSnapshot>;
-  goOffline(): Promise<ComputerSnapshot>;
-  goOnline(): Promise<ComputerSnapshot>;
-  updateComputer(): Promise<ComputerSnapshot>;
+  turnOff(): Promise<ComputerSnapshot>;
+  turnOn(): Promise<ComputerSnapshot>;
+  /** After the service could not start or update. */
+  tryAgain(): Promise<ComputerSnapshot>;
+  /** When the other devices lost this computer. */
+  reconnect(): Promise<ComputerSnapshot>;
   /** Whether the app ships a runtime that `installSigoCommand` can install. */
   canInstallSigoCommand(): boolean;
   installSigoCommand(): Promise<InstallCommandOutcome>;
@@ -215,8 +228,8 @@ export interface SigoComputerModule {
   coreLog(): Promise<readonly CoreLogEntryVm[]>;
   trayProjection(): Promise<Accessor<TrayProjection>>;
   clickTrayItem(itemId: string): Promise<void>;
-  requestQuit(force: boolean): Promise<string>;
-  resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
+  /** Quits Desktop. The service keeps running. */
+  requestQuit(): Promise<void>;
 }
 
 export interface ComputerSpaceSnapshot {
