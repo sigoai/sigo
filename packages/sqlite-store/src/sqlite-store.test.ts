@@ -100,31 +100,31 @@ afterEach(() => {
 describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
   test("runs independent per-namespace migrations idempotently and coordinates multi-repository transactions", () => {
     const dir = createTempDir();
-    const dbPath = join(dir, "state", "bots.sqlite");
+    const dbPath = join(dir, "state", "books.sqlite");
     const store = open(dbPath, { privateDir: true });
 
     try {
       expect(store.driver).toBe(name);
       expect(statSync(join(dir, "state")).mode & 0o077).toBe(0);
 
-      const botsMigrations: NamespaceMigrationSet = {
-        namespace: "bots",
-        prefix: "bot_",
+      const booksMigrations: NamespaceMigrationSet = {
+        namespace: "books",
+        prefix: "book_",
         migrations: [
           {
             version: 1,
-            name: "create_bots",
+            name: "create_books",
             sql: `
-              CREATE TABLE bot_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-              CREATE INDEX bot_profiles_name_idx ON bot_profiles (name);
+              CREATE TABLE book_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+              CREATE INDEX book_profiles_name_idx ON book_profiles (name);
             `,
           },
           {
             version: 2,
-            name: "add_bot_notes",
+            name: "add_book_notes",
             sql: `
-              CREATE TABLE bot_notes (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, body TEXT NOT NULL);
-              CREATE TRIGGER bot_notes_touch AFTER INSERT ON bot_notes BEGIN
+              CREATE TABLE book_notes (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, body TEXT NOT NULL);
+              CREATE TRIGGER book_notes_touch AFTER INSERT ON book_notes BEGIN
                 SELECT 1;
               END;
             `,
@@ -132,45 +132,45 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
         ],
       };
 
-      const skillsMigrations: NamespaceMigrationSet = {
-        namespace: "skills",
-        prefix: "skill_",
+      const genresMigrations: NamespaceMigrationSet = {
+        namespace: "genres",
+        prefix: "genre_",
         migrations: [
           {
             version: 1,
-            name: "create_skills",
-            sql: `CREATE TABLE skill_catalog (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, title TEXT NOT NULL);`,
+            name: "create_genres",
+            sql: `CREATE TABLE genre_catalog (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, title TEXT NOT NULL);`,
           },
         ],
       };
 
-      const firstRun = runNamespaceMigrations(store, [botsMigrations, skillsMigrations]);
+      const firstRun = runNamespaceMigrations(store, [booksMigrations, genresMigrations]);
       expect(firstRun.applied).toEqual([
-        { namespace: "bots", version: 1, name: "create_bots" },
-        { namespace: "bots", version: 2, name: "add_bot_notes" },
-        { namespace: "skills", version: 1, name: "create_skills" },
+        { namespace: "books", version: 1, name: "create_books" },
+        { namespace: "books", version: 2, name: "add_book_notes" },
+        { namespace: "genres", version: 1, name: "create_genres" },
       ]);
 
       // Re-running is idempotent.
-      const secondRun = runNamespaceMigrations(store, [botsMigrations, skillsMigrations]);
+      const secondRun = runNamespaceMigrations(store, [booksMigrations, genresMigrations]);
       expect(secondRun.applied).toEqual([]);
 
-      // Multi-repository atomic commit across bot_ and skill_ tables in one transaction.
+      // Multi-repository atomic commit across book_ and genre_ tables in one transaction.
       store.transaction((tx) => {
-        tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b1", "Repo Bot");
+        tx.run("INSERT INTO book_profiles (id, name) VALUES (?, ?)", "b1", "Repo Book");
         tx.run(
-          "INSERT INTO skill_catalog (id, bot_id, title) VALUES (?, ?, ?)",
+          "INSERT INTO genre_catalog (id, book_id, title) VALUES (?, ?, ?)",
           "s1",
           "b1",
           "PR Review",
         );
       });
 
-      expect(store.get("SELECT id, name FROM bot_profiles WHERE id = ?", "b1")).toEqual({
+      expect(store.get("SELECT id, name FROM book_profiles WHERE id = ?", "b1")).toEqual({
         id: "b1",
-        name: "Repo Bot",
+        name: "Repo Book",
       });
-      expect(store.get("SELECT id, title FROM skill_catalog WHERE id = ?", "s1")).toEqual({
+      expect(store.get("SELECT id, title FROM genre_catalog WHERE id = ?", "s1")).toEqual({
         id: "s1",
         title: "PR Review",
       });
@@ -178,9 +178,9 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
       // Rolling back a multi-repository transaction undoes writes across every table.
       expect(() =>
         store.transaction((tx) => {
-          tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b2", "Temp Bot");
+          tx.run("INSERT INTO book_profiles (id, name) VALUES (?, ?)", "b2", "Temp Book");
           tx.run(
-            "INSERT INTO skill_catalog (id, bot_id, title) VALUES (?, ?, ?)",
+            "INSERT INTO genre_catalog (id, book_id, title) VALUES (?, ?, ?)",
             "s2",
             "b2",
             "Should Roll Back",
@@ -189,22 +189,22 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
         }),
       ).toThrow("simulated cross-context failure");
 
-      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b2")).toBeUndefined();
-      expect(store.get("SELECT id FROM skill_catalog WHERE id = ?", "s2")).toBeUndefined();
+      expect(store.get("SELECT id FROM book_profiles WHERE id = ?", "b2")).toBeUndefined();
+      expect(store.get("SELECT id FROM genre_catalog WHERE id = ?", "s2")).toBeUndefined();
 
       // Nested savepoint rollback leaves outer transaction intact.
       store.transaction((tx) => {
-        tx.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b3", "Outer Bot");
+        tx.run("INSERT INTO book_profiles (id, name) VALUES (?, ?)", "b3", "Outer Book");
         expect(() =>
           store.transaction((nested) => {
-            nested.run("INSERT INTO bot_profiles (id, name) VALUES (?, ?)", "b4", "Inner Bot");
+            nested.run("INSERT INTO book_profiles (id, name) VALUES (?, ?)", "b4", "Inner Book");
             throw new Error("inner abort");
           }),
         ).toThrow("inner abort");
       });
 
-      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b3")).toEqual({ id: "b3" });
-      expect(store.get("SELECT id FROM bot_profiles WHERE id = ?", "b4")).toBeUndefined();
+      expect(store.get("SELECT id FROM book_profiles WHERE id = ?", "b3")).toEqual({ id: "b3" });
+      expect(store.get("SELECT id FROM book_profiles WHERE id = ?", "b4")).toBeUndefined();
     } finally {
       store.close();
     }
@@ -214,8 +214,8 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
     const store = open(":memory:");
     try {
       const badTable: NamespaceMigrationSet = {
-        namespace: "bots",
-        prefix: "bot_",
+        namespace: "books",
+        prefix: "book_",
         migrations: [
           {
             version: 1,
@@ -233,41 +233,41 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
       expect(store.all("SELECT namespace, version FROM schema_migrations")).toEqual([]);
 
       const badIndex: NamespaceMigrationSet = {
-        namespace: "skills",
-        prefix: "skill_",
+        namespace: "genres",
+        prefix: "genre_",
         migrations: [
           {
             version: 1,
             name: "bad_index",
             sql: `
-              CREATE TABLE skill_items (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
-              CREATE INDEX wrong_slug_idx ON skill_items (slug);
+              CREATE TABLE genre_items (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
+              CREATE INDEX wrong_slug_idx ON genre_items (slug);
             `,
           },
         ],
       };
       expect(() => runNamespaceMigrations(store, [badIndex])).toThrow(SqlitePrefixViolationError);
       expect(
-        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'skill_items'"),
+        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'genre_items'"),
       ).toBeUndefined();
 
       const badTrigger: NamespaceMigrationSet = {
-        namespace: "routines",
-        prefix: "routine_",
+        namespace: "loans",
+        prefix: "loan_",
         migrations: [
           {
             version: 1,
             name: "bad_trigger",
             sql: `
-              CREATE TABLE routine_jobs (id TEXT PRIMARY KEY);
-              CREATE TRIGGER wrong_trigger AFTER INSERT ON routine_jobs BEGIN SELECT 1; END;
+              CREATE TABLE loan_jobs (id TEXT PRIMARY KEY);
+              CREATE TRIGGER wrong_trigger AFTER INSERT ON loan_jobs BEGIN SELECT 1; END;
             `,
           },
         ],
       };
       expect(() => runNamespaceMigrations(store, [badTrigger])).toThrow(SqlitePrefixViolationError);
       expect(
-        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'routine_jobs'"),
+        store.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'loan_jobs'"),
       ).toBeUndefined();
     } finally {
       store.close();
@@ -341,8 +341,8 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
     try {
       expect(() =>
         runNamespaceMigrations(store, [
-          { namespace: "bots", prefix: "bot_", migrations: [] },
-          { namespace: "bot-extra", prefix: "bot_extra_", migrations: [] },
+          { namespace: "books", prefix: "book_", migrations: [] },
+          { namespace: "book-extra", prefix: "book_extra_", migrations: [] },
         ]),
       ).toThrow(SqliteMigrationError);
 
@@ -351,10 +351,10 @@ describe.each(localDrivers)("$name SQLite store", ({ name, open }) => {
       expect(() =>
         runNamespaceMigrations(store, [
           {
-            namespace: "bots",
-            prefix: "bot_",
+            namespace: "books",
+            prefix: "book_",
             migrations: [
-              { version: 1, name: "init", sql: "CREATE TABLE bot_state (id TEXT PRIMARY KEY);" },
+              { version: 1, name: "init", sql: "CREATE TABLE book_state (id TEXT PRIMARY KEY);" },
             ],
           },
         ]),
@@ -501,15 +501,15 @@ describe("Durable Object SQLite store", () => {
       let currentMs = 1_000;
       const events: Array<{ namespace: string; version: number; elapsedMs: number }> = [];
       const set: NamespaceMigrationSet = {
-        namespace: "bots",
-        prefix: "bot_",
+        namespace: "books",
+        prefix: "book_",
         migrations: [
           {
             version: 1,
             name: "fast_init",
             sql: () => {
               currentMs += 500;
-              return "CREATE TABLE bot_fast (id TEXT PRIMARY KEY);";
+              return "CREATE TABLE book_fast (id TEXT PRIMARY KEY);";
             },
           },
           {
@@ -517,7 +517,7 @@ describe("Durable Object SQLite store", () => {
             name: "slow_backfill",
             sql: () => {
               currentMs += 2_100;
-              return "CREATE TABLE bot_slow (id TEXT PRIMARY KEY);";
+              return "CREATE TABLE book_slow (id TEXT PRIMARY KEY);";
             },
           },
         ],
@@ -532,7 +532,7 @@ describe("Durable Object SQLite store", () => {
       expect(report.durationMs).toBe(2_600);
       // Fast first migration (500 ms) stays silent; slow second migration crossing 2000 ms emits progress.
       expect(events).toEqual([
-        expect.objectContaining({ namespace: "bots", version: 2, elapsedMs: 2_600 }),
+        expect.objectContaining({ namespace: "books", version: 2, elapsedMs: 2_600 }),
       ]);
     } finally {
       store.close();

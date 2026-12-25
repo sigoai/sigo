@@ -55,8 +55,6 @@ export {
   skillCreatorSchema,
   skillDetailSchema,
   skillReferenceFileSchema,
-  SKILLS_NAMESPACE,
-  SKILLS_TABLE_PREFIX,
   skillSlugSchema,
   skillSourceKindSchema,
   skillSummarySchema,
