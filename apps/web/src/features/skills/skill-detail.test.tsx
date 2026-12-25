@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { forgetBotWorkOf } from "../bots/bot-drafts.ts";
 import { SkillDetailSurface } from "./skill-detail-surface.tsx";
 import { SkillDetailView } from "./skill-detail-view.tsx";
 import { FIXTURE_NOW, skillDetail, skillVersion } from "./skill-fixtures.ts";
@@ -19,6 +20,7 @@ vi.mock("./skills-api.ts", () => ({
 }));
 
 afterEach(() => {
+  forgetBotWorkOf(undefined);
   api.detail = undefined;
   api.mutations = {};
 });
@@ -61,8 +63,9 @@ function renderSurface(detail: SkillDetail) {
     onRequestRevoke: vi.fn(),
     onRestore: vi.fn(),
   };
-  render(
+  const { unmount } = render(
     <SkillDetailSurface
+      bot={{ environmentId: "env_1", botId: "bot_1" }}
       detail={detail}
       botName="Iris"
       now={FIXTURE_NOW}
@@ -71,7 +74,7 @@ function renderSurface(detail: SkillDetail) {
       {...handlers}
     />,
   );
-  return handlers;
+  return { ...handlers, unmount };
 }
 
 describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUntrusted)", () => {
@@ -121,6 +124,22 @@ describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUnt
     expect(onBack).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Discard" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Unsaved")).toBeNull();
+  });
+
+  test("a change is still there after another tab or Bot was in front, until a newer version", async () => {
+    const user = userEvent.setup();
+    const first = renderSurface(custom);
+    await user.type(screen.getByLabelText("Name"), " again");
+    first.unmount();
+
+    const second = renderSurface(custom);
+    expect(screen.getByLabelText("Name")).toHaveValue("Release notes again");
+    expect(screen.getByText("Unsaved")).toBeVisible();
+    second.unmount();
+
+    renderSurface({ ...custom, activeVersionNumber: 4 });
+    expect(screen.getByLabelText("Name")).toHaveValue("Release notes");
   });
 
   test("a skill from a file is read first: its description waits for your own words", async () => {

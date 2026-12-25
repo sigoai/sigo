@@ -18,14 +18,12 @@ function Page({ host, home = true }: { host?: BotPanelHost; home?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <BotPageLayout
-      subject="env:bot"
       label="Iris session"
       title={<h1>Iris</h1>}
       open={open}
       onOpenChange={setOpen}
       home={home ? <button type="button">In Bot home</button> : undefined}
       homeLabel="Iris home"
-      unsaved={false}
       panelHost={host}
     >
       <textarea aria-label="Message Iris" />
@@ -65,6 +63,8 @@ test("over the conversation it takes the keyboard, and Esc gives it to the butto
   expect(home()).toHaveFocus();
 
   fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+  // WebKit sends the key that ends a composition after it, and says so only here.
+  fireEvent.keyDown(window, { key: "Escape", keyCode: 229 });
   expect(page()).toHaveAttribute("data-panel", "open");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(page()).toHaveAttribute("data-panel", "closed");
@@ -134,4 +134,17 @@ test("a shell with its own command is told the state and can toggle it", () => {
   expect(report).toHaveBeenLastCalledWith("none");
   unmount();
   expect(listener).toBeUndefined();
+});
+
+test("a closed Bot home that comes back after a failure stays out of sight", () => {
+  pageWidth = 1000;
+  const { rerender } = render(<Page home={false} />);
+  expect(home()).toBeNull();
+  rerender(<Page />);
+  expect(home()).toHaveStyle({ visibility: "hidden" });
+  rerender(<Page home={false} />);
+  rerender(<Page />);
+  expect(home()).toHaveStyle({ visibility: "hidden" });
+  fireEvent.click(toggle());
+  expect(home()).not.toHaveStyle({ visibility: "hidden" });
 });

@@ -285,6 +285,19 @@ test.describe("Bot page", () => {
     await expect(editor).toHaveValue("Never push to main.");
   });
 
+  test("what is typed to one Bot never reaches another, and is there on the way back", async ({
+    page,
+  }) => {
+    await page.getByLabel("Message Iris").fill("Only for Iris");
+    await botRow(page, novaId).click();
+    await expect(page.getByLabel("Message Nova")).toHaveValue("");
+    await page.getByLabel("Message Nova").fill("Only for Nova");
+    await botRow(page, irisId).click();
+    await expect(page.getByLabel("Message Iris")).toHaveValue("Only for Iris");
+    await botRow(page, novaId).click();
+    await expect(page.getByLabel("Message Nova")).toHaveValue("Only for Nova");
+  });
+
   test("the rules in the first message open Settings", async ({ page }) => {
     await page.locator('[data-slot="bot-guardrails-view-button"]').click();
     await expect(page.getByRole("tab", { name: "Settings" })).toHaveAttribute(

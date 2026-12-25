@@ -1,12 +1,12 @@
 import type { BotDocument, BotSummary } from "@sigo/bots/contract";
-import { fireEvent, render as renderView, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { Toaster } from "../../ui/index.ts";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
-import { forgetDocumentDraftsOf } from "./bot-document-drafts.ts";
+import { forgetBotWorkOf } from "./bot-drafts.ts";
 import { BotHomePanel as ControlledPanel } from "./bot-home-panel.tsx";
 import type { BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
@@ -33,7 +33,7 @@ function BotHomePanel(
   );
 }
 
-afterEach(() => forgetDocumentDraftsOf(undefined));
+afterEach(() => forgetBotWorkOf(undefined));
 
 const sampleBot: BotSummary = {
   id: "bot_iris",
@@ -154,5 +154,37 @@ describe("Rules and Memory", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(editor()).toHaveValue("Theirs");
     expect(screen.queryByText("Unsaved")).toBeNull();
+  });
+
+  test("a save that ends gives the keyboard to the text only if nobody moved on", async () => {
+    let finish = () => undefined as void;
+    const save = vi.fn<SaveBotDocumentFn>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(
+      <>
+        <input aria-label="Message Iris" />
+        {panel(sampleBot, save)}
+      </>,
+    );
+    openRules();
+    const saveText = (value: string) => {
+      fireEvent.change(editor(), { target: { value } });
+      const button = screen.getByRole("button", { name: "Save" });
+      button.focus();
+      fireEvent.click(button);
+    };
+
+    saveText("One");
+    await act(async () => finish());
+    expect(editor()).toHaveFocus();
+
+    saveText("Two");
+    screen.getByRole("textbox", { name: "Message Iris" }).focus();
+    await act(async () => finish());
+    expect(screen.getByRole("textbox", { name: "Message Iris" })).toHaveFocus();
   });
 });

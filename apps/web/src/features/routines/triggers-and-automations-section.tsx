@@ -15,6 +15,7 @@ import {
   Switch,
   toast,
 } from "../../ui/index.ts";
+import { createBotDrafts, useStoredBotDraft, writeBotDraft } from "../bots/bot-drafts.ts";
 import {
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
@@ -32,6 +33,10 @@ import {
 import { RoutineList } from "./routine-list.tsx";
 import { useBotRoutines } from "./routines-api.ts";
 
+/** The routine that is being written, and the address that is shown once: leaving Settings loses neither. */
+const forms = createBotDrafts<RoutineFormState>();
+const oneTimeUrls = createBotDrafts<{ readonly routineName: string; readonly url: string }>();
+
 /**
  * What starts the Bot by itself, in its settings (DeskBotMaterials `view=settings`).
  * Manages `Schedule`, deterministic hysteresis `Condition`, and sealed `Webhook` Routines,
@@ -48,11 +53,11 @@ export function TriggersAndAutomationsSection({
     environmentId,
     botId,
   );
-  const [form, setForm] = useState<RoutineFormState | null>(null);
-  const [oneTimeUrl, setOneTimeUrl] = useState<{
-    readonly routineName: string;
-    readonly url: string;
-  } | null>(null);
+  const bot = { environmentId, botId };
+  const form = useStoredBotDraft(forms, bot, "routine");
+  const setForm = (next: RoutineFormState | null) =>
+    writeBotDraft(forms, bot, "routine", next ?? undefined);
+  const oneTimeUrl = useStoredBotDraft(oneTimeUrls, bot, "webhook");
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<RoutineSummary | null>(null);
 
@@ -66,6 +71,22 @@ export function TriggersAndAutomationsSection({
 
   const routines = data.routines;
   const muted = data.notificationsMuted;
+
+  function finish({
+    routine,
+    oneTimeWebhookUrl,
+  }: {
+    readonly routine: RoutineSummary;
+    readonly oneTimeWebhookUrl?: string | undefined;
+  }) {
+    setForm(null);
+    if (!oneTimeWebhookUrl) return;
+    writeBotDraft(oneTimeUrls, bot, "webhook", {
+      routineName: routine.name,
+      url: oneTimeWebhookUrl,
+    });
+    setCopiedUrl(false);
+  }
 
   function handleSubmit() {
     if (!form) return;
@@ -85,34 +106,22 @@ export function TriggersAndAutomationsSection({
       Number.isFinite(cooldownMins) && cooldownMins >= 0 ? Math.round(cooldownMins * 60_000) : 0;
 
     if (form.mode === "create") {
-      create.mutate(
-        {
-          name,
-          instructions,
-          trigger,
-          modelSlot: form.modelSlot,
-          cooldownMs,
-        },
-        {
-          onSuccess(res) {
-            setForm(null);
-            if (res.oneTimeWebhookUrl) {
-              setOneTimeUrl({ routineName: res.routine.name, url: res.oneTimeWebhookUrl });
-              setCopiedUrl(false);
-            }
+      // Not the callbacks of `mutate`: they are not called once Settings is left.
+      void create
+        .mutateAsync({ name, instructions, trigger, modelSlot: form.modelSlot, cooldownMs })
+        .then(
+          (res) => {
+            finish(res);
             toast.success(`Created routine "${res.routine.name}".`);
           },
-          onError() {
-            toast.error("Could not create routine. Check schedule syntax and fields.");
-          },
-        },
-      );
+          () => toast.error("Could not create routine. Check schedule syntax and fields."),
+        );
       return;
     }
 
     if (!form.editingId) return;
-    update.mutate(
-      {
+    void update
+      .mutateAsync({
         routineId: form.editingId,
         ...(form.editingVersion !== undefined && { expectedVersion: form.editingVersion }),
         name,
@@ -120,21 +129,14 @@ export function TriggersAndAutomationsSection({
         trigger,
         modelSlot: form.modelSlot,
         cooldownMs,
-      },
-      {
-        onSuccess(res) {
-          setForm(null);
-          if (res.oneTimeWebhookUrl) {
-            setOneTimeUrl({ routineName: res.routine.name, url: res.oneTimeWebhookUrl });
-            setCopiedUrl(false);
-          }
+      })
+      .then(
+        (res) => {
+          finish(res);
           toast.success(`Updated routine "${res.routine.name}".`);
         },
-        onError() {
-          toast.error("Could not update routine (it may have changed concurrently).");
-        },
-      },
-    );
+        () => toast.error("Could not update routine (it may have changed concurrently)."),
+      );
   }
 
   function confirmDelete(routine: RoutineSummary) {
@@ -149,6 +151,8 @@ export function TriggersAndAutomationsSection({
       },
     );
   }
+
+  const dismissUrl = () => writeBotDraft(oneTimeUrls, bot, "webhook", undefined);
 
   function handleCopyOneTimeUrl() {
     if (!oneTimeUrl) return;
@@ -196,7 +200,7 @@ export function TriggersAndAutomationsSection({
               type="button"
               aria-label="Dismiss webhook URL"
               data-slot="routine-one-time-url-dismiss"
-              onClick={() => setOneTimeUrl(null)}
+              onClick={dismissUrl}
               className="grid size-6 cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg"
             >
               <X aria-hidden="true" className="size-3.5" />
@@ -226,12 +230,7 @@ export function TriggersAndAutomationsSection({
               )}
               <span>{copiedUrl ? "Copied" : "Copy URL"}</span>
             </Button>
-            <Button
-              type="button"
-              size="small"
-              variant="primary"
-              onClick={() => setOneTimeUrl(null)}
-            >
+            <Button type="button" size="small" variant="primary" onClick={dismissUrl}>
               Done
             </Button>
           </div>

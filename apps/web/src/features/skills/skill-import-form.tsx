@@ -4,9 +4,10 @@ import {
   parseSkillMarkdown,
   SKILL_SLUG_PATTERN,
 } from "@sigo/skills/contract";
-import { useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useId, useRef, type ChangeEvent, type DragEvent } from "react";
 
 import { Button, Input, Textarea, toast } from "../../ui/index.ts";
+import { createBotDrafts, useStoredBotDraft, writeBotDraft } from "../bots/bot-drafts.ts";
 import {
   BOT_HOME_BAR_TITLE_CLASS,
   BOT_HOME_FORM_ACTIONS_CLASS,
@@ -27,6 +28,10 @@ export interface SkillImportDraft {
   readonly name: string | null;
   readonly source: string;
 }
+
+const EMPTY_IMPORT: SkillImportDraft = { markdown: "", name: null, source: "" };
+/** The skill that is being added to a Bot. */
+const drafts = createBotDrafts<SkillImportDraft>();
 
 /**
  * The command an import creates and what blocks it (decision 0142): the Name comes from the front
@@ -205,39 +210,44 @@ export function SkillImportView({
   readonly onImported: (slug: string) => void;
 }) {
   const { skills, importSkill } = useBotSkills(environmentId, botId);
-  const [markdown, setMarkdown] = useState("");
-  const [name, setName] = useState<string | null>(null);
-  const [source, setSource] = useState("");
+  const bot = { environmentId, botId };
+  const draft = useStoredBotDraft(drafts, bot, "import") ?? EMPTY_IMPORT;
+  const store = (next: SkillImportDraft | undefined) => writeBotDraft(drafts, bot, "import", next);
+  const change = (part: Partial<SkillImportDraft>) => store({ ...draft, ...part });
 
   function handleSubmit(slug: string) {
-    importSkill.mutate(
-      {
-        slug,
-        skillMarkdown: markdown.trim(),
-        ...(source.trim() && { sourceLabel: source.trim() }),
-      },
-      {
-        onSuccess(res) {
+    void importSkill
+      .mutateAsync(
+        {
+          slug,
+          skillMarkdown: draft.markdown.trim(),
+          ...(draft.source.trim() && { sourceLabel: draft.source.trim() }),
+        },
+        // Only while this page is still in front.
+        { onSuccess: (res) => onImported(res.skill.slug) },
+      )
+      .then(
+        (res) => {
+          store(undefined);
           toast.success(`Added /${res.skill.slug}`);
-          onImported(res.skill.slug);
         },
-        onError() {
-          toast.error("Could not add this skill. Check the file and try again.");
-        },
-      },
-    );
+        () => toast.error("Could not add this skill. Check the file and try again."),
+      );
   }
 
   return (
     <SkillImportForm
-      draft={{ markdown, name, source }}
+      draft={draft}
       existingSlugs={skills.map((skill) => skill.slug)}
       pending={importSkill.isPending}
-      onMarkdownChange={setMarkdown}
-      onNameChange={setName}
-      onSourceChange={setSource}
+      onMarkdownChange={(markdown) => change({ markdown })}
+      onNameChange={(name) => change({ name })}
+      onSourceChange={(source) => change({ source })}
       onSubmit={handleSubmit}
-      onBack={onBack}
+      onBack={() => {
+        store(undefined);
+        onBack();
+      }}
     />
   );
 }

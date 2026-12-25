@@ -8,7 +8,15 @@ import {
   type BotTask,
 } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { use, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  use,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import {
   AlertDialog,
@@ -42,15 +50,18 @@ const TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
   { id: "settings", label: "Settings" },
 ];
 
-const PANEL_ID = "bot-home-tabpanel";
-const tabId = (tab: BotHomeTab) => `bot-home-tab-${tab}`;
+/** Several Bot pages can be mounted in a Desktop window, so the ids start with one of the page. */
+const tabId = (page: string, tab: BotHomeTab) => `${page}-tab-${tab}`;
+const panelId = (page: string) => `${page}-tabpanel`;
 
 /** The three tabs in the title row; the arrow keys, Home and End move between them. */
 function HomeTabs({
+  pageId,
   botName,
   selected,
   onSelect,
 }: {
+  readonly pageId: string;
   readonly botName: string;
   readonly selected: BotHomeTab;
   readonly onSelect: (tab: BotHomeTab) => void;
@@ -68,18 +79,19 @@ function HomeTabs({
     if (!tab) return;
     event.preventDefault();
     onSelect(tab.id);
-    listRef.current?.querySelector<HTMLElement>(`#${tabId(tab.id)}`)?.focus();
+    listRef.current?.querySelector<HTMLElement>(`[data-tab="${tab.id}"]`)?.focus();
   }
   return (
     <div ref={listRef} role="tablist" aria-label={botName} className="flex gap-0.5">
       {TABS.map(({ id, label }) => (
         <button
           key={id}
-          id={tabId(id)}
+          id={tabId(pageId, id)}
+          data-tab={id}
           type="button"
           role="tab"
           aria-selected={selected === id}
-          aria-controls={PANEL_ID}
+          aria-controls={panelId(pageId)}
           tabIndex={selected === id ? 0 : -1}
           onClick={() => onSelect(id)}
           onKeyDown={onKeyDown}
@@ -181,6 +193,7 @@ export function BotHomePanel({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const revealConversation = use(RevealConversationContext);
   const ref = useViewFocus(view);
+  const pageId = useId();
 
   const isPaused =
     bot.status === "paused" ||
@@ -232,6 +245,7 @@ export function BotHomePanel({
       <>
         <div data-slot="bot-home-header" className="bot-home-bar">
           <HomeTabs
+            pageId={pageId}
             botName={bot.name}
             selected={view.tab}
             onSelect={(tab) => onViewChange({ tab })}
@@ -248,9 +262,9 @@ export function BotHomePanel({
         </div>
         <div
           key={view.tab}
-          id={PANEL_ID}
+          id={panelId(pageId)}
           role="tabpanel"
-          aria-labelledby={tabId(view.tab)}
+          aria-labelledby={tabId(pageId, view.tab)}
           className="flex min-h-0 flex-1 flex-col"
         >
           <BotHomeCardBody>

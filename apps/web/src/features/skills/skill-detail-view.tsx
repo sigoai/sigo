@@ -265,6 +265,7 @@ export function SkillDetailView({
     <>
       <SkillDetailSurface
         key={`${detail.id}:${detail.activeVersionNumber}`}
+        bot={{ environmentId, botId }}
         detail={detail}
         botName={botName}
         now={now}

@@ -2,7 +2,8 @@ import type { BotDocument } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 
 import { Button, Textarea, toast } from "../../ui/index.ts";
-import { useBotDocumentDraft, type BotReference } from "./bot-document-drafts.ts";
+import { useBotDocumentDraft } from "./bot-document-drafts.ts";
+import type { BotReference } from "./bot-drafts.ts";
 import {
   BOT_HOME_BAR_TITLE_CLASS,
   BotHomeCardBar,
@@ -42,14 +43,18 @@ export function BotDocumentView({
   const title = botDocumentTitle(doc);
 
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
 
   function save() {
     const { text, saved } = draft;
     void onSaveDocument(doc.kind, text).then(
       () => {
+        // The button goes away with the change that it saved. Whoever moved on keeps the keyboard.
+        const { activeElement } = document;
+        const nobodyMoved =
+          !activeElement || activeElement === document.body || activeElement === saveRef.current;
         saved(text);
-        // The button goes away with the change that it saved.
-        editorRef.current?.focus();
+        if (nobodyMoved) editorRef.current?.focus();
       },
       () => toast.error(`Could not save ${title}. Your text is still here. Try again.`),
     );
@@ -77,7 +82,14 @@ export function BotDocumentView({
             >
               Discard…
             </button>
-            <Button type="button" size="small" variant="primary" disabled={saving} onClick={save}>
+            <Button
+              ref={saveRef}
+              type="button"
+              size="small"
+              variant="primary"
+              disabled={saving}
+              onClick={save}
+            >
               {saving ? "Saving…" : "Save"}
             </Button>
           </>

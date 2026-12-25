@@ -90,21 +90,24 @@ export function useBotHomeResize(pageWidth: number | undefined) {
 }
 
 /**
- * Slides Bot home in and out, and gives the conversation what is left. A press while it moves turns it around where it is; another Bot, and
- * Reduce motion, change it at once.
+ * Slides Bot home in and out, and gives the conversation what is left. A press while it moves turns
+ * it around where it is; Reduce motion changes it at once.
  */
-export function useBotPanelMotion(
-  open: boolean,
-  { placement, width, inset }: BotPanelGeometry,
-  /** Which Bot the page shows. */
-  subject: string,
-) {
+export function useBotPanelMotion({
+  available,
+  open,
+  geometry: { placement, width, inset },
+}: {
+  /** Bot home is in the page. One that comes back is drawn again, also when it is closed. */
+  readonly available: boolean;
+  readonly open: boolean;
+  readonly geometry: BotPanelGeometry;
+}) {
   const conversation = useRef<HTMLElement>(null);
   const home = useRef<HTMLElement>(null);
   const veil = useRef<HTMLDivElement>(null);
   const progress = useMotionValue(open ? 1 : 0);
   const reducedMotion = useReducedMotion();
-  const shownSubject = useRef(subject);
 
   // Drawn on the three elements themselves: a variable on the page would restyle the whole conversation.
   useLayoutEffect(() => {
@@ -125,20 +128,18 @@ export function useBotPanelMotion(
     };
     draw(progress.get());
     return progress.on("change", draw);
-  }, [progress, open, placement, width, inset]);
+  }, [progress, available, open, placement, width, inset]);
 
   useLayoutEffect(() => {
     const target = open ? 1 : 0;
-    const sameSubject = shownSubject.current === subject;
-    shownSubject.current = subject;
     if (progress.get() === target && !progress.isAnimating()) return;
-    if (reducedMotion || !sameSubject) {
+    if (reducedMotion) {
       progress.jump(target);
       return;
     }
     const motion = animate(progress, target, open ? transitions.railEnter : transitions.railExit);
     return () => motion.stop();
-  }, [open, subject, reducedMotion, progress]);
+  }, [open, reducedMotion, progress]);
 
   return { conversation, home, veil };
 }

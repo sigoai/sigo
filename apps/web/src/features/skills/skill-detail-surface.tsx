@@ -4,7 +4,7 @@ import {
   type SkillVersionRecord,
 } from "@sigo/skills/contract";
 import { Ellipsis } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import {
   Button,
@@ -15,6 +15,12 @@ import {
   Input,
   Textarea,
 } from "../../ui/index.ts";
+import {
+  createBotDrafts,
+  useStoredBotDraft,
+  writeBotDraft,
+  type BotReference,
+} from "../bots/bot-drafts.ts";
 import {
   BOT_HOME_BAR_TITLE_CLASS,
   BotHomeCardBar,
@@ -42,6 +48,9 @@ export interface SkillDraft {
   readonly body: string;
 }
 
+/** What was written on a skill and not saved, and the version it was written on. */
+const drafts = createBotDrafts<SkillDraft & { readonly version: number }>();
+
 /**
  * One skill, a page over Materials (DeskBotMaterials `view=skill|skillOfficial|skillUntrusted`): what
  * it is for, its steps, its files and versions. Skills from Sigo and from a repository are only
@@ -49,6 +58,7 @@ export interface SkillDraft {
  * description starts empty, because the file's own words never reach the Bot until you write yours.
  */
 export function SkillDetailSurface({
+  bot,
   detail,
   botName,
   now,
@@ -61,6 +71,7 @@ export function SkillDetailSurface({
   onRequestRevoke,
   onRestore,
 }: {
+  readonly bot: BotReference;
   readonly detail: SkillDetail;
   readonly botName: string;
   readonly now: number;
@@ -78,9 +89,20 @@ export function SkillDetailSurface({
   const needsReview = skillNeedsReview(detail);
   const official = detail.sourceKind === "official";
   const body = parseSkillMarkdown(detail.skillMarkdown).body;
-  const [name, setName] = useState(detail.name);
-  const [description, setDescription] = useState(needsReview ? "" : detail.description);
-  const [bodyDraft, setBodyDraft] = useState(body);
+  const version = detail.activeVersionNumber;
+  const stored = useStoredBotDraft(drafts, bot, detail.id);
+  // A newer version, such as the one that saving makes, starts again from its own words.
+  const draft: SkillDraft =
+    stored?.version === version
+      ? stored
+      : { name: detail.name, description: needsReview ? "" : detail.description, body };
+  const { name, description, body: bodyDraft } = draft;
+  const change = (part: Partial<SkillDraft>) =>
+    writeBotDraft(drafts, bot, detail.id, { ...draft, ...part, version });
+  const leave = () => {
+    writeBotDraft(drafts, bot, detail.id, undefined);
+    onBack();
+  };
 
   const dirty =
     !detail.readOnly &&
@@ -99,7 +121,7 @@ export function SkillDetailSurface({
       data-skill-slug={detail.slug}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <BotHomeCardBar onBack={onBack} discard={dirty ? detail.name : undefined}>
+      <BotHomeCardBar onBack={leave} discard={dirty ? detail.name : undefined}>
         <h2 className={BOT_HOME_BAR_TITLE_CLASS} title={`/${detail.slug}`}>
           <span className="truncate">{detail.name}</span>
           {dirty && (
@@ -187,7 +209,7 @@ export function SkillDetailSurface({
                 size="sm"
                 data-slot="skill-name-input"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => change({ name: event.target.value })}
                 className={skillInputClass()}
               />
             </SkillFormField>
@@ -205,7 +227,7 @@ export function SkillDetailSurface({
                 data-slot="skill-description-input"
                 aria-describedby={fieldMessageId(`${ids}-description`)}
                 value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                onChange={(event) => change({ description: event.target.value })}
                 className={skillTextareaClass()}
               />
             </SkillFormField>
@@ -214,7 +236,7 @@ export function SkillDetailSurface({
                 id={`${ids}-body`}
                 data-slot="skill-body-editor"
                 value={bodyDraft}
-                onChange={(event) => setBodyDraft(event.target.value)}
+                onChange={(event) => change({ body: event.target.value })}
                 className={skillTextareaClass()}
               />
             </SkillFormField>

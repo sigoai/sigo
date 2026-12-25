@@ -22,7 +22,7 @@ date: 2026-12-25
 - **Width**: 332px. Its left edge can be dragged, or moved with the arrow keys, from 272px to 472px. The width is remembered on this device for all Bots.
 - **Beside or over is decided by the width of the page, not of the window.** Bot home stands beside the conversation while the conversation keeps 480px. Otherwise it lies over it, below the title row, so the same button closes it. A press on the veil, or `Esc`, only closes it, and the focus goes back to the button.
 - **Motion**: opening and closing take the `railEnter` and `railExit` springs and can be turned around at any moment. Going to another Bot, and Reduce motion, change at once.
-- **What was typed stays.** An unsaved change to Rules or Memory survives a change of tab, a closed panel and a visit to another Bot.
+- **What was typed stays.** Unsaved work on a Bot (Rules, Memory, a skill, a routine, an address that is shown once) survives a change of tab, a closed panel, a visit to another Bot and a closed Desktop tab, so closing never asks. It is kept in memory only, and nothing typed for one Bot reaches another.
 - **`Show Bot home` and `Hide Bot home` (Option-Command-B)** work on Web and Desktop, and stand in the Desktop View menu.
 - **A full page draws its own cards on Desktop too.** The native window draws no frame around a page. It keeps the window controls, the sidebar and what drags the window.
 

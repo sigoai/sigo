@@ -18,7 +18,6 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading, botFailureTitle } from "./bot-chat-gate.tsx";
 import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
-import { useUnsavedBotDocuments } from "./bot-document-drafts.ts";
 import { useBotDraft } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
@@ -39,16 +38,19 @@ export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
  * A Bot's page (DeskBotChat board, decisions 0050, 0051, 0055, 0203): its one conversation, and Bot
  * home beside or over it. It is the same page in the browser and in a Desktop tab.
  */
-export function BotPage({
-  environmentId,
-  botId,
-  panelHost,
-}: {
+export function BotPage(props: BotPageProps) {
+  // Another Bot is another page: nothing typed or chosen for one may reach the other.
+  return <OneBotPage key={`${props.environmentId}:${props.botId}`} {...props} />;
+}
+
+interface BotPageProps {
   readonly environmentId: string;
   readonly botId: string;
   /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
   readonly panelHost?: BotPanelHost | undefined;
-}) {
+}
+
+function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
@@ -116,9 +118,8 @@ export function BotPage({
 
   const { bot, items, documents, tasks, decisionCards, proofs, activeTurn } = view;
   const botFailed = !isLoading && (Boolean(failure) || !bot);
-  const home = useBotHome({ environmentId, botId }, bot && tasks.length);
+  const home = useBotHome(bot && tasks.length);
   const openBotSettings = () => home.show({ tab: "settings" });
-  const unsaved = useUnsavedBotDocuments({ environmentId, botId }, documents).length > 0;
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const {
     diffViewer,
@@ -191,10 +192,8 @@ export function BotPage({
   useRestoredFallback(target);
 
   const page = {
-    subject: `${environmentId}:${botId}`,
     open: home.open,
     onOpenChange: home.setOpen,
-    unsaved,
     panelHost,
   };
   if (botFailed) {

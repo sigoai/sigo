@@ -10,7 +10,7 @@ import {
   usePaletteAccount,
   type PaletteAccount,
 } from "../preferences/palette-account.ts";
-import { forgetDocumentDraftsOf } from "./bot-document-drafts.ts";
+import { forgetBotWorkOf } from "./bot-drafts.ts";
 
 // Unsent Bot messages on this device, one per account, Environment and Bot. They survive a reload, so recovering from
 // a crashed page loses no text. Sending or deleting the Bot clears its draft; sign-out clears the Service's drafts and
@@ -73,7 +73,7 @@ export type BotDraftScope =
 
 /** Removes the drafts a sign-out or Environment revocation no longer allows on this device. */
 export function forgetBotDrafts(scope: BotDraftScope): void {
-  forgetDocumentDraftsOf(scope.kind === "environment" ? scope.environmentId : undefined);
+  forgetBotWorkOf(scope.kind === "environment" ? scope.environmentId : undefined);
   const prefix = BOT_DRAFT_STORAGE_PREFIX + paletteOriginKey(scope.origin);
   try {
     const names = Array.from({ length: localStorage.length }, (_, index) =>

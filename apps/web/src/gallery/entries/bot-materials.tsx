@@ -254,6 +254,7 @@ function SkillCard({ detail }: { readonly detail: SkillDetail }) {
   return (
     <RailCard>
       <SkillDetailSurface
+        bot={{ environmentId: "gallery", botId: "iris" }}
         detail={detail}
         botName="Iris"
         now={NOW}

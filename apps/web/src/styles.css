@@ -1068,8 +1068,8 @@ body:has(> [data-slot="desktop-update-restarting"])
   visibility: hidden;
   content-visibility: hidden;
 }
-/* Toasts stay over the work area while a docked right rail (Bot home, Files) is open: the rail is where the user just
-   acted, and a toast there would cover its next control. An overlay drawer fills the window, so toasts stay put. */
+/* Toasts stay over the work area while Files is docked or Bot home stands beside the conversation: that is where the user
+   just acted, and a toast there would cover its next control. Over the work area, they leave no room, so toasts stay put. */
 html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
   [data-sonner-toaster][data-x-position="right"] {
   right: calc(var(--offset-right) + var(--shell-right-visual, 0px));

@@ -1,36 +1,22 @@
 import type { BotDocument, BotDocumentKind } from "@sigo/bots/contract";
-import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 
-// What was typed into Rules or Memory and not saved. It outlives the panel and the Bot page, but not the document:
-// Memory is private to the computer, so it is never written to this device's storage.
+import {
+  createBotDrafts,
+  readBotDraft,
+  useStoredBotDraft,
+  writeBotDraft,
+  type BotReference,
+} from "./bot-drafts.ts";
 
 interface DocumentDraft {
-  readonly environmentId: string;
-  readonly botId: string;
-  readonly kind: BotDocumentKind;
   readonly text: string;
   /** The saved text that the change was made to. */
   readonly base: string;
 }
 
-const drafts = createStore<readonly DocumentDraft[]>(() => [], { register: true });
-
-export interface BotReference {
-  readonly environmentId: string;
-  readonly botId: string;
-}
-
-function isDraftOf(draft: DocumentDraft, { environmentId, botId }: BotReference) {
-  return draft.environmentId === environmentId && draft.botId === botId;
-}
-
-function writeDraft(bot: BotReference, kind: BotDocumentKind, next: DocumentDraft | undefined) {
-  drafts.setState((current) => {
-    const others = current.filter((draft) => !(isDraftOf(draft, bot) && draft.kind === kind));
-    return next ? [...others, next] : others;
-  }, true);
-}
+/** What was typed into Rules or Memory and not saved. */
+const drafts = createBotDrafts<DocumentDraft>();
 
 export interface BotDocumentDraft {
   readonly text: string;
@@ -44,60 +30,38 @@ export interface BotDocumentDraft {
 }
 
 export function useBotDocumentDraft(bot: BotReference, doc: BotDocument): BotDocumentDraft {
-  const draft = useStore(drafts, (all) =>
-    all.find((candidate) => isDraftOf(candidate, bot) && candidate.kind === doc.kind),
-  );
+  const draft = useStoredBotDraft(drafts, bot, doc.kind);
   const unsaved = draft !== undefined && draft.text !== doc.content;
-  const write = (text: string) =>
-    writeDraft(
-      bot,
-      doc.kind,
-      text === doc.content
-        ? undefined
-        : { ...bot, kind: doc.kind, text, base: unsaved ? draft.base : doc.content },
-    );
+  const store = (next: DocumentDraft | undefined) => writeBotDraft(drafts, bot, doc.kind, next);
   return {
     text: unsaved ? draft.text : doc.content,
     unsaved,
     outdated: unsaved && draft.base !== doc.content,
-    write,
-    discard: () => writeDraft(bot, doc.kind, undefined),
+    write: (text) =>
+      store(text === doc.content ? undefined : { text, base: unsaved ? draft.base : doc.content }),
+    discard: () => store(undefined),
     saved(text) {
-      const now = drafts
-        .getState()
-        .find((candidate) => isDraftOf(candidate, bot) && candidate.kind === doc.kind);
-      if (now) writeDraft(bot, doc.kind, now.text === text ? undefined : { ...now, base: text });
+      const now = readBotDraft(drafts, bot, doc.kind);
+      if (now) store(now.text === text ? undefined : { ...now, base: text });
     },
   };
 }
 
 /** Which of the Bot's documents have an unsaved change. */
 export function useUnsavedBotDocuments(
-  bot: BotReference,
+  { environmentId, botId }: BotReference,
   documents: readonly BotDocument[],
 ): readonly BotDocumentKind[] {
   const all = useStore(drafts, (current) => current);
   return documents
     .filter((doc) =>
       all.some(
-        (draft) => isDraftOf(draft, bot) && draft.kind === doc.kind && draft.text !== doc.content,
+        (draft) =>
+          draft.environmentId === environmentId &&
+          draft.botId === botId &&
+          draft.id === doc.kind &&
+          draft.value.text !== doc.content,
       ),
     )
     .map((doc) => doc.kind);
-}
-
-/** The Bot was deleted, and its unsaved changes with it. */
-export function forgetBotDocumentDrafts(bot: BotReference): void {
-  drafts.setState((current) => current.filter((draft) => !isDraftOf(draft, bot)), true);
-}
-
-/** A revocation takes the changes of that computer; a sign-out, without one, takes them all. */
-export function forgetDocumentDraftsOf(environmentId: string | undefined): void {
-  drafts.setState(
-    (current) =>
-      environmentId === undefined
-        ? []
-        : current.filter((draft) => draft.environmentId !== environmentId),
-    true,
-  );
 }

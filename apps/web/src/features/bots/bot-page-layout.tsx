@@ -4,6 +4,7 @@ import {
   createContext,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   type ReactNode,
@@ -11,13 +12,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
+import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
 import type { BotPanelHost, BotPanelState } from "./bot-panel-host.ts";
 import { BOT_HOME_MAX_WIDTH, BOT_HOME_MIN_WIDTH } from "./bot-panel-store.ts";
 import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-panel-layout.ts";
-
-const HOME_ID = "bot-home";
 
 /** Closes a Bot home that covers the conversation, before something in the conversation is shown. */
 export const RevealConversationContext = createContext<() => void>(() => undefined);
@@ -28,19 +27,15 @@ export const RevealConversationContext = createContext<() => void>(() => undefin
  * from the shell around it.
  */
 export function BotPageLayout({
-  subject,
   label,
   title,
   open,
   onOpenChange,
   home,
   homeLabel,
-  unsaved,
   panelHost,
   children,
 }: {
-  /** Which Bot the page shows; another one is there at once, without motion. */
-  readonly subject: string;
   readonly label: string;
   /** The start of the title row: what the page is about. */
   readonly title: ReactNode;
@@ -49,8 +44,6 @@ export function BotPageLayout({
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
-  /** Rules or Memory have a change that is not saved, so a Desktop tab asks before it closes. */
-  readonly unsaved: boolean;
   readonly panelHost: BotPanelHost | undefined;
   /** The conversation below the title row. */
   readonly children: ReactNode;
@@ -58,6 +51,7 @@ export function BotPageLayout({
   const pageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const homeId = useId();
 
   const available = home !== undefined;
   const shown = available && open;
@@ -68,7 +62,7 @@ export function BotPageLayout({
     conversation: conversationRef,
     home: homeRef,
     veil: veilRef,
-  } = useBotPanelMotion(shown, geometry, subject);
+  } = useBotPanelMotion({ available, open: shown, geometry });
   useToastRoom(geometry.width);
 
   const toggle = () => onOpenChange(!open);
@@ -82,7 +76,6 @@ export function BotPageLayout({
   usePanelCommand(state, toggle, panelHost);
   usePanelFocus({ body: bodyRef, home: homeRef, toggle: toggleRef }, shown, covered);
   useCloseOnEscape(pageRef, covered, close);
-  useAskBeforeClose(pageRef, unsaved);
 
   return (
     <div
@@ -101,7 +94,9 @@ export function BotPageLayout({
       >
         <header data-slot="bot-page-title" className="bot-page-title">
           {title}
-          {available && <PanelToggle ref={toggleRef} open={open} onToggle={toggle} />}
+          {available && (
+            <PanelToggle ref={toggleRef} homeId={homeId} open={open} onToggle={toggle} />
+          )}
         </header>
         <div
           ref={bodyRef}
@@ -123,7 +118,7 @@ export function BotPageLayout({
       {available && (
         <aside
           ref={homeRef}
-          id={HOME_ID}
+          id={homeId}
           aria-label={homeLabel}
           data-slot="bot-home"
           tabIndex={-1}
@@ -152,10 +147,12 @@ export function BotPageLayout({
 
 function PanelToggle({
   ref,
+  homeId,
   open,
   onToggle,
 }: {
   readonly ref: RefObject<HTMLButtonElement | null>;
+  readonly homeId: string;
   readonly open: boolean;
   readonly onToggle: () => void;
 }) {
@@ -169,7 +166,7 @@ function PanelToggle({
       data-active={open}
       aria-label={label}
       aria-pressed={open}
-      aria-controls={HOME_ID}
+      aria-controls={homeId}
       title={hint ? `${label} ${hint}` : label}
       onClick={onToggle}
       className="right-rail-icon-btn ml-auto"
@@ -228,7 +225,7 @@ function useCloseOnEscape(
   close: () => void,
 ) {
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
     // Another Desktop tab, or a dialog, is in front of this page.
     if (page.current?.closest('[inert], [aria-hidden="true"]')) return;
     event.preventDefault();
@@ -247,20 +244,4 @@ function useToastRoom(width: number) {
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--bot-home-width", `${width}px`);
   }, [width]);
-}
-
-/** A Desktop tab closes only after its page let it (`sigo:before-close-web-surface`). */
-function useAskBeforeClose(page: RefObject<HTMLElement | null>, unsaved: boolean) {
-  const desktopHost = useDesktopHost();
-  useEffect(() => {
-    if (!desktopHost || !unsaved) return;
-    const onClose = (event: Event) => {
-      const tab = page.current?.closest<HTMLElement>('[data-slot="desktop-web-tab"]');
-      if (tab && event instanceof CustomEvent && tab.dataset.tabId === event.detail) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("sigo:before-close-web-surface", onClose);
-    return () => window.removeEventListener("sigo:before-close-web-surface", onClose);
-  }, [page, desktopHost, unsaved]);
 }
