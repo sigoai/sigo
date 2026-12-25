@@ -3310,6 +3310,7 @@ dependencies = [
  "base64 0.22.1",
  "herdr-client",
  "prost",
+ "serde-saphyr",
  "serde_json",
  "sha2",
  "sigo-channel",

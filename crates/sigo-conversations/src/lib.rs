@@ -27,11 +27,6 @@ mod reader;
 mod screen;
 mod service;
 mod session;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "SIGO-1307 reads Antigravity's skills with it")
-)]
-mod skill_files;
 #[cfg(test)]
 mod tests;
 mod updates;

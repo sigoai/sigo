@@ -254,20 +254,19 @@ const OF_A_PROJECT: &[&str] = &[
     ".codex/skills",
     ".codex/commands",
     ".codex/config.toml",
-    ".agent/skills",
-    ".agents/skills",
-    "_agent/skills",
-    "_agents/skills",
-    DECLARED,
 ];
-/// Antigravity's own list of more folders.
-const DECLARED: &str = ".agents/skills.json";
+/// Codex reads the second one, Antigravity all.
+const SHARED: &[&str] = &[".agent", ".agents", "_agent", "_agents"];
+/// Antigravity's lists of more folders.
+const DECLARED: &[&str] = &["skills.json", "plugins.json"];
 
 fn places(folder: &Path, homes: &AdapterPaths) -> Vec<PathBuf> {
     let mut places = Vec::new();
     for level in folder.ancestors() {
         places.extend(OF_A_PROJECT.iter().map(|place| level.join(place)));
-        places.extend(declared(level));
+        for shared in SHARED {
+            places.extend(of_antigravity(&level.join(shared), level));
+        }
         if level.join(".git").exists() {
             break;
         }
@@ -287,9 +286,12 @@ fn places(folder: &Path, homes: &AdapterPaths) -> Vec<PathBuf> {
             Some(&homes.codex_home),
             &["skills", "commands", "config.toml"],
         ),
-        (Some(&homes.agy_home), &["skills"]),
+        (Some(&homes.agy_home), &["skills", "plugins"]),
         // `~/.gemini` and the person's home.
-        (homes.agy_home.parent(), &["skills", "config/skills"]),
+        (
+            homes.agy_home.parent(),
+            &["skills", "plugins", "config/config.json"],
+        ),
         (
             homes.agy_home.parent().and_then(Path::parent),
             &[".agents/skills"],
@@ -300,15 +302,29 @@ fn places(folder: &Path, homes: &AdapterPaths) -> Vec<PathBuf> {
                 .flat_map(|home| inside.iter().map(|place| home.join(place))),
         );
     }
+    if let Some(config) = homes.agy_home.parent().map(|home| home.join("config")) {
+        places.extend(of_antigravity(&config, &config));
+    }
     places
 }
 
-fn declared(level: &Path) -> Vec<PathBuf> {
+/// What Antigravity reads in one of its folders; the paths in its lists start at `base`.
+fn of_antigravity(folder: &Path, base: &Path) -> Vec<PathBuf> {
+    let mut places = vec![folder.join("skills"), folder.join("plugins")];
+    for list in DECLARED {
+        let list = folder.join(list);
+        places.extend(declared(&list, base));
+        places.push(list);
+    }
+    places
+}
+
+fn declared(list: &Path, base: &Path) -> Vec<PathBuf> {
     let read = || {
-        let raw = fs::read_to_string(level.join(DECLARED)).ok()?;
+        let raw = fs::read_to_string(list).ok()?;
         let declared: serde_json::Value = serde_json::from_str(&raw).ok()?;
         let entries = declared.get("entries")?.as_array()?.iter();
-        let paths = entries.filter_map(|entry| Some(level.join(entry.get("path")?.as_str()?)));
+        let paths = entries.filter_map(|entry| Some(base.join(entry.get("path")?.as_str()?)));
         Some(paths.collect())
     };
     read().unwrap_or_default()
@@ -334,7 +350,7 @@ fn mark(folder: &Path, homes: &AdapterPaths) -> u64 {
 /// `ctime` also changes when a file is put back with its old date.
 type Seen = (PathBuf, u64, u64, i64, i64);
 
-/// A file as it is; of a skill its `SKILL.md`; of another folder every Markdown file.
+/// A file as it is; of a skill its `SKILL.md`; of another folder every Markdown file and every manifest of a plugin.
 fn note(path: &Path, deeper: usize, seen: &mut Vec<Seen>) {
     let Ok(is) = fs::metadata(path) else {
         return;
@@ -364,7 +380,11 @@ fn note(path: &Path, deeper: usize, seen: &mut Vec<Seen>) {
     }
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_some_and(|end| end == "md") || path.is_dir() {
+        if path
+            .extension()
+            .is_some_and(|end| end == "md" || end == "json")
+            || path.is_dir()
+        {
             note(&path, deeper - 1, seen);
         }
     }
