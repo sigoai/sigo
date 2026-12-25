@@ -2,6 +2,7 @@
 // Reused across BotConversation, full-screen Decision card page (page=card), and One-by-one queue mode.
 // Supports all 5 variants (question, guardrail, delivery, error, setting) and 4 visual states (open, resolved, resolvedElsewhere, stale).
 import {
+  approvalCause,
   formatDecisionResolvedLine,
   isTurnErrorCard,
   reviewApproval,
@@ -51,6 +52,8 @@ export interface BotDecisionCardProps {
   readonly botName?: string | undefined;
   /** Open Bot settings at the Bot model section (`Open model settings` on a model `Error` card). */
   readonly onOpenModelSettings?: (() => void) | undefined;
+  /** Open Bot settings, where a fresh start ends approvals caused by text from outside (decision 0198). */
+  readonly onOpenBotSettings?: (() => void) | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -112,6 +115,7 @@ export function BotDecisionCard({
   settingContent,
   botName,
   onOpenModelSettings,
+  onOpenBotSettings,
   testID = `bot-decision-card-${card.id}`,
 }: BotDecisionCardProps) {
   const colors = useThemeColors();
@@ -124,6 +128,8 @@ export function BotDecisionCard({
   const review =
     card.kind === "guardrail" ? reviewApproval(card.payload, openedText === textKey) : undefined;
 
+  const cause =
+    card.kind === "guardrail" ? approvalCause(card.payload, botName ?? "The Bot") : undefined;
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -264,6 +270,7 @@ export function BotDecisionCard({
       <DecisionCardBody
         card={card}
         review={review}
+        cause={cause}
         onShowFullText={() => setOpenedText(textKey)}
         isStale={isStale}
         disabled={disabled}
@@ -293,6 +300,7 @@ export function BotDecisionCard({
         onAnswer={onAnswer}
         onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}
+        onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
         testID={testID}
       />
     </View>

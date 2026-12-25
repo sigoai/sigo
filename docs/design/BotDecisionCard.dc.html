@@ -137,7 +137,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -146,7 +146,7 @@ class Component extends DCLogic {
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     const kind = this.props.kind ?? 'delivery';
-    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     const preview = this.props.preview ?? 'ready';
     // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
@@ -241,6 +241,7 @@ class Component extends DCLogic {
     };
     const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
 
+    if (state === 'outsideText' && kind === 'guardrail') Object.assign(c, { title: 'Save a line in MEMORY.md?', about: 'Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.', code: 'Use pnpm, never npm', facts: '', quiet: 'Bot settings' });
     const longText = state === 'longText' && kind === 'guardrail';
     if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: 11 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
 

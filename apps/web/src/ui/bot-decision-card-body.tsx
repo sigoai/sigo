@@ -1,5 +1,6 @@
 import {
   isTurnErrorCard,
+  type ApprovalCause,
   type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
@@ -25,6 +26,8 @@ export interface DecisionBodyProps {
   readonly card: BotDecisionCardView;
   /** Only on a guardrail card. */
   readonly review: ApprovalReview | undefined;
+  /** Only on a guardrail card. */
+  readonly cause: ApprovalCause | undefined;
   readonly onShowFullText: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
@@ -44,6 +47,7 @@ export interface DecisionBodyProps {
 export function DecisionBody({
   card,
   review,
+  cause,
   onShowFullText,
   isStale,
   disabled,
@@ -98,15 +102,13 @@ export function DecisionBody({
             )}
           >
             <span className="text-label text-fg-muted">Trigger rule</span>
-            <span className="text-body font-medium">{card.payload.ruleLabel}</span>
+            <span className="text-body font-medium">{cause?.label}</span>
           </div>
           <div className="flex flex-col gap-1.5">
             {review && (
               <ApprovalText review={review} stale={isStale} onShowFullText={onShowFullText} />
             )}
-            {card.payload.detail && (
-              <span className="text-label text-fg-subtle">{card.payload.detail}</span>
-            )}
+            {cause?.detail && <span className="text-label text-fg-subtle">{cause.detail}</span>}
           </div>
         </>
       )}

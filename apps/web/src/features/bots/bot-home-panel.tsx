@@ -78,6 +78,7 @@ export function BotHomePanel({
   onUpdateAutonomy,
   onDelete,
   onOpenMigration,
+  onStartFresh,
   cloudUsage,
   offlineInfo,
   settingsOpen: settingsOpenProp,
@@ -111,6 +112,7 @@ export function BotHomePanel({
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
   onDelete: () => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
+  onStartFresh?: (() => void) | undefined;
   cloudUsage?: CloudUsageSummary | undefined;
   offlineInfo?: { readonly computerName: string; readonly queuedCount: number } | undefined;
   settingsOpen?: boolean | undefined;
@@ -213,6 +215,7 @@ export function BotHomePanel({
                 updatingPolicy={updatingPolicy}
                 onUpdateAutonomy={onUpdateAutonomy}
                 onOpenMigration={onOpenMigration}
+                onStartFresh={onStartFresh}
                 triggersAndAutomationsSlot={triggersAndAutomationsSlot}
                 connectedServicesSlot={connectedServicesSlot}
                 remoteMcpServersSlot={remoteMcpServersSlot}

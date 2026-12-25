@@ -128,7 +128,7 @@ class Component extends DCLogic {
       ],
       settings: [
         section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true })]),
-        section('Working alone', [row('Decides by itself', { value: 'Everyday questions', menu: true }), row('Always asks you first', { value: '4 things', opens: true })]),
+        section('Working alone', [row('Decides by itself', { value: 'Everyday questions', menu: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: 'Iris remembers it', button: 'Start fresh…' })]),
         section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
         section('Connected', [row('GitHub', { value: 'zio-314', opens: true }), row('Linear', { value: 'Payments', opens: true }), row('Sentry', { value: 'acme-app', opens: true }), row('Slack', { button: 'Connect' })], { action: 'Add…' }),
         section('Computer', [row('Works on', { sub: '36 minutes left today', value: 'Cloud computer', menu: true })])

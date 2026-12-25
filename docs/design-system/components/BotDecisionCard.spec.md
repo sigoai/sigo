@@ -25,7 +25,7 @@ What a Bot asks for, in its conversation on the desk and on the phone. Only the 
 
 - `platform`: desk / ios / android
 - `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / longText / note / notSent / resolved / resolvedElsewhere / stale
+- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
 - `cause`: task / model / interrupted
 - `focused`: true / false

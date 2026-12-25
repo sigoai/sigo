@@ -182,6 +182,15 @@ export async function stopBotTurn(
   return decodeStopBotTurnResponse(reply);
 }
 
+/** Gives the Bot an empty model context. Doing it twice is harmless. */
+export async function startCleanBotContext(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await rpc.unary(BotsService.method.startCleanBotContext, { botId }, signal && { signal });
+}
+
 export async function markBotRead(
   rpc: DaemonRpcClient,
   botId: string,

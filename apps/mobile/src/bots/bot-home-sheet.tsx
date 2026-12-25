@@ -8,6 +8,7 @@ import type {
   BotSummary,
   BotTask,
 } from "@sigo/bots/contract";
+import type { FreshStart } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -40,6 +41,8 @@ export interface BotHomePanelProps {
   readonly onSelectTask: (task: BotTask) => void;
   readonly onOpenProof: (proof: BotDeliveryProof) => void;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  readonly freshStart: FreshStart;
+  readonly onFreshStarted: () => void;
   readonly onUpdateAutonomy: (level: BotAutonomyLevel) => Promise<void>;
   readonly onToggleGuardrail: (ruleId: string, enabled: boolean) => Promise<void>;
   readonly onTogglePause: () => Promise<void>;
@@ -62,6 +65,8 @@ export function BotHomeContent({
   onSelectTask,
   onOpenProof,
   onSaveDocument,
+  freshStart,
+  onFreshStarted,
   onUpdateAutonomy,
   onToggleGuardrail,
   onTogglePause,
@@ -124,6 +129,8 @@ export function BotHomeContent({
         <BotHomeSettings
           bot={bot}
           modelSettings={modelSettings}
+          freshStart={freshStart}
+          onFreshStarted={onFreshStarted}
           onUpdateAutonomy={onUpdateAutonomy}
           onToggleGuardrail={onToggleGuardrail}
           onTogglePause={onTogglePause}

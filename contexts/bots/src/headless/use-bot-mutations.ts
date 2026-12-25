@@ -6,6 +6,7 @@ import {
   markBotRead,
   saveBotDocument,
   sendBotMessage,
+  startCleanBotContext,
   stopBotTurn,
   updateBot,
   updateBotPolicy,
@@ -52,6 +53,7 @@ export interface BotMutations {
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
+  readonly startFresh: ActionMutation<typeof startCleanBotContext, void>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
   readonly replyDecision: ActionMutation<
     BotActions["reply"],
@@ -178,6 +180,13 @@ export function useBotMutations(
           queryKey: botQueryKeys.inbox(environmentKey),
           exact: true,
         });
+      },
+    }),
+    startFresh: useMutation({
+      ...policy,
+      mutationFn() {
+        requireLive();
+        return startCleanBotContext(rpc, botId, mutationSignal?.(20_000));
       },
     }),
     answerDecision: useMutation({

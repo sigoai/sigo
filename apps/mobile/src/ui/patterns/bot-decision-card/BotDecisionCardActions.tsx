@@ -28,6 +28,7 @@ export function BotDecisionCardFooter({
   onAnswer,
   onOpenTerminal,
   onOpenModelSettings,
+  onOpenBotSettings,
   testID,
 }: {
   readonly card: BotDecisionCardView;
@@ -44,6 +45,7 @@ export function BotDecisionCardFooter({
   readonly onAnswer: BotDecisionCardProps["onAnswer"];
   readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenModelSettings: (() => void) | undefined;
+  readonly onOpenBotSettings: (() => void) | undefined;
   readonly testID: string;
 }) {
   const colors = useThemeColors();
@@ -212,6 +214,18 @@ export function BotDecisionCardFooter({
               Cancel task
             </Button>
           </>
+        )}
+
+        {onOpenBotSettings && (
+          <Pressable
+            testID={`${testID}-open-bot-settings`}
+            accessibilityRole="button"
+            accessibilityLabel="Open Bot settings"
+            onPress={onOpenBotSettings}
+            style={styles.centerAction}
+          >
+            <Text className="text-body font-medium text-accent underline">Open Bot settings</Text>
+          </Pressable>
         )}
 
         {hasTerminal && (
