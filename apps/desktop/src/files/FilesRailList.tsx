@@ -29,7 +29,7 @@ import { setListKeyboard } from "./list-keyboard.ts";
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6] as const;
 const TREE_ROW_HEIGHT = 28;
 const CHANGE_ROW_HEIGHT = 45;
-const CHANGES_SUMMARY_HEIGHT = 28;
+const LIST_ROOM = { paddingTop: 2, paddingLeft: 4, paddingRight: 8 } as const;
 
 export type FileRowKind = "file" | "directory" | "gone";
 
@@ -136,12 +136,10 @@ export function FilesRailList(props: FilesRailListProps) {
     if (!list || index < 0) return;
     const top = await list.measureScrollPosition();
     if (!top || !mounted || list !== rowsView()) return;
-    const changes = isChanges();
-    const rowHeight = changes ? CHANGE_ROW_HEIGHT : TREE_ROW_HEIGHT;
-    const viewHeight = height() - (changes ? CHANGES_SUMMARY_HEIGHT : 0);
+    const rowHeight = isChanges() ? CHANGE_ROW_HEIGHT : TREE_ROW_HEIGHT;
     const rowTop = (index - top.index) * rowHeight - top.offset;
     if (rowTop < 0) list.scrollToIndex({ index, animated: false });
-    else if (rowTop + rowHeight > viewHeight) {
+    else if (rowTop + rowHeight > height()) {
       list.scrollToIndex({ index, animated: false, viewPosition: 1 });
     }
   };
@@ -220,7 +218,7 @@ export function FilesRailList(props: FilesRailListProps) {
       accessibilityActiveDescendant={selectedRow() ? selectedView() : null}
       focusable
       captureKeys={FILES_LIST_KEYS}
-      class="flex-1 flex-col overflow-hidden rounded-(--radius-inner) outline-none focus-visible:outline-2 focus-visible:outline-line-focus"
+      class="flex-1 -mr-2 flex-col overflow-hidden rounded-(--radius-inner) outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-line-focus"
       onFocus={() => setListKeyboard(takeKeyboard)}
       onBlur={() => setListKeyboard(null)}
       onKeyDown={handleKeyDown}
@@ -237,7 +235,8 @@ export function FilesRailList(props: FilesRailListProps) {
           each={props.slice().entries}
           keyExtractor={(item) => item?.path ?? ""}
           estimatedItemSize={TREE_ROW_HEIGHT}
-          class="flex-1 pl-1 pt-0.5"
+          contentStyle={LIST_ROOM}
+          class="flex-1"
         >
           {(item) => (
             <If when={item()}>
@@ -287,24 +286,14 @@ export function FilesRailList(props: FilesRailListProps) {
       </If>
       <If when={shown() === "changes"}>
         <View testID="files-changes-view" class="flex-1 flex-col overflow-hidden">
-          <View class="h-[28px] shrink-0 px-3 flex-row items-center gap-2">
-            <Text class="flex-1 text-(--text-label) text-fg-subtle select-none">
-              {`${props.slice().changesFileCount} files · relative to HEAD`}
-            </Text>
-            <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
-              {`+${props.slice().changesAdded}`}
-            </Text>
-            <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
-              {`-${props.slice().changesRemoved}`}
-            </Text>
-          </View>
           <List
             ref={(list) => rowsView.set(list)}
             testID="files-changes-list"
             each={props.slice().changes}
             keyExtractor={(item) => item?.path ?? ""}
             estimatedItemSize={CHANGE_ROW_HEIGHT}
-            class="flex-1 pl-1 pt-0.5"
+            contentStyle={LIST_ROOM}
+            class="flex-1"
           >
             {(item) => (
               <If when={item()}>

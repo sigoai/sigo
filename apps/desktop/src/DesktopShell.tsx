@@ -38,6 +38,7 @@ import { terminalInFront } from "./shell/terminal-ref.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
 import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
+import { stageKind, stageRoute } from "./web-surface/index.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 
@@ -71,7 +72,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
   );
-  const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
+  const webSurfaceActive = computed(() => stageKind(props.webSurface?.()) === "page");
   const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
   const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
@@ -224,7 +225,7 @@ export function DesktopShell(props: DesktopShellProps) {
   cleanup(
     registerComponentCommand("next-attention", () => {
       const here = terminalInFront(props.layout?.(), paneArea());
-      const page = webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "";
+      const page = stageRoute(props.webSurface?.());
       const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
       if (next) nativeSidebarActions.openTarget(next.target);
       return true;

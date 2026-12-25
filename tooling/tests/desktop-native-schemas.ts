@@ -299,6 +299,8 @@ export const webSurfaceSnapshotSchema = z.object({
   peekTabId: z.string(),
   peekRoute: z.string(),
   peekTitle: z.string(),
+  dialog: z.boolean(),
+  behindRoute: z.string(),
   theme: z.string(),
   resolvedTheme: z.string(),
   density: z.string(),

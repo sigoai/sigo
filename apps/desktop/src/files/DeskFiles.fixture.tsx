@@ -19,6 +19,7 @@ export const FIXTURE_STATES = [
   { files: "ready", titlebar: "mac" },
   { files: "loading", titlebar: "mac" },
   { files: "changed", titlebar: "mac" },
+  { files: "long", titlebar: "mac" },
   { files: "clean", titlebar: "mac", width: "wide" },
   { files: "nogit", titlebar: "mac", width: "wide" },
   { files: "filter", titlebar: "mac" },

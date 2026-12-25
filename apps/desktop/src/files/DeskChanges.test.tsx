@@ -1,12 +1,17 @@
-import { type App, expect, open, test } from "nsh/test";
+import { type App, expect, open, type OpenOptions, test } from "nsh/test";
 
 import { patchSelection, readPatch } from "./patch-lines.ts";
 
 const LAYOUT = "src/panes/layout.ts";
 const DROP = "src/panes/drop.ts";
 
-async function openChanges(changes: string, width: "wide" | "narrow" = "wide") {
+async function openChanges(
+  changes: string,
+  width: "wide" | "narrow" = "wide",
+  options: OpenOptions = {},
+) {
   return open("./DeskChanges.fixture.tsx", {
+    ...options,
     width: 1440,
     height: 900,
     colorScheme: "dark",
@@ -114,6 +119,19 @@ test("a large change is read only when asked for", async () => {
   const app = await openChanges("many");
   await app.press("id:changes-sheet-show-src/generated.ts");
   await app.waitFor(diff("src/generated.ts"));
+});
+
+test("a long change is made over several frames, not all at once", async () => {
+  const app = await openChanges("heavy", "wide", { clock: {} });
+  await app.waitFor(diff("src/heavy/file-0.ts"));
+  // Every added line has its own mark.
+  const made = () => app.texts().filter((text) => text === "+").length;
+  app.clock?.pause();
+  await app.press(row("src/heavy/file-9.ts"));
+  await app.waitFor(diff("src/heavy/file-9.ts"));
+  const first = made();
+  await app.clock?.runFor(1_000);
+  expect(made() - first).toBeGreaterThan(300);
 });
 
 test("a change that could not be read can be tried again", async () => {

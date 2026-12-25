@@ -18,12 +18,6 @@
         },
         {
           "state": {},
-          "what": "The reason a row is off follows its label (New worktree… (not a Git repository)), and a footer is a disabled row.",
-          "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
-          "ticket": "SIGO-1205"
-        },
-        {
-          "state": {},
           "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
           "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
           "ticket": "SIGO-1212"
@@ -4820,6 +4814,19 @@
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
+        "state": "opening|unreachable"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/web-surface/WebDialogView.tsx#WebDialogView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/web-surface/WebDialogView.fixture.tsx",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "desktop",
         "state": "creating|failed"
       },
       "platform": "desktop",
@@ -8973,6 +8980,19 @@
       "status": "partial"
     },
     {
+      "board": "DeskFiles",
+      "state": {
+        "files": "long",
+        "titlebar": "mac"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "DeskChanges",
       "state": {
         "changes": "ready|live",
@@ -10193,7 +10213,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "view": "advanced|notificationsOff"
+        "view": "advanced|notificationsOff|neverAsks"
       },
       "platform": "desktop",
       "target": {
@@ -11035,6 +11055,28 @@
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "ChangeCounts",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/ChangesNotes.tsx#ChangeCounts"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "Scrollbar",
+      "state": {
+        "state": "shown|hover"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/ui/Scroll.tsx#Scroll"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskWorkspaceWaiting",

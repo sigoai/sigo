@@ -24,6 +24,7 @@ export const FIXTURE_STATES = [
   { changes: "failed", width: "wide" },
   { changes: "offline", width: "wide" },
   { changes: "clean", width: "wide" },
+  { changes: "heavy", width: "wide" },
 ] as const;
 
 function change(
@@ -54,7 +55,22 @@ const CHANGES = [
   change("src/generated.ts", "M", 5_000, 12),
 ] as const;
 
+const HEAVY_LINES = 450;
+/** As many files and lines as a day of work leaves uncommitted. */
+const HEAVY = Array.from({ length: 32 }, (_, index) =>
+  change(`src/heavy/file-${index}.ts`, "A", HEAVY_LINES, 0),
+);
+
 const PATCHES: Record<string, string> = {
+  ...Object.fromEntries(
+    HEAVY.map(({ path }) => [
+      path,
+      `--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${HEAVY_LINES} @@\n${Array.from(
+        { length: HEAVY_LINES },
+        (_, line) => `+export const value${line} = compute(${line}, "line ${line}");`,
+      ).join("\n")}\n`,
+    ]),
+  ),
   "src/panes/layout.ts": `--- a/src/panes/layout.ts
 +++ b/src/panes/layout.ts
 @@ -41,5 +41,6 @@
@@ -93,15 +109,17 @@ const FIRST: Record<string, string> = {
   deleted: "src/legacy.ts",
   noPreview: "logo.bin",
   many: "src/generated.ts",
+  heavy: "src/heavy/file-0.ts",
 };
+const LISTED = state === "heavy" ? HEAVY : CHANGES;
 
 const rail = signal<FilesRailSliceVm>({
   ...makeFixtureFilesRailSlice("changed"),
   open: true,
-  changes: CHANGES.map((entry, index) =>
+  changes: LISTED.map((entry, index) =>
     Object.assign({}, entry, { liveAgent: state === "live" && index === 0 ? "claude" : null }),
   ),
-  changesFileCount: CHANGES.length,
+  changesFileCount: LISTED.length,
   changesAdded: 5_042,
   changesRemoved: 16,
   offline: state === "offline",

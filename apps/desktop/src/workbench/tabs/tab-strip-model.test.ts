@@ -80,8 +80,8 @@ test("the + menu waits for the first answer about agents, then numbers the ones 
   ).toEqual([
     "1 Codex",
     "2 OpenCode",
-    "- Claude Code · Not installed",
-    "- Antigravity · Not installed",
+    "- Claude Code (not installed)",
+    "- Antigravity (not installed)",
   ]);
 });
 

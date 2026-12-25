@@ -334,6 +334,8 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",
+    dialog: false,
+    behindRoute: "",
     theme,
     resolvedTheme: theme,
     density: "comfortable",

@@ -26,6 +26,28 @@ test("DeskFiles right rail toggles Files/Changes tabs, filter, and keyboard sele
   await app.waitFor("id:files-filter-bar");
 });
 
+test("a long name gives way in Changes, and the counts keep their column", async () => {
+  const app = await open("./DeskFiles.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    storage: { sigo_fixture_state: JSON.stringify({ files: "long" }) },
+  });
+  await app.waitFor("id:files-changes-list");
+  expect(app.shows("+14,366")).toBe(true);
+  const box = (testID: string) => {
+    const layout = app.layout(`id:${testID}`);
+    if (!layout) throw new Error(`${testID} is not laid out`);
+    const { x, y, width, height } = layout;
+    return { right: Math.round(x + width), middle: Math.round(y + height / 2) };
+  };
+  const recording =
+    "apps/desktop/src/terminal/fixtures/recordings/terminal-session-with-scrollback-and-resize.fixture.json";
+  const long = box(`files-change-counts-${recording}`);
+  expect(long.right).toBe(box("files-change-counts-package.json").right);
+  expect(long.middle).toBe(box(`files-change-row-${recording}`).middle);
+  expect(long.right).toBeLessThan(box(`files-change-row-${recording}`).right);
+});
+
 test("FilePeek renders code, diff, and PaneContent::File without empty terminal canvas", async () => {
   const app = await open("./FilePeek.fixture.tsx", {
     width: 1440,

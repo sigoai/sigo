@@ -12,7 +12,7 @@ import {
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { copyText, popupMenu } from "../ui/index.ts";
+import { copyText, type DesktopMenuEntry, popupMenu } from "../ui/index.ts";
 import { ChangesClean, ChangesOffline } from "./ChangesNotes.tsx";
 import { ChangesBody, ChangesList } from "./ChangesSheet.tsx";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
@@ -150,36 +150,40 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
 
   const openMoreMenu = (at?: Point) => {
     const current = props.peek();
-    const items = [
+    const canOpenAsPane = sheetRail() && narrow() && canPin();
+    const items: DesktopMenuEntry[] = [
+      canOpenAsPane && {
+        id: "peek-open-as-pane",
+        label: "Open as pane",
+        icon: "columns-2",
+        onSelect: handleOpenAsPane,
+      },
+      current.canOpenExternally && {
+        id: "peek-open-externally",
+        label: "Open in editor",
+        icon: "external-link",
+        onSelect: () => openInEditor(current.resolvedPath || current.path),
+      },
+      current.canOpenExternally && {
+        id: "peek-reveal-finder",
+        label: "Reveal in Finder",
+        icon: "folder-open",
+        onSelect: handleRevealInFinder,
+      },
+      (canOpenAsPane || current.canOpenExternally) && { type: "separator" },
       {
         id: "peek-copy-path",
         label: "Copy path",
+        icon: "copy",
         shortcut: "Alt+Cmd+C",
         onSelect: handleCopyPath,
       },
       {
         id: "peek-copy-relative",
         label: "Copy relative path",
+        icon: "copy",
         onSelect: () => void copyText(current.path, "the path"),
       },
-      ...(sheetRail() && narrow() && canPin()
-        ? [{ id: "peek-open-as-pane", label: "Open as pane", onSelect: handleOpenAsPane }]
-        : []),
-      ...(current.canOpenExternally
-        ? [
-            { type: "separator" as const },
-            {
-              id: "peek-open-externally",
-              label: "Open in editor",
-              onSelect: () => openInEditor(current.resolvedPath || current.path),
-            },
-            {
-              id: "peek-reveal-finder",
-              label: "Reveal in Finder",
-              onSelect: handleRevealInFinder,
-            },
-          ]
-        : []),
     ];
     void popupMenu(items, {
       menuId: "file-peek-more-menu",

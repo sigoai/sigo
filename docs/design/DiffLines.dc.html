@@ -21,7 +21,7 @@ body{margin:0}
     <sc-if value="{{r.isFile}}" hint-placeholder-val="{{ false }}">
       <div style="height: 52px; margin-top: 12px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line-hair); font-family: var(--font-sans); white-space: nowrap">
         <h3 style="{{r.nameStyle}}">{{r.name}}</h3>
-        <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><sc-if value="{{r.add}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-added)">{{r.add}}</span></sc-if><sc-if value="{{r.del}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-diff-removed)">{{r.del}}</span></sc-if></span>
+        <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{r.add}}" removed="{{r.del}}" hint-size="64px,16px"></dc-import></span>
         <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.dir}}</span>
       </div>
     </sc-if>
@@ -74,7 +74,7 @@ class Component extends DCLogic {
       words.set(r, [s, x.length - e]); words.set(n, [s, y.length - e]);
     });
     const rows = src.map((r) => {
-      if (!Array.isArray(r)) return { isFile: !!r.file, isGap: !!r.gap, isNote: !!r.note, ...r, name: r.file, add: r.add || '', del: r.del || '', action: r.action || '',
+      if (!Array.isArray(r)) return { isFile: !!r.file, isGap: !!r.gap, isNote: !!r.note, ...r, name: r.file, add: r.add || 0, del: r.del || 0, action: r.action || '',
         nameStyle: 'margin: 0; flex: none; font-size: 14px; line-height: 20px; font-weight: 600;' + (r.gone ? ' text-decoration: line-through; color: var(--fg-muted);' : '') };
       const [sign, num, text] = r, add = sign === '+', del = sign === '-', hot = words.get(r), parts = [];
       const hue = add ? 'var(--status-done)' : 'var(--danger)', ink = add ? 'var(--fg-diff-added)' : del ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)';
@@ -92,7 +92,7 @@ class Component extends DCLogic {
         numStyle: 'flex: none; width: 52px; box-sizing: border-box; padding-right: 10px; text-align: right; font-variant-numeric: tabular-nums; color: ' + ink + ';',
         signStyle: 'flex: none; width: 18px; color: ' + ink + ';' };
     });
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ground: alone ? 'var(--surface-float)' : 'transparent', rows };
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ground: alone ? 'var(--surface-float)' : 'transparent', rows };
   }
 }
 </script>

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:94fa9a3442351fc5`
+- Source hash: `sha256:d7a3cc98b207ddec`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `files` | enum | ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error | "ready" |
+| `files` | enum | ready / changed / long / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error | "ready" |
 | `width` | enum | wide / narrow | "wide" |
 | `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
@@ -46,6 +46,7 @@ Manifest records (`docs/design/manifest.json`):
 | files=clean / nogit, titlebar=mac, width=wide | web | partial | 0 |
 | files=menu, titlebar=mac | web | partial | 0 |
 | files=ready, titlebar=mac, width=narrow | web | partial | 0 |
+| files=long, titlebar=mac | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 
@@ -81,10 +82,15 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=ready, width=narrow, titlebar=mac | light | `DeskFiles/files-ready__width-narrow__titlebar-mac.light.png` |
 | files=error, titlebar=mac | dark | `DeskFiles/files-error__titlebar-mac.dark.png` |
 | files=error, titlebar=mac | light | `DeskFiles/files-error__titlebar-mac.light.png` |
+| files=long, titlebar=mac | dark | `DeskFiles/files-long__titlebar-mac.dark.png` |
+| files=long, titlebar=mac | light | `DeskFiles/files-long__titlebar-mac.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, offline-machine={{offlineMachine}}, header-end={{headerEnd}})
+- **ChangeCounts** (theme={{theme}}, added={{total.added}}, removed={{total.removed}}, title=Compared with the last commit)
+- **Scrollbar** (theme={{theme}}, height=420)
+- **ChangeCounts** (theme={{theme}}, added={{c.added}}, removed={{c.removed}})
 
 ## Token
 
@@ -104,12 +110,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“tab” aria-label=“Changes” aria-selected=“{{changedOn}}” type=“button” title=“Changes since the last commit”
           - “Changes”
           - “{{changeCount}}”
+      - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
+        - svg
+      - button aria-label=“Keep this folder” aria-pressed=“{{kept}}” type=“button” title=“Keep this folder”
+        - svg
     - “{{root.name}}”
     - “{{root.detail}}”
-    - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
-      - svg
-    - button aria-label=“Keep this folder” aria-pressed=“{{kept}}” type=“button” title=“Keep this folder”
-      - svg
+    - if `{{hasCounts}}`
+      - component **ChangeCounts**
     - if `{{filterOn}}`
       - svg
       - label “Filter files”
@@ -144,10 +152,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“status”
           - “{{noChanges.title}}”
           - “{{noChanges.detail}}”
-      - if `{{hasChanges}}`
-        - “5 files since the last commit”
-        - “+46”
-        - “−12”
+      - if `{{scrolls}}`
+        - component **Scrollbar**
       - ul aria-label=“Changed files”
         - each `{{changeRows}}` as `c`
           - li aria-selected=“{{c.selected}}”
@@ -155,8 +161,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{c.live}}`
               - svg role=“img” aria-label=“An agent is writing this file”
             - “{{c.dir}}”
-            - “{{c.added}}”
-            - “{{c.removed}}”
+            - component **ChangeCounts**
     - if `{{hasNotice}}`
       - div role=“status”
         - “{{notice.title}}”
@@ -176,6 +181,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{menu}}` as `m`
       - if `{{m.isItem}}`
         - button role=“menuitem” type=“button”
+          - svg
           - “{{m.label}}”
           - “{{m.note}}”
       - if `{{m.isSep}}`
@@ -195,15 +201,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter files”
 - “Filter files /”
 - “Keep this folder”
+- “Compared with the last commit”
 - “Showing the first 2,000”
 - “Could not load files”
 - “The folder is not available. Open a terminal in it and try again.”
 - “Try again”
 - “{{root.name}} files”
 - “An agent is writing this file”
-- “5 files since the last commit”
-- “+46”
-- “−12”
 - “Changed files”
 - “Window controls”
 - “Minimize”
@@ -230,19 +234,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Added”
 - “Deleted”
 - “Contains changes”
+- “ijl.,”
+- “en-US”
+- “SidebarAgentGroupHead.tsx”
+- “M2.062 12.348a1 1 0 0 1 0-.696 10.750 10.750 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.750 10.750 0 0 1-19.876 0M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
+- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 3v18”
+- “M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6”
+- “M12 19h8M4 17l6-6-6-6”
+- “m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2”
+- “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
 - “Insert path into zsh”
 - “apps/web/src/ui/pane-frame.tsx. Nothing is sent until you press Return.”
 - “Files”
 - “vps-tokyo is offline”
 - “These are its files from 4 minutes ago. They open again when it is back.”
 - “Cannot open collect.rs while offline.”
-- “Preview”
+- “Peek”
 - “Space”
 - “Open as pane”
-- “Insert path”
-- “SIGO-13 wrap-up”
-- “Copy path”
-- “⌥⌘C”
 - “Open in editor”
 - “Reveal in Finder”
+- “Insert path (SIGO-13 wrap-up)”
+- “Copy path”
+- “⌥⌘C”
+- “Copy relative path”
 - “Folder root”

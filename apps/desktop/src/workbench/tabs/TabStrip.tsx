@@ -225,10 +225,6 @@ export function TabStrip(props: TabStripProps): JSX.Element {
             <StripTab
               tab={tab}
               spaceId={spaceId}
-              keys={() => {
-                const index = tabs().findIndex((item) => item.id === tab().id);
-                return index >= 0 && index < 8 ? `⌘${index + 1}` : "";
-              }}
               crowded={() => tabs().length > 3}
               renaming={() => renamingId() === tab().id}
               onSelect={() => select(tab().id)}

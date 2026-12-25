@@ -21,7 +21,7 @@ App-level Settings is one native macOS window (Decisions 0160, 0167 and 0180). T
 - Call `openSettings()` to open the last selected section (General on first entry), or `openSettings(section)` to select a target. Both use `SigoShortcuts.setSettingsState` and increment `settingsRequest` on every open request, so repeated requests focus the same window.
 - `SettingsContent` renders existing native pages with application-owned snapshot accessors. Use the supplied `onNavigateSection` or `openSettings(section)` for directed entries.
 - Old section names still open the page that has their settings now (`normalizeDesktopSettingsSection`). The recovery view opens the same window.
-- While Settings is in front, `BehindSettings` blurs and dims the main window's content. Using the main window clears it, and Settings stays open. With Reduce transparency on, it only dims.
+- While Settings is in front, `OutOfFocus` blurs and dims the main window's content. Using the main window clears it, and Settings stays open. With Reduce transparency on, it only dims.
 - The application root has one `SettingsWindow` presenter. Page fixtures render `SettingsContent` directly, and the Settings window fixture exercises close and reopen.
 - Native automation exposes `settingsWindowSnapshot()` (RPC `window.settingsSnapshot`), reporting the real AppKit window number, bounds, content bounds, visibility, focus, and control states.
 
@@ -32,7 +32,7 @@ App-level Settings is one native macOS window (Decisions 0160, 0167 and 0180). T
 
 ## States
 
-- `view`: default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm
+- `view`: default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm / neverAsks
 
 General (`GeneralSettingsPage.tsx`) holds this computer, notifications and the version. `Advanced` opens in place: automatic downloads, the local core, and Remove Sigo, which macOS confirms.
 

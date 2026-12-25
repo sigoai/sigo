@@ -90,7 +90,7 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
     ProjectedTerminal {
         terminal_id: term.address.clone(),
         name,
-        title: shown_title(&term.title),
+        title: herdr_client::tab_label::session_title(&term.title, &term.labels),
         state: state.to_owned(),
         cwd,
         exit_code: if is_finished { term.exit_code } else { None },

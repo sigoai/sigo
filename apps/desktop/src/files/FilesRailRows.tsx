@@ -1,7 +1,8 @@
 import { computed, effect, type Point, signal, Text, View, type ViewRef } from "nsh";
 import type { FilesChangeEntrySliceVm, FilesRailEntrySliceVm } from "sigo-native";
 
-import { Icon, StatusBadgeDot } from "../ui/index.ts";
+import { CutText, CutTooltip, Icon, StatusBadgeDot } from "../ui/index.ts";
+import { ChangeCounts } from "./ChangesNotes.tsx";
 import { gitStatusLabel, gitStatusToneClass } from "./file-helpers.ts";
 
 /** The name says what happened to the file (`DeskFiles`); the letter beside it is the detail. */
@@ -41,6 +42,8 @@ export interface FilesTreeRowProps {
 export function FilesTreeRow(props: FilesTreeRowProps) {
   const markLabel = computed(() => gitStatusLabel(props.item.gitStatus));
   const setView = useSelectedView(props);
+  const hovered = signal(false);
+  const nameCut = signal(false);
   return (
     <View
       ref={setView}
@@ -57,6 +60,9 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
           ? `${props.item.name}, folder`
           : `${props.item.name}${markLabel() ? `, ${markLabel()}` : ""}`
       }
+      tooltip={<CutTooltip placement="left" cut={nameCut()} text={props.item.path} />}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       class={
         props.selected
           ? "h-[28px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
@@ -81,9 +87,12 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
           <Icon name="file" size="sm" tone="muted" />
         </>
       )}
-      <Text class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(props.item)}`}>
-        {props.item.name}
-      </Text>
+      <CutText
+        text={props.item.name}
+        class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(props.item)}`}
+        hovered={hovered()}
+        onCut={(cut) => nameCut.set(cut)}
+      />
       {props.item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
       {props.item.gitStatus ? (
         <Text
@@ -112,8 +121,15 @@ export interface FilesChangeRowProps {
   readonly onContextMenu?: (point: Point) => void;
 }
 
+/**
+ * A changed file. What tells two of them apart is at the end of a name as often as at its start, so
+ * a long one is cut in the middle and its folder at the start (decision 0195).
+ */
 export function FilesChangeRow(props: FilesChangeRowProps) {
   const setView = useSelectedView(props);
+  const hovered = signal(false);
+  const nameCut = signal(false);
+  const folderCut = signal(false);
   return (
     <View
       ref={setView}
@@ -122,6 +138,12 @@ export function FilesChangeRow(props: FilesChangeRowProps) {
       focusable={false}
       accessibilityState={{ selected: props.selected }}
       accessibilityLabel={`${props.item.name}, ${props.item.dir || "root"}, +${props.item.added} -${props.item.removed}`}
+      // Beside the list, where it covers no other file.
+      tooltip={
+        <CutTooltip placement="left" cut={nameCut() || folderCut()} text={props.item.path} />
+      }
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       class={
         props.selected
           ? "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
@@ -132,26 +154,29 @@ export function FilesChangeRow(props: FilesChangeRowProps) {
     >
       <View class="flex-1 flex-col min-w-0">
         <View class="flex-row items-center gap-1.5">
-          <Text
-            class={`text-(--text-body-sm) truncate select-none ${props.selected ? "font-medium" : ""} ${changeClass(props.item.status) ?? "text-fg"}`}
-          >
-            {props.item.name}
-          </Text>
+          <CutText
+            text={props.item.name}
+            class={`shrink min-w-0 text-(--text-body-sm) truncate select-none ${props.selected ? "font-medium" : ""} ${changeClass(props.item.status) ?? "text-fg"}`}
+            style={{ textOverflow: "ellipsis-middle" }}
+            hovered={hovered()}
+            onCut={(cut) => nameCut.set(cut)}
+          />
           {props.item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
         </View>
-        <Text class="text-(--text-label) leading-[16px] text-fg-subtle truncate select-none">
-          {props.item.dir || "Folder root"}
-        </Text>
+        <CutText
+          text={props.item.dir || "Folder root"}
+          class="text-(--text-label) leading-[16px] text-fg-subtle truncate select-none"
+          style={{ textOverflow: "ellipsis-start" }}
+          hovered={hovered()}
+          onCut={(cut) => folderCut.set(cut)}
+        />
       </View>
       {props.item.binary ? null : (
-        <>
-          <Text class="text-(--text-label) font-mono text-fg-diff-added shrink-0 select-none">
-            {`+${props.item.added}`}
-          </Text>
-          <Text class="text-(--text-label) font-mono text-fg-diff-removed shrink-0 select-none">
-            {`−${props.item.removed}`}
-          </Text>
-        </>
+        <ChangeCounts
+          testID={`files-change-counts-${props.item.path}`}
+          added={props.item.added}
+          removed={props.item.removed}
+        />
       )}
     </View>
   );

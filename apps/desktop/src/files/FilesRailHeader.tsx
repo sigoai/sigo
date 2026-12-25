@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import type { FilesRailSliceVm } from "sigo-native";
 
 import { Button, Icon, IconButton } from "../ui/index.ts";
+import { ChangeCounts } from "./ChangesNotes.tsx";
 import { formatFileCount } from "./file-helpers.ts";
 
 export interface FilesRailHeaderProps {
@@ -34,7 +35,10 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
 
   return (
     <>
-      <View testID="files-rail-header" class="h-[44px] shrink-0 flex-row items-center pl-[3px]">
+      <View
+        testID="files-rail-header"
+        class="h-[44px] shrink-0 flex-row items-center pl-[3px] pr-0.5"
+      >
         <View
           role="tablist"
           accessibilityLabel="Right rail view"
@@ -82,7 +86,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
               props.slice().changesFileCount > 0 ? (
                 <Text
                   testID="files-changes-count"
-                  class="text-(--text-label) font-mono text-fg-subtle select-none"
+                  class="text-(--text-label) text-fg-subtle tabular-nums select-none"
                 >
                   {`${props.slice().changesFileCount}`}
                 </Text>
@@ -90,23 +94,12 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             }
           </View>
         </View>
-      </View>
-
-      <View
-        testID="files-rail-root-row"
-        class="h-[28px] shrink-0 flex-row items-center gap-1.5 pl-3 pr-1"
-      >
-        <Text class="max-w-[130px] text-(--text-body) font-semibold text-fg truncate select-none">
-          {() => props.slice().rootName || "Files"}
-        </Text>
-        <Text class="flex-1 text-(--text-label) text-fg-subtle truncate select-none">
-          {() => props.slice().rootDetail}
-        </Text>
+        <View class="flex-1" />
         <IconButton
           testID="files-filter-toggle"
           icon="search"
-          size="sm"
-          variant="ghost"
+          iconSize="md"
+          tone="subtle"
           selected={props.filterOpen()}
           accessibilityLabel="Filter files"
           onPress={props.onToggleFilter}
@@ -114,12 +107,34 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
         <IconButton
           testID="files-pin-toggle"
           icon={props.slice().pinned ? "pin-off" : "pin"}
-          size="sm"
-          variant="ghost"
+          iconSize="md"
+          tone="subtle"
           selected={props.slice().pinned}
           accessibilityLabel="Keep this folder"
           onPress={props.onTogglePin}
         />
+      </View>
+
+      <View
+        testID="files-rail-root-row"
+        class="h-[28px] shrink-0 flex-row items-center gap-1.5 pl-3 pr-2"
+      >
+        <Text class="max-w-[130px] text-(--text-body) font-semibold text-fg truncate select-none">
+          {() => props.slice().rootName || "Files"}
+        </Text>
+        <Text class="flex-1 text-(--text-label) text-fg-subtle truncate select-none">
+          {() => props.slice().rootDetail}
+        </Text>
+        {() =>
+          props.isChangesTab() && props.slice().changesFileCount > 0 ? (
+            <ChangeCounts
+              testID="files-changes-lines"
+              tooltip="Compared with the last commit"
+              added={props.slice().changesAdded}
+              removed={props.slice().changesRemoved}
+            />
+          ) : null
+        }
       </View>
 
       {/* `If` keeps the field while its text changes; a ternary builds a new one for each key. */}

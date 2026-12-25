@@ -1,4 +1,4 @@
-import { type Accessor, effect, type ListRef, signal, Text, untracked, View } from "nsh";
+import { type Accessor, computed, effect, type ListRef, signal, Text, untracked, View } from "nsh";
 import type { FilesChangeEntrySliceVm, FilesRailSliceVm } from "sigo-native";
 
 import { List } from "../ui/index.ts";
@@ -40,12 +40,13 @@ export function ChangesList(props: ChangesListProps) {
         </Text>
         <ChangeCounts added={props.rail().changesAdded} removed={props.rail().changesRemoved} />
       </View>
-      <View class="flex-1 px-2.5">
+      <View class="flex-1">
         <List
           ref={(view) => list.set(view)}
           each={props.rail().changes}
           keyExtractor={(entry) => entry?.path ?? ""}
           estimatedItemSize={45}
+          contentStyle={{ paddingHorizontal: 10 }}
           class="flex-1"
         >
           {(entry) => (
@@ -121,6 +122,8 @@ export function ChangesBody(props: ChangesBodyProps) {
         {(entry, index) => (
           <If when={entry()}>
             {(change) => {
+              // Another file that was read leaves the lines of this one alone.
+              const patch = computed(() => reader.patchOf(change().path));
               effect(() => {
                 const now = change();
                 const large = now.added + now.removed > LARGE_CHANGE_LINES;
@@ -133,7 +136,7 @@ export function ChangesBody(props: ChangesBodyProps) {
                   {index() > 0 ? <FileHead entry={change()} /> : null}
                   <ChangeLines
                     entry={change()}
-                    patch={reader.patchOf(change().path)}
+                    patch={patch()}
                     waits={
                       change().added + change().removed > LARGE_CHANGE_LINES &&
                       !wanted().has(change().path)

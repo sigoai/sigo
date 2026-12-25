@@ -31,6 +31,8 @@ export interface DialogBodyProps {
   /** A second answer, as quiet as `Cancel`. */
   readonly other?: DialogAction;
   readonly action?: DialogMainAction;
+  /** At the left of the buttons, such as a checkbox. */
+  readonly aside?: JSX.Element;
   /** False while the dialog is closed but still mounted, so its key does nothing. */
   readonly open?: boolean;
   readonly children?: JSX.Element;
@@ -81,7 +83,7 @@ export function DialogBody(props: DialogBodyProps) {
         ) : null
       }
       {props.close ? null : (
-        <View class="mt-6 flex-row justify-end gap-2">
+        <View class="relative mt-6 flex-row items-center justify-end gap-2">
           {props.cancel ? (
             <CapsuleButton
               size="lg"
@@ -116,6 +118,10 @@ export function DialogBody(props: DialogBodyProps) {
               />
             ) : null
           }
+          {/* Last, because the keyboard starts at the first control: `Cancel`, not a checkbox. */}
+          {props.aside ? (
+            <View class="absolute left-0 inset-y-0 justify-center">{props.aside}</View>
+          ) : null}
         </View>
       )}
       {props.close ? (

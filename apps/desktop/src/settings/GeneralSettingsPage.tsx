@@ -18,6 +18,7 @@ import {
   SettingsSwitch,
 } from "../ui/index.ts";
 import { UpdateStatusRow } from "../updater/UpdatePrompts.tsx";
+import { asksBeforeClosing, setAsksBeforeClosing } from "../workbench/chrome/closing-settings.ts";
 import { NotificationSettingsSection } from "./NotificationSettingsSection.tsx";
 
 export interface GeneralSettingsPageProps {
@@ -47,6 +48,14 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
         {...(props.notificationPermission ? { permission: props.notificationPermission } : {})}
       />
       <SettingsSection>
+        <SettingsRow title="Ask before closing an agent at work">
+          <SettingsSwitch
+            testID="desk-settings-general-ask-close"
+            accessibilityLabel="Ask before closing an agent at work"
+            checked={asksBeforeClosing()}
+            onChange={setAsksBeforeClosing}
+          />
+        </SettingsRow>
         {() => (props.updaterSnapshot ? <UpdateStatusRow snap={props.updaterSnapshot()} /> : null)}
         <AdvancedRows {...props} />
       </SettingsSection>

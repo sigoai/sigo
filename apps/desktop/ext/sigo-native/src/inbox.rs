@@ -277,7 +277,7 @@ impl InboxController {
             .delete_bot(bot_id)
             .await
             .map_err(|error| ShellError::from_environment(&computer.name, error))?;
-        self.inner.web_surface.close_tab(&format!("bot:{bot_id}"));
+        self.inner.web_surface.close_bot_pages(bot_id);
         Ok(())
     }
 

@@ -1,5 +1,5 @@
 import { sameTerminal } from "../shell/terminal-ref.ts";
-import { AGENT_STATE_WORDS, resolveAgentMark } from "../ui/index.ts";
+import { AGENT_STATE_WORDS } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import {
   agentKey,
@@ -20,7 +20,7 @@ export type SidebarSort = "need" | "space";
 export interface SidebarAgentGroup {
   readonly key: string;
   readonly label: string;
-  /** The state it stands for, which colors its name. `null` for Pinned and for a place. */
+  /** The state it stands for. `null` for Pinned and for a place. */
   readonly state: SidebarRowState | null;
   readonly count: number;
   /** Its agents without their helpers, folded or not. */
@@ -43,10 +43,11 @@ export const WITHOUT_TAB_GROUP = "group:without-tab";
 
 const DAY_MS = 86_400_000;
 
+/** All but Snoozed stay while nobody is in them, so nothing jumps (decision 0195). */
 const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["needs", AGENT_STATE_WORDS.needs],
-  ["done", AGENT_STATE_WORDS.done],
   ["working", AGENT_STATE_WORDS.working],
+  ["done", AGENT_STATE_WORDS.done],
   ["snoozed", "Snoozed"],
   ["idle", AGENT_STATE_WORDS.idle],
 ];
@@ -63,12 +64,6 @@ function familyInFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
 function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {
   const { target, title, program, place, state, off } = agent;
   const time = formatRelativeTime(agent.since, options.nowMs);
-  const detail = [
-    program && !place.bot ? resolveAgentMark(program).label : "",
-    place.name,
-    place.branch,
-    time && (time === "Now" ? "now" : `${time} ago`),
-  ].filter(Boolean);
   return {
     ...PLAIN_ROW,
     key: agentKey(target),
@@ -83,7 +78,6 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
     quiet: state === "idle",
     state,
     extra: time,
-    tip: detail.length > 0 ? `${title}\n${detail.join(", ")}` : title,
   } satisfies SidebarRow;
 }
 
@@ -127,7 +121,8 @@ export function buildAgentGroups(
     members: readonly SidebarAgent[],
     state: SidebarRowState | null = null,
   ): readonly SidebarAgentGroup[] => {
-    if (members.length === 0) return [];
+    const stays = key === `group:${state}` && state !== "snoozed";
+    if (members.length === 0 && !stays) return [];
     // Idle waits folded unless the agent in front is in it.
     const byItself =
       state !== "idle" || members.some((agent) => familyInFront(agent, options.current));
@@ -148,6 +143,7 @@ export function buildAgentGroups(
     ];
   };
 
+  if (agents.length === 0) return [];
   const leftOver = agents.filter((agent) => isLeftOver(agent, options.nowMs));
   const loose = agents.filter((agent) => !isPinned(agent) && !leftOver.includes(agent));
   const places = new Map(loose.map(({ place }) => [place.key, place.name]));

@@ -106,7 +106,7 @@ test("tabs that do not fit are behind a number, and the front one is always in v
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Move the pairing page to the new dialog · Needs you | Update dependencies | Check the Android build · Working",
+      "Move the pairing page to the new dialog (needs you) | Update dependencies | Check the Android build (working)",
     ),
   ).toBe(true);
   await app.press("id:pick-tab-tab-8");
@@ -122,7 +122,7 @@ test("+ starts a terminal or an agent found on the computer; the missing ones co
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Terminal | (Start an agent) | Claude Code | Codex | Antigravity | (OpenCode · Not installed) | - | New terminal… | New scratch terminal | - | New worktree… | Open worktree…",
+      "Terminal | (Start an agent) | Claude Code | Codex | Antigravity | (OpenCode (not installed)) | - | New terminal… | New scratch terminal | - | New worktree… | Open worktree…",
     ),
   ).toBe(true);
   await app.press("id:pick-create-agent-codex");
