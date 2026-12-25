@@ -1,6 +1,7 @@
 // Bot DecisionCard details: turn-error output and the per-kind card body.
 import {
   isTurnErrorCard,
+  type ApprovalCause,
   type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
@@ -73,6 +74,7 @@ function TurnErrorBody({
 export function DecisionCardBody({
   card,
   review,
+  cause,
   onShowFullText,
   isStale,
   disabled,
@@ -90,6 +92,8 @@ export function DecisionCardBody({
   readonly card: BotDecisionCardView;
   /** Only on a guardrail card. */
   readonly review: ApprovalReview | undefined;
+  /** Only on a guardrail card. */
+  readonly cause: ApprovalCause | undefined;
   readonly onShowFullText: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
@@ -147,7 +151,7 @@ export function DecisionCardBody({
             }`}
           >
             <Text className="text-label text-fg-muted">Trigger rule</Text>
-            <Text className="text-body font-semibold text-fg">{card.payload.ruleLabel}</Text>
+            <Text className="text-body font-semibold text-fg">{cause?.label}</Text>
           </View>
           <View className="gap-1.5">
             {review && (
@@ -158,8 +162,8 @@ export function DecisionCardBody({
                 testID={testID}
               />
             )}
-            {card.payload.detail !== undefined && (
-              <Text className="text-label text-fg-subtle">{card.payload.detail}</Text>
+            {cause?.detail !== undefined && (
+              <Text className="text-label text-fg-subtle">{cause.detail}</Text>
             )}
           </View>
         </View>

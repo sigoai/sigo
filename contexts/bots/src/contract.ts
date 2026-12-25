@@ -50,8 +50,10 @@ export {
 } from "./contract/presets.ts";
 export {
   formatApprovalCut,
+  approvalCause,
   reviewApproval,
   reviewFields,
+  type ApprovalCause,
   type ApprovalField,
   type ApprovalReview,
   type ApprovalReviewField,

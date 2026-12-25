@@ -78,6 +78,35 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 }
 
 describe("BotDecisionCard (mobile)", () => {
+  it("says in plain words that text from outside caused it, and leads to Bot settings", () => {
+    const onOpenBotSettings = vi.fn();
+    const root = createRoot({ textComponentTypes: ["Text"] });
+    const card = guardrailCard({
+      payload: {
+        title: "Approve MEMORY.md update",
+        ruleId: "tainted_write",
+        ruleLabel: "Untrusted content taint guard",
+        actionCommand: "Prefers tabs",
+      },
+    });
+    act(() =>
+      root.render(
+        <BotDecisionCard card={card} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
+      ),
+    );
+    const text = root.container
+      .queryAll((node) => node.type === "Text")
+      .map((node) => String(node.props.children))
+      .join(" ");
+    expect(text).toContain("Iris received text from outside");
+    expect(text).not.toMatch(/taint|untrusted/i);
+    const link = root.container.queryAll(
+      (node) => node.props.accessibilityLabel === "Open Bot settings",
+    )[0];
+    act(() => link?.props.onPress());
+    expect(onOpenBotSettings).toHaveBeenCalledOnce();
+  });
+
   it("renders open guardrail with Approve / Decline / Open terminal and submits explicit approval", () => {
     const onAnswer = vi.fn();
     const onOpenTerminal = vi.fn();

@@ -255,6 +255,24 @@ function BotDecisionCardGallery() {
           onOpenTerminal={noopGalleryAction}
         />
       </GalleryState>
+      <GalleryState title="Guardrail, text from outside" code="kind=guardrail state=outsideText">
+        <BotDecisionCard
+          card={{
+            ...guardrailCard,
+            id: "card-g-outside",
+            payload: {
+              title: "Approve MEMORY.md update",
+              ruleId: "tainted_write",
+              ruleLabel: "Untrusted content taint guard",
+              actionCommand: "Use pnpm, never npm",
+            },
+          }}
+          timeLabel="waiting 1 min"
+          botName="Iris"
+          onAnswer={noopGalleryAction}
+          onOpenBotSettings={noopGalleryAction}
+        />
+      </GalleryState>
       <GalleryState title="Failed">
         <BotDecisionCard
           card={errorCard}

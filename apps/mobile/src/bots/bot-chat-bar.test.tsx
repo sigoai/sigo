@@ -95,6 +95,7 @@ vi.mock("../ui/index.ts", async () => {
     SkeletonBlocks: host("SkeletonBlocks"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
+    SheetHeader: host("SheetHeader"),
     SheetScrollView: host("SheetScrollView"),
     StatusDot: host("StatusDot"),
     Toggle: host("Toggle"),
@@ -282,6 +283,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       answerCard: vi.fn(),
       replyCard: vi.fn(),
       correctDelegated: vi.fn(),
+      freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
@@ -391,6 +393,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       answerCard: vi.fn(),
       replyCard: vi.fn(),
       correctDelegated: vi.fn(),
+      freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
@@ -486,6 +489,13 @@ describe("BotChatScreen (IOSBotChat)", () => {
       answerCard: vi.fn(),
       replyCard: vi.fn(),
       correctDelegated: vi.fn(),
+      freshStart: {
+        pending: false,
+        problem: null,
+        waiting: false,
+        reset: vi.fn(),
+        start: (onDone) => onDone(),
+      },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
@@ -526,6 +536,14 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => byTestId(root, "bot-guardrails-view-button").props.onPress());
     expect(byTestId(root, "bot-home-settings")).toBeDefined();
 
+    // A fresh start is said in the chat, until the next message.
+    const freshNotice = () =>
+      root.container.queryAll((n) => n.props.testID === "bot-chat-fresh-notice");
+    act(() => byTestId(root, "bot-fresh-start-confirm").props.onPress());
+    expect(JSON.stringify(freshNotice()[0]?.children)).toContain(
+      "Nova starts fresh with your next message.",
+    );
+
     // Tapping a starter sends that exact text as the first user message.
     await act(async () => {
       await byTestId(root, "bot-starter-0").props.onPress();
@@ -538,6 +556,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       ...mockConvState.current,
       state: {
         ...mockConvState.current.state,
+        bot: { ...bot, lastMessageSeq: bot.lastMessageSeq + 1 },
         items: [
           ...createdItems,
           {
@@ -575,6 +594,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(
       root.container.queryAll((n) => n.props.testID === "bot-first-message-guardrails"),
     ).toHaveLength(0);
+    expect(freshNotice()).toHaveLength(0);
     act(() => root.unmount());
   });
 });

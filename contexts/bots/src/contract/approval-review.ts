@@ -26,6 +26,34 @@ export type ApprovalReview = {
 
 const APPROVAL_CLOSED_REASON = "Show the full text to approve.";
 
+/** The rule of a call that asks only because the Bot's model context holds text from outside. */
+const OUTSIDE_TEXT_RULE = "tainted_write";
+
+export interface ApprovalCause {
+  /** `outside_text`: a fresh start of the Bot ends this cause. */
+  readonly kind: "outside_text" | "rule";
+  readonly label: string;
+  readonly detail?: string | undefined;
+}
+
+/**
+ * Why a guardrail card asks. The Host daemon names the rule in every version that has it, so the
+ * words for text from outside are written here and also reach the cards of older Host daemons.
+ */
+export function approvalCause(
+  { ruleId, ruleLabel, detail }: GuardrailDecisionPayload,
+  botName: string,
+): ApprovalCause {
+  if (ruleId !== OUTSIDE_TEXT_RULE) {
+    return { kind: "rule", label: ruleLabel, ...(detail !== undefined && { detail }) };
+  }
+  return {
+    kind: "outside_text",
+    label: "Text from outside in this conversation",
+    detail: `${botName} received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.`,
+  };
+}
+
 /** What a guardrail card shows of its action, and whether approving it is allowed yet. */
 export function reviewApproval(
   payload: GuardrailDecisionPayload,

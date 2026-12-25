@@ -8,10 +8,12 @@ import type {
   UpdateBotRequest,
 } from "@sigo/bots/contract";
 import {
+  freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
   type BotConversationFailure,
   type BotConversationViewState,
+  type FreshStart,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef } from "react";
@@ -47,6 +49,7 @@ export interface BotConversationActions {
   readonly updateBotAction: (action: UpdateBotRequest["action"], name?: string) => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  readonly freshStart: FreshStart;
   readonly removeBot: () => Promise<void>;
   readonly openPreview: (proofId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
   readonly fetchDiff: (proofId: string, filePath?: string) => Promise<GetProofDiffResponse>;
@@ -138,6 +141,7 @@ export function useBotConversation({
     async saveDocument(kind, content) {
       await mutations.saveDocument.mutateAsync({ kind, content });
     },
+    freshStart: freshStartOf(mutations.startFresh, conversation.view, readOnlySource === "live"),
     async removeBot() {
       await mutations.deleteBot.mutateAsync();
     },

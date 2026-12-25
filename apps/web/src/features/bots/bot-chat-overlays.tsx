@@ -6,16 +6,19 @@ import type {
   BotSummary,
   BotTask,
 } from "@sigo/bots/contract";
+import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { toast } from "../../ui/index.ts";
 import {
   ConnectedServicesSection,
   RemoteMcpServerRows,
 } from "../connectors/connected-services-section.tsx";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
+import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BotHomeRightRailPortal } from "./bot-home-right-rail-portal.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
@@ -53,6 +56,7 @@ interface BotChatHomeProps {
   readonly onUpdateAutonomy: (level: BotSummary["autonomyLevel"]) => void;
   readonly onDelete: () => void;
   readonly onOpenMigration: (direction: "to_cloud" | "to_local") => void;
+  readonly freshStart: FreshStart;
   readonly triggersAndAutomationsSlot?: ReactNode | undefined;
 }
 
@@ -85,55 +89,76 @@ export function BotChatHome({
   onUpdateAutonomy,
   onDelete,
   onOpenMigration,
+  freshStart,
 }: BotChatHomeProps) {
+  const [askingFreshStart, setAskingFreshStart] = useState(false);
   return (
-    <BotHomeRightRailPortal open={open} insideDeskShell={insideDeskShell}>
-      {shouldMountPanel ? (
-        <BotHomePanel
-          key={bot.id}
-          open={open}
-          modelReadiness={modelReadiness}
-          environmentId={environmentId}
-          bot={bot}
-          tasks={tasks}
-          decisionCards={decisionCards}
-          proofs={proofs}
-          documents={documents}
-          savingDocument={savingDocument}
-          updatingBot={updatingBot}
-          updatingPolicy={updatingPolicy}
-          deletingBot={deletingBot}
-          settingsOpen={settingsOpen}
-          onSettingsOpenChange={onSettingsOpenChange}
-          onSelectTask={onSelectTask}
-          onOpenProofDiff={onOpenProofDiff}
-          onOpenProofMedia={onOpenProofMedia}
-          onOpenProofPreview={onOpenProofPreview}
-          onSaveDocument={onSaveDocument}
-          onTogglePause={onTogglePause}
-          onUpdateAutonomy={onUpdateAutonomy}
-          onDelete={onDelete}
-          onOpenMigration={onOpenMigration}
-          cloudUsage={cloudUsage}
-          offlineInfo={offlineInfo}
-          triggersAndAutomationsSlot={
-            canReadLive && (
-              <TriggersAndAutomationsSection
-                environmentId={environmentId}
-                botId={bot.id}
-                botName={bot.name}
-              />
-            )
-          }
-          connectedServicesSlot={
-            canReadLive && <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
-          }
-          remoteMcpServersSlot={
-            canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
-          }
+    <>
+      <BotHomeRightRailPortal open={open} insideDeskShell={insideDeskShell}>
+        {shouldMountPanel ? (
+          <BotHomePanel
+            key={bot.id}
+            open={open}
+            modelReadiness={modelReadiness}
+            environmentId={environmentId}
+            bot={bot}
+            tasks={tasks}
+            decisionCards={decisionCards}
+            proofs={proofs}
+            documents={documents}
+            savingDocument={savingDocument}
+            updatingBot={updatingBot}
+            updatingPolicy={updatingPolicy}
+            deletingBot={deletingBot}
+            settingsOpen={settingsOpen}
+            onSettingsOpenChange={onSettingsOpenChange}
+            onSelectTask={onSelectTask}
+            onOpenProofDiff={onOpenProofDiff}
+            onOpenProofMedia={onOpenProofMedia}
+            onOpenProofPreview={onOpenProofPreview}
+            onSaveDocument={onSaveDocument}
+            onTogglePause={onTogglePause}
+            onUpdateAutonomy={onUpdateAutonomy}
+            onDelete={onDelete}
+            onOpenMigration={onOpenMigration}
+            onStartFresh={() => {
+              freshStart.reset();
+              setAskingFreshStart(true);
+            }}
+            cloudUsage={cloudUsage}
+            offlineInfo={offlineInfo}
+            triggersAndAutomationsSlot={
+              canReadLive && (
+                <TriggersAndAutomationsSection
+                  environmentId={environmentId}
+                  botId={bot.id}
+                  botName={bot.name}
+                />
+              )
+            }
+            connectedServicesSlot={
+              canReadLive && (
+                <ConnectedServicesSection environmentId={environmentId} botId={bot.id} />
+              )
+            }
+            remoteMcpServersSlot={
+              canReadLive && <RemoteMcpServerRows environmentId={environmentId} botId={bot.id} />
+            }
+          />
+        ) : null}
+      </BotHomeRightRailPortal>
+      {askingFreshStart && (
+        <BotFreshStartDialog
+          botName={bot.name}
+          freshStart={freshStart}
+          onClose={() => setAskingFreshStart(false)}
+          onDone={() => {
+            setAskingFreshStart(false);
+            toast.success(freshStartCopy(bot.name).done);
+          }}
         />
-      ) : null}
-    </BotHomeRightRailPortal>
+      )}
+    </>
   );
 }
 

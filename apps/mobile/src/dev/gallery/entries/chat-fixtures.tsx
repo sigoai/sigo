@@ -218,6 +218,17 @@ export const GALLERY_BOT_GUARDRAIL = {
   },
 } satisfies BotDecisionCardView;
 
+export const GALLERY_BOT_GUARDRAIL_OUTSIDE = {
+  ...GALLERY_BOT_GUARDRAIL,
+  id: "gallery-guardrail-outside",
+  payload: {
+    title: "Approve MEMORY.md update",
+    ruleId: "tainted_write",
+    ruleLabel: "Untrusted content taint guard",
+    actionCommand: "Use pnpm, never npm",
+  },
+} satisfies BotDecisionCardView;
+
 export const GALLERY_BOT_GUARDRAIL_LONG = {
   ...GALLERY_BOT_GUARDRAIL,
   id: "gallery-guardrail-long",

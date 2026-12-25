@@ -28,6 +28,7 @@ import {
   GALLERY_BOT_DELIVERY,
   GALLERY_BOT_GUARDRAIL,
   GALLERY_BOT_GUARDRAIL_LONG,
+  GALLERY_BOT_GUARDRAIL_OUTSIDE,
   REQUEST_MODES,
   Row,
   WithRegistry,
@@ -60,6 +61,19 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
             timeLabel="waiting 1 min"
             onAnswer={delivered}
             onOpenTerminal={noop}
+            onReply={delivered}
+          />
+        ),
+      },
+      {
+        label: "platform=ios, kind=guardrail, state=outsideText",
+        render: () => (
+          <BotDecisionCard
+            card={GALLERY_BOT_GUARDRAIL_OUTSIDE}
+            timeLabel="waiting 1 min"
+            botName="Iris"
+            onAnswer={delivered}
+            onOpenBotSettings={noop}
             onReply={delivered}
           />
         ),

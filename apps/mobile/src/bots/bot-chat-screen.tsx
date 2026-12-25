@@ -24,10 +24,12 @@ import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { useBotChatProofModals } from "./bot-chat-proof-modals.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
+import { botHomeActions } from "./bot-home-actions.ts";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
+import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
 import {
   mergeDictatedDraft,
   useVoiceDictation,
@@ -106,6 +108,7 @@ export function BotChatScreen({
 
   const { state } = conv;
   const bot = state.bot;
+  const freshNotice = useFreshStartNotice(bot);
   const liveTurnId = state.activeTurn?.turnId;
   const { liveConversation } = conv;
   useEffect(() => {
@@ -276,22 +279,9 @@ export function BotChatScreen({
     void proofs.openFileDiff(proof.id);
   }
 
-  function handleUpdateAutonomy(
-    autonomyLevel: Parameters<typeof conv.updatePolicy>[0]["autonomyLevel"],
-  ) {
-    return conv.updatePolicy({ autonomyLevel });
-  }
-
-  function handleToggleGuardrail(ruleId: string, enabled: boolean) {
-    if (!bot) return Promise.resolve();
-    return conv.updatePolicy({
-      guardrails: bot.guardrails.map((rule) => (rule.id === ruleId ? { ...rule, enabled } : rule)),
-    });
-  }
-
-  function handleTogglePause() {
-    if (!bot) return Promise.resolve();
-    return conv.updateBotAction(bot.status === "paused" ? "resume" : "pause");
+  function handleFreshStarted() {
+    if (!tablet) homeSheet.cancel();
+    freshNotice.show();
   }
 
   async function handleDeleteBot() {
@@ -339,7 +329,15 @@ export function BotChatScreen({
         <BotChatTimeline
           scroll={{ list, timeline, scrollProps }}
           conversation={conv}
-          view={{ items: timelineItems, notice, bot, now, cardsById, startersDisabled }}
+          view={{
+            items: timelineItems,
+            notice,
+            freshNotice: freshNotice.notice,
+            bot,
+            now,
+            cardsById,
+            startersDisabled,
+          }}
           actions={{
             onSelectStarter: (starter) => void handleSelectStarter(starter),
             onOpenBotSettings: openBotSettings,
@@ -405,9 +403,9 @@ export function BotChatScreen({
                 onSelectTask: handleSelectTaskFromHome,
                 onOpenProof: handleOpenProofFromHome,
                 onSaveDocument: conv.saveDocument,
-                onUpdateAutonomy: handleUpdateAutonomy,
-                onToggleGuardrail: handleToggleGuardrail,
-                onTogglePause: handleTogglePause,
+                freshStart: conv.freshStart,
+                onFreshStarted: handleFreshStarted,
+                ...botHomeActions(conv, bot),
                 onDeleteBot: handleDeleteBot,
                 settingsOpen: homeSettingsOpen,
                 onSettingsOpenChange: setHomeSettingsOpen,

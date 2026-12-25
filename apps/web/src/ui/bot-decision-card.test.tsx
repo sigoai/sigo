@@ -39,6 +39,34 @@ const longGuardrail: BotDecisionCardView = {
 };
 
 describe("BotDecisionCard", () => {
+  test("a Guardrail caused by text from outside says so in plain words and leads to Bot settings", () => {
+    const onOpenBotSettings = vi.fn();
+    const outside: BotDecisionCardView = {
+      ...baseGuardrail,
+      payload: {
+        ...baseGuardrail.payload,
+        ruleId: "tainted_write",
+        ruleLabel: "Untrusted content taint guard",
+        detail: "The Bot's context includes untrusted external content",
+      },
+    };
+    const { rerender } = render(
+      <BotDecisionCard card={outside} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
+    );
+    const text = screen.getByRole("region", { name: /Guardrail/i }).textContent;
+    expect(text).toContain("Iris received text from outside");
+    expect(text).toContain("start fresh in Bot settings");
+    expect(text).not.toMatch(/taint|untrusted/i);
+    fireEvent.click(screen.getByRole("button", { name: "Open Bot settings" }));
+    expect(onOpenBotSettings).toHaveBeenCalledOnce();
+
+    // Starting fresh would not end any other rule.
+    rerender(
+      <BotDecisionCard card={baseGuardrail} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
+    );
+    expect(screen.queryByRole("button", { name: "Open Bot settings" })).toBeNull();
+  });
+
   test("Guardrail with a long action cannot be approved before the full text was shown", () => {
     const onAnswer = vi.fn();
     const { rerender } = render(<BotDecisionCard card={longGuardrail} onAnswer={onAnswer} />);

@@ -46,7 +46,7 @@ interface BotChatTimelineProps {
   readonly onSendStarter: (text: string) => void;
   readonly onViewGuardrails: () => void;
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
-  readonly onOpenModelSettings: () => void;
+  readonly onOpenBotSettings: () => void;
   readonly onStartReply: (card: BotDecisionCardView) => void;
   readonly onReply: (cardId: string, text: string) => void;
   readonly onOpenTerminal: (terminal: BotTerminalRef) => void;
@@ -104,7 +104,7 @@ export function BotChatTimeline({
   onSendStarter,
   onViewGuardrails,
   onAnswer,
-  onOpenModelSettings,
+  onOpenBotSettings,
   onStartReply,
   onReply,
   onOpenTerminal,
@@ -193,7 +193,8 @@ export function BotChatTimeline({
               previewBusy={proofId !== undefined && previewBusyProofId === proofId}
               onAnswer={(answer) => onAnswer(card, answer)}
               botName={bot.name}
-              onOpenModelSettings={onOpenModelSettings}
+              onOpenModelSettings={onOpenBotSettings}
+              onOpenBotSettings={onOpenBotSettings}
               onStartReply={() => onStartReply(card)}
               onReply={(text) => onReply(card.id, text)}
               {...(terminal && { onOpenTerminal: () => onOpenTerminal(terminal) })}

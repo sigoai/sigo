@@ -109,6 +109,7 @@ export function BotSettingsView({
   updatingPolicy,
   onUpdateAutonomy,
   onOpenMigration,
+  onStartFresh,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
   remoteMcpServersSlot,
@@ -119,6 +120,8 @@ export function BotSettingsView({
   updatingPolicy: boolean;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
+  /** Asks before the Bot forgets this conversation (decision 0198). */
+  onStartFresh?: (() => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
   /** Rows for the Advanced group, above Runs on. */
@@ -208,6 +211,19 @@ export function BotSettingsView({
                 <span className="min-w-0 flex-1">{rule.label}</span>
               </div>
             ))}
+          {onStartFresh && (
+            <div className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}>
+              <BotSettingsRowText title="This conversation" sub={`${bot.name} remembers it`} />
+              <button
+                type="button"
+                data-slot="bot-fresh-start-button"
+                onClick={onStartFresh}
+                className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+              >
+                Start fresh…
+              </button>
+            </div>
+          )}
         </div>
       </BotSettingsSection>
 

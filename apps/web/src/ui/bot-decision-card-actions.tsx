@@ -23,6 +23,7 @@ export interface DecisionActionsProps {
   readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
   readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenModelSettings: (() => void) | undefined;
+  readonly onOpenBotSettings: (() => void) | undefined;
   readonly onStartReply: (() => void) | undefined;
   readonly setComposeMode: React.Dispatch<React.SetStateAction<InlineComposeMode>>;
 }
@@ -39,6 +40,7 @@ export function DecisionActions({
   onAnswer,
   onOpenTerminal,
   onOpenModelSettings,
+  onOpenBotSettings,
   onStartReply,
   setComposeMode,
 }: DecisionActionsProps) {
@@ -98,6 +100,19 @@ export function DecisionActions({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {card.kind === "guardrail" && (
           <>
+            {onOpenBotSettings && (
+              <button
+                type="button"
+                data-slot="decision-open-bot-settings"
+                onClick={onOpenBotSettings}
+                className={cn(
+                  BTN_BASE,
+                  "bg-transparent px-1.5 font-medium text-accent underline underline-offset-2 hover:bg-fill-hover",
+                )}
+              >
+                Open Bot settings
+              </button>
+            )}
             {hasTerminal && (
               <button
                 type="button"
