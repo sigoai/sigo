@@ -19,12 +19,14 @@ pub use desktop_update::{
 };
 pub use manifest::{
     MANIFEST_SCHEMA_VERSION, MAX_MANIFEST_LIFETIME_SECS, ReleaseArtifact, ReleaseKeyPair,
-    ReleaseManifest, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform, VerifyOptions,
+    ReleaseManifest, SignedManifestEnvelope, TargetArch, TargetPlatform, VerifyOptions,
     sign_manifest, verify_manifest,
 };
+pub use sigo_types::version::SemVer;
 pub use time::{format_rfc3339_utc, now_unix_secs, parse_rfc3339_utc};
 
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::version::InvalidSemVer;
 use thiserror::Error;
 
 /// Errors produced during release manifest signing, verification, archive packing, or extraction.
@@ -80,6 +82,12 @@ pub enum ReleaseError {
 
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<InvalidSemVer> for ReleaseError {
+    fn from(error: InvalidSemVer) -> Self {
+        Self::InvalidVersion(error.0)
+    }
 }
 
 impl IntoDomainError for ReleaseError {
