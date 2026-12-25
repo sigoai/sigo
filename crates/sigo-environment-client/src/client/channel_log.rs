@@ -56,7 +56,6 @@ impl ChannelLog {
         if self.began.len() <= MAX_GENERATIONS_PER_WINDOW {
             return;
         }
-        crate::metrics::record_generation_churn();
         if self.dev_build {
             tracing::error!(
                 transport = self.transport,
@@ -98,11 +97,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_release_build_counts_churn_without_an_error() {
+    fn churn_is_no_error_in_a_release_build() {
         let state = std::env::temp_dir().join(format!("sigo-release-churn-{}", std::process::id()));
         let config = LogRotationConfig::for_desktop(&state);
         let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
-        let before = crate::metrics::snapshot().generation_churns;
         tracing::subscriber::with_default(subscriber, || {
             let target = TransportTarget::Local {
                 state_dir: PathBuf::new(),
@@ -118,7 +116,6 @@ mod tests {
 
         assert!(contents.contains("generation=4"), "{contents}");
         assert!(!contents.contains("ERROR"), "{contents}");
-        assert!(crate::metrics::snapshot().generation_churns > before);
     }
 
     #[test]
