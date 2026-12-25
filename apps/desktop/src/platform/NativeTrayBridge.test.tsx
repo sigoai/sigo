@@ -70,7 +70,9 @@ test("parseTrayProjection requires typed actions and drops diagnostic-only field
   });
   const parsed = parseTrayProjection(raw);
   expect(parsed?.items[2]?.action).toBe("turn-off");
-  expect(parseTrayProjection(JSON.stringify({ status: "Online", dimmed: false, items: [] }))?.items).toEqual([]);
+  expect(
+    parseTrayProjection(JSON.stringify({ status: "Online", dimmed: false, items: [] }))?.items,
+  ).toEqual([]);
   expect(
     parseTrayProjection(
       JSON.stringify({
