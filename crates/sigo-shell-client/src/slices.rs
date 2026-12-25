@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::features::FeatureProblem;
+
 /// Persisted appearance theme preference (`appearance.json` and slice JSON contract: `"system"`,
 /// `"light"`, `"dark"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -457,6 +459,8 @@ pub struct InboxHandoffSlice {
 #[serde(rename_all = "camelCase")]
 pub struct SidebarInboxSlice {
     pub connected: bool,
+    /// Why the agents of this computer cannot be followed, while the last known ones stay listed.
+    pub problem: Option<FeatureProblem>,
     pub inbox_collapsed: bool,
     /// Everything that waits for the person: `Needs you` and `Error` entries that are not snoozed
     /// and whose Computer is online, and pending operation approvals.
@@ -655,6 +659,8 @@ pub struct SidebarWorkspaceItemSlice {
 )]
 pub struct SidebarBotsSlice {
     pub signed_in: bool,
+    /// Why the Bots of this computer are unavailable, while the last known ones stay listed.
+    pub problem: Option<FeatureProblem>,
     pub active_bots: Vec<SidebarBotItemSlice>,
     pub paused_bots: Vec<SidebarBotItemSlice>,
     pub hidden_bot_ids: Vec<String>,

@@ -9,6 +9,7 @@ use super::{
     invalid_request, is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status,
     normalize_guardrails, project_bot_tasks_to_inbox, task_not_found,
 };
+use crate::stream_inbox::InboxEntries;
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
@@ -411,7 +412,8 @@ impl TaskCoordinator {
         Ok(UpdateBotPolicyResponse { bot: Some(bot) })
     }
 
-    pub fn get_inbox(&self) -> Result<GetBotInboxResponse, Trailer> {
+    /// The Bot Inbox as task ID and JSON of each entry, in Inbox order.
+    pub(crate) fn inbox_entries(&self) -> Result<InboxEntries, Trailer> {
         let bots = self.core.bot_store.list_bots().map_err(internal_err)?;
         let tasks = self.task_store.list_tasks(None).map_err(internal_err)?;
         let pending_cards = self
@@ -419,14 +421,21 @@ impl TaskCoordinator {
             .turn_store
             .list_all_pending_decision_cards()
             .map_err(internal_err)?;
-        let entries = project_bot_tasks_to_inbox(&bots, &tasks, &pending_cards);
+        Ok(project_bot_tasks_to_inbox(&bots, &tasks, &pending_cards)
+            .into_iter()
+            .filter_map(|entry| {
+                let json = serde_json::to_string(&entry).ok()?;
+                Some((entry.task_id, json))
+            })
+            .collect())
+    }
+
+    pub fn get_inbox(&self) -> Result<GetBotInboxResponse, Trailer> {
+        let entries = self.inbox_entries()?;
         Ok(GetBotInboxResponse {
             environment_id: self.core.environment_id.clone(),
             revision: self.core.current_revision(),
-            entries_json: entries
-                .iter()
-                .filter_map(|e| serde_json::to_string(e).ok())
-                .collect(),
+            entries_json: entries.into_iter().map(|(_, json)| json).collect(),
         })
     }
 

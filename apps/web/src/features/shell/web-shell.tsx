@@ -354,7 +354,11 @@ function useBotsOfAccount(
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
   );
-  const { bots, presenceByEnv } = useSidebarBots(session ?? reach, opened, computers ?? []);
+  const { bots, presenceByEnv, unavailable } = useSidebarBots(
+    session ?? reach,
+    opened,
+    computers ?? [],
+  );
   const onNewBot = makerId ? () => setCreating(true) : undefined;
   return {
     list: bots,
@@ -364,6 +368,7 @@ function useBotsOfAccount(
       : buildBotsSidebarSection({
           bots,
           presenceByEnv,
+          unavailable,
           selectedBotId,
           open,
           onOpenChange: setOpen,

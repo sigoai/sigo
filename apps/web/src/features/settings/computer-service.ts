@@ -77,12 +77,16 @@ export function computerServiceState(
 /** Names of Host daemon modules. Other modules, such as those of a newer Host daemon, show their own ID. */
 const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
   ["bots_store", "Bots"],
+  ["connectors_store", "Connected services"],
   ["core", "Local core"],
   ["daemon_store", "Sigo data on this computer"],
   ["environment_store", "Account link"],
   ["inbox_marks", "Inbox"],
+  ["model-access_store", "Models"],
   ["relay", "Access from other devices"],
+  ["routines_store", "Routines"],
   ["runtime_host", "Bot runtime"],
+  ["skills_store", "Skills"],
   ["workspace_replica", "Offline Workspaces"],
 ]);
 

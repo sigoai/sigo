@@ -3,6 +3,7 @@ import {
   SigoComputers,
   SigoInbox,
   SigoLayout,
+  SigoProjection,
   SigoScratch,
   SigoSidebarChrome,
   SigoWebSurface,
@@ -65,6 +66,8 @@ export interface SidebarActions {
   readonly removeMachine: (environmentId: string, machineId: string) => Promise<void>;
   readonly openMachine: (environmentId: string, machineId: string, name: string) => void;
   readonly retryComputer: (environmentId: string) => void;
+  readonly retryBots: () => void;
+  readonly retryInbox: () => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
   readonly selectPage: (tabId: string) => void;
   /** Opens or folds a Computer, until the person changes it again. */
@@ -173,6 +176,8 @@ export const nativeSidebarActions: SidebarActions = {
     void SigoComputers.retryComputer(environmentId).catch(() => {
       // The row keeps saying Offline, which is the answer.
     }),
+  retryBots: () => SigoProjection.retryBots(),
+  retryInbox: () => SigoProjection.retryInbox(),
   openPage: (tabId, route, title) =>
     void SigoWebSurface.openTab(tabId, route, title).catch(
       toastFailure(`Could not open ${title}. Try again.`),

@@ -56,6 +56,7 @@ async function readBootState(): Promise<BootState> {
 function makePinnedInboxSlice(): SidebarInboxSliceVm {
   return {
     connected: true,
+    problem: null,
     inboxCollapsed: false,
     needsYouCount: 2,
     hasFallback: false,

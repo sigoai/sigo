@@ -49,6 +49,7 @@ export function makeSettingsAccountSnap(signedIn: boolean, canManagePats = true)
 export function makeSettingsSidebarBots(): SidebarBotsSliceVm {
   return {
     signedIn: true,
+    problem: null,
     activeBots: [
       {
         botId: "bot-iris",

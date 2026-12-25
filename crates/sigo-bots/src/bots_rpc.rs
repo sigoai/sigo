@@ -24,6 +24,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
+use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
 pub struct BotsRpc {
@@ -34,6 +35,39 @@ impl BotsRpc {
     pub fn new(state: Arc<BotsServiceState>) -> Self {
         Self { state }
     }
+}
+
+async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || state.tasks.inbox_entries())
+        .await
+        .map_err(internal_err)?
+}
+
+/// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
+async fn snapshot_frame(
+    state: &Arc<BotsServiceState>,
+    target_bot: Option<String>,
+    sent_inbox: Option<&mut SentInbox>,
+) -> Result<StreamBotsResponse, Trailer> {
+    let st = Arc::clone(state);
+    let snapshot = tokio::task::spawn_blocking(move || {
+        st.turns
+            .build_snapshot_event(target_bot.as_deref(), |bot| st.build_documents(bot))
+    })
+    .await
+    .map_err(internal_err)??;
+    let inbox = match sent_inbox {
+        Some(sent) => Some(sent.reset(read_inbox(state).await?)),
+        None => None,
+    };
+    Ok(StreamBotsResponse {
+        kind: snapshot.kind,
+        revision: snapshot.revision,
+        protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+        event_json: snapshot.event_json,
+        inbox,
+    })
 }
 
 impl<A: RpcAuthorizer> BotsService<A> for BotsRpc
@@ -199,24 +233,9 @@ where
 
         // Subscribe BEFORE snapshotting so no live events are missed.
         let mut rx = state.turns.subscribe();
-        let snapshot = {
-            let st = Arc::clone(&state);
-            let target = target_bot.clone();
-            tokio::task::spawn_blocking(move || {
-                st.turns
-                    .build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
-            })
-            .await
-            .map_err(internal_err)??
-        };
-
-        let snap_frame = StreamBotsResponse {
-            kind: snapshot.kind,
-            revision: snapshot.revision,
-            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-            event_json: snapshot.event_json,
-        };
-        if responses.send(&snap_frame).await.is_err() {
+        let mut sent_inbox = req.include_inbox.then(SentInbox::default);
+        let snapshot = snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?;
+        if responses.send(&snapshot).await.is_err() {
             return Ok(());
         }
 
@@ -225,7 +244,7 @@ where
         heartbeat.tick().await;
 
         loop {
-            tokio::select! {
+            let frame = tokio::select! {
                 () = caller.rpc_context().cancelled() => break,
                 _ = heartbeat.tick() => {
                     let rev = state.turns.current_revision();
@@ -235,14 +254,11 @@ where
                         "revision": rev,
                         "at": at,
                     }).to_string();
-                    let frame = StreamBotsResponse {
+                    StreamBotsResponse {
                         kind: "heartbeat".to_owned(),
                         revision: rev,
-                        protocol_version: 0,
                         event_json: hb_json,
-                    };
-                    if responses.send(&frame).await.is_err() {
-                        break;
+                        ..Default::default()
                     }
                 }
                 ev = rx.recv() => {
@@ -254,39 +270,31 @@ where
                             {
                                 continue;
                             }
-                            let frame = StreamBotsResponse {
+                            // Without its Inbox an event would leave the client behind, so a
+                            // failed read ends the stream and the client asks again.
+                            let inbox = match sent_inbox.as_mut() {
+                                Some(sent) if changes_inbox(&envelope.kind) => {
+                                    sent.change(read_inbox(&state).await?)
+                                }
+                                _ => None,
+                            };
+                            StreamBotsResponse {
                                 kind: envelope.kind,
                                 revision: envelope.revision,
-                                protocol_version: 0,
                                 event_json: envelope.event_json,
-                            };
-                            if responses.send(&frame).await.is_err() {
-                                break;
+                                inbox,
+                                ..Default::default()
                             }
                         }
                         Err(RecvError::Lagged(_)) => {
-                            let st = Arc::clone(&state);
-                            let target = target_bot.clone();
-                            let resnap = tokio::task::spawn_blocking(move || {
-                                st.turns.build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
-                            })
-                            .await
-                            .map_err(internal_err)?;
-                            if let Ok(s) = resnap {
-                                let frame = StreamBotsResponse {
-                                    kind: s.kind,
-                                    revision: s.revision,
-                                    protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-                                    event_json: s.event_json,
-                                };
-                                if responses.send(&frame).await.is_err() {
-                                    break;
-                                }
-                            }
+                            snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?
                         }
                         Err(RecvError::Closed) => break,
                     }
                 }
+            };
+            if responses.send(&frame).await.is_err() {
+                break;
             }
         }
         Ok(())

@@ -559,6 +559,7 @@ pub fn project_unified_inbox(
     });
 
     SidebarInboxSlice {
+        problem: None,
         connected: options.connected,
         inbox_collapsed: options.inbox_collapsed,
         needs_you_count,

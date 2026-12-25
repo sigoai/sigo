@@ -16,6 +16,7 @@ mod proofs;
 mod skills_sink;
 mod snapshots;
 mod store;
+mod stream_inbox;
 mod tasks;
 mod turn_machine;
 mod turns;
