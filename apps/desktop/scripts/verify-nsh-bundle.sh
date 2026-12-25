@@ -79,11 +79,12 @@ verify_bundle_dir() {
     echo "$label missing bundled Web assets directory: $web_dist_dir/assets" >&2
     exit 1
   fi
-  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.js" | grep -q .; then
+  # Read all of find's output: `grep -q` exits early, and under pipefail the SIGPIPE looks like no match.
+  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.js" | grep . >/dev/null; then
     echo "$label missing bundled Web JS assets under: $web_dist_dir/assets" >&2
     exit 1
   fi
-  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.css" | grep -q .; then
+  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.css" | grep . >/dev/null; then
     echo "$label missing bundled Web CSS assets under: $web_dist_dir/assets" >&2
     exit 1
   fi
