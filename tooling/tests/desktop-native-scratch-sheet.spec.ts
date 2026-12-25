@@ -7,7 +7,6 @@ import { z } from "zod";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Scratch sheet acceptance (`Decision 0113`, `SIGO-1190`):
 // geometry/clamp/persistence, zoom routing by Scratch focus, View menu title/enabled state,
@@ -51,7 +50,8 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
 
       app = await launchNativeDesktop(desktopRoot, {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
 
       await expect
@@ -185,7 +185,8 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
 
       app = await launchNativeDesktop(desktopRoot, {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
       await expect
         .poll(async () => (await app!.client.layoutSnapshot()).focusedPaneId, { timeout: 25_000 })
@@ -197,7 +198,8 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
 
       app = await launchNativeDesktop(desktopRoot, {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
       await expect
         .poll(async () => (await app!.client.layoutSnapshot()).focusedPaneId, { timeout: 25_000 })

@@ -67,7 +67,7 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 | Phone: Home, the card                   | On the card                                             | `Open`               | `Review`                   | `Review`                |
 | Phone: Home, a row                      | Opens it                                                | Opens it             | `Review`                   | `Review`                |
 | Phone: Chat                             | On the card                                             | Panel                | Not here; it is a Bot's    | Not here; it is a Bot's |
-| Phone: terminal                         | Chips above the message box                             | Keys                 | Not here; it is a Bot's    | Not here; it is a Bot's |
+| Phone: terminal                         | Chips above the key bar                                 | Keys                 | Not here; it is a Bot's    | Not here; it is a Bot's |
 | Phone: long press on an agent's row     | Options with their words, below the end of the terminal | `Open chat`          | Not here; it is a Bot's    | Not here; it is a Bot's |
 | Phone: lock screen                      | Options with their words, then Face ID                  | Opens it             | Opens it (A10)             | Opens it (A10)          |
 | Phone: Bot chat                         | On the card                                             | Typed reply          | On the card, by a tap (A8) | On the card             |

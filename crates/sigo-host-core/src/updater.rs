@@ -26,6 +26,7 @@ use sigo_store::{
 };
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
+use sigo_types::version::InvalidSemVer;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -33,10 +34,13 @@ use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::health::record_startup_failure;
 use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
 use crate::service::{
-    ServiceRegistration, daemon_registration, has_service_definition, query_service_status,
-    resolve_current_runtime, restart_service, service_definition_outdated,
-    verify_runtime_signature, write_service_definition,
+    ServiceController, ServiceError, ServiceRegistration, daemon_registration,
+    has_service_definition, query_service_status, resolve_current_runtime, run_selected_runtime,
+    service_definition_outdated, verify_runtime_signature, write_service_definition,
 };
+
+use crate::service_cutover::{LocalHost, Selection, run_in_service};
+use crate::update_lines::{ServiceOutcome, UpdateProgress, UpdateStage};
 
 /// Internal CLI flag invoked on the staged candidate executable to rehearse store migrations on a copy.
 pub const INTERNAL_MIGRATE_ARGUMENT: &str = "--internal-rehearse-migrations";
@@ -73,7 +77,7 @@ const DEFAULT_PROGRESS_THRESHOLD_MS: u64 = 2_000;
 const DEFAULT_MIGRATION_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_CUTOVER_HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Matches the service definitions' 10 second exit timeout, so a daemon drains as it would on stop.
-const DAEMON_STOP_GRACE: Duration = Duration::from_secs(10);
+pub(crate) const DAEMON_STOP_GRACE: Duration = Duration::from_secs(10);
 
 /// Errors produced during runtime store staging, migration rehearsal, or live upgrade cutover.
 #[derive(Debug, Error)]
@@ -106,11 +110,22 @@ pub enum UpdateError {
     CutoverFailed {
         candidate: String,
         rolled_back_to: Option<String>,
+        /// Whether the previous daemon was seen to serve again.
+        previous_serves: bool,
         detail: String,
     },
 
+    #[error(transparent)]
+    Service(#[from] ServiceError),
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<InvalidSemVer> for UpdateError {
+    fn from(error: InvalidSemVer) -> Self {
+        Self::Release(error.into())
+    }
 }
 
 fn format_rollback_suffix(rolled_back_to: Option<&str>) -> String {
@@ -231,6 +246,8 @@ pub struct RuntimeInstallResult {
     pub active: bool,
     pub migration_duration_ms: Option<u64>,
     pub new_pid: Option<u32>,
+    /// `None` when the update keeps the daemon with whatever runs it.
+    pub service: Option<ServiceOutcome>,
 }
 
 /// Exclusive transaction lock and auto-cleaned scratch directory inside `<runtime_store>`.
@@ -726,12 +743,21 @@ fn run_candidate_rehearsal_subprocess(
     Err(UpdateError::MigrationRehearsalFailed(message))
 }
 
+/// Who runs the Host daemon after an update.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DaemonOwner {
+    /// Whatever runs it now. An update does not start a daemon that does not run.
+    #[default]
+    Unchanged,
+    /// The OS service manager, which is the only owner of the installed Host daemon (ADR-0101).
+    Service,
+}
+
 /// Options for activating a staged candidate release on the local Computer.
 #[derive(Debug, Clone)]
 pub struct CutoverOptions {
     pub health_timeout: Duration,
-    /// Explicit Desktop bootstrap may replace a daemon owned by Desktop.
-    pub activate_desktop: bool,
+    pub owner: DaemonOwner,
     /// Optional fallback executable to respawn on rollback if `<runtime_store>/current` was unset.
     pub fallback_previous_executable: Option<PathBuf>,
 }
@@ -748,7 +774,7 @@ impl Default for CutoverOptions {
             .map(PathBuf::from);
         Self {
             health_timeout: timeout,
-            activate_desktop: false,
+            owner: DaemonOwner::default(),
             fallback_previous_executable,
         }
     }
@@ -792,7 +818,6 @@ struct RealRollbackPorts<'a> {
     state_dir: &'a Path,
     options: &'a CutoverOptions,
     supervision: &'a Supervision,
-    desktop_host: bool,
 }
 
 impl ActivationRollbackPorts for RealRollbackPorts<'_> {
@@ -850,12 +875,10 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
     ) -> Result<u32, std::io::Error> {
         match self.supervision {
             // `current` selects the previous release again, so the service launches it.
-            Supervision::Service(reg) => restart_service(reg)
+            Supervision::Service(reg) => run_selected_runtime(reg)
                 .map(|status| status.pid.unwrap_or(0))
                 .map_err(std::io::Error::other),
-            Supervision::Detached => {
-                spawn_daemon_process(executable, state_dir, port, self.desktop_host)
-            }
+            Supervision::Detached => spawn_daemon_process(executable, state_dir, port),
         }
     }
 
@@ -913,30 +936,31 @@ pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
     ports.remove_handoff();
     ports.record_failure_health(candidate_version, &failure_reason);
 
+    let mut previous_serves;
     if let Some(prev_rel) = previous_rel {
         ports.swap_current_link(prev_rel);
-        let old_still_serving = ports.old_still_serving(old_pid).await;
-        if !old_still_serving {
+        previous_serves = ports.old_still_serving(old_pid).await;
+        if !previous_serves {
             ports.wait_process_exit(old_pid).await;
             if let Some(prev_exe) = previous_exe
                 && ports.candidate_exists(prev_exe)
                 && let Ok(restored_pid) = ports.spawn_previous(prev_exe, state_dir, previous_port)
             {
-                let _ = ports
+                previous_serves = ports
                     .wait_for_healthy(0, restored_pid, previous_version.clone())
                     .await;
             }
         }
     } else {
         ports.remove_current_link();
-        let old_still_serving = ports.old_still_serving(old_pid).await;
-        if !old_still_serving
+        previous_serves = ports.old_still_serving(old_pid).await;
+        if !previous_serves
             && let Some(fallback_exe) = fallback_previous_executable
             && ports.candidate_exists(fallback_exe)
         {
             ports.wait_process_exit(old_pid).await;
             if let Ok(restored_pid) = ports.spawn_previous(fallback_exe, state_dir, previous_port) {
-                let _ = ports.wait_for_healthy(0, restored_pid, None).await;
+                previous_serves = ports.wait_for_healthy(0, restored_pid, None).await;
             }
         }
     }
@@ -944,6 +968,7 @@ pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
     UpdateError::CutoverFailed {
         candidate: candidate_version.to_owned(),
         rolled_back_to: previous_version,
+        previous_serves,
         detail: failure_reason,
     }
 }
@@ -976,7 +1001,7 @@ pub async fn activate_staged_candidate(
     let live_holder = read_instance_holder(state_dir, false)
         .ok()
         .flatten()
-        .filter(|h| h.host == "cli" || (options.activate_desktop && h.host == "desktop"));
+        .filter(|h| h.host == "cli");
 
     let Some(holder) = live_holder else {
         tx.swap_current_link(&target_rel)?;
@@ -988,7 +1013,6 @@ pub async fn activate_staged_candidate(
     };
 
     let old_pid = holder.pid;
-    let desktop_host = holder.host == "desktop";
     let previous_port: Option<u16> = None;
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
     let supervision = supervision_of(state_dir, old_pid).await;
@@ -1000,15 +1024,11 @@ pub async fn activate_staged_candidate(
     // 2. Replace the serving daemon the way its supervisor allows.
     let replaced = match &supervision {
         Supervision::Service(reg) => restart_supervised_daemon(reg.clone()).await,
-        Supervision::Detached => hand_off_or_relaunch(
-            state_dir,
-            old_pid,
-            &candidate_exe,
-            previous_port,
-            desktop_host,
-        )
-        .await
-        .map(Some),
+        Supervision::Detached => {
+            hand_off_or_relaunch(state_dir, old_pid, &candidate_exe, previous_port)
+                .await
+                .map(Some)
+        }
     };
 
     let (failure_reason, failed_candidate_pid) = match replaced {
@@ -1040,7 +1060,6 @@ pub async fn activate_staged_candidate(
         state_dir,
         options,
         supervision: &supervision,
-        desktop_host,
     };
     Err(rollback_failed_activation(
         &ports,
@@ -1099,7 +1118,7 @@ fn refresh_service_definition(state_dir: &Path) {
 /// Restarts the service so the service manager launches the selected runtime. Returns the new
 /// process when the manager already reports it.
 async fn restart_supervised_daemon(reg: ServiceRegistration) -> Result<Option<u32>, CutoverError> {
-    tokio::task::spawn_blocking(move || restart_service(&reg))
+    tokio::task::spawn_blocking(move || run_selected_runtime(&reg))
         .await
         .map_err(|err| CutoverError::ServiceRestart(err.to_string()))?
         .map(|status| status.pid)
@@ -1113,13 +1132,11 @@ async fn hand_off_or_relaunch(
     old_pid: u32,
     candidate_exe: &Path,
     port: Option<u16>,
-    desktop_host: bool,
 ) -> Result<u32, CutoverError> {
     match request_daemon_prepare_restart(state_dir, candidate_exe).await {
         Err(CutoverError::PrepareRestart(LocalClientError::UpdateDaemon { .. })) => {
             stop_process(old_pid, DAEMON_STOP_GRACE).await;
-            spawn_daemon_process(candidate_exe, state_dir, port, desktop_host)
-                .map_err(CutoverError::Spawn)
+            spawn_daemon_process(candidate_exe, state_dir, port).map_err(CutoverError::Spawn)
         }
         handed_off => handed_off,
     }
@@ -1327,6 +1344,7 @@ pub async fn install_verified_archive_release(
             active: outcome.active,
             migration_duration_ms,
             new_pid: outcome.new_pid,
+            service: None,
         })
     } else {
         let active = converge_serving_daemon(
@@ -1342,6 +1360,7 @@ pub async fn install_verified_archive_release(
             active,
             migration_duration_ms: None,
             new_pid: None,
+            service: None,
         })
     }
 }
@@ -1399,7 +1418,7 @@ pub async fn install_bundled_runtime(
     source_web_dir: Option<&Path>,
     verify_platform: &PlatformVerifier,
     cutover_options: &CutoverOptions,
-    on_progress: Option<&mut dyn FnMut(&str)>,
+    on_progress: &mut dyn FnMut(UpdateProgress),
 ) -> Result<RuntimeInstallResult, UpdateError> {
     let bundled_semver = SemVer::parse(version)?;
     verify_platform(source_executable)?;
@@ -1407,65 +1426,92 @@ pub async fn install_bundled_runtime(
     let tx = RuntimeStoreTransaction::acquire(home)?;
     let previous = tx.read_current_link()?;
     let installed = installed_runtime_version(home);
+    let selected = installed.filter(|installed| *installed >= bundled_semver);
 
-    if let Some(inst) = installed
-        && inst >= bundled_semver
-    {
-        let active =
-            converge_serving_daemon(&tx, state_dir, &inst.to_string(), cutover_options).await?;
-        return Ok(RuntimeInstallResult {
-            version: inst.to_string(),
-            changed: false,
-            active,
-            migration_duration_ms: None,
-            new_pid: None,
-        });
+    let migration_duration_ms = if selected.is_some() {
+        None
+    } else {
+        on_progress(UpdateProgress::new(
+            UpdateStage::Installing,
+            format!("Installing Sigo {bundled_semver}."),
+        ));
+        let candidate_exe = stage_bundled_release(
+            &tx,
+            &bundled_semver.to_string(),
+            source_executable,
+            source_web_dir,
+            verify_platform,
+        )?;
+        on_progress(UpdateProgress::new(
+            UpdateStage::CheckingData,
+            "Checking that your data works with this version.",
+        ));
+        let mut on_migration =
+            |message: &str| on_progress(UpdateProgress::new(UpdateStage::CheckingData, message));
+        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
+        opts.on_progress = Some(&mut on_migration);
+        Some(rehearse_store_migrations_on_copy(opts)?.duration_ms)
+    };
+    let version = selected.unwrap_or(bundled_semver);
+    let result = |active, new_pid, service| RuntimeInstallResult {
+        version: version.to_string(),
+        changed: selected.is_none(),
+        active,
+        migration_duration_ms,
+        new_pid,
+        service,
+    };
+
+    let mut service = None;
+    if cutover_options.owner == DaemonOwner::Service {
+        let registration = daemon_registration(state_dir)?;
+        let controller = ServiceController::new(&registration);
+        // A session without a service manager, such as a container, still gets the runtime.
+        if let Err(ServiceError::Unavailable { .. }) = controller.status() {
+            service = Some(ServiceOutcome::Unavailable);
+        } else {
+            let host = LocalHost {
+                tx: &tx,
+                state_dir,
+                health_timeout: cutover_options.health_timeout,
+                verify_platform,
+            };
+            let selection = Selection {
+                version,
+                previous_link: previous.as_deref(),
+            };
+            let (outcome, pid) = run_in_service(&host, &controller, selection, on_progress).await?;
+            let mut result = result(outcome == ServiceOutcome::Running, pid, Some(outcome));
+            result.changed &= outcome != ServiceOutcome::NewerDaemon;
+            return Ok(result);
+        }
     }
 
-    let candidate_exe = stage_bundled_release(
-        &tx,
-        &bundled_semver.to_string(),
-        source_executable,
-        source_web_dir,
-        verify_platform,
-    )?;
-
-    let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
-    opts.on_progress = on_progress;
-    let rehearsal = rehearse_store_migrations_on_copy(opts)?;
-
+    if selected.is_some() {
+        let active =
+            converge_serving_daemon(&tx, state_dir, &version.to_string(), cutover_options).await?;
+        return Ok(result(active, None, service));
+    }
     // Only attempt live handoff if there was an existing usable selection and a live daemon.
-    if installed.is_some() || cutover_options.activate_desktop {
+    if installed.is_some() {
         let outcome = activate_staged_candidate(
             &tx,
             state_dir,
-            &bundled_semver.to_string(),
+            &version.to_string(),
             previous.as_deref(),
             cutover_options,
         )
         .await?;
-        Ok(RuntimeInstallResult {
-            version: bundled_semver.to_string(),
-            changed: true,
-            active: outcome.active,
-            migration_duration_ms: Some(rehearsal.duration_ms),
-            new_pid: outcome.new_pid,
-        })
+        Ok(result(outcome.active, outcome.new_pid, service))
     } else {
-        tx.swap_current_link(&format!("versions/{bundled_semver}"))?;
-        Ok(RuntimeInstallResult {
-            version: bundled_semver.to_string(),
-            changed: true,
-            active: false,
-            migration_duration_ms: Some(rehearsal.duration_ms),
-            new_pid: None,
-        })
+        tx.swap_current_link(&format!("versions/{version}"))?;
+        Ok(result(false, None, service))
     }
 }
 
 /// What the last health probe of a replacement daemon observed.
 #[derive(Debug, Error)]
-enum ProbeFailure {
+pub(crate) enum ProbeFailure {
     #[error("timed out waiting for replacement daemon hello")]
     NoHello,
 
@@ -1481,7 +1527,7 @@ enum ProbeFailure {
 
 /// Why handing off to a replacement daemon failed.
 #[derive(Debug, Error)]
-enum CutoverError {
+pub(crate) enum CutoverError {
     #[error("Could not connect to running Host daemon for handoff: {0}")]
     Connect(#[source] LocalClientError),
 
@@ -1525,7 +1571,7 @@ async fn request_daemon_prepare_restart(
     u32::try_from(resp.new_pid).map_err(|_| CutoverError::InvalidPid)
 }
 
-async fn probe_daemon_hello(
+pub(crate) async fn probe_daemon_hello(
     state_dir: &Path,
     timeout: Duration,
 ) -> Result<(u32, String), LocalClientError> {
@@ -1550,7 +1596,7 @@ async fn probe_daemon_hello(
     Ok((pid, version))
 }
 
-async fn wait_for_healthy_daemon(
+pub(crate) async fn wait_for_healthy_daemon(
     state_dir: &Path,
     old_pid: u32,
     expected_pid: Option<u32>,
@@ -1607,16 +1653,12 @@ fn spawn_daemon_process(
     executable: &Path,
     state_dir: &Path,
     port: Option<u16>,
-    desktop_host: bool,
 ) -> Result<u32, std::io::Error> {
     let mut cmd = Command::new(executable);
     cmd.args(["daemon", "run"])
         .env_remove(ENV_HANDOFF_PATH)
         .env("SIGO_STATE_DIR", state_dir)
-        .env(
-            "SIGO_DAEMON_HOST",
-            if desktop_host { "desktop" } else { "cli" },
-        )
+        .env("SIGO_DAEMON_HOST", "cli")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -1632,7 +1674,7 @@ async fn terminate_process_if_alive(pid: u32) {
 }
 
 /// Asks `pid` to exit, and kills it once `grace` has passed.
-async fn stop_process(pid: u32, grace: Duration) {
+pub(crate) async fn stop_process(pid: u32, grace: Duration) {
     if pid == 0 || !is_process_alive(pid) {
         return;
     }
@@ -1882,7 +1924,7 @@ mod tests {
             ),
         );
 
-        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123), false)
+        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123))
             .await
             .unwrap();
         server.await.unwrap();
@@ -1912,7 +1954,7 @@ mod tests {
         let candidate = root.join("sigo");
         write_script(&candidate, "#!/bin/sh\nexit 0\n");
 
-        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None, false)
+        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None)
             .await
             .unwrap_err();
         assert!(matches!(error, CutoverError::Connect(_)), "{error}");
@@ -2078,7 +2120,7 @@ printf 'SIGO_MIGRATION_PROGRESS:Migrating bots (1/1, 2.3s)...\n' >&2
             Some(&web_dir),
             &verifier,
             &cutover,
-            None,
+            &mut |_| {},
         )
         .await
         .unwrap();
@@ -2098,7 +2140,7 @@ printf 'SIGO_MIGRATION_PROGRESS:Migrating bots (1/1, 2.3s)...\n' >&2
             Some(&web_dir),
             &verifier,
             &cutover,
-            None,
+            &mut |_| {},
         )
         .await
         .unwrap();

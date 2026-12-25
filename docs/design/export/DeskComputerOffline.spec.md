@@ -22,8 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=offline / startFailed / updateDesktop | desktop | partial | 0 |
-| state=updating / updateFailed / blocked | desktop | not-started | 0 |
+| state=offline / startFailed / updating / updateFailed / blocked / updateDesktop | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/design/export/DeskComputerOffline/`, 2×, not committed):
 
@@ -33,14 +32,14 @@ State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/desig
 | state=offline | light | `DeskComputerOffline/state-offline.light.png` |
 | state=startFailed | dark | `DeskComputerOffline/state-startFailed.dark.png` |
 | state=startFailed | light | `DeskComputerOffline/state-startFailed.light.png` |
-| state=updateDesktop | dark | `DeskComputerOffline/state-updateDesktop.dark.png` |
-| state=updateDesktop | light | `DeskComputerOffline/state-updateDesktop.light.png` |
 | state=updating | dark | `DeskComputerOffline/state-updating.dark.png` |
 | state=updating | light | `DeskComputerOffline/state-updating.light.png` |
 | state=updateFailed | dark | `DeskComputerOffline/state-updateFailed.dark.png` |
 | state=updateFailed | light | `DeskComputerOffline/state-updateFailed.light.png` |
 | state=blocked | dark | `DeskComputerOffline/state-blocked.dark.png` |
 | state=blocked | light | `DeskComputerOffline/state-blocked.light.png` |
+| state=updateDesktop | dark | `DeskComputerOffline/state-updateDesktop.dark.png` |
+| state=updateDesktop | light | `DeskComputerOffline/state-updateDesktop.light.png` |
 
 ## Shared components
 

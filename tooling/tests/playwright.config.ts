@@ -72,7 +72,7 @@ export default defineConfig({
   projects: [
     {
       name: "web",
-      grepInvert: /@desktop-native|@long/,
+      grepInvert: /@desktop-native|@desktop-upgrade|@long/,
       // The software WebGPU adapter can lose its device on first presentation (SIGO-389).
       // Opt this lane into Chromium's SwiftShader WebGL fallback without enabling unsafe WebGPU.
       ...(softwareWebGl && {
@@ -89,6 +89,10 @@ export default defineConfig({
     },
     // Waits for real minutes, so it runs only when it is asked for.
     ...(process.env.SIGO_TEST_LONG === "1" ? [{ name: "long", grep: /@long/, workers: 1 }] : []),
+    // Replaces a Host daemon in launchd (ADR-0101), so it runs only when it is asked for.
+    ...(process.env.SIGO_GATE_DRIVER
+      ? [{ name: "desktop-upgrade", grep: /@desktop-upgrade/, workers: 1 }]
+      : []),
     { name: "desktop-native", grep: /@desktop-native/, workers: 1 },
   ],
 });

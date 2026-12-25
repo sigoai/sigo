@@ -5,7 +5,7 @@ import { MAX_TERMINAL_INPUT_CHUNK_BYTES } from "@sigo/terminals/contract";
 // - Single-line draft: the text, then Enter.
 // - Multi-line draft with bracketed paste on: one bracketed paste, then Enter outside the brackets.
 // - Multi-line draft with bracketed paste off: newlines become carriage returns, then Enter.
-// - `enter: false` produces the same bytes without the trailing Enter (`Insert without Enter`).
+// - `enter: false` leaves the trailing Enter out (`Type without Enter`, decision 0200).
 //
 // The result is split into chunks of at most `maxChunkBytes` (one transport record each). A chunk never ends inside a
 // paste bracket or a UTF-8 encoded code point, so every record is valid text and the brackets reach the PTY intact.
@@ -19,7 +19,7 @@ const utf8 = new TextEncoder();
 export interface TerminalMessageOptions {
   /** Whether the program enabled bracketed paste (DEC mode 2004). */
   readonly bracketedPaste: boolean;
-  /** Append Enter after the text; false for `Insert without Enter`. */
+  /** Press Enter after the text. */
   readonly enter: boolean;
   /** Largest chunk in bytes; defaults to the transport's per-record input limit. */
   readonly maxChunkBytes?: number;
@@ -39,7 +39,10 @@ export function encodeTerminalMessage(
   const brackets: (readonly [number, number])[] = bracketed
     ? [
         [0, PASTE_START.length],
-        [bytes.byteLength - PASTE_END.length - (options.enter ? 1 : 0), PASTE_END.length],
+        [
+          bytes.byteLength - PASTE_END.length - (options.enter ? ENTER.length : 0),
+          PASTE_END.length,
+        ],
       ]
     : [];
   return split(bytes, options.maxChunkBytes ?? MAX_TERMINAL_INPUT_CHUNK_BYTES, brackets);

@@ -1,17 +1,16 @@
 //! Proptest and deterministic simulation matrix for `sigo-environment-machine` (ADR-0085, SIGO-1054).
 //!
 //! Proves zero illegal states across arbitrary timings of disconnects, planned restarts,
-//! system sleep/wake, slow directory timeouts, CLI-to-Desktop takeover, and login-item toggles.
+//! system sleep/wake, slow directory timeouts, and login-item toggles.
 
 use std::time::Duration;
 
 use proptest::prelude::*;
 use sigo_environment_machine::{
-    BackoffConfig, ComputerServicePhase, ConnectionAction, ConnectionEvent, ConnectionState,
-    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
-    CoreHealthPhase, CorePowerPhase, DaemonAction, DaemonEvent, DaemonHolder, DirectorySyncState,
-    DisconnectReason, EnvironmentMachine, LoginItemMachine, LoginItemPolicy, ManagedDaemonMachine,
-    QuitPolicy, evaluate_quit_policy, project_tray_status,
+    BackoffConfig, ConnectionAction, ConnectionEvent, ConnectionState, CoreDisconnectCause,
+    CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine, CoreHealthPhase,
+    CorePowerPhase, DirectorySyncState, DisconnectReason, EnvironmentMachine, LoginItemMachine,
+    LoginItemPolicy,
 };
 use sigo_types::time::UnixMs;
 
@@ -68,30 +67,6 @@ fn arb_core_event() -> impl Strategy<Value = CoreHealthEvent> {
         Just(CoreHealthEvent::CoreSelected {
             socket: String::from("/tmp/core-b.sock")
         }),
-    ]
-}
-
-fn arb_daemon_event() -> impl Strategy<Value = DaemonEvent> {
-    prop_oneof![
-        (1_u64..5_000).prop_map(|pid| DaemonEvent::ExistingHolderDetected {
-            holder: DaemonHolder::ExternalCli { pid }
-        }),
-        any::<bool>().prop_map(|can_manage| DaemonEvent::StartRequested { can_manage }),
-        (1_u64..5_000).prop_map(|pid| DaemonEvent::ManagedReady { pid }),
-        prop::option::of(0_i32..2)
-            .prop_map(|exit_code| DaemonEvent::ManagedExitedUnexpectedly { exit_code }),
-        any::<bool>().prop_map(|can_manage| DaemonEvent::ExternalHolderExited { can_manage }),
-        Just(DaemonEvent::PlannedRestartStarted),
-        (5_001_u64..9_999).prop_map(|new_pid| DaemonEvent::PlannedRestartCompleted { new_pid }),
-        (1_u32..5).prop_map(|consecutive_failures| DaemonEvent::StartupFailed {
-            consecutive_failures
-        }),
-        (0_usize..4).prop_map(|count| DaemonEvent::DegradedModulesChanged { count }),
-        any::<bool>().prop_map(|update_desktop| DaemonEvent::ProtocolMismatch { update_desktop }),
-        Just(DaemonEvent::GoOfflineRequested),
-        any::<bool>().prop_map(|can_manage| DaemonEvent::GoOnlineRequested { can_manage }),
-        Just(DaemonEvent::RemoveSigoRequested),
-        Just(DaemonEvent::RestartTimerElapsed),
     ]
 }
 
@@ -217,63 +192,6 @@ proptest! {
     }
 
     #[test]
-    fn managed_daemon_machine_preserves_isolation_offline_and_planned_restart_invariants(
-        steps in prop::collection::vec((arb_daemon_event(), 0_u64..5_000, any::<u32>()), 1..120),
-    ) {
-        let mut machine = ManagedDaemonMachine::new(BackoffConfig::default());
-        let mut now = UnixMs(20_000);
-
-        for (event, dt_ms, seed) in steps {
-            now = now.saturating_add(Duration::from_millis(dt_ms));
-            let was_planned = machine.planned_restart_in_flight();
-            let actions = machine.transition(event, now, seed);
-
-            // Invariant 1: Offline and Removed never hold a daemon or emit SpawnManagedDaemon.
-            if matches!(
-                machine.phase(),
-                ComputerServicePhase::Offline | ComputerServicePhase::Removed
-            ) {
-                prop_assert_eq!(machine.holder(), DaemonHolder::None);
-                prop_assert!(!machine.transport_banner_visible());
-                prop_assert!(!actions.iter().any(|a| matches!(a, DaemonAction::SpawnManagedDaemon)));
-            }
-
-            // Invariant 2: Unexpected exit during a planned restart never raises transport banner.
-            if was_planned && matches!(event, DaemonEvent::ManagedExitedUnexpectedly { .. }) {
-                prop_assert!(!machine.transport_banner_visible());
-                let showed_banner = actions
-                    .iter()
-                    .any(|a| matches!(a, DaemonAction::SetTransportBanner { visible: true }));
-                prop_assert!(!showed_banner);
-            }
-
-            // Invariant 3: Running / Degraded never keep the transport reconnecting banner visible.
-            if matches!(
-                machine.phase(),
-                ComputerServicePhase::Running | ComputerServicePhase::Degraded
-            ) {
-                prop_assert!(!machine.transport_banner_visible());
-            }
-
-            // Invariant 4: Quit policy is total and never demands confirmation for non-Desktop holders.
-            let quit = evaluate_quit_policy(machine.holder(), true, machine.phase());
-            if !machine.holder().is_desktop_managed() {
-                let immediate_no_stop = matches!(
-                    quit,
-                    QuitPolicy::AllowImmediate {
-                        stop_managed_daemon: false
-                    }
-                );
-                prop_assert!(immediate_no_stop);
-            }
-
-            // Invariant 5: Tray projection always produces non-empty status line.
-            let tray = project_tray_status(machine.holder(), machine.phase(), true, false);
-            prop_assert!(!tray.status_line.is_empty());
-        }
-    }
-
-    #[test]
     fn login_item_machine_manual_override_sticks_forever(
         events in prop::collection::vec(0_u8..4, 1..60),
     ) {
@@ -315,9 +233,8 @@ proptest! {
     }
 }
 
-/// Deterministic end-to-end simulation combining `EnvironmentMachine`, `CoreHealthMachine`, and
-/// `ManagedDaemonMachine` through: startup -> sleep -> wake -> slow directory -> planned restart ->
-/// unexpected crash -> auto-recovery -> Go offline -> Go online -> Remove Sigo.
+/// Deterministic end-to-end simulation combining `EnvironmentMachine` and `CoreHealthMachine`
+/// through: connect -> sleep -> wake -> slow directory -> planned restart.
 #[test]
 fn deterministic_full_lifecycle_simulation() {
     let mut env = EnvironmentMachine::new(BackoffConfig {
@@ -326,17 +243,9 @@ fn deterministic_full_lifecycle_simulation() {
         max_jitter_percent: 0,
     });
     let mut core = CoreHealthMachine::new(CoreHealthConfig::default());
-    let mut daemon = ManagedDaemonMachine::new(BackoffConfig {
-        initial_ms: 500,
-        max_ms: 2_000,
-        max_jitter_percent: 0,
-    });
     let mut now = UnixMs(1_000);
 
-    // 1. Managed daemon starts and connects.
-    let d_start = daemon.transition(DaemonEvent::StartRequested { can_manage: true }, now, 0);
-    assert_eq!(d_start, vec![DaemonAction::SpawnManagedDaemon]);
-    let _ = daemon.transition(DaemonEvent::ManagedReady { pid: 101 }, now, 0);
+    // 1. The connection opens.
     let _ = env.transition(ConnectionEvent::ConnectRequested, now, 0);
     let _ = env.transition(ConnectionEvent::TransportOpened, now, 0);
     let _ = env.transition(
@@ -382,7 +291,6 @@ fn deterministic_full_lifecycle_simulation() {
 
     // 4. Planned restart (PrepareRestart): zero interruption banner, generation increments to 2.
     now = now.saturating_add(Duration::from_secs(5));
-    let _ = daemon.transition(DaemonEvent::PlannedRestartStarted, now, 0);
     let _ = env.transition(
         ConnectionEvent::PlannedRestartStarted {
             target_pid: Some(202),
@@ -391,7 +299,6 @@ fn deterministic_full_lifecycle_simulation() {
         0,
     );
     assert!(env.suppress_interruption_notice());
-    assert!(!daemon.transport_banner_visible());
     let _ = env.transition(
         ConnectionEvent::RetryTimerElapsed,
         now.saturating_add(Duration::from_millis(100)),
@@ -407,35 +314,6 @@ fn deterministic_full_lifecycle_simulation() {
         now,
         0,
     );
-    let _ = daemon.transition(
-        DaemonEvent::PlannedRestartCompleted { new_pid: 202 },
-        now,
-        0,
-    );
     assert_eq!(env.generation(), 2);
-    assert_eq!(daemon.holder(), DaemonHolder::DesktopManaged { pid: 202 });
     assert!(!env.suppress_interruption_notice());
-
-    // 5. Unexpected crash: shows single transport banner, schedules respawn, clears on recovery.
-    now = now.saturating_add(Duration::from_secs(5));
-    let crash_actions = daemon.transition(
-        DaemonEvent::ManagedExitedUnexpectedly { exit_code: None },
-        now,
-        0,
-    );
-    assert!(crash_actions.contains(&DaemonAction::SetTransportBanner { visible: true }));
-    assert!(daemon.transport_banner_visible());
-    let _ = daemon.transition(
-        DaemonEvent::RestartTimerElapsed,
-        now.saturating_add(Duration::from_millis(500)),
-        0,
-    );
-    let recover_actions = daemon.transition(
-        DaemonEvent::ManagedReady { pid: 303 },
-        now.saturating_add(Duration::from_millis(600)),
-        0,
-    );
-    assert!(recover_actions.contains(&DaemonAction::SetTransportBanner { visible: false }));
-    assert!(!daemon.transport_banner_visible());
-    assert_eq!(daemon.holder(), DaemonHolder::DesktopManaged { pid: 303 });
 }

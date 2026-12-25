@@ -64,7 +64,11 @@ export function ModelsScreen({
 }) {
   const allComputers = computers ?? [];
   const onlineComputers = allComputers.filter((computer) => computer.online);
-  const accountBots = useAccountBots(service, allComputers, onlineComputers.length > 0);
+  const accountBots = useAccountBots(
+    service,
+    { computers: allComputers, failed: false, retry: () => undefined },
+    onlineComputers.length > 0,
+  );
   const sheet = useSheetWith<ModelsSheetRequest>();
   const requestSeqRef = useRef(0);
 

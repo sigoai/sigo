@@ -91,7 +91,7 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     core = running;
     session = await launchNativeDesktop(directory, {
       coreSocket: running.socketPath,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     await expect

@@ -47,7 +47,7 @@ impl OriginHost {
 /// The state directory of the Installed environment. The home comes from the account database and
 /// not from `$HOME`: a test or a development daemon often runs with another `$HOME`, and must not
 /// take the place of the daily one. Only a user without an entry falls back to `$HOME`.
-fn account_state_dir() -> Result<PathBuf, EnvironmentStoreError> {
+pub fn account_state_dir() -> Result<PathBuf, EnvironmentStoreError> {
     #[cfg(unix)]
     if let Some(user) =
         sigo_platform::host::current_user().map_err(EnvironmentStoreError::AccountDatabase)?

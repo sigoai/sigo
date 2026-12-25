@@ -87,8 +87,8 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
       },

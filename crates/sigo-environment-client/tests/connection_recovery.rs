@@ -104,6 +104,7 @@ impl EnvironmentConnectionPort for FakeConn {
                 trusted_devices: 0,
                 workbench_origin: String::new(),
                 degraded: vec![],
+                activity: None,
             })
         })
     }

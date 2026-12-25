@@ -103,6 +103,8 @@ pub enum FailureContext<'a> {
     CredentialStore,
     /// The operating system service that runs the Host daemon.
     DaemonService,
+    /// An update of the Sigo runtime on this Computer.
+    Update,
     /// A failure whose own message is shown unchanged with a fixed next step.
     Verbatim { next: &'a str },
 }
@@ -159,6 +161,7 @@ impl CliError {
             Context::CloudWake => cloud_wake(&error),
             Context::CredentialStore => credential_store(&error),
             Context::DaemonService => daemon_service(error),
+            Context::Update => update(error),
             Context::Verbatim { next } => failed(error.message, next),
         }
     }
@@ -294,8 +297,11 @@ pub fn daemon_service_failure(error: &DaemonServiceError) -> DomainError {
     } else {
         ErrorKind::FailedPrecondition
     };
-    DomainError::new(kind, DAEMON_SERVICE_FAILED, error.to_string())
-        .with_detail(DETAIL_NEXT, error.next())
+    let code = match error {
+        DaemonServiceError::Blocked => codes::SERVICE_BLOCKED,
+        _ => DAEMON_SERVICE_FAILED,
+    };
+    DomainError::new(kind, code, error.to_string()).with_detail(DETAIL_NEXT, error.next())
 }
 
 // ---- `DomainError` to CLI text ----
@@ -973,10 +979,26 @@ fn credential_store(error: &DomainError) -> CliError {
 
 fn daemon_service(mut error: DomainError) -> CliError {
     let next = error.details.remove(DETAIL_NEXT).unwrap_or_default();
-    match error.kind {
-        ErrorKind::InvalidArgument => usage(error.message, next),
+    match (&*error.code, error.kind) {
+        (codes::SERVICE_BLOCKED, _) => {
+            CliError::new(ErrorCode::ServiceBlocked, error.message, next)
+        }
+        (_, ErrorKind::InvalidArgument) => usage(error.message, next),
         _ => failed(error.message, next),
     }
+}
+
+fn update(mut error: DomainError) -> CliError {
+    let next = error
+        .details
+        .remove(DETAIL_NEXT)
+        .unwrap_or_else(|| "sigo update".to_owned());
+    let code = match &*error.code {
+        codes::SERVICE_BLOCKED => ErrorCode::ServiceBlocked,
+        codes::UPDATE_ROLLED_BACK => ErrorCode::UpdateRolledBack,
+        _ => ErrorCode::Failed,
+    };
+    CliError::new(code, error.message, next)
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/co
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { writeTestLaunchAgent } from "./launch-agent-fixture.ts";
 
 const serviceOutput = z.object({
   installed: z.boolean().optional(),
@@ -32,50 +33,6 @@ const serviceOutput = z.object({
   state: z.string().optional(),
   text: z.string().optional(),
 });
-
-function xmlEscape(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-/** Writes the LaunchAgent `sigo daemon install` renders, so install keeps it without a release signature. */
-function writeTestLaunchAgent(options: {
-  home: string;
-  stateDirectory: string;
-  label: string;
-  serviceOrigin: string;
-}): string {
-  const launcher = join(options.home, ".sigo-host", "runtime", "current", "sigo");
-  const agentsDir = join(options.home, "Library", "LaunchAgents");
-  const logFile = join(options.stateDirectory, "logs", `${options.label}.log`);
-  mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
-  mkdirSync(dirname(logFile), { recursive: true, mode: 0o700 });
-  const definition = join(agentsDir, `${options.label}.plist`);
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-<key>Label</key><string>${xmlEscape(options.label)}</string>
-<key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>
-<key>ProgramArguments</key><array><string>${xmlEscape(launcher)}</string><string>daemon</string><string>run</string></array>
-<key>ProcessType</key><string>Interactive</string>
-<key>RunAtLoad</key><true/>
-<key>ExitTimeOut</key><integer>10</integer>
-<key>ThrottleInterval</key><integer>10</integer>
-<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-<key>EnvironmentVariables</key><dict>
-<key>HOME</key><string>${xmlEscape(options.home)}</string>
-<key>SIGO_STATE_DIR</key><string>${xmlEscape(options.stateDirectory)}</string>
-<key>SIGO_SERVICE_ORIGIN</key><string>${xmlEscape(options.serviceOrigin)}</string>
-<key>SIGO_DAEMON_MANAGED</key><string>1</string>
-</dict>
-<key>StandardOutPath</key><string>${xmlEscape(logFile)}</string>
-<key>StandardErrorPath</key><string>${xmlEscape(logFile)}</string>
-</dict>
-</plist>
-`;
-  writeFileSync(definition, plist, { mode: 0o600 });
-  return definition;
-}
 
 function legacyServiceDir(home: string): { dir: string; ext: string } {
   return process.platform === "darwin"
@@ -273,6 +230,104 @@ test("the compiled managed daemon serves an existing closed WAL database without
   }
 });
 
+const updateLine = z.looseObject({ schemaVersion: z.literal(1), type: z.string() });
+
+test("bootstrap owns the launchd service, replaces other holders, and respects a service turned off", async () => {
+  test.skip(
+    process.env.SIGO_TEST_USER_SERVICES !== "1" || process.platform !== "darwin",
+    "Requires a launchd user session (SIGO_TEST_USER_SERVICES=1). systemd cannot use a private HOME.",
+  );
+  test.setTimeout(150_000);
+
+  const root = realpathSync(mkdtempSync(join("/tmp", "sigo-boot-")));
+  const home = join(root, "home");
+  const state = join(home, ".sigo-host");
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  const env = {
+    PATH: process.env.PATH,
+    HOME: home,
+    SIGO_STATE_DIR: state,
+    SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
+    SIGO_BOOTSTRAP_SERVICE: "1",
+  };
+  const service = (action: string) => {
+    const result = runSigoCapture(env, ["daemon", action, "--json"]);
+    expect(result.code, result.output).toBe(0);
+    return serviceOutput.parse(JSON.parse(result.stdout));
+  };
+  // A rollback waits for two daemons, so this needs longer than `runSigoCapture` gives.
+  const bootstrap = (overrides: NodeJS.ProcessEnv = {}) => {
+    const { status, stdout, stderr } = spawnSync(
+      compiledSigo(),
+      ["update", "--bootstrap", "--json"],
+      { env: { ...env, ...overrides }, encoding: "utf8", timeout: 60_000 },
+    );
+    const lines = stdout
+      .trim()
+      .split("\n")
+      .map((line) => updateLine.parse(JSON.parse(line)));
+    const output = stdout + stderr;
+    return { code: status, output, stages: lines.map((line) => line.stage), last: lines.at(-1) };
+  };
+  const answeringPid = () => {
+    const { stdout } = runSigoCapture(env, ["status", "--json"]);
+    return z.object({ holder: z.object({ pid: z.number() }).nullable() }).parse(JSON.parse(stdout))
+      .holder?.pid;
+  };
+
+  const { label } = service("status");
+  const domain = `gui/${process.getuid?.()}`;
+  // The label follows the state directory. The daily Host daemon must never share it.
+  expect(existsSync(join(homedir(), "Library", "LaunchAgents", `${label}.plist`))).toBe(false);
+  let stray: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    stray = runHostDaemon({ ...env, HC_SOCKET: join(root, "missing.sock") }, 15_000);
+    await stray.origin;
+
+    const first = bootstrap();
+    expect(first.code, first.output).toBe(0);
+    expect(first.stages).toContain("starting");
+    expect(first.last).toMatchObject({ type: "runtime_update", active: true, service: "running" });
+    const running = service("status");
+    expect(running).toMatchObject({ installed: true, state: "running" });
+    expect(running.pid).toBeGreaterThan(0);
+    await expect.poll(answeringPid).toBe(running.pid);
+
+    // The current version stays as it is.
+    const second = bootstrap();
+    expect(second.last).toMatchObject({ changed: false, active: true, service: "running" });
+    expect(service("status").pid).toBe(running.pid);
+
+    // The service starts this executable without the override, so the candidate reports another
+    // version than the one selected and cannot pass.
+    const failed = bootstrap({ SIGO_RUNTIME_RELEASE_VERSION: "0.2.0" });
+    expect(failed.code, failed.output).toBe(1);
+    expect(failed.stages).toContain("rolling_back");
+    expect(failed.last).toMatchObject({ type: "error", error: { code: "update_rolled_back" } });
+    const restored = service("status");
+    expect(restored.state).toBe("running");
+    await expect.poll(answeringPid).toBe(restored.pid);
+
+    expect(service("stop").state).toBe("turned_off");
+    // launchd refuses to load a disabled service, which is what happens at the next sign-in.
+    const definition = join(home, "Library", "LaunchAgents", `${label}.plist`);
+    const login = spawnSync("/bin/launchctl", ["bootstrap", domain, definition]);
+    expect(login.status).not.toBe(0);
+    const updated = bootstrap();
+    expect(updated.code, updated.output).toBe(0);
+    expect(updated.last).toMatchObject({ active: false, service: "turned_off" });
+    expect(service("status").state).toBe("turned_off");
+
+    expect(service("start").state).toBe("running");
+  } finally {
+    service("uninstall");
+    await stray?.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+  const disabled = execFileSync("/bin/launchctl", ["print-disabled", domain], { encoding: "utf8" });
+  expect(disabled).not.toContain(`"${label}" => disabled`);
+});
+
 test("native user manager runs, stops, unregisters legacy TS services, and cleans up independent Host daemon services", async () => {
   test.skip(
     process.env.SIGO_TEST_USER_SERVICES !== "1",
@@ -451,7 +506,7 @@ test("native user manager runs, stops, unregisters legacy TS services, and clean
     await expect.poll(() => service(first, "logs").text).toMatch(/Listening on .*daemon\.sock/);
     expect(service(first, "logs").text).not.toContain("open within");
 
-    expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });
+    expect(service(alias, "stop")).toMatchObject({ installed: true, state: "turned_off" });
     await gone(originalPid);
     expect(service(second, "status")).toMatchObject({ state: "running", pid: otherPid });
 

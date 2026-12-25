@@ -297,7 +297,6 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
           }
         }
         if (signal.aborted || viewerRef.current !== connection) return;
-        connection.cancelClipboard?.();
         if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
         if (connection.pending === "send") retained.setUncertain(true);
         delete connection.keys;
@@ -326,7 +325,6 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         }
       } catch (cause) {
         if (signal.aborted || viewerRef.current !== connection) return;
-        connection.cancelClipboard?.();
         if (connection.keys?.length) setOperationError(reconnectInputNotice.changed);
         if (connection.pending === "send") retained.setUncertain(true);
         delete connection.keys;

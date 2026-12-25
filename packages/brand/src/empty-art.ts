@@ -4,7 +4,14 @@ import { type MarkDot, nebulaColor } from "./mark.ts";
  * Picture of an empty page: the halftone of the mark with what the page is for in the place of the S.
  * Geometry and colors follow `docs/design/EmptyArt.dc.html` (decision 0185), in the same 24 x 24 canvas.
  */
-export type EmptyArtShape = "mark" | "terminal" | "computer" | "folder" | "tasks" | "page";
+export type EmptyArtShape =
+  | "mark"
+  | "terminal"
+  | "computer"
+  | "power"
+  | "folder"
+  | "tasks"
+  | "page";
 
 /** A dot with the color it has on a dark or a light page. */
 export type EmptyArtDot = MarkDot & { fill: string; opacity: number };
@@ -13,10 +20,10 @@ type Line = readonly (readonly [number, number])[];
 
 const CENTER = 12;
 
-function arc(cy: number, from: number, sweep: number): Line {
+function arc(cy: number, from: number, sweep: number, radius = 3.9): Line {
   return Array.from({ length: 41 }, (_, i) => {
     const a = ((from + (sweep * i) / 40) * Math.PI) / 180;
-    return [CENTER + 3.9 * Math.cos(a), cy + 3.9 * Math.sin(a)];
+    return [CENTER + radius * Math.cos(a), cy + radius * Math.sin(a)];
   });
 }
 
@@ -34,6 +41,7 @@ const LINES: Readonly<Record<EmptyArtShape, readonly Line[]>> = {
   mark: [arc(8.1, 0, -270), arc(15.9, -90, 270)],
   terminal: [[[6.6, 7.4], [11.2, 12], [6.6, 16.6]], [[13, 16.6], [18, 16.6]]],
   computer: [[[6.4, 7], [17.6, 7], [17.6, 14], [6.4, 14], [6.4, 7]], [[4.4, 17.2], [19.6, 17.2]]],
+  power: [arc(12.8, -50, 280, 5.6), [[12, 5], [12, 11.4]]],
   folder: [[[5, 7.4], [9.6, 7.4], [11.4, 9.2], [19, 9.2], [19, 16.8], [5, 16.8], [5, 7.4]]],
   tasks: [[[6.4, 12.4], [10.4, 16.4], [17.8, 8]]],
   page: [

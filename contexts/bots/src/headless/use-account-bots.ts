@@ -14,6 +14,7 @@ import {
   botCatalogQueryOptions,
   botInboxQueryOptions,
   botQueryKeys,
+  BotCatalogLockedError,
   readBotCatalogSnapshot,
   type BotCatalogRead,
   type BotEnvironmentTarget,
@@ -98,6 +99,7 @@ function acquireCatalog(
         if (!previous?.online) return;
         store.disconnect(key);
         void client.invalidateQueries({ queryKey: botQueryKeys.inbox(key), exact: true });
+        if (!previous.catalog) return;
         const catalogKey = [...botQueryKeys.list(key), "live"];
         const cached = client.getQueryData(catalogKey);
         void readBotCatalogSnapshot(target, previous.catalog)
@@ -132,9 +134,27 @@ function acquireCatalog(
   };
 }
 
+/**
+ * What an empty list of Bots means. Only `ready` means that there are none; `locked` is solved by
+ * opening the computer, and `failed` by a retry.
+ */
+export type BotListStatus = "loading" | "failed" | "locked" | "ready";
+
+function botListStatus(catalogs: readonly UseQueryResult<BotCatalogRead>[]): BotListStatus {
+  if (catalogs.some((catalog) => catalog.isPending)) return "loading";
+  const failures = catalogs.filter((catalog) => catalog.isError);
+  if (failures.length === 0) return "ready";
+  return failures.every(({ error }) => error instanceof BotCatalogLockedError)
+    ? "locked"
+    : "failed";
+}
+
 export interface AccountBotQueries {
   readonly catalogs: readonly UseQueryResult<BotCatalogRead>[];
   readonly entries: readonly BotTaskInboxEntry[];
+  readonly status: BotListStatus;
+  /** Reads the catalogs that failed again. */
+  readonly retry: () => void;
 }
 
 export function useAccountBotQueries(
@@ -195,7 +215,14 @@ export function useAccountBotQueries(
       b.updatedAt - a.updatedAt ||
       b.taskNumber - a.taskNumber,
   );
-  return { catalogs, entries };
+  return {
+    catalogs,
+    entries,
+    status: botListStatus(catalogs),
+    retry: () => {
+      for (const catalog of catalogs) if (catalog.isError) void catalog.refetch();
+    },
+  };
 }
 
 export function useEnvironmentBot<T>(

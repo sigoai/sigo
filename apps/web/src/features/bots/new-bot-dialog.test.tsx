@@ -18,7 +18,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext } from "../environment/environment-context.ts";
 import { NewBotDialog, NewBotDialogView, toBotAgentDriver } from "./new-bot-dialog.tsx";
-import { serveCreateBot } from "./testing/create-bot-rpc.ts";
+import { serveCreateBot } from "./testing/bots-rpc.ts";
 
 afterEach(() => cleanup());
 

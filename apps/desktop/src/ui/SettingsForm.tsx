@@ -12,11 +12,13 @@ import { type DesktopMenuEntry, popupMenu } from "./Menu.ts";
 
 export type SettingsButtonVariant = "plain" | "fix" | "primary" | "danger";
 
-const PLAIN = "rounded-(--radius-inner) bg-transparent hover:bg-fill-hover active:bg-fill-selected";
-const FILLED = "px-3 rounded-(--radius-inner) font-medium hover:opacity-90 active:opacity-80";
+const PLAIN =
+  "h-[26px] rounded-(--radius-inner) bg-transparent hover:bg-fill-hover active:bg-fill-selected";
+/** Every button with a background is a 28px capsule in a row or notice (rule M5). */
+const FILLED = "h-7 px-3 rounded-(--radius-capsule) font-medium hover:opacity-90 active:opacity-80";
 /** A resting capsule: with no hue in the accent, a fill is what says "button" (Decision 0176). */
 const CAPSULE =
-  "px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover active:bg-fill-selected";
+  "h-7 px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover active:bg-fill-selected";
 /** The ring stands 2px off the control, so it shows around a fill of its own color. */
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-focus";
@@ -55,7 +57,7 @@ export function SettingsButton(props: SettingsButtonProps) {
   };
   return (
     <NshButton
-      class={`h-[26px] shrink-0 flex-row items-center justify-center gap-1.5 text-(--text-body) cursor-default select-none disabled:opacity-45 ${FOCUS} ${BUTTON_VARIANTS[variant()]} ${edge()}`}
+      class={`shrink-0 flex-row items-center justify-center gap-1.5 text-(--text-body) cursor-default select-none disabled:opacity-45 ${FOCUS} ${BUTTON_VARIANTS[variant()]} ${edge()}`}
       disabled={props.disabled ?? false}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       {...(props.testID !== undefined && { testID: props.testID })}
@@ -350,7 +352,7 @@ export interface SettingsMenuButtonProps {
 export function SettingsMenuButton(props: SettingsMenuButtonProps) {
   return (
     <NshButton
-      class={`h-[26px] shrink-0 -mr-[9px] px-[9px] flex-row items-center gap-1.5 text-(--text-body) text-fg-muted cursor-default select-none disabled:opacity-45 ${FOCUS} ${PLAIN}`}
+      class={`shrink-0 -mr-[9px] px-[9px] flex-row items-center gap-1.5 text-(--text-body) text-fg-muted cursor-default select-none disabled:opacity-45 ${FOCUS} ${PLAIN}`}
       disabled={props.disabled ?? false}
       accessibilityLabel={props.accessibilityLabel}
       {...(props.testID !== undefined && { testID: props.testID })}

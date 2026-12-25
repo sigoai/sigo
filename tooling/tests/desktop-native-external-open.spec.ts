@@ -155,7 +155,7 @@ test.describe("native NSH desktop external links and local files @desktop-native
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const cell = async (text: string) => {

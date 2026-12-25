@@ -125,6 +125,8 @@ message RuntimeStateSnapshot {
   repeated RuntimeBotPushAlert push_alerts = 7;
   RuntimeLiveActivity live_activity = 8;
   repeated RuntimeConnectorDegradation degraded_connectors = 9;
+  // Holds only while the Runtime runs, so the state file never contains it.
+  bool bot_turn_running = 10;
 }
 
 message WatchRuntimeStateResponse {
@@ -137,6 +139,7 @@ message WatchRuntimeStateResponse {
   optional RuntimeBotPushAlertList push_alerts = 7;
   optional RuntimeLiveActivity live_activity = 8;
   optional RuntimeConnectorDegradationList degraded_connectors = 9;
+  optional bool bot_turn_running = 10;
 }
 
 message RuntimeDemand {

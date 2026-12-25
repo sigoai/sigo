@@ -1,6 +1,7 @@
 // Mobile Bots chat list (IOSBotsList on iOS + Material 3 equivalent on Android) under a pinned native bar (decision 0126) and compact iPad sidebar Bots section (Decisions 0051, 0053).
 // Left swipe offers harmless Mute and Pin actions only (Decision 0014); tapping a row opens the full-screen BotConversation.
 import { formatBotRelativeTime } from "@sigo/bots/contract";
+import type { BotListStatus } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -22,6 +23,7 @@ import {
   type BotListPreferences,
   type MobileBotRowModel,
 } from "./bot-preferences.ts";
+import { BotsListNotice } from "./bots-list-notice.tsx";
 
 export interface SelectedBotRef {
   readonly environmentId: string;
@@ -55,7 +57,8 @@ export function BotsListScreen({
   entries,
   prefs,
   now,
-  loading,
+  status,
+  onRetry,
   onOpenBot,
   onNewBot,
   onToggleMute,
@@ -64,7 +67,8 @@ export function BotsListScreen({
   readonly entries: readonly AccountBotEntry[];
   readonly prefs: BotListPreferences;
   readonly now: number;
-  readonly loading: boolean;
+  readonly status: BotListStatus;
+  readonly onRetry: () => void;
   readonly onOpenBot: (ref: SelectedBotRef) => void;
   readonly onNewBot: () => void;
   readonly onToggleMute: (environmentId: string, botId: string) => void;
@@ -99,7 +103,11 @@ export function BotsListScreen({
         contentContainerStyle={{ paddingBottom: 24 }}
         className={isIos ? "flex-1 bg-surface-grouped" : "flex-1 bg-surface-canvas"}
       >
-        {!loading && rows.length === 0 ? (
+        {rows.length === 0 && status !== "ready" ? (
+          <View className="px-4 pt-4">
+            <BotsListNotice status={status} onRetry={onRetry} />
+          </View>
+        ) : rows.length === 0 ? (
           <View testID="bots-empty-state" className="px-6 pt-8">
             <EmptyState
               icon="sparkles-outline"
@@ -234,6 +242,8 @@ export function BotsSidebarSection({
   entries,
   prefs,
   now,
+  status,
+  onRetry,
   selected,
   onSelectBot,
   onNewBot,
@@ -241,6 +251,8 @@ export function BotsSidebarSection({
   readonly entries: readonly AccountBotEntry[];
   readonly prefs: BotListPreferences;
   readonly now: number;
+  readonly status: BotListStatus;
+  readonly onRetry: () => void;
   readonly selected: SelectedBotRef | undefined;
   readonly onSelectBot: (ref: SelectedBotRef) => void;
   readonly onNewBot: () => void;
@@ -281,7 +293,9 @@ export function BotsSidebarSection({
 
       {open && (
         <View className="gap-0.5 px-2">
-          {rows.length === 0 ? (
+          {rows.length === 0 && status !== "ready" ? (
+            <BotsListNotice compact status={status} onRetry={onRetry} />
+          ) : rows.length === 0 ? (
             <Pressable
               testID="sidebar-bots-empty"
               accessibilityRole="button"

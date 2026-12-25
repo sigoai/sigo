@@ -20,7 +20,7 @@ sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-host-core.workspace = true
 sigo-inbox.workspace = true
-sigo-platform = { workspace = true, features = ["host", "keychain", "tty"] }
+sigo-platform = { workspace = true, features = ["host", "keychain", "process", "tty"] }
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-release.workspace = true
@@ -51,7 +51,7 @@ tokio-util.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-sigo-platform = { workspace = true, features = ["process", "test-support"] }
+sigo-platform = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

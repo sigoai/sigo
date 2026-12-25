@@ -1,5 +1,12 @@
-import type { BuildColumns, ColumnBuilderBase, IsPrimaryKey, NotNull } from "drizzle-orm";
 import {
+  sql,
+  type BuildColumns,
+  type ColumnBuilderBase,
+  type IsPrimaryKey,
+  type NotNull,
+} from "drizzle-orm";
+import {
+  check,
   index,
   integer,
   primaryKey,
@@ -76,7 +83,7 @@ export const cloudEnvironments: Table<
   (table) => [index("cloud_environments_account_id_idx").on(table.accountId)],
 );
 
-/** Account-scoped cloud runtime plan and daily allowance (ADR-0046, Decision 0054). */
+/** Account-scoped cloud runtime plan and daily allowance (ADR-0046, Decision 0054). An account without a row is Free. */
 export const cloudAccountPlans: Table<
   "cloud_account_plans",
   {
@@ -85,12 +92,16 @@ export const cloudAccountPlans: Table<
     dailyLimitSeconds: NotNull<Int<"daily_limit_seconds">>;
     updatedAt: NotNull<Timestamp<"updated_at">>;
   }
-> = sqliteTable("cloud_account_plans", {
-  accountId: text("account_id").primaryKey(),
-  plan: text("plan").notNull(),
-  dailyLimitSeconds: integer("daily_limit_seconds").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+> = sqliteTable(
+  "cloud_account_plans",
+  {
+    accountId: text("account_id").primaryKey(),
+    plan: text("plan").notNull(),
+    dailyLimitSeconds: integer("daily_limit_seconds").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  () => [check("cloud_account_plans_plan_check", sql`plan in ('free', 'pro', 'max')`)],
+);
 
 /** Daily aggregated active container runtime bucket per account (`YYYY-MM-DD` UTC). */
 export const cloudRuntimeBuckets: Table<
@@ -119,7 +130,10 @@ export const cloudRuntimeBuckets: Table<
     exhaustedAt: timestamp("exhausted_at"),
     updatedAt: timestamp("updated_at").notNull(),
   },
-  (table) => [uniqueIndex("cloud_runtime_buckets_account_day_idx").on(table.accountId, table.day)],
+  (table) => [
+    uniqueIndex("cloud_runtime_buckets_account_day_idx").on(table.accountId, table.day),
+    check("cloud_runtime_buckets_plan_check", sql`plan in ('free', 'pro', 'max')`),
+  ],
 );
 
 /** Idempotent container runtime settlement ledger keyed by `settlement_id`. */

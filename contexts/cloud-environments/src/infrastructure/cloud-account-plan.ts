@@ -16,41 +16,22 @@ export interface AccountPlanRecord {
   dailyLimitSeconds: number;
 }
 
-/**
- * Ensures an account has a plan record. New accounts default to the `free` tier (0s/day cloud
- * computer time per ADR-0046) unless explicitly configured.
- */
-export async function getOrInitAccountPlan(
+/** The plan of an account. An account without a record is on Free (0s/day cloud computer time per ADR-0046). */
+export async function readAccountPlan(
   db: CloudEnvironmentsDatabase,
   accountId: string,
-  nowMs: number = Date.now(),
 ): Promise<AccountPlanRecord> {
-  const [existing] = await db
+  const [record] = await db
     .select()
     .from(cloudAccountPlans)
     .where(eq(cloudAccountPlans.accountId, accountId))
     .limit(1);
-  if (existing) {
-    return {
-      accountId: existing.accountId,
-      plan: cloudPlanTierSchema.parse(existing.plan),
-      dailyLimitSeconds: existing.dailyLimitSeconds,
-    };
-  }
-  const defaultLimit = DEFAULT_PLAN_LIMITS_SECONDS.free;
-  await db
-    .insert(cloudAccountPlans)
-    .values({
-      accountId,
-      plan: "free",
-      dailyLimitSeconds: defaultLimit,
-      updatedAt: new Date(nowMs),
-    })
-    .onConflictDoNothing({ target: cloudAccountPlans.accountId });
+  if (!record)
+    return { accountId, plan: "free", dailyLimitSeconds: DEFAULT_PLAN_LIMITS_SECONDS.free };
   return {
     accountId,
-    plan: "free",
-    dailyLimitSeconds: defaultLimit,
+    plan: cloudPlanTierSchema.parse(record.plan),
+    dailyLimitSeconds: record.dailyLimitSeconds,
   };
 }
 

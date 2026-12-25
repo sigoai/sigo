@@ -22,7 +22,7 @@ use crate::daemon_supervisor::ComputerController;
 use crate::handoff::HandoffController;
 use crate::inbox::InboxController;
 use crate::layout::{LayoutController, LayoutShellIntent};
-use crate::menu_bar::QuitOutcome;
+use crate::menu_bar::TrayCommand;
 use crate::runtime::ShellRuntime;
 use crate::scratch::ScratchController;
 use crate::shortcuts::{
@@ -132,7 +132,6 @@ const CAPABILITIES: &[&str] = &[
     "test.openPanel",
     "test.deepLink",
     "test.loginItem",
-    "test.quitDialog",
     "test.confirmDialog",
     "test.menu",
     "test.alert",
@@ -684,10 +683,6 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "computer.snapshot" => RpcResponse::ok(id, json!(computer.snapshot())),
-        "computer.updateComputer" => match computer.update_computer().await {
-            Ok(snap) => RpcResponse::ok(id, json!(snap)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
         "computer.sync" => match computer.sync_from_environment().await {
             Ok(snap) => RpcResponse::ok(id, json!(snap)),
             Err(err) => rpc_shell_error(id, &err),
@@ -714,19 +709,10 @@ async fn dispatch_method(
             computer.clear_interruption_notices();
             RpcResponse::ok(id, json!({ "ok": true }))
         }
-        "computer.goOffline" => match computer.go_offline().await {
-            Ok(snap) => RpcResponse::ok(id, json!(snap)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "computer.goOnline" => match computer.go_online().await {
-            Ok(snap) => RpcResponse::ok(id, json!(snap)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "computer.removeSigo" => match computer.remove_sigo().await {
-            Ok(snap) => RpcResponse::ok(id, json!(snap)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "computer.retry" => match computer.retry_connection().await {
+        "computer.turnOff" => RpcResponse::ok(id, json!(computer.turn_off().await)),
+        "computer.turnOn" => RpcResponse::ok(id, json!(computer.turn_on().await)),
+        "computer.removeSigo" => RpcResponse::ok(id, json!(computer.remove_sigo().await)),
+        "computer.retryCore" => match computer.retry_core_connection().await {
             Ok(snap) => RpcResponse::ok(id, json!(snap)),
             Err(err) => rpc_shell_error(id, &err),
         },
@@ -1328,27 +1314,6 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
-        "test.quitDialog.list" => match store.with_hooks(|h| h.quit_dialogs.clone()) {
-            Ok(dialogs) => RpcResponse::ok(id, json!({ "dialogs": dialogs })),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "test.quitDialog.setAnswer" => {
-            let answer = match params.get("answer") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(s)) if s == "quit" || s == "cancel" => Some(s.clone()),
-                _ => {
-                    return RpcResponse::err(
-                        id,
-                        -32602,
-                        "answer must be \"quit\", \"cancel\", or null",
-                        None,
-                    );
-                }
-            };
-            computer.menu_bar().set_default_quit_answer(answer);
-            RpcResponse::ok(id, json!({ "ok": true }))
-        }
-        "test.quitDialog.answer" => handle_answer_quit_dialog(id, &params, store),
         "test.confirmDialog.list" => {
             RpcResponse::ok(id, json!({ "dialogs": account.confirmation().records() }))
         }
@@ -2196,29 +2161,8 @@ async fn dispatch_method(
             }
         }
         "app.quit" => {
-            let force = params.get("force").and_then(Value::as_bool).unwrap_or(true);
-            match computer.request_quit(force).await {
-                Ok(QuitOutcome::Proceed {
-                    stop_managed_daemon,
-                }) => RpcResponse::ok(
-                    id,
-                    json!({
-                        "ok": true,
-                        "quit": true,
-                        "stopManagedDaemon": stop_managed_daemon,
-                    }),
-                ),
-                Ok(QuitOutcome::Cancelled { dialog_id, message }) => RpcResponse::ok(
-                    id,
-                    json!({
-                        "ok": true,
-                        "quit": false,
-                        "dialogId": dialog_id,
-                        "message": message,
-                    }),
-                ),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            computer.request_quit().await;
+            RpcResponse::ok(id, json!({ "ok": true }))
         }
         m if m.starts_with("chat.") => {
             match crate::chat::handle_automation_method(m, &params, &deps.chat, workbench).await {
@@ -2584,36 +2528,6 @@ fn handle_answer_confirm_dialog(
     }
 }
 
-fn handle_answer_quit_dialog(id: Value, params: &Value, store: &ShellStore) -> RpcResponse {
-    let Some(answer) = params.get("answer").and_then(Value::as_str) else {
-        return RpcResponse::err(id, -32602, "missing string param: answer", None);
-    };
-    if answer != "quit" && answer != "cancel" {
-        return RpcResponse::err(id, -32602, "answer must be \"quit\" or \"cancel\"", None);
-    }
-    let result = store.with_hooks_mut(|hooks| {
-        let dialog = hooks
-            .quit_dialogs
-            .iter_mut()
-            .rev()
-            .find(|d| d.answer.is_none());
-        dialog.map(|record| {
-            record.answer = Some(answer.to_owned());
-            record.clone()
-        })
-    });
-    match result {
-        Ok(Some(record)) => {
-            if answer == "quit" {
-                store.request_app_quit();
-            }
-            RpcResponse::ok(id, json!({ "dialog": record }))
-        }
-        Ok(None) => RpcResponse::err(id, -32004, "no pending quit dialog", None),
-        Err(err) => rpc_shell_error(id, &err),
-    }
-}
-
 async fn handle_tray_click(
     id: Value,
     params: Value,
@@ -2643,17 +2557,7 @@ async fn handle_tray_click(
             }
         }
     }
-    if matches!(
-        item_id,
-        "Open Sigo"
-            | "open-sigo"
-            | "Go offline"
-            | "go-offline"
-            | "Go online"
-            | "go-online"
-            | "Quit Sigo"
-            | "quit-sigo"
-    ) {
+    if TrayCommand::parse(item_id).is_some() {
         return match computer.click_tray_item(item_id).await {
             Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
                 id: item_id.to_owned(),

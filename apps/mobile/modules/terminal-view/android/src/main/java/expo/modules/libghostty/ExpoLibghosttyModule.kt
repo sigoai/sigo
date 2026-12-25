@@ -12,10 +12,14 @@ class ExpoLibghosttyModule : Module() {
     Name("ExpoLibghostty")
 
     View(ExpoLibghosttyView::class) {
-      Events("onInput", "onResize", "onTextSelection", "onTerminalModes")
+      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onModifiersUsed")
 
       Prop("readOnly") { view: ExpoLibghosttyView, value: Boolean? ->
         view.setReadOnly(value ?: false)
+      }
+
+      Prop("modifiers") { view: ExpoLibghosttyView, modifiers: TerminalModifiersRecord? ->
+        view.setModifiers(modifiers)
       }
 
       Prop("allowTerminalReplies") { view: ExpoLibghosttyView, allowed: Boolean? ->
@@ -24,6 +28,10 @@ class ExpoLibghosttyModule : Module() {
 
       AsyncFunction("readObserverSnapshot") { view: ExpoLibghosttyView ->
         view.readObserverSnapshot()
+      }
+
+      AsyncFunction("blurObservedInput") { view: ExpoLibghosttyView ->
+        view.blurObservedInput()
       }
 
       AsyncFunction("focusObservedInput") { view: ExpoLibghosttyView ->
@@ -73,6 +81,11 @@ class ExpoLibghosttyModule : Module() {
 
 internal class InvalidBase64Exception(cause: Throwable) :
   CodedException("expected base64-encoded terminal output", cause)
+
+internal class TerminalModifiersRecord : Record {
+  @Field val ctrl: Boolean = false
+  @Field val alt: Boolean = false
+}
 
 internal class TerminalThemeRecord : Record {
   @Field val background: String? = null

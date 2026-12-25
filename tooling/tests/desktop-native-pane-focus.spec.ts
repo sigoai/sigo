@@ -7,7 +7,6 @@ import { z } from "zod";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 function block(id: string, terminal: string) {
   return { id, type: "block", content: { terminal } };
@@ -38,7 +37,6 @@ test.describe("native Desktop pane focus @desktop-native", () => {
   for (const firstDown of [false, true]) {
     test(`continues splitting from the new pane after splitting ${firstDown ? "down" : "right"}`, async () => {
       test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-      const sigoBin = compiledSigo();
       test.setTimeout(60_000);
 
       root = mkdtempSync("/tmp/sigo-split-focus-");
@@ -75,7 +73,7 @@ test.describe("native Desktop pane focus @desktop-native", () => {
       proxy = await startCoreFaultProxy(coreSocket, join(root, "proxy.sock"));
       session = await launchNativeDesktop(root, {
         coreSocket: proxy.socketPath,
-        env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+        daemon: true,
       });
       const { client } = session;
       await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(2);
@@ -266,7 +264,6 @@ test.describe("native Desktop pane focus @desktop-native", () => {
 
   test("returns to the previous tab and reopens a tab at its last focused pane", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(60_000);
 
     root = mkdtempSync("/tmp/sigo-tab-focus-");
@@ -302,7 +299,7 @@ test.describe("native Desktop pane focus @desktop-native", () => {
     });
     const desktop = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     session = desktop;
     const { client } = desktop;

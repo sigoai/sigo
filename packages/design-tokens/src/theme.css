@@ -335,6 +335,8 @@
   --color-line-well: var(--line-well);
   --color-line-well-focus: var(--line-well-focus);
   --color-line-control: var(--line-control);
+  --color-fill-scrollbar: var(--fill-scrollbar);
+  --color-fill-scrollbar-hover: var(--fill-scrollbar-hover);
   --color-surface-tooltip: var(--surface-tooltip);
   --color-fg-on-tooltip: var(--fg-on-tooltip);
   --color-line-card: var(--line-card);

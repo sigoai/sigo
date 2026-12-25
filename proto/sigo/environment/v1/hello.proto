@@ -15,6 +15,8 @@ service EnvironmentService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   rpc Status(StatusRequest) returns (StatusResponse);
+  // Sends the current activity, then every change of it, until the caller cancels.
+  rpc WatchActivity(WatchActivityRequest) returns (stream WatchActivityResponse);
   rpc Diagnostics(DiagnosticsRequest) returns (DiagnosticsResponse);
   rpc PrepareRestart(PrepareRestartRequest) returns (PrepareRestartResponse);
   rpc MutateEnvironment(MutateEnvironmentRequest) returns (MutateEnvironmentResponse) {
@@ -79,6 +81,22 @@ message StatusResponse {
   uint32 trusted_devices = 4;
   string workbench_origin = 5;
   repeated DegradedCapability degraded = 6;
+  // Absent when the daemon is too old to report it.
+  optional HostActivity activity = 7;
+}
+
+// Whether a planned stop of the Host daemon would interrupt work (ADR-0101). Terminals do not
+// count, because herdr-core owns them.
+enum HostActivity {
+  HOST_ACTIVITY_UNSPECIFIED = 0;
+  HOST_ACTIVITY_IDLE = 1;
+  HOST_ACTIVITY_BOT_TURN_RUNNING = 2;
+}
+
+message WatchActivityRequest {}
+
+message WatchActivityResponse {
+  HostActivity activity = 1;
 }
 
 enum CoreHealthState {

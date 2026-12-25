@@ -73,7 +73,7 @@ Manifest records (`docs/design/manifest.json`):
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 11 |
+| platform=web | web | partial | 12 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |

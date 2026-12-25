@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Presses real NSEvents in a focused terminal. `shortcuts.dispatchKey` and `pane.copy` skip AppKit's
 // first responder, menu bar and NSH key monitor, so they cannot show that a key reaches its command.
@@ -63,7 +62,6 @@ test.describe("native Desktop key routing @desktop-native", () => {
 
   test("runs clipboard, terminal and workbench shortcuts from a focused terminal", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(90_000);
 
     root = mkdtempSync("/tmp/sigo-key-routing-");
@@ -94,7 +92,7 @@ test.describe("native Desktop key routing @desktop-native", () => {
     });
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const ux = new NativeTerminalInteractions(client);

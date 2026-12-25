@@ -30,7 +30,7 @@ import {
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
 import { waitForDesktopSignInBrowserUrl } from "./desktop-native-sign-in.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
+import { startDesktopDaemon } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop E2E verification for SIGO-1062 parity closure:
 // - DP-040..043: `--agent` mode sign-in with SIGO_TOKEN, computer linking, single READY line,
@@ -63,7 +63,10 @@ test.afterEach(async () => {
   }
 });
 
-function spawnNativeAgent(dir: string, env: Record<string, string | undefined>): AgentRun {
+async function spawnNativeAgent(
+  dir: string,
+  env: Record<string, string | undefined>,
+): Promise<AgentRun> {
   const executable = ensureAutomationAppBinary();
   const socketPath = join(dir, "agent-automation.sock");
   const keychainFile = join(dir, "keychain.json");
@@ -81,12 +84,13 @@ function spawnNativeAgent(dir: string, env: Record<string, string | undefined>):
       SIGO_TEST_KEYCHAIN_FILE: keychainFile,
       SIGO_AUTOMATION_SOCKET: socketPath,
       SIGO_COMPUTER_NAME: COMPUTER,
-      SIGO_HOST_DAEMON_BIN: compiledSigo(),
       SIGO_DISABLE_AUTO_UPDATE: "1",
       ...headlessEnvironment(),
       ...env,
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
+  const daemon = await startDesktopDaemon(mergedEnv);
+  cleanups.push(() => daemon.stop());
   const child = spawn(executable, ["--agent"], {
     cwd: dir,
     env: mergedEnv,
@@ -151,7 +155,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
 
     const account = await createAccountWithPat(7);
-    const run = spawnNativeAgent(root, {
+    const run = await spawnNativeAgent(root, {
       SIGO_TOKEN: account.token,
       SIGO_SERVICE_ORIGIN: account.service.origin.origin,
     });
@@ -216,7 +220,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     const root = mkdtempSync("/tmp/sigo-nsh-agent-miss-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
 
-    const run = spawnNativeAgent(root, {
+    const run = await spawnNativeAgent(root, {
       SIGO_TOKEN: undefined,
       SIGO_SERVICE_ORIGIN: "http://127.0.0.1:1",
     });
@@ -232,7 +236,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
 
     const account = await createAccountWithPat();
     const unknown = generatePersonalAccessToken();
-    const run = spawnNativeAgent(root, {
+    const run = await spawnNativeAgent(root, {
       SIGO_TOKEN: unknown,
       SIGO_SERVICE_ORIGIN: account.service.origin.origin,
     });
@@ -305,8 +309,8 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
 
     app = await launchNativeDesktop(root, {
       serviceOrigin: officialSite.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: compiledSigo(),
         SIGO_DISABLE_AUTO_UPDATE: "1",
       },
     });
@@ -411,8 +415,8 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     app = undefined;
     app = await launchNativeDesktop(root, {
       serviceOrigin: officialSite.service.origin.origin,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: compiledSigo(),
         SIGO_DISABLE_AUTO_UPDATE: "1",
         SIGO_COMPUTER_NAME: hostname(),
       },

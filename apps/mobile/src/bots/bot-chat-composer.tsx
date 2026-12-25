@@ -5,11 +5,11 @@ import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
+import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon } from "../ui/index.ts";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
-import { formatRecordingElapsed, type useVoiceDictation } from "./voice-dictation.ts";
 
 const WAVE_BARS = [
   { id: "w0", height: 8 },

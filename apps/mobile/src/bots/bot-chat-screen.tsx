@@ -14,6 +14,11 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Text, View, type GestureResponderEvent } from "react-native";
 
+import {
+  mergeDictatedDraft,
+  useVoiceDictation,
+  type VoiceDictationBackend,
+} from "../dictation/voice-dictation.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
@@ -28,11 +33,6 @@ import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
-import {
-  mergeDictatedDraft,
-  useVoiceDictation,
-  type VoiceDictationBackend,
-} from "./voice-dictation.ts";
 
 interface BotChatScreenProps {
   readonly service: URL;

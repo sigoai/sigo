@@ -46,7 +46,7 @@ pub fn agent_state_for_terminal(
     terminal_id: &str,
 ) -> Option<String> {
     let entry = inbox_entry_for_terminal(inbox_entries, core_id, terminal_id)?;
-    canonical_agent_state(&entry.state).map(str::to_owned)
+    shown_agent_state(entry).map(str::to_owned)
 }
 
 /// The Inbox entry of a terminal, on any core when `core_id` does not match.
@@ -73,6 +73,18 @@ pub(crate) fn canonical_agent_state(raw: &str) -> Option<&'static str> {
         .iter()
         .copied()
         .find(|&candidate| candidate.eq_ignore_ascii_case(trimmed))
+}
+
+/// The state an entry shows. `entry.state` is what the agent last reported, which stays `Done` after
+/// its turn was seen. Only `entry.group` applies `herdr.seen`, so it decides between `Done` and
+/// `Idle`.
+#[must_use]
+pub fn shown_agent_state(entry: &InboxEntryDetail) -> Option<&'static str> {
+    match canonical_agent_state(&entry.state)? {
+        "Done" | "Idle" if entry.group == "Done" => Some("Done"),
+        "Done" => Some("Idle"),
+        reported => Some(reported),
+    }
 }
 
 /// Priority rank for aggregating the highest-priority agent state on a Space or Tab.
@@ -132,7 +144,7 @@ fn classify_group(entry: &InboxEntryDetail) -> &'static str {
     if entry.mark.pinned {
         return "Pinned";
     }
-    let state = canonical_agent_state(&entry.state).unwrap_or("Idle");
+    let state = shown_agent_state(entry).unwrap_or("Idle");
     if state == "Needs you" || state == "Error" || entry.group.eq_ignore_ascii_case("Needs you") {
         return "Needs you";
     }
@@ -400,7 +412,7 @@ pub fn project_unified_inbox(
                 detail.environment_id.clone()
             };
             let group = classify_group(detail);
-            let state = canonical_agent_state(&detail.state).unwrap_or("Idle");
+            let state = shown_agent_state(detail).unwrap_or("Idle");
             let space_name = source
                 .space_names_by_terminal
                 .get(&(detail.core_id.clone(), detail.terminal_id.clone()))

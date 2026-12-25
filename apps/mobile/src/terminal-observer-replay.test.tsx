@@ -5,24 +5,6 @@ import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import { openTerminalChannel } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-/** A hardware keyboard the tests attach and detach. */
-const hardwareKeyboard = vi.hoisted(() => {
-  const listeners = new Set<(event: unknown) => void>();
-  const state = { connected: false };
-  return {
-    native: {
-      isConnected: () => state.connected,
-      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      },
-    },
-    set(connected: boolean) {
-      state.connected = connected;
-      for (const listener of listeners) listener({ connected });
-    },
-  };
-});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
 /** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
 const keyboard = vi.hoisted(() => {
@@ -56,6 +38,11 @@ vi.mock("react-native-reanimated", async () => {
   return createReanimatedMock();
 });
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("expo-image-picker", () => ({}));
+
 vi.mock("react-native-gesture-handler", () => ({
   usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
@@ -65,15 +52,6 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
-vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
-  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
-  return {
-    ...actual,
-    hardwareKeyboard: signal,
-    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
-  };
-});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -90,6 +68,8 @@ vi.mock("expo", async () => {
             write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
+            focusObservedInput: async () => true,
+            blurObservedInput: async () => undefined,
           }),
           [],
         );
@@ -176,18 +156,23 @@ vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
     await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
+  const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
+    ...keys,
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
-    ChatComposer: ({
+    TerminalMessageBox: ({
       header,
-      leadingAction,
-      footer,
+      paste,
       ...props
-    }: { header?: ReactNode; leadingAction?: ReactNode; footer?: ReactNode } & Record<
-      string,
-      unknown
-    >) => createElement("ChatComposer", props, header, leadingAction, footer),
+    }: { header?: ReactNode; paste?: ReactNode } & Record<string, unknown>) =>
+      createElement(
+        "TerminalMessageBox",
+        { testID: "terminal-message-box", ...props },
+        header,
+        paste,
+      ),
+    TerminalArrowPad: "TerminalArrowPad",
     DEFAULT_TERMINAL_MODES,
     decodeTerminalModes,
     Divider: "Divider",
@@ -195,11 +180,6 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
-    TERMINAL_KEY_PAGES: [
-      { id: "common", keys: [] },
-      { id: "control", keys: [] },
-      { id: "symbols", keys: [] },
-    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
@@ -319,19 +299,19 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-connection-banner"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("kept draft");
+    expect(byTestID(renderer, "terminal-message-box").props.ready).toBe(false);
+    expect(byTestID(renderer, "terminal-message-box").props.value).toBe("kept draft");
     expect(textOf(byTestID(renderer, "terminal-flow"))).toContain("new tail");
     expect(textOf(byTestID(renderer, "terminal-flow"))).not.toContain("reconnected tail");
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 80, animated: false });
 
     act(() => second.push(replayPart("01l\x1b]7501;state=done:")));
     await flush();
-    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(false);
+    expect(byTestID(renderer, "terminal-message-box").props.ready).toBe(false);
     act(() => second.push(replayPart("app=codex\x1b\\")));
     await flush();
-    expect(byTestID(renderer, "terminal-composer").props.ready).toBe(true);
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("kept draft");
+    expect(byTestID(renderer, "terminal-message-box").props.ready).toBe(true);
+    expect(byTestID(renderer, "terminal-message-box").props.value).toBe("kept draft");
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 64, animated: false });
 
     const pinch = renderer.container.queryAll((element) => element.type === "GestureDetector")[0]

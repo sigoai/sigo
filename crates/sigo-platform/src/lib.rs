@@ -14,6 +14,8 @@
     any(feature = "fs-watch", feature = "host", feature = "keychain")
 ))]
 mod apple;
+#[cfg(all(target_os = "macos", feature = "service"))]
+mod background_item;
 #[cfg(all(unix, feature = "fd"))]
 pub mod fd;
 #[cfg(all(unix, feature = "fs-watch"))]

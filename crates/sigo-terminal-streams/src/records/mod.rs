@@ -13,9 +13,10 @@ use std::time::{Duration, Instant};
 use herdr_client::types::Display as CoreDisplay;
 use sigo_channel::session::MuxStream;
 use sigo_records::records::{
-    ChannelEndReason, ControlHolder, DownstreamRecord, FileUploadStatus, MAX_TERMINAL_RECORD_BYTES,
-    MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid,
-    TerminalResumeCursor, UnmountReason, UpstreamRecord, encode_downstream_into,
+    ChannelEndReason, ControlHolder, DownstreamRecord, FileUploadStatus, InputReceiptResult,
+    MAX_TERMINAL_RECORD_BYTES, MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION,
+    TakeResult, TerminalGrid, TerminalResumeCursor, UnmountReason, UpstreamRecord,
+    encode_downstream_into,
 };
 use sigo_rpc::RpcContext;
 use sigo_types::sync::MutexExt;
@@ -44,10 +45,21 @@ fn approx_f64(value: u64) -> f64 {
     value as f64
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameKind {
+    Output,
+    /// Input was written to the terminal: the program usually answers at once.
+    InputWritten,
+    Control,
+}
+
 pub(crate) struct OutboundFrame {
     pub bytes: Vec<u8>,
-    pub is_output: bool,
+    pub kind: FrameKind,
 }
+
+/// How long a receipt for written input waits for the output that it causes.
+const ECHO_WAIT: Duration = Duration::from_millis(20);
 
 /// Upper bound of the records that share one message; one record can be larger on its own.
 const MAX_JOINED_BYTES: usize = 64 * 1024;
@@ -55,8 +67,9 @@ const MAX_JOINED_BYTES: usize = 64 * 1024;
 /// Takes the records that wait, up to [`MAX_JOINED_BYTES`], as one message.
 ///
 /// A stream takes one message for each round trip, and records are framed on their own. A message
-/// for each record would let a slow network return one receipt per round trip. With an output
-/// budget, output goes alone, so nothing else waits for the budget.
+/// for each record would let a slow network return one receipt per round trip. A receipt for input
+/// waits up to [`ECHO_WAIT`] for the echo, which would otherwise arrive a whole round trip later.
+/// With an output budget, output goes alone, so nothing else waits for the budget.
 async fn next_message(
     rx: &mut mpsc::UnboundedReceiver<OutboundFrame>,
     held: &mut Option<OutboundFrame>,
@@ -66,15 +79,31 @@ async fn next_message(
         Some(frame) => frame,
         None => rx.recv().await?,
     };
-    while let Ok(frame) = rx.try_recv() {
+    let echo_deadline = tokio::time::Instant::now() + ECHO_WAIT;
+    loop {
+        let frame = match rx.try_recv() {
+            Ok(frame) => frame,
+            Err(_) if message.kind == FrameKind::InputWritten && !budgeted() => {
+                match tokio::time::timeout_at(echo_deadline, rx.recv()).await {
+                    Ok(Some(frame)) => frame,
+                    _ => break,
+                }
+            }
+            Err(_) => break,
+        };
+        let has_output = message.kind == FrameKind::Output || frame.kind == FrameKind::Output;
         let joins = message.bytes.len() + frame.bytes.len() <= MAX_JOINED_BYTES
-            && !((message.is_output || frame.is_output) && budgeted());
+            && !(has_output && budgeted());
         if !joins {
             *held = Some(frame);
             break;
         }
         message.bytes.extend_from_slice(&frame.bytes);
-        message.is_output |= frame.is_output;
+        if has_output {
+            message.kind = FrameKind::Output;
+        } else if frame.kind == FrameKind::InputWritten {
+            message.kind = FrameKind::InputWritten;
+        }
     }
     Some(message)
 }
@@ -110,11 +139,18 @@ pub(crate) fn send_record(
     scratch: &mut Vec<u8>,
     tx: &ChannelOutboundTx,
 ) -> usize {
+    let kind = match rec {
+        DownstreamRecord::InputReceipt {
+            result: InputReceiptResult::Accepted { .. },
+            ..
+        } => FrameKind::InputWritten,
+        _ => FrameKind::Control,
+    };
     scratch.clear();
     if encode_downstream_into(rec, scratch).is_ok() {
         tx.send(OutboundFrame {
             bytes: scratch.clone(),
-            is_output: false,
+            kind,
         })
         .unwrap_or(0)
     } else {
@@ -180,7 +216,7 @@ impl MountLandingCallbacks for MountCallbacksImpl {
         {
             let _ = self.out_tx.send(OutboundFrame {
                 bytes: buf,
-                is_output: false,
+                kind: FrameKind::Control,
             });
         }
     }
@@ -199,7 +235,7 @@ impl MountLandingCallbacks for MountCallbacksImpl {
         {
             let _ = self.out_tx.send(OutboundFrame {
                 bytes: buf,
-                is_output: false,
+                kind: FrameKind::Control,
             });
         }
     }
@@ -287,7 +323,7 @@ impl TerminalStreams {
             let budgeted = || writer_budget.load(Ordering::Relaxed) > 0;
             while let Some(frame) = next_message(&mut out_rx, &mut held, budgeted).await {
                 let frame_len = frame.bytes.len();
-                if frame.is_output && !frame.bytes.is_empty() {
+                if frame.kind == FrameKind::Output && !frame.bytes.is_empty() {
                     let bps = writer_budget.load(Ordering::Relaxed);
                     if bps > 0 {
                         let now = Instant::now();
@@ -801,7 +837,11 @@ mod tests {
     fn frame(text: &str, is_output: bool) -> OutboundFrame {
         OutboundFrame {
             bytes: text.as_bytes().to_vec(),
-            is_output,
+            kind: if is_output {
+                FrameKind::Output
+            } else {
+                FrameKind::Control
+            },
         }
     }
 
@@ -846,5 +886,41 @@ mod tests {
         let sent = messages(frames, false).await;
         assert!(sent.iter().all(|message| message.len() <= MAX_JOINED_BYTES));
         assert_eq!(sent.concat(), format!("a{large}b").into_bytes());
+    }
+
+    fn receipt() -> OutboundFrame {
+        OutboundFrame {
+            bytes: b"r".to_vec(),
+            kind: FrameKind::InputWritten,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_receipt_waits_for_the_echo_it_causes() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        assert!(tx.send(receipt()).is_ok());
+        let echo = tokio::spawn(async move {
+            tokio::time::sleep(ECHO_WAIT / 2).await;
+            assert!(tx.send(frame("e", true)).is_ok());
+            // The channel stays open: the message must not wait for it to end.
+            tokio::time::sleep(ECHO_WAIT * 10).await;
+        });
+        let started = tokio::time::Instant::now();
+        let message = next_message(&mut rx, &mut None, || false).await;
+        assert_eq!(message.map(|m| m.bytes), Some(b"re".to_vec()));
+        assert_eq!(started.elapsed(), ECHO_WAIT / 2);
+        echo.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_receipt_without_an_echo_goes_alone_soon() {
+        for (budgeted, wait) in [(false, ECHO_WAIT), (true, Duration::ZERO)] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            assert!(tx.send(receipt()).is_ok());
+            let started = tokio::time::Instant::now();
+            let message = next_message(&mut rx, &mut None, || budgeted).await;
+            assert_eq!(message.map(|m| m.bytes), Some(b"r".to_vec()));
+            assert!(started.elapsed() >= wait && started.elapsed() <= wait + ECHO_WAIT / 4);
+        }
     }
 }

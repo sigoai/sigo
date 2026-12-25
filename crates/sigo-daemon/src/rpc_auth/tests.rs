@@ -526,6 +526,7 @@ async fn environment_and_workspace_replica_reject_non_owners_before_reading_requ
 
     let daemon = Daemon::start(true);
     let paths = [
+        environment_service::methods::WATCH_ACTIVITY,
         environment_service::methods::PREPARE_RESTART,
         environment_service::methods::MUTATE_ENVIRONMENT,
         environment_service::methods::REFRESH_LINK,

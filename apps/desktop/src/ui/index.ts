@@ -27,6 +27,7 @@ export { CheckField, Choices, MenuField, MoreButton } from "./DialogFields.tsx";
 export type { Choice } from "./DialogFields.tsx";
 export { EmptyArt } from "./EmptyArt.tsx";
 export type { EmptyArtShape } from "./EmptyArt.tsx";
+export { timeAgo } from "./time-ago.ts";
 export { FoldTail, foldTailLabel } from "./FoldTail.tsx";
 export type { FoldTailProps } from "./FoldTail.tsx";
 export { Icon } from "./Icon.tsx";

@@ -132,6 +132,22 @@ function buildApiContext(
   };
 }
 
+/** The one exit for unexpected failures: Web can read the status, and `requestId` finds the logged error. */
+function internalError(request: Request, env: ApiEnv, error: unknown): Response {
+  const requestId = request.headers.get("Cf-Ray") ?? crypto.randomUUID();
+  console.error(`API request ${requestId} failed`, error);
+  return Response.json(
+    { error: "internal_error", requestId },
+    {
+      status: 500,
+      headers: {
+        ...new WebCors(env.SIGO_WEB_ORIGIN).headers(request),
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
+
 async function route(
   request: Request,
   env: ApiEnv,
@@ -186,5 +202,9 @@ export async function handleApiRequest(
       origin === publicExplainersOrigin(env.SIGO_PUBLIC_EXPLAINERS_ORIGIN))
   )
     return withResourcePolicy(new Response(null, { status: 403 }));
-  return withResourcePolicy(await route(request, env, relay, options));
+  try {
+    return withResourcePolicy(await route(request, env, relay, options));
+  } catch (error) {
+    return withResourcePolicy(internalError(request, env, error));
+  }
 }

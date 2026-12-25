@@ -7,7 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sigo_platform::process::{
-    Signal, inspect_process, is_process_alive, signal_process, signal_process_group,
+    Signal, executable_path, inspect_process, is_process_alive, signal_process,
+    signal_process_group,
 };
 
 /// Number the kernel reports for each signal, fixed by POSIX and both supported platforms.
@@ -145,4 +146,18 @@ fn inspection_ignores_zombies() {
     }
     assert!(is_process_alive(pid));
     child.0.wait().unwrap();
+}
+
+#[test]
+fn a_running_executable_has_a_path_until_its_file_is_gone() {
+    let own = std::env::current_exe().unwrap().canonicalize().unwrap();
+    assert_eq!(executable_path(id()).unwrap().canonicalize().unwrap(), own);
+
+    let copy = std::env::temp_dir().join(format!("sigo-executable-{}", id()));
+    std::fs::copy("/bin/sleep", &copy).unwrap();
+    let child = Sleeper(Command::new(&copy).arg("60").spawn().unwrap());
+    let path = executable_path(child.0.id());
+    std::fs::remove_file(&copy).unwrap();
+    assert_eq!(path.unwrap().file_name(), copy.file_name());
+    assert_eq!(executable_path(child.0.id()), None);
 }

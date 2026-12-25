@@ -361,6 +361,8 @@ describe("openTerminalChannel", () => {
       [0, false, 3, 1],
       [32 * 1024, true, 3, 2],
     ]);
+    // Both travel in one message: the stream takes one for each round trip.
+    expect(tunnel.send).toHaveBeenCalledTimes(2);
     tunnel.push({ kind: "paste", mountId: 1, pasteId: 1, result: "done" });
     await expect(pasted).resolves.toBe("done");
 

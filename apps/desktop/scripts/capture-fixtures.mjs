@@ -12,7 +12,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { resolveNshBin } from "./nsh-cli.mjs";
+import { resolveNshBin, testEnvironment } from "./nsh-cli.mjs";
 
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = dirname(dirname(APP_DIR));
@@ -179,6 +179,7 @@ function main(argv) {
   const run = spawnSync(nshBin, args, {
     cwd: APP_DIR,
     stdio: "inherit",
+    env: testEnvironment(join(workDir, "state-root")),
   });
   if (run.error) throw run.error;
   if ((run.status ?? 1) !== 0) {

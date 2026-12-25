@@ -1,6 +1,5 @@
 import { signal } from "nsh";
 import type {
-  ComputerSnapshot,
   FilesRailSliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
@@ -291,43 +290,7 @@ export {
   makeFixtureQuestion,
 } from "./inbox-fixtures.ts";
 
-export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
-  return {
-    servicePhase: corePhase === "connected" ? "running" : "offline",
-    startupRecovery: false,
-    canUpdateComputer: false,
-    incompatibleDaemonVersion: "",
-    actionError: "",
-    actionInFlight: false,
-    daemonHolder: "desktop",
-    daemonPid: 1234,
-    transportBannerVisible: false,
-    plannedRestartInFlight: false,
-    corePhase,
-    coreSocket: "~/.local/state/herdr/core.sock",
-    coreSourceKind: "scanned",
-    coreCount: 1,
-    directoryFreshness: "fresh",
-    powerState: "idle",
-    inputAllowed: corePhase === "connected",
-    startupFailureVersion: "",
-    startupFailureCode: "",
-    startupFailureMessage: "",
-    startupFailureCount: 0,
-    startupFailureAtMs: 0,
-    degradedCount: 0,
-    degradedSummary: "",
-    degradedModules: [],
-    openAtLogin: false,
-    loginItemPolicy: "autoFollow",
-    loginItemIssue: "none",
-    startedHidden: false,
-    windowOpen: true,
-    trayStatus: corePhase === "connected" ? "Online" : "Offline",
-    directoryEventCount: 1,
-    revision: 1,
-  };
-}
+export { makeFixtureComputerSnapshot, makeFixtureUpdaterSnapshot } from "./computer-fixtures.ts";
 
 export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapshot {
   return {

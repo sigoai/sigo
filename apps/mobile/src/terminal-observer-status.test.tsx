@@ -7,24 +7,6 @@ import { terminalFontSizeStore } from "./storage/preferences-storage.ts";
 import { openTerminalChannel } from "./terminal-channel.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-/** A hardware keyboard the tests attach and detach. */
-const hardwareKeyboard = vi.hoisted(() => {
-  const listeners = new Set<(event: unknown) => void>();
-  const state = { connected: false };
-  return {
-    native: {
-      isConnected: () => state.connected,
-      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      },
-    },
-    set(connected: boolean) {
-      state.connected = connected;
-      for (const listener of listeners) listener({ connected });
-    },
-  };
-});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
 /** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
 const keyboard = vi.hoisted(() => {
@@ -58,6 +40,11 @@ vi.mock("react-native-reanimated", async () => {
   return createReanimatedMock();
 });
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("expo-image-picker", () => ({}));
+
 vi.mock("react-native-gesture-handler", () => ({
   usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
@@ -67,15 +54,6 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
-vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
-  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
-  return {
-    ...actual,
-    hardwareKeyboard: signal,
-    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
-  };
-});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -92,6 +70,8 @@ vi.mock("expo", async () => {
             write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
+            focusObservedInput: async () => true,
+            blurObservedInput: async () => undefined,
           }),
           [],
         );
@@ -178,18 +158,23 @@ vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
     await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
+  const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
+    ...keys,
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
-    ChatComposer: ({
+    TerminalMessageBox: ({
       header,
-      leadingAction,
-      footer,
+      paste,
       ...props
-    }: { header?: ReactNode; leadingAction?: ReactNode; footer?: ReactNode } & Record<
-      string,
-      unknown
-    >) => createElement("ChatComposer", props, header, leadingAction, footer),
+    }: { header?: ReactNode; paste?: ReactNode } & Record<string, unknown>) =>
+      createElement(
+        "TerminalMessageBox",
+        { testID: "terminal-message-box", ...props },
+        header,
+        paste,
+      ),
+    TerminalArrowPad: "TerminalArrowPad",
     DEFAULT_TERMINAL_MODES,
     decodeTerminalModes,
     Divider: "Divider",
@@ -197,11 +182,6 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
-    TERMINAL_KEY_PAGES: [
-      { id: "common", keys: [] },
-      { id: "control", keys: [] },
-      { id: "symbols", keys: [] },
-    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
@@ -340,7 +320,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-draft-notice"),
     ).toHaveLength(0);
-    const composer = byTestID(renderer, "terminal-composer");
+    const composer = byTestID(renderer, "terminal-message-box");
     expect(composer.props.value).toBe("kept draft");
     expect(composer.props.readOnly).toBe(false);
     expect(composer.props.ready).toBe(false);
@@ -348,7 +328,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(composer.props.sendLabel).toBe("Send, unavailable until connection is restored");
     // Draft stays editable during transient disconnect while Send stays blocked.
     act(() => (composer.props.onChangeText as (value: string) => void)("edited while offline"));
-    expect(byTestID(renderer, "terminal-composer").props.value).toBe("edited while offline");
+    expect(byTestID(renderer, "terminal-message-box").props.value).toBe("edited while offline");
     act(() => (composer.props.onSend as () => void)());
     expect(channel.input).not.toHaveBeenCalled();
     expect(onAccessRequired).not.toHaveBeenCalled();
@@ -407,7 +387,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(emptyFrame.props.message).toContain(
       "Initial connection failed and there is no previous frame to show.",
     );
-    const composer = byTestID(renderer, "terminal-composer");
+    const composer = byTestID(renderer, "terminal-message-box");
     expect(composer.props.readOnly).toBe(false);
     expect(composer.props.ready).toBe(false);
     expect(composer.props.statusLabel).toBeUndefined();
@@ -448,7 +428,7 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBeUndefined();
+    expect(byTestID(renderer, "terminal-message-box").props.statusLabel).toBeUndefined();
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-draft-notice"),
     ).toHaveLength(0);
@@ -498,8 +478,8 @@ describe("TerminalObserver 断线保帧", () => {
         (element) => element.props.testID === "terminal-connection-banner",
       ),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "terminal-composer").props.sendLabel).toBe("Send");
-    expect(byTestID(renderer, "terminal-composer").props.statusLabel).toBeUndefined();
+    expect(byTestID(renderer, "terminal-message-box").props.sendLabel).toBe("Send");
+    expect(byTestID(renderer, "terminal-message-box").props.statusLabel).toBeUndefined();
     expect(channel.input).not.toHaveBeenCalled();
   });
 
@@ -547,7 +527,7 @@ describe("TerminalObserver 断线保帧", () => {
       renderer.container.queryAll((element) => element.props.testID === "terminal-draft-notice"),
     ).toHaveLength(0);
     expect(
-      renderer.container.queryAll((element) => element.props.testID === "terminal-composer"),
+      renderer.container.queryAll((element) => element.props.testID === "terminal-message-box"),
     ).toHaveLength(0);
     expect(byTestID(renderer, "terminal-no-frame").props.message).toContain(
       "Return to Spaces to reopen it.",
@@ -583,12 +563,12 @@ describe("TerminalObserver 断线保帧", () => {
     act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
     await openTerminal(renderer);
 
-    const composer = byTestID(renderer, "terminal-composer");
+    const composer = byTestID(renderer, "terminal-message-box");
     expect(composer.props.value).toBe("kept draft");
     expect(composer.props.readOnly).toBe(true);
     expect(composer.props.statusLabel).toBe("Unsent");
     expect(composer.props.placeholder).toContain("Terminal unavailable");
-    expect(composer.props.sendLabel).toBe("Send, terminal unavailable");
+    expect(renderer.container.queryAll((node) => node.type === "TerminalKeyBar")).toHaveLength(0);
     expect(textOf(byTestID(renderer, "terminal-draft-notice"))).toContain(
       "will not be replayed automatically",
     );

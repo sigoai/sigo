@@ -129,6 +129,10 @@
                 return
             }
 
+            if action == GHOSTTY_ACTION_PRESS || action == GHOSTTY_ACTION_REPEAT {
+                predictHardwareKey(key)
+            }
+
             if handleDirectInputIfNeeded(
                 delivery,
                 action: action,

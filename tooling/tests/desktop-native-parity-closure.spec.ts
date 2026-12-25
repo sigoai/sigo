@@ -12,7 +12,6 @@ import {
   type WindowPlacementSnapshot,
 } from "./desktop-native-fixture.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { readCoreScreen } from "./scratch-terminal-fixture.ts";
 import {
   gitRunner,
@@ -82,7 +81,8 @@ test.describe("native NSH desktop worktree, scratch, clipboard, and placement pa
 
       app = await launchNativeDesktop(join(root, "desktop"), {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
 
       await expect
@@ -171,7 +171,8 @@ test.describe("native NSH desktop worktree, scratch, clipboard, and placement pa
       // Launch completely offline and signed out.
       app = await launchNativeDesktop(join(temp, "desktop"), {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
 
       await expect
@@ -317,7 +318,8 @@ test.describe("native NSH desktop worktree, scratch, clipboard, and placement pa
 
       app = await launchNativeDesktop(join(root, "desktop"), {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
 
       await expect
@@ -437,7 +439,8 @@ test.describe("native NSH desktop worktree, scratch, clipboard, and placement pa
 
       app = await launchNativeDesktop(join(root, "desktop"), {
         coreSocket: socket,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
 
       // First launch: wait for AppKit initial placement to center on the cursor screen's workArea.

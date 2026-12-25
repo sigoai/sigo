@@ -82,11 +82,11 @@ export const CORE_CAPABILITIES = {
     Mobile: [
       mobile(
         "terminal-observer-input-surface.test.tsx",
-        "after switching, keys go straight to the terminal: the first key takes control and Return sends Enter",
+        "the first key typed takes control, and Return sends Enter",
       ),
       mobile(
         "terminal-observer-input-surface.test.tsx",
-        "IME composition in direct typing neither sends nor takes control until the text is committed (SIGO-721)",
+        "IME text neither takes control nor is sent until it is committed, and then goes as it is (SIGO-721)",
       ),
     ],
     Desktop: [

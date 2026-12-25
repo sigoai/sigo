@@ -14,7 +14,6 @@ import {
   openMenuFrom,
   typeInto,
 } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import {
   gitRunner,
   hc,
@@ -62,7 +61,8 @@ async function startSidebarApp(root: string) {
     ]);
     app = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+      daemon: true,
+      env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
     });
     const { client } = app;
     await expect

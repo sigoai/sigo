@@ -8,11 +8,15 @@ import {
 } from "./storage/terminal-input-storage.ts";
 import { terminalDrafts, type TerminalDraftStore } from "./terminal-drafts.ts";
 import { terminalHistory, type TerminalHistoryStore } from "./terminal-history.ts";
-import { terminalInputWays, type TerminalInputWayStore } from "./terminal-input-way.ts";
+import {
+  terminalMessageBoxes,
+  type TerminalMessageBoxStore,
+} from "./terminal-message-box-state.ts";
 import { inputPaneKey, normalizeScope, terminalInputTarget } from "./terminal-pane-key.ts";
+import { terminalPictures, type TerminalPictureStore } from "./terminal-pictures.ts";
 
 // A pane is closed once a fresh directory lists its core without it (SIGO-716): its stored draft and send history
-// go with it, and so does its remembered way of typing (SIGO-717). A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
+// go with it, and so do the pictures in its message box and whether it was open. A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
 
 /** Stored panes that `directory` shows as closed. */
 export function closedPanes(
@@ -32,7 +36,7 @@ export function closedPanes(
 }
 
 /**
- * Clears the draft (memory and device), send history, and way of typing of every pane in `scope` that
+ * Clears the draft (memory and device), send history, and message box of every pane in `scope` that
  * `directory` shows closed.
  */
 export function forgetClosedPanes(
@@ -42,12 +46,14 @@ export function forgetClosedPanes(
     storage: Pick<TerminalInputStorage, "listPanes">;
     drafts: Pick<TerminalDraftStore, "clearTerminal">;
     history: Pick<TerminalHistoryStore, "forget">;
-    inputWays: Pick<TerminalInputWayStore, "panes" | "forget">;
+    messageBoxes: Pick<TerminalMessageBoxStore, "panes" | "forget">;
+    pictures: Pick<TerminalPictureStore, "panes" | "forget">;
   } = {
     storage: terminalInputStorage,
     drafts: terminalDrafts,
     history: terminalHistory,
-    inputWays: terminalInputWays,
+    messageBoxes: terminalMessageBoxes,
+    pictures: terminalPictures,
   },
 ): void {
   const scope = normalizeScope(written);
@@ -58,13 +64,18 @@ export function forgetClosedPanes(
     // Unreadable device storage: its panes are tried again on the next directory change.
   }
   const panes = new Map<string, TerminalInputPane>();
-  for (const pane of [...stored, ...stores.inputWays.panes(scope)])
+  for (const pane of [
+    ...stored,
+    ...stores.messageBoxes.panes(scope),
+    ...stores.pictures.panes(scope),
+  ])
     panes.set(inputPaneKey(pane), pane);
   for (const pane of closedPanes(directory, [...panes.values()])) {
     const target = terminalInputTarget(pane);
     stores.drafts.clearTerminal(target);
     stores.history.forget(target);
-    stores.inputWays.forget(target);
+    stores.messageBoxes.forget(target);
+    stores.pictures.forget(target);
   }
 }
 

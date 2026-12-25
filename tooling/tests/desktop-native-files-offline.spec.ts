@@ -51,7 +51,6 @@ test("after a restart an offline computer shows its last files and their age, th
       coreSocket: socket,
       env: {
         SIGO_STATE_DIR: stateDir,
-        SIGO_MANAGE_HOST_DAEMON: "0",
         SIGO_DISABLE_AUTO_UPDATE: "1",
       },
     });

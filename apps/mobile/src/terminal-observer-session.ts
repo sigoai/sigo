@@ -1,5 +1,5 @@
 // Terminal observer session: draft binding, connection stream, input and clipboard control, and lifecycle state.
-import { useStore } from "@sigo/state/react";
+import { useKeyedStore, useStore } from "@sigo/state/react";
 import { type ControlHolder, type TerminalGrid } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -7,7 +7,9 @@ import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import { terminalFontSizeStore, terminalKeyBarPagesStore } from "./storage/preferences-storage.ts";
 import { terminalDraftTargetFromLink, useTerminalDraft } from "./terminal-drafts.ts";
 import { useTerminalHistoryRecall } from "./terminal-history.ts";
+import { useTerminalInputSurface } from "./terminal-input-surface.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
+import { useTerminalModifierKeys } from "./terminal-modifier-keys.ts";
 import { useTerminalClipboard } from "./terminal-observer-clipboard.ts";
 import { useTerminalObserverConnection } from "./terminal-observer-connect.ts";
 import { useObserverLifecycleEffects } from "./terminal-observer-effects.ts";
@@ -26,8 +28,15 @@ import {
   type ObserverControlState,
   type Operation,
 } from "./terminal-observer-surface.ts";
-import { usePhoneInputWay } from "./terminal-phone-input-way.ts";
+import { inputPaneKey, terminalInputPane } from "./terminal-pane-key.ts";
+import {
+  MAX_TERMINAL_PICTURES,
+  terminalPictures,
+  type TerminalPicture,
+} from "./terminal-pictures.ts";
 import { DEFAULT_TERMINAL_MODES, TERMINAL_KEY_PAGES, type TerminalModes } from "./ui/index.ts";
+
+const NO_PICTURES: readonly TerminalPicture[] = [];
 
 export function useObserverSession(props: TerminalObserverProps) {
   const {
@@ -42,8 +51,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     onAccessRequired,
     onViewing,
     reconnectToken = 0,
-    tablet = false,
-    keyboardInput = false,
     visible = true,
   } = props;
   const draftTarget = terminalDraftTargetFromLink(link);
@@ -64,7 +71,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     draftSelection,
     draftRevisionRef,
   } = useObserverSessionRefs();
-  const { pasteNotice, setPasteNotice, isCurrentPaste, rememberPaste } = clipboardFeedback;
+  const { pasteNotice, setPasteNotice } = clipboardFeedback;
   const { pasteSelection, setPasteSelection, editDraft } = useDraftEditing(
     draftRevisionRef,
     setDraft,
@@ -96,45 +103,20 @@ export function useObserverSession(props: TerminalObserverProps) {
   const [lost, setLost] = useState<{ holder?: ControlHolder | undefined }>();
   const [operation, setOperation] = useState<Operation>();
   const [operationError, setOperationError] = useState("");
-  /**
-   * A send that left the draft in the box with Retry: rejected by Host daemon (control moved mid-send, SIGO-300, marked
-   * "Unsent"), or an `Insert without Enter` whose outcome is unknown (Retry must not turn it into a send with Enter).
-   */
-  const [draftRetry, setDraftRetry] = useState<{
-    submission: DraftSubmission;
-    outcome: "rejected" | "unknown";
-  }>();
+  /** Host daemon rejected the last send (control moved mid-send, SIGO-300): the draft stays, marked "Unsent". */
+  const [rejectedDraft, setRejectedDraft] = useState<DraftSubmission>();
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
-  const {
-    way: inputWay,
-    directTyping,
-    handoff,
-    endHandoff,
-    messageBox,
-    switchInputWay,
-    enterDirectTyping,
-    observeScreen,
-  } = usePhoneInputWay({
-    target: draftTarget,
-    tablet,
-    focusTerminal: () => void terminal.current?.focusObservedInput?.().catch(() => false),
-  });
+  const inputSurface = useTerminalInputSurface({ target: draftTarget, terminal });
+  // A page covered by another one keeps its state but takes no keys.
+  const terminalTakesKeys = visible && !inputSurface.messageBoxOpen;
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
   /** Latest native modes for async send paths that outlive the render that started them (image paste). */
   const latestModes = useRef<TerminalModes>(DEFAULT_TERMINAL_MODES);
-  /** Extra height of the message box above one line (expanded, menus); the normal screen's PTY ignores it. */
-  const inputGrowth = useRef(0);
-  /** The grid that fits the frame with the message box at one line. */
-  const [restLayout, setRestLayout] = useState<TerminalGrid>();
-  /**
-   * PTY size to request: `preferredGrid` fits the frame now; neither the keyboard nor a grown message box resizes the
-   * normal screen.
-   */
+  /** PTY size to request: `preferredGrid` fits the frame now; the keyboard only resizes a full-screen program. */
   const { grid: ptyGrid, bottomAligned } = useKeyboardFitGrid(
     preferredGrid,
     terminalModes.alternateScreen,
-    restLayout,
   );
   /** Frame height, for bottom-aligning a PTY taller than the space left above the keyboard. */
   const [frameHeight, setFrameHeight] = useState(0);
@@ -189,14 +171,12 @@ export function useObserverSession(props: TerminalObserverProps) {
   } = model;
 
   const fontGesture = useTerminalFontGesture(baseFontPoints !== undefined, setPreviewFontSize);
-  const { measureGrid, measureGridForConnection, changeInputGrowth } = useObserverGrid({
+  const { measureGrid, measureGridForConnection } = useObserverGrid({
     bounds,
     metrics,
     viewer,
     fontScale,
-    inputGrowth,
     setPreferredGrid,
-    setRestLayout,
   });
 
   const initializeConnectionGrid = useEffectEvent(measureGridForConnection);
@@ -210,10 +190,8 @@ export function useObserverSession(props: TerminalObserverProps) {
     draftTarget,
     link,
     draft,
-    tablet,
     inputBlocked,
-    keyboardInput,
-    directTyping,
+    terminalTakesKeys,
     active,
     visible,
     identityMismatch,
@@ -224,21 +202,19 @@ export function useObserverSession(props: TerminalObserverProps) {
     setLost,
     setOperation,
     setOperationError,
-    setDraftRetry,
+    setRejectedDraft,
+    onDraftSent: inputSurface.closeMessageBox,
     setDraft,
     setReplyUnconfirmed,
-    enterDirectTyping,
   });
 
-  const {
-    syncControl,
-    receiveControl,
-    sendDraft,
-    takeControl,
-    runCommand,
-    sendKeys,
+  const { syncControl, receiveControl, sendDraft, runCommand, sendKeys, sendPanelKeys } =
+    terminalInput;
+
+  const modifierKeys = useTerminalModifierKeys({
+    latestModes,
     sendPanelKeys,
-  } = terminalInput;
+  });
 
   const continueDirectInput = useEffectEvent(terminalInput.continueAfterResume);
   const controlChanged = useEffectEvent(receiveControl);
@@ -284,26 +260,30 @@ export function useObserverSession(props: TerminalObserverProps) {
     setObserverFrame,
   });
 
+  const pictures =
+    useKeyedStore(
+      terminalPictures.byPane,
+      inputPaneKey(terminalInputPane(draftTarget)),
+      (list) => list,
+    ) ?? NO_PICTURES;
+  function addPicture(picture: Omit<TerminalPicture, "id">) {
+    if (!terminalPictures.add(draftTarget, picture))
+      setPasteNotice(`A message can have up to ${String(MAX_TERMINAL_PICTURES)} pictures.`);
+  }
   const terminalClipboard = useTerminalClipboard({
-    viewer,
     clipboard: clipboardRef,
     terminal,
     flowView,
     draftRevision: draftRevisionRef,
     draftSelection,
-    latestModes,
     draft,
     visible,
     readingText,
-    status,
     setPasteNotice,
     setDraft,
+    addPicture,
     setPasteSelection,
     setScreenText,
-    isCurrentPaste,
-    rememberPaste,
-    takeControl,
-    syncControl,
   });
 
   useObserverLifecycleEffects(
@@ -338,8 +318,11 @@ export function useObserverSession(props: TerminalObserverProps) {
   );
 
   return {
-    // Composer draft and history.
+    // Message box draft and history.
     draft,
+    pictures,
+    addPicture,
+    removePicture: (id: string) => terminalPictures.remove(draftTarget, id),
     editDraft,
     historyRecall,
     pasteSelection,
@@ -378,7 +361,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     otherInput,
     operation,
     operationError,
-    draftRetry,
+    rejectedDraft,
     preferredGrid,
     scrollHistory,
     setScrollHistory,
@@ -395,19 +378,13 @@ export function useObserverSession(props: TerminalObserverProps) {
     screenText,
     setScreenText,
     // Input surface and clipboard actions.
-    inputWay,
-    directTyping,
-    handoff,
-    endHandoff,
-    messageBox,
-    switchInputWay,
-    observeScreen,
-    sendDraft,
+    inputSurface,
+    terminalTakesKeys,
+    modifierKeys,
     sendKeys,
-    sendPanelKeys,
+    sendDraft,
     startPaste: terminalClipboard.startPaste,
     readScreen: terminalClipboard.readScreen,
-    changeInputGrowth,
     measureGrid,
     // Derived model.
     attaching,
@@ -432,6 +409,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     previewFontSize,
     // Clipboard feedback.
     pasteNotice,
+    setPasteNotice,
   };
 }
 

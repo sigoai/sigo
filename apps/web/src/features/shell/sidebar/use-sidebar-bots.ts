@@ -1,7 +1,6 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
 
-import { useAccountBotsFrom, type AccountBotEnvironmentInput } from "../../bots/bots-api.ts";
-import { useCloudUsage } from "../../cloud/cloud-api.ts";
+import { useAccountBotsFrom } from "../../bots/bots-api.ts";
 import type { EnvironmentSession } from "../../environment/environment-context.ts";
 
 /** Bots of every computer of the account, cloud ones included. */
@@ -9,28 +8,35 @@ export function useSidebarBots(
   /** Reaches the account's computers; undefined while the account has none. */
   scope: EnvironmentSession | undefined,
   openEnvironmentId: string | undefined,
-  computers: AccountEnvironments["environments"],
+  /** The account's list, and what became of it. */
+  directory: {
+    readonly computers: AccountEnvironments["environments"] | undefined;
+    readonly failed: boolean;
+    readonly retry: () => void;
+  },
 ) {
-  const usage = useCloudUsage().data;
-  const metaById = new Map<string, AccountBotEnvironmentInput>();
-  for (const cloud of usage?.environments ?? [])
-    metaById.set(cloud.environmentId, {
-      environmentId: cloud.environmentId,
-      name: cloud.name,
-      isCloud: true,
-      cloudState: cloud.state,
-      ...(usage?.exhausted && { quotaExhausted: true }),
-    });
-  for (const { id, name, online } of computers)
-    metaById.set(id, {
-      isCloud: false,
-      ...metaById.get(id),
+  const computers = directory.computers ?? [];
+  const ids = new Set(computers.map(({ id }) => id));
+  // The open computer has Bots to show before the account's list arrives.
+  if (openEnvironmentId) ids.add(openEnvironmentId);
+  const list = useAccountBotsFrom(
+    scope,
+    openEnvironmentId,
+    [...ids],
+    computers.map(({ id, name, online, origin }) => ({
       environmentId: id,
       name,
       offline: !online,
-    });
-  const ids = new Set(metaById.keys());
-  // The open computer has Bots to show before the account's list arrives.
-  if (openEnvironmentId) ids.add(openEnvironmentId);
-  return useAccountBotsFrom(scope, openEnvironmentId, [...ids], [...metaById.values()]);
+      isCloud: origin?.kind === "cloud",
+    })),
+  );
+  if (directory.computers) return list;
+  return {
+    ...list,
+    status: directory.failed ? ("failed" as const) : ("loading" as const),
+    retry: () => {
+      directory.retry();
+      list.retry();
+    },
+  };
 }

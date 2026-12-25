@@ -22,9 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=signed-out / offline / starting / attention | desktop | implemented | 1 |
-| state=updating | desktop | not-started | 0 |
-| state=needsYou / calm | desktop | not-started | 0 |
+| state=signed-out / offline / starting / updating / attention | desktop | implemented | 1 |
+| state=needsYou / calm | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/export/DeskComputerTray/`, 2×, not committed):
 
@@ -36,10 +35,10 @@ State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/e
 | state=offline | light | `DeskComputerTray/state-offline.light.png` |
 | state=starting | dark | `DeskComputerTray/state-starting.dark.png` |
 | state=starting | light | `DeskComputerTray/state-starting.light.png` |
-| state=attention | dark | `DeskComputerTray/state-attention.dark.png` |
-| state=attention | light | `DeskComputerTray/state-attention.light.png` |
 | state=updating | dark | `DeskComputerTray/state-updating.dark.png` |
 | state=updating | light | `DeskComputerTray/state-updating.light.png` |
+| state=attention | dark | `DeskComputerTray/state-attention.dark.png` |
+| state=attention | light | `DeskComputerTray/state-attention.light.png` |
 | state=needsYou | dark | `DeskComputerTray/state-needsYou.dark.png` |
 | state=needsYou | light | `DeskComputerTray/state-needsYou.light.png` |
 | state=calm | dark | `DeskComputerTray/state-calm.dark.png` |

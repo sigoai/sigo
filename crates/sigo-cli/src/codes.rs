@@ -52,12 +52,19 @@ pub enum ErrorCode {
     CloudWakeFailed,
     /// The Service syncs Workspaces with another contract version (ADR-0090).
     SyncContractMismatch,
+    /// macOS does not let Sigo run in the background (ADR-0101).
+    ServiceBlocked,
+    /// The new Host daemon failed, and the previous version serves again (ADR-0101).
+    UpdateRolledBack,
 }
 
 impl ErrorCode {
     pub const fn exit_code(self) -> ExitCode {
         match self {
-            Self::Failed | Self::SyncContractMismatch => ExitCode::Failed,
+            Self::Failed
+            | Self::SyncContractMismatch
+            | Self::ServiceBlocked
+            | Self::UpdateRolledBack => ExitCode::Failed,
             Self::Usage => ExitCode::Usage,
             Self::SignInRequired => ExitCode::SignInRequired,
             Self::AccountMismatch => ExitCode::AccountMismatch,

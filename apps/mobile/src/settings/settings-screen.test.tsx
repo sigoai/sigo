@@ -87,7 +87,7 @@ vi.mock("./models-screen.tsx", () => ({
   useAccountModelsSummary: () => "Anthropic",
 }));
 const dictation = vi.hoisted(() => ({ available: true }));
-vi.mock("../bots/voice-dictation.ts", () => ({
+vi.mock("../dictation/voice-dictation.ts", () => ({
   systemDictationAvailable: () => dictation.available,
 }));
 vi.mock("./paywall-screen.tsx", () => ({

@@ -146,6 +146,7 @@ enum TurnCommand {
 pub struct TurnSupervisor {
     tx: mpsc::UnboundedSender<TurnCommand>,
     view_rx: watch::Receiver<Arc<TurnViewMap>>,
+    running_rx: watch::Receiver<bool>,
 }
 
 impl TurnSupervisor {
@@ -156,11 +157,13 @@ impl TurnSupervisor {
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let (view_tx, view_rx) = watch::channel(Arc::new(HashMap::new()));
+        let (running_tx, running_rx) = watch::channel(false);
         let actor = TurnSupervisorActor {
             core,
             tracker: tracker.clone(),
             sessions: HashMap::new(),
             view_tx,
+            running_tx,
             empty_waiters: Vec::new(),
             shutdown_token,
             rx,
@@ -170,7 +173,11 @@ impl TurnSupervisor {
             let mut actor = actor;
             actor.run().await;
         });
-        Self { tx, view_rx }
+        Self {
+            tx,
+            view_rx,
+            running_rx,
+        }
     }
 
     pub(crate) async fn register(
@@ -315,6 +322,11 @@ impl TurnSupervisor {
             .map_or(Value::Null, ActiveTurnView::snapshot_json)
     }
 
+    /// Whether any Bot has an active turn. It changes only when that answer changes.
+    pub(crate) fn watch_running(&self) -> watch::Receiver<bool> {
+        self.running_rx.clone()
+    }
+
     pub(crate) fn is_bot_busy(&self, bot_id: &str) -> bool {
         self.view_rx.borrow().contains_key(bot_id)
     }
@@ -360,6 +372,7 @@ struct TurnSupervisorActor {
     tracker: TaskTracker,
     sessions: HashMap<String, ActiveTurnState>,
     view_tx: watch::Sender<Arc<TurnViewMap>>,
+    running_tx: watch::Sender<bool>,
     empty_waiters: Vec<oneshot::Sender<()>>,
     shutdown_token: CancellationToken,
     rx: mpsc::UnboundedReceiver<TurnCommand>,
@@ -526,6 +539,9 @@ impl TurnSupervisorActor {
             .map(|(bot_id, state)| (bot_id.clone(), state.to_view()))
             .collect();
         self.view_tx.send_replace(Arc::new(views));
+        let running = !self.sessions.is_empty();
+        self.running_tx
+            .send_if_modified(|current| std::mem::replace(current, running) != running);
         if self.sessions.is_empty() {
             for waiter in self.empty_waiters.drain(..) {
                 let _ = waiter.send(());

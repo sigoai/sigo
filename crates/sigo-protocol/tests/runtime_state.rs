@@ -67,6 +67,7 @@ fn sample_snapshot(revision: u64) -> RuntimeStateSnapshot {
             front_since: Some(42),
         }),
         degraded_connectors: Vec::new(),
+        bot_turn_running: false,
     }
 }
 
@@ -181,4 +182,24 @@ fn update_replaces_whole_list_sections() {
     let next = apply_runtime_state_update(&next, &update);
     assert_eq!(next.bots.len(), 1);
     assert_eq!(next.bots[0].id, "bot-2");
+}
+
+#[test]
+fn a_running_bot_turn_reaches_the_watcher_but_never_the_file() {
+    let idle = sample_snapshot(1);
+    let mut busy = sample_snapshot(2);
+    busy.bot_turn_running = true;
+
+    let started = diff_runtime_state(Some(&idle), &busy);
+    assert_eq!(started.bot_turn_running, Some(true));
+    assert!(apply_runtime_state_update(&idle, &started).bot_turn_running);
+    let ended = diff_runtime_state(Some(&busy), &idle);
+    assert_eq!(ended.bot_turn_running, Some(false));
+    assert!(!apply_runtime_state_update(&busy, &ended).bot_turn_running);
+    assert_eq!(diff_runtime_state(None, &busy).bot_turn_running, Some(true));
+
+    let dir = temp_dir("sigo-runtime-state-turn");
+    write_runtime_state(&dir, &busy, None).unwrap();
+    assert!(!read_runtime_state(&dir).unwrap().unwrap().bot_turn_running);
+    fs::remove_dir_all(&dir).unwrap();
 }

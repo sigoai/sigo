@@ -33,9 +33,9 @@ pub struct DesktopLoopMetricsSnapshot {
     pub projection_refreshes: u64,
     /// `MenuBarController::sync_tray` calls.
     pub tray_projection_syncs: u64,
-    /// `DaemonHostCoordinator::poll_liveness` calls.
+    /// Periodic checks of the daemon process. Desktop has none, and the idle gate holds it to that.
     pub daemon_liveness_polls: u64,
-    /// Periodic `connect_available_local` probes spawned when no environment is connected.
+    /// Periodic connection attempts without a connected environment. The idle gate allows none.
     pub local_connect_probes: u64,
 }
 

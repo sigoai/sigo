@@ -2,13 +2,27 @@ import { z } from "zod";
 
 import type { NativeDesktopClient } from "./desktop-native-fixture.ts";
 
+const hostServiceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.enum(["loading", "starting", "updating", "running"]) }),
+  z.object({ kind: z.literal("unreachable"), lostAtMs: z.number() }),
+  z.object({
+    kind: z.literal("updateFailed"),
+    terminalsOpen: z.boolean(),
+    details: z.string(),
+  }),
+  z.object({ kind: z.literal("blocked"), terminalsOpen: z.boolean() }),
+  z.object({ kind: z.enum(["turnedOff", "updateDesktop"]) }),
+  z.object({
+    kind: z.literal("startFailed"),
+    attempts: z.number(),
+    damaged: z.boolean(),
+    details: z.string(),
+  }),
+]);
+
 export const computerSnapshotSchema = z.object({
-  servicePhase: z.string(),
-  startupRecovery: z.boolean(),
-  canUpdateComputer: z.boolean(),
-  incompatibleDaemonVersion: z.string(),
+  service: hostServiceSchema,
   actionError: z.string(),
-  daemonHolder: z.string(),
   daemonPid: z.number(),
   transportBannerVisible: z.boolean(),
   plannedRestartInFlight: z.boolean(),
@@ -19,11 +33,6 @@ export const computerSnapshotSchema = z.object({
   directoryFreshness: z.string(),
   powerState: z.string(),
   inputAllowed: z.boolean(),
-  startupFailureVersion: z.string(),
-  startupFailureCode: z.string(),
-  startupFailureMessage: z.string(),
-  startupFailureCount: z.number(),
-  startupFailureAtMs: z.number(),
   degradedCount: z.number(),
   degradedSummary: z.string(),
   openAtLogin: z.boolean(),
@@ -51,9 +60,7 @@ export type LoginItemSnapshot = z.infer<typeof loginItemSnapshotSchema>;
 
 export const processInfoSchema = z.object({
   appPid: z.number(),
-  managedDaemonPid: z.number().nullable(),
-  activeDaemonPid: z.number().nullable(),
-  daemonHolder: z.string(),
+  daemonPid: z.number().nullable(),
 });
 
 export type ProcessInfo = z.infer<typeof processInfoSchema>;
@@ -159,16 +166,12 @@ export function computerClient(client: NativeDesktopClient) {
       await client.call("computer.clearInterruptionNotices");
     },
 
-    async computerGoOffline(): Promise<ComputerSnapshot> {
-      return computerSnapshotSchema.parse(await client.call("computer.goOffline"));
+    async computerTurnOff(): Promise<ComputerSnapshot> {
+      return computerSnapshotSchema.parse(await client.call("computer.turnOff"));
     },
 
-    async computerGoOnline(): Promise<ComputerSnapshot> {
-      return computerSnapshotSchema.parse(await client.call("computer.goOnline"));
-    },
-
-    async computerUpdateComputer(): Promise<ComputerSnapshot> {
-      return computerSnapshotSchema.parse(await client.call("computer.updateComputer"));
+    async computerTurnOn(): Promise<ComputerSnapshot> {
+      return computerSnapshotSchema.parse(await client.call("computer.turnOn"));
     },
 
     async computerRemoveSigo(): Promise<ComputerSnapshot> {
@@ -176,7 +179,7 @@ export function computerClient(client: NativeDesktopClient) {
     },
 
     async computerRetry(): Promise<ComputerSnapshot> {
-      return computerSnapshotSchema.parse(await client.call("computer.retry"));
+      return computerSnapshotSchema.parse(await client.call("computer.retryCore"));
     },
 
     async computerActivateWindow(): Promise<ComputerSnapshot> {
@@ -239,22 +242,6 @@ export function computerClient(client: NativeDesktopClient) {
 
     async setLoginItemRaw(openAtLogin: unknown): Promise<unknown> {
       return client.call("test.loginItem.set", { openAtLogin });
-    },
-
-    async setQuitDialogAnswer(answer: "quit" | "cancel" | null): Promise<void> {
-      await client.call("test.quitDialog.setAnswer", { answer });
-    },
-
-    async requestQuitWithOutcome(force = false) {
-      return z
-        .object({
-          ok: z.boolean(),
-          quit: z.boolean(),
-          stopManagedDaemon: z.boolean().optional(),
-          dialogId: z.number().optional(),
-          message: z.string().optional(),
-        })
-        .parse(await client.call("app.quit", { force }));
     },
   };
 }

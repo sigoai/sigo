@@ -34,6 +34,7 @@ import {
 import { terminalInputStorage } from "../storage/terminal-input-storage.ts";
 import { botDrafts, terminalDrafts } from "../terminal-drafts.ts";
 import { terminalHistory } from "../terminal-history.ts";
+import { terminalPictures } from "../terminal-pictures.ts";
 
 let snapshotQueries: QueryClient | undefined;
 
@@ -196,6 +197,7 @@ export const mobileAccess = createAccessScopeCoordinator(eraseKeys);
 terminalDrafts.bindAccess(mobileAccess);
 botDrafts.bindAccess(mobileAccess);
 terminalHistory.bindAccess(mobileAccess);
+terminalPictures.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 const closureRevisions = new Map<string, number>();
 

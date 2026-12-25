@@ -18,6 +18,8 @@ interface IosContextMenuProps<K extends string> {
   readonly preview?: ReactElement;
   readonly onPress?: () => void;
   readonly onPressIn?: () => void;
+  /** Name of the pressable content for screen readers, when it has no text of its own. */
+  readonly accessibilityLabel?: string;
   readonly testID: string;
   readonly children: ReactElement;
 }
@@ -28,6 +30,7 @@ export function ContextMenu<K extends string>({
   preview,
   onPress,
   onPressIn,
+  accessibilityLabel,
   testID,
   children,
 }: IosContextMenuProps<K>) {
@@ -64,7 +67,12 @@ export function ContextMenu<K extends string>({
                 {onPress === undefined ? (
                   children
                 ) : (
-                  <Pressable accessibilityRole="button" onPress={onPress} onPressIn={onPressIn}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={accessibilityLabel}
+                    onPress={onPress}
+                    onPressIn={onPressIn}
+                  >
                     {children}
                   </Pressable>
                 )}

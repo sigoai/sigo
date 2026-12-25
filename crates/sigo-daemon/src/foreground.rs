@@ -197,7 +197,6 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
         let replica_credential_reader = output.replica_credential_provider(&state_dir);
 
         let host = match std::env::var("SIGO_DAEMON_HOST").as_deref() {
-            Ok("desktop") => "desktop".to_owned(),
             Ok("service") => "service".to_owned(),
             _ => "cli".to_owned(),
         };

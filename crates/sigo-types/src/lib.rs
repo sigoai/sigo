@@ -12,3 +12,4 @@ pub mod sync;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod time;
+pub mod version;

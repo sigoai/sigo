@@ -14,6 +14,7 @@ use sigo_release::{
     verify_and_extract_archive, verify_manifest,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::version::InvalidSemVer;
 
 mod output;
 
@@ -27,6 +28,12 @@ enum CliError {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<InvalidSemVer> for CliError {
+    fn from(error: InvalidSemVer) -> Self {
+        Self::Release(error.into())
+    }
 }
 
 impl From<&str> for CliError {

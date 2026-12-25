@@ -11,11 +11,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use sigo_types::version::SemVer;
 
 use crate::ReleaseError;
 use crate::manifest::{
     MAX_MANIFEST_ARCHIVE_BYTES, MAX_MANIFEST_LIFETIME_SECS, MAX_MANIFEST_PAYLOAD_BYTES,
-    ReleaseKeyPair, SemVer, SignedManifestEnvelope,
+    ReleaseKeyPair, SignedManifestEnvelope,
 };
 use crate::time::{now_unix_secs, parse_rfc3339_utc};
 

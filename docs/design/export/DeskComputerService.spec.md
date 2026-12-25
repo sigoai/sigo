@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=running / degraded / offline / starting / attention / startFailed / updateDesktop, login=chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | desktop | partial | 0 |
-| state=updating / updateFailed / blocked | desktop | not-started | 0 |
+| state=running / degraded / offline / starting / attention / startFailed / updateDesktop, login=chosen / needsApproval / turnOnFailed / turnOffFailed / legacyItemKept | desktop | partial | 1 |
+| state=updating / updateFailed / blocked | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerService` into `docs/design/export/DeskComputerService/`, 2×, not committed):
 

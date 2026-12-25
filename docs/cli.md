@@ -48,7 +48,7 @@ Cross-Computer Terminal writes are enabled by default for the CLI Host daemon. S
 
 The Host daemon supports macOS and Linux. `sigo daemon install` registers and starts a per-user service through launchd on macOS or `systemd --user` on Linux. The registration starts automatically at sign-in. On Linux, enable linger with `loginctl enable-linger "$USER"` where the Host daemon needs to start at boot and survive sign-out.
 
-Use `sigo daemon start`, `stop`, `restart`, `status`, and `logs` to manage an installed service. Stopping the service leaves sign-in startup enabled. `sigo daemon uninstall` stops the service and removes its OS registration. It preserves local state, account links, and the last service logs. `sigo daemon status` reports the manager's process state. Use `sigo status` to check the account link and daemon instance.
+Use `sigo daemon start`, `stop`, `restart`, `status`, and `logs` to manage an installed service. `sigo daemon stop` turns the service off: it stays off after the next sign-in and after an update, until `sigo daemon start`, `restart` or `install` turns it on. The status is then `turned_off`. When macOS does not allow Sigo to run in the background, the status is `blocked` and these commands fail with `service_blocked`. Allow Sigo in System Settings > General > Login Items & Extensions. `sigo daemon uninstall` stops the service and removes its OS registration. It preserves local state, account links, and the last service logs. `sigo daemon status` reports the manager's process state. Use `sigo status` to check the account link and daemon instance.
 
 The install selects a Service and a canonical state directory from `SIGO_SERVICE_ORIGIN` and `SIGO_STATE_DIR`. They default to `https://api.sigo.sh` and `~/.sigo`. Use the same values for later management commands. Use separate state directories to keep multiple Host daemons running. Relative paths or symlink aliases to the same state directory identify the same daemon for a given Service. The service uses the Computer's saved core selection or finds local core sockets when it starts in the user session.
 
@@ -60,7 +60,19 @@ The v1 Host daemon does not support Windows. On supported macOS and Linux system
 
 Run `sigo update` to verify the signed release and install it. It verifies the manifest's Ed25519 signature and the executable's digest before staging the runtime. A running daemon keeps its supervisor and terminal state during promotion. If promotion fails, the previous version remains selected. A newer CLI also updates an older local daemon automatically on supported daemon commands. The original registered supervisor executable remains available for service startup. Development can launch the build output directly with `sigo daemon run`.
 
-Every installer runs `sigo update --bootstrap` with its bundled executable. It installs that release unless the runtime store already selects the same or a newer version, and it repairs a selection whose version directory is missing, so a Computer never keeps an older runtime than the newest installer it has run. When a daemon is serving, it confirms the new release before the selection changes; when no daemon is serving, or the daemon stops while confirming, the new release is selected for its next start. `sigo version --json` reports the release an executable carries.
+Every installer runs `sigo update --bootstrap` with its bundled executable. It installs that release unless the runtime store already selects the same or a newer version, and it repairs a selection whose version directory is missing, so a Computer never keeps an older runtime than the newest installer it has run. A signed release that uses the default state directory then runs that runtime as the service, as [ADR-0101](./adr/0101-one-os-managed-daemon-that-follows-desktop.md) defines:
+
+- It registers and starts the service, and replaces a daemon that anything else started.
+- A service that is turned off gets the new runtime and stays off.
+- A newer daemon keeps running, because Sigo never downgrades it.
+- When the new runtime does not serve, the service returns to the previous one and the command fails with `update_rolled_back`.
+- Without a service manager for the user, such as in a container, it only selects the runtime.
+
+Any other build or state directory keeps the daemon with whatever runs it. When a daemon is serving, it confirms the new release before the selection changes; when no daemon is serving, or the daemon stops while confirming, the new release is selected for its next start.
+
+`sigo update --bootstrap --json` writes one JSON object per line: `update_progress` records with a `stage` and a `message`, then one `runtime_update` record, or an `error` record. `service` in `runtime_update` is `running`, `turned_off`, `newer_daemon` or `unavailable`, and is absent when the command left the service alone. When standard input is not a terminal, the command leads its own process group, so it finishes even if the program that started it quits.
+
+`sigo version --json` reports the release an executable carries.
 
 A managed daemon records each start in `daemon-health.json` in the state directory. After repeated failed starts it waits longer before each retry, up to five minutes. `sigo daemon start` and `sigo daemon install` retry a daemon that is waiting immediately.
 
@@ -192,6 +204,8 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 |      0 |                          | Success                                                                                                                                |
 |      1 | `failed`                 | An operation failed                                                                                                                    |
 |      1 | `sync_contract_mismatch` | This Sigo build cannot sync Workspaces with the Service; run `sigo update`. JSON includes `requiredVersion` when the Service states it |
+|      1 | `service_blocked`        | macOS does not allow the Host daemon to run in the background                                                                          |
+|      1 | `update_rolled_back`     | The new version did not start, so the Host daemon runs the previous version again                                                      |
 |      2 | `usage`                  | Invalid command, argument, configuration, or missing confirmation                                                                      |
 |      3 | `sign_in_required`       | A valid account credential is required                                                                                                 |
 |      4 | `account_mismatch`       | The credential belongs to a different account from the Computer link                                                                   |

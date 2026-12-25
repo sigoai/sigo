@@ -54,13 +54,13 @@ function resolveSigoBin(): string | undefined {
   }
 }
 
-/** Desktop starts and manages its own Host daemon. */
-function managedDesktop(root: string, coreSocket: string, sigoBin: string) {
+/** Desktop next to the Host daemon the fixture starts for it. */
+function managedDesktop(root: string, coreSocket: string) {
   return (_linkEnv: NodeJS.ProcessEnv, serviceOrigin: string) =>
     launchNativeDesktop(root, {
       coreSocket,
       serviceOrigin,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
 }
 
@@ -89,7 +89,7 @@ test("DP-075: leaving terminal view in native Desktop releases viewer presence s
     const env = await setupLinkedDesktopWithPhone(
       root,
       coreSocket,
-      managedDesktop(root, coreSocket, sigoBin!),
+      managedDesktop(root, coreSocket),
     );
     site = env.site;
     app = env.app;
@@ -156,7 +156,7 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
     const env = await setupLinkedDesktopWithPhone(
       root,
       coreSocket,
-      managedDesktop(root, coreSocket, sigoBin!),
+      managedDesktop(root, coreSocket),
     );
     site = env.site;
     app = env.app;

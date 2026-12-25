@@ -246,12 +246,11 @@ zshexit_functions+=(bench_exit)
       session = await launchNativeDesktop(root, {
         executablePath: appBinary,
         coreSocket: proxy?.socketPath ?? socket,
+        daemon: hostBinary,
         env: {
           CFFIXED_USER_HOME: root,
           ZDOTDIR: root,
           SHELL: "/bin/zsh",
-          SIGO_HOST_DAEMON_BIN: hostBinary,
-          SIGO_MANAGE_HOST_DAEMON: "1",
           // The benchmark measures a shown window and brings it to the front itself.
           SIGO_AUTOMATION_HEADLESS: undefined,
           ...(nativeTrace && { SIGO_BENCH_APPKIT_TRACE: "1" }),

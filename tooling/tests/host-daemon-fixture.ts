@@ -350,3 +350,15 @@ export function startSigoCapture(
     stop: () => child.kill("SIGINT"),
   };
 }
+
+/** Runs the compiled Host daemon with the environment of a test app, and waits until it serves. */
+export async function startDesktopDaemon(env: Record<string, string>, binary = compiledSigo()) {
+  const daemon = runHostDaemon({ SIGO_PORT: "0", ...env }, 30_000, false, binary);
+  try {
+    await daemon.origin;
+  } catch (error) {
+    await daemon.stop();
+    throw error;
+  }
+  return daemon;
+}

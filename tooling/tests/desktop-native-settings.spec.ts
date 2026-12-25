@@ -11,7 +11,6 @@ import {
   type NativeDesktopSession,
   type NativeDesktopClient,
 } from "./desktop-native-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 const settingsState = z.object({
@@ -38,7 +37,6 @@ test("native Settings opens over the workbench, reuses its window and remembers 
     "Requires Apple Silicon macOS.",
   );
   test.skip(!hc, "Requires SIGO_TEST_HC for the isolated real core.");
-  const sigo = compiledSigo();
   test.setTimeout(120_000);
 
   const root = mkdtempSync("/tmp/sigo-settings-");
@@ -50,7 +48,7 @@ test("native Settings opens over the workbench, reuses its window and remembers 
     core = await startCore(join(root, "core"), "settings-window", coreSocket);
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigo, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const client = session.client;
     await expect.poll(async () => (await client.windowPlacement()).visible).toBe(true);

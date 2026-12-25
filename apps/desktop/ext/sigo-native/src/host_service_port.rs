@@ -1,0 +1,426 @@
+//! The local socket, launchd and the bundled updater behind [`HostServiceStore`].
+//!
+//! [`HostServiceStore`]: crate::host_service::HostServiceStore
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use sigo_environment_client::{
+    EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, HostActivity,
+    ServingDaemon,
+};
+use sigo_host_core::{
+    ServiceError, ServiceState, ServiceStatus, StartupHealth, UpdateErrorCode, UpdateLine,
+    daemon_registration, install_command_shim, installed_runtime_version, installed_state_dir,
+    query_service_status, read_startup_health, restart_service, start_service, stop_service,
+    uninstall_service,
+};
+use sigo_types::version::SemVer;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::time::Instant;
+
+use crate::bundled_runtime::{BUILD, Build, VerifiedRuntime};
+use crate::host_service::{
+    HostObservation, HostServicePort, PortFuture, ServicePermission, StartFailure, UpdateFailure,
+};
+use crate::updater::APP_VERSION;
+use crate::workbench::WorkbenchManager;
+
+/// How long a daemon may take from its start to its first answer.
+const SERVE_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a build that does not own the service waits at launch for the daemon of its tooling.
+const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
+const SERVE_POLL: Duration = Duration::from_millis(100);
+const ACTIVITY_RETRY: Duration = Duration::from_secs(1);
+
+/// What this build does with the Host daemon of its state directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServiceRole {
+    /// The installed app: it owns the service and converges it on this version.
+    Converge(SemVer),
+    /// Tooling owns the daemon, in a state directory of its own.
+    Attach,
+    /// Any other build in the installed state directory. It must not run at all.
+    Refuse,
+}
+
+/// Only a signed release changes the service, and only the installed one (ADR-0101).
+fn decide_role(build: Build, installed_directory: bool) -> ServiceRole {
+    match (build, installed_directory) {
+        (Build::Release, true) => {
+            SemVer::parse(APP_VERSION).map_or(ServiceRole::Attach, ServiceRole::Converge)
+        }
+        (Build::Preview | Build::Development, true) => ServiceRole::Refuse,
+        (_, false) => ServiceRole::Attach,
+    }
+}
+
+fn service_role(state_dir: &Path) -> ServiceRole {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.into());
+    decide_role(BUILD, real(state_dir) == real(&installed_state_dir()))
+}
+
+/// Stops a build that would open the state of the installed Sigo: a preview, a development app or a
+/// component test that got no directory of its own. It has to run before anything reads or writes
+/// that directory.
+#[cfg(target_os = "macos")]
+pub(crate) fn refuse_installed_state() {
+    if service_role(&sigo_environment_client::default_local_state_dir()) != ServiceRole::Refuse {
+        return;
+    }
+    let next = "It does not open the data of the installed Sigo. Open Sigo from Applications, or \
+                start this build from a terminal with SIGO_STATE_DIR set to another folder.";
+    // Tools start a development build and read its output, so an alert would only make them wait.
+    if BUILD == Build::Development {
+        crate::agent_output::fail(format_args!(
+            "ERROR This is a development build of Sigo. {next}"
+        ));
+    }
+    let title = "This is a preview build of Sigo";
+    crate::agent_output::fail_after(format_args!("ERROR {title}. {next}"), || {
+        crate::appkit::alert::show(title, next, "Quit");
+    });
+}
+
+pub(crate) struct SystemHostService {
+    role: ServiceRole,
+    state_dir: PathBuf,
+    workbench: WorkbenchManager,
+    launching: AtomicBool,
+}
+
+impl SystemHostService {
+    pub(crate) fn new(workbench: WorkbenchManager) -> Self {
+        let state_dir = workbench.state_dir();
+        Self {
+            role: service_role(&state_dir),
+            state_dir,
+            workbench,
+            launching: AtomicBool::new(true),
+        }
+    }
+
+    const fn manages(&self) -> bool {
+        matches!(self.role, ServiceRole::Converge(_))
+    }
+
+    /// The daemon that answers on the local socket, and whether it needs a newer Desktop.
+    async fn serving(&self) -> Option<Answer> {
+        let connected = EnvironmentClient::connect_local(
+            self.state_dir.clone(),
+            EnvironmentClientOptions::default(),
+        )
+        .await;
+        let client = match connected {
+            Ok(client) => client,
+            Err(EnvironmentClientError::VersionMismatch {
+                update_desktop,
+                daemon_version,
+            }) => {
+                return Some(Answer {
+                    daemon: ServingDaemon {
+                        version: daemon_version.and_then(|text| SemVer::parse(&text).ok()),
+                        compatible: false,
+                        activity: None,
+                    },
+                    pid: None,
+                    needs_newer_desktop: update_desktop,
+                });
+            }
+            Err(error) => {
+                tracing::info!(%error, "no Host daemon answers");
+                return None;
+            }
+        };
+        let status = client.status().await;
+        client.shutdown().await;
+        let status = status
+            .inspect_err(|error| tracing::warn!(%error, "the Host daemon sent no status"))
+            .ok()?;
+        let daemon = status.daemon.as_ref();
+        Some(Answer {
+            daemon: ServingDaemon {
+                version: daemon.and_then(|daemon| SemVer::parse(&daemon.app_version).ok()),
+                compatible: true,
+                activity: status.activity,
+            },
+            pid: daemon.map(|daemon| daemon.pid),
+            needs_newer_desktop: false,
+        })
+    }
+
+    async fn serving_within(&self, timeout: Duration) -> Option<Answer> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let answer = self.serving().await;
+            if answer.is_some() || Instant::now() >= deadline {
+                return answer;
+            }
+            tokio::time::sleep(SERVE_POLL).await;
+        }
+    }
+
+    /// Runs one launchd request off the async threads.
+    async fn service<T: Send + 'static>(
+        &self,
+        request: impl FnOnce(&sigo_host_core::ServiceRegistration) -> Result<T, ServiceError>
+        + Send
+        + 'static,
+    ) -> Result<T, UpdateFailure> {
+        let state_dir = self.state_dir.clone();
+        tokio::task::spawn_blocking(move || request(&daemon_registration(&state_dir)?))
+            .await
+            .map_err(|error| failure(&error))?
+            .map_err(|error| match error {
+                ServiceError::Blocked => UpdateFailure::Blocked,
+                error => failure(&error),
+            })
+    }
+
+    async fn run_updater(&self) -> Result<(), UpdateFailure> {
+        let runtime = self
+            .workbench
+            .bundled_runtime()
+            .verify()
+            .await
+            .map_err(|error| failure(&error))?;
+        run_updater(&runtime, &self.state_dir).await
+    }
+}
+
+struct Answer {
+    daemon: ServingDaemon,
+    pid: Option<u64>,
+    needs_newer_desktop: bool,
+}
+
+fn failure(error: &impl std::fmt::Display) -> UpdateFailure {
+    UpdateFailure::Failed {
+        details: error.to_string(),
+    }
+}
+
+/// Runs `update --bootstrap` and reads its typed lines. The updater leads its own process group, so
+/// it finishes or rolls back even when Desktop quits first.
+async fn run_updater(runtime: &VerifiedRuntime, state_dir: &Path) -> Result<(), UpdateFailure> {
+    let mut command = tokio::process::Command::from(runtime.command(state_dir));
+    command
+        .args(["update", "--bootstrap", "--json"])
+        .stdout(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| failure(&error))?;
+    let mut last_error = None;
+    if let Some(stdout) = child.stdout.take() {
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            match UpdateLine::parse(&line) {
+                Ok(UpdateLine::Error { error }) => last_error = Some(error),
+                Ok(UpdateLine::UpdateProgress { stage, message }) => {
+                    tracing::info!(?stage, message, "updating the Host daemon");
+                }
+                Ok(UpdateLine::RuntimeUpdate {
+                    version, service, ..
+                }) => tracing::info!(version, ?service, "updated the Host daemon"),
+                Err(error) => tracing::debug!(%error, "skipped an updater line"),
+            }
+        }
+    }
+    let status = child.wait().await.map_err(|error| failure(&error))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(match last_error {
+        Some(error) if error.code == UpdateErrorCode::ServiceBlocked => UpdateFailure::Blocked,
+        Some(error) => UpdateFailure::Failed {
+            details: format!("{} {}", error.message, error.next),
+        },
+        None => UpdateFailure::Failed {
+            details: format!("The updater ended early ({status})."),
+        },
+    })
+}
+
+const fn permission_of(state: ServiceState) -> ServicePermission {
+    match state {
+        ServiceState::TurnedOff => ServicePermission::TurnedOff,
+        ServiceState::Blocked => ServicePermission::Blocked,
+        _ => ServicePermission::Allowed,
+    }
+}
+
+/// What launchd says, and whether its process is the one that serves.
+fn read_status(status: &ServiceStatus, serving_pid: Option<u64>) -> (ServicePermission, bool) {
+    let owned = status
+        .pid
+        .is_some_and(|pid| serving_pid == Some(u64::from(pid)));
+    (permission_of(status.state), owned)
+}
+
+/// Writes `~/.local/bin/sigo`. The command runs whatever runtime is installed, so this touches
+/// neither the runtime store nor the service, and any build may do it.
+fn install_command(home: &Path) -> Result<(), UpdateFailure> {
+    if installed_runtime_version(home).is_none() {
+        return Err(UpdateFailure::Failed {
+            details: String::from("No Sigo runtime is installed."),
+        });
+    }
+    install_command_shim(&home.join(".local").join("bin"))
+        .map(drop)
+        .map_err(|error| failure(&error))
+}
+
+impl HostServicePort for SystemHostService {
+    fn converges_on(&self) -> Option<SemVer> {
+        match self.role {
+            ServiceRole::Converge(version) => Some(version),
+            ServiceRole::Attach | ServiceRole::Refuse => None,
+        }
+    }
+
+    fn observe(&self) -> PortFuture<'_, HostObservation> {
+        Box::pin(async {
+            let launching = self.launching.swap(false, Ordering::AcqRel);
+            let answer = if launching && !self.manages() {
+                self.serving_within(ATTACH_TIMEOUT).await
+            } else {
+                self.serving().await
+            };
+            let pid = answer.as_ref().and_then(|answer| answer.pid);
+            let (permission, service_owned) = match self.role {
+                ServiceRole::Attach | ServiceRole::Refuse => (ServicePermission::Allowed, true),
+                ServiceRole::Converge(_) => match self.service(query_service_status).await {
+                    Ok(status) => read_status(&status, pid),
+                    Err(error) => {
+                        // The updater would fail on the same question, so an unknown owner is no
+                        // reason to run it. It asks again before it changes anything.
+                        tracing::warn!(?error, "could not read the Host daemon service");
+                        (ServicePermission::Allowed, true)
+                    }
+                },
+            };
+            HostObservation {
+                needs_newer_desktop: answer
+                    .as_ref()
+                    .is_some_and(|answer| answer.needs_newer_desktop),
+                serving: answer.map(|answer| answer.daemon),
+                service_owned,
+                permission,
+            }
+        })
+    }
+
+    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>> {
+        Box::pin(async {
+            let status = self.service(query_service_status).await.ok()?;
+            Some(permission_of(status.state))
+        })
+    }
+
+    fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(self.run_updater())
+    }
+
+    fn idle(&self) -> PortFuture<'_, ()> {
+        Box::pin(async {
+            let mut environments = self.workbench.subscribe_environment();
+            loop {
+                let environment = environments.borrow_and_update().clone();
+                if let Some(environment) = environment
+                    && let Ok(mut activity) = environment.watch_activity().await
+                {
+                    while let Ok(Some(activity)) = activity.next().await {
+                        if activity == HostActivity::Idle {
+                            return;
+                        }
+                    }
+                }
+                // The connection ended. The client reconnects by itself.
+                tokio::select! {
+                    _ = environments.changed() => {}
+                    () = tokio::time::sleep(ACTIVITY_RETRY) => {}
+                }
+            }
+        })
+    }
+
+    fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            if self.manages() && self.service(query_service_status).await?.installed {
+                self.service(start_service).await?;
+                let _ = self.serving_within(SERVE_TIMEOUT).await;
+            }
+            Ok(())
+        })
+    }
+
+    fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            if self.manages() {
+                self.service(restart_service).await?;
+                let _ = self.serving_within(SERVE_TIMEOUT).await;
+            }
+            Ok(())
+        })
+    }
+
+    fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            if self.manages() {
+                self.service(stop_service).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            if self.manages() && self.service(query_service_status).await?.installed {
+                self.service(uninstall_service).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+        Box::pin(async {
+            tokio::task::spawn_blocking(|| {
+                let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+                let home = home.ok_or_else(|| failure(&"HOME is not set."))?;
+                install_command(Path::new(&home))
+            })
+            .await
+            .map_err(|error| failure(&error))?
+        })
+    }
+
+    fn start_failure(&self) -> StartFailure {
+        if self.workbench.bundled_runtime().is_rejected() {
+            return StartFailure {
+                damaged: true,
+                ..StartFailure::default()
+            };
+        }
+        match read_startup_health(&self.state_dir) {
+            Ok(Some(StartupHealth::Failed {
+                version,
+                code,
+                message,
+                consecutive_failures,
+                ..
+            })) => StartFailure {
+                attempts: consecutive_failures,
+                damaged: false,
+                details: format!(
+                    "Sigo {version} did not start: {message} ({})",
+                    code.as_deref().unwrap_or("no code")
+                ),
+            },
+            _ => StartFailure::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "host_service_port_tests.rs"]
+mod tests;

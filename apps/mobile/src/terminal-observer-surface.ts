@@ -19,7 +19,10 @@ export interface TerminalSurface {
   write(data: string): Promise<string | null | void>;
   viewportText(): Promise<string>;
   readObserverSnapshot?(): Promise<string | null>;
-  focusObservedInput?(): Promise<boolean>;
+  /** Raises the system keyboard for the terminal itself. */
+  focusObservedInput(): Promise<boolean>;
+  /** Puts it away again. */
+  blurObservedInput(): Promise<void>;
 }
 
 export const nativeResizeTimeoutMs = 5000;
@@ -79,7 +82,7 @@ export async function readObserverFrame(surface: TerminalSurface, grid: Terminal
 /** In-flight operation: taking control, resizing, or sending. */
 export type Operation = "take" | "resize" | "send";
 
-/** A message box draft on its way to the terminal; `enter: false` is `Insert without Enter` (decision 0129 section 3). */
+/** A message box draft on its way to the terminal; `enter: false` is `Type without Enter`. */
 export interface DraftSubmission {
   readonly text: string;
   readonly enter: boolean;
@@ -101,7 +104,6 @@ export interface Viewer {
   signal: AbortSignal;
   streamId?: string;
   firstFrameReceived: boolean;
-  cancelClipboard?: () => void;
   /** Data channel for this terminal view (ADR-0028), populated once open. */
   channel?: TerminalChannel;
   control?: ChannelControl;
@@ -115,7 +117,7 @@ export interface Viewer {
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
   resend?: DraftSubmission;
-  /** Unsent bytes typed directly on a hardware keyboard into the terminal (coalesced in order, one request at a time). */
+  /** Unsent bytes typed straight into the terminal (coalesced in order, one request at a time). */
   keys?: number[];
   /** Whether this device recently held input control; not cleared by an intermediate "unowned" state when another device takes control. */
   inputHeld?: boolean;
@@ -191,6 +193,12 @@ export const NativeTerminal = requireNativeView<{
   onResize: (event: { nativeEvent: GridMetrics }) => void;
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
   onInput: (event: { nativeEvent: { data: string } }) => void;
+  /** Ctrl and Alt locked on the key bar; the native view applies them to the next key typed into it. */
+  modifiers: { ctrl: boolean; alt: boolean };
+  /** The next key was typed and carried the locked modifiers. */
+  onModifiersUsed: () => void;
+  /** Rows from the top of the screen to the cursor or the last text, on every change (iOS). */
+  onContentRows: (event: { nativeEvent: { rows: number } }) => void;
   /** Screen and input modes from the native parser: once after the first write, then on every change. */
   onTerminalModes: (event: { nativeEvent: unknown }) => void;
 }>("ExpoLibghostty");

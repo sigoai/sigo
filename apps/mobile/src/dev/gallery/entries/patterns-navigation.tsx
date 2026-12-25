@@ -15,7 +15,7 @@ import {
   Menu,
   SheetHeader,
   SwipeTabs,
-  TerminalKeyBar,
+  TERMINAL_KEY_PAGES,
   TextareaField,
 } from "../../../ui/index.ts";
 import {
@@ -27,6 +27,7 @@ import {
   type MenuValue,
 } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
+import { TerminalArrowPadDemo, TerminalKeyBarDemo } from "./chat-fixtures.tsx";
 
 function FieldDemo({ initial, secure }: { initial: string; secure?: boolean }) {
   const [value, setValue] = useState(initial);
@@ -284,40 +285,27 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
   {
     component: "TerminalKeyBar",
     states: [
-      { label: "Page 1 + arrows + Enter", render: () => <TerminalKeyBar onKeys={noop} /> },
+      { label: "At rest", render: () => <TerminalKeyBarDemo /> },
       {
-        label: "Page 2 + Ctrl locked",
+        label: "Keyboard up, Ctrl locked",
         render: () => (
-          <TerminalKeyBar
-            initialPage={1}
-            initialModifiers={{ ctrl: true, alt: false }}
-            onKeys={noop}
-          />
+          <TerminalKeyBarDemo enter={false} keyboardUp modifiers={{ ctrl: true, alt: false }} />
         ),
       },
       {
-        label: "Page 3 + Alt locked",
-        render: () => (
-          <TerminalKeyBar
-            initialPage={2}
-            initialModifiers={{ ctrl: false, alt: true }}
-            onKeys={noop}
-          />
-        ),
-      },
-      { label: "disabled", render: () => <TerminalKeyBar disabled onKeys={noop} /> },
-      {
-        label: "input=box",
-        render: () => (
-          <TerminalKeyBar onKeys={noop} inputSwitch={{ way: "messageBox", onPress: noop }} />
-        ),
+        label: "Message box open",
+        render: () => <TerminalKeyBarDemo enter={false} messageBoxOpen />,
       },
       {
-        label: "input=keys",
-        render: () => (
-          <TerminalKeyBar onKeys={noop} inputSwitch={{ way: "directTyping", onPress: noop }} />
-        ),
+        label: "Page 2",
+        render: () => <TerminalKeyBarDemo pages={TERMINAL_KEY_PAGES.slice(1, 2)} />,
       },
+      { label: "Page 3", render: () => <TerminalKeyBarDemo pages={TERMINAL_KEY_PAGES.slice(2)} /> },
+      { label: "disabled", render: () => <TerminalKeyBarDemo disabled /> },
     ],
+  },
+  {
+    component: "TerminalArrowPad",
+    states: [{ label: "Open", render: () => <TerminalArrowPadDemo /> }],
   },
 ];

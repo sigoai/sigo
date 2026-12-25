@@ -1,48 +1,43 @@
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
-import { MIN_HIT_TARGET } from "../../foundation/hitTarget.ts";
 import { KeyCap } from "./KeyCap.tsx";
 
-vi.mock("react-native", () => ({ Pressable: "Pressable", Text: "Text" }));
+vi.mock("react-native", () => ({ Pressable: "Pressable", Text: "Text", View: "View" }));
+vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
+vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({ fg: "#FG", accent: "#ACCENT" }),
+}));
 
-function byTestID(container: TestInstance, testID: string): TestInstance {
-  const match = container.queryAll((element) => element.props.testID === testID)[0];
-  if (match === undefined) throw new Error(`Missing ${testID}`);
-  return match;
+function render(node: ReactElement): TestInstance {
+  const renderer = createRoot({ textComponentTypes: ["Text"] });
+  act(() => renderer.render(node));
+  const [key] = renderer.container.queryAll((element) => element.type === "Pressable");
+  if (!key) throw new Error("No key");
+  return key;
 }
 
-describe("KeyCap", () => {
-  it("平时 key 底、锁定 key-active 底并报 selected，读屏名可覆盖字形", async () => {
-    const onPress = vi.fn();
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-    act(() =>
-      renderer.render(
-        <>
-          <KeyCap testID="esc" label="esc" onPress={onPress} />
-          <KeyCap testID="ctrl" label="⌃" accessibilityLabel="Control" active />
-        </>,
-      ),
-    );
-    const esc = byTestID(renderer.container, "esc");
-    expect(esc.props.className).toContain("bg-fill-key ");
-    expect(esc.props.accessibilityLabel).toBe("esc");
-    act(() => esc.props.onPress());
-    expect(onPress).toHaveBeenCalledOnce();
+const face = (key: TestInstance) => (key.children[0] as TestInstance).props.className as string;
 
-    const ctrl = byTestID(renderer.container, "ctrl");
-    expect(ctrl.props.className).toContain("bg-fill-key-active");
-    expect(ctrl.props.accessibilityLabel).toBe("Control");
-    expect(ctrl.props.accessibilityState).toMatchObject({ selected: true });
-    await act(async () => renderer.unmount());
+describe("KeyCap", () => {
+  it("is a bare glyph in a 44pt slot, filled while pressed", () => {
+    const onPress = vi.fn();
+    const key = render(<KeyCap label="esc" onPress={onPress} />);
+    expect(key.props.className).toContain("h-[44px]");
+    expect(face(key)).not.toContain("bg-");
+    act(() => key.props.onPressIn());
+    expect(face(key)).toContain("bg-fill-key-active");
+    act(() => key.props.onPressOut());
+    expect(face(key)).not.toContain("bg-");
+    act(() => key.props.onPress());
+    expect(onPress).toHaveBeenCalledOnce();
   });
 
-  it("36pt 键面经 hitSlop 补足最小触达面", async () => {
-    const renderer = createRoot({ textComponentTypes: ["Text"] });
-    act(() => renderer.render(<KeyCap testID="tab" label="⇥" accessibilityLabel="Tab" />));
-    const { hitSlop } = byTestID(renderer.container, "tab").props;
-    expect(36 + 2 * hitSlop).toBeGreaterThanOrEqual(MIN_HIT_TARGET);
-    await act(async () => renderer.unmount());
+  it("a latched key is tinted and reports selected; its label can name the glyph", () => {
+    const key = render(<KeyCap label="ctrl" accessibilityLabel="Control" active />);
+    expect(face(key)).toContain("bg-accent-dim");
+    expect(key.props.accessibilityLabel).toBe("Control");
+    expect(key.props.accessibilityState).toMatchObject({ selected: true });
   });
 });

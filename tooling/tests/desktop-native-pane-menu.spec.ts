@@ -7,7 +7,6 @@ import { z } from "zod";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { chooseMenuItem, clickView, openMenuFrom } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 const SHELL = "shell";
 const MOUSE = "mouse";
@@ -47,7 +46,6 @@ test.describe("native Desktop pane menu @desktop-native", () => {
 
   test("a right click in the terminal opens the pane menu, unless its program uses the mouse", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(90_000);
 
     root = mkdtempSync("/tmp/sigo-pane-menu-");
@@ -84,10 +82,7 @@ test.describe("native Desktop pane menu @desktop-native", () => {
         ],
       },
     });
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
-    });
+    session = await launchNativeDesktop(root, { coreSocket, daemon: true });
     const { client } = session;
     const mouseText = async () => (await client.paneGridText(MOUSE)).text;
     const controlClick = (paneId: string) =>

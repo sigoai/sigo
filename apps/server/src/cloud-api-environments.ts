@@ -18,7 +18,7 @@ import {
 import {
   findCloudEnvironment,
   getCloudUsage,
-  getOrInitAccountPlan,
+  readAccountPlan,
   provisionCloudEnvironment,
   setAccountPlan,
 } from "@sigo/cloud-environments/server";
@@ -128,7 +128,7 @@ export async function handleCreateCloudEnvironment(
 
   const { environmentId } = parsed.data;
 
-  const plan = await getOrInitAccountPlan(deps.db, accountId);
+  const plan = await readAccountPlan(deps.db, accountId);
   if (plan.plan === "free" || plan.dailyLimitSeconds <= 0) {
     return jsonResponse({ error: "plan_upgrade_required" }, 402, headers);
   }

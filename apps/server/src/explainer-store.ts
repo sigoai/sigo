@@ -1,6 +1,6 @@
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler } from "@orpc/server/websocket";
-import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
+import { readAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type ExplainerPublicRequestInput,
@@ -100,7 +100,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
       async publicationBudget(accountId) {
         const [{ plan }, copies] = await Promise.all([
-          getOrInitAccountPlan(openDatabase(env.DB), accountId),
+          readAccountPlan(openDatabase(env.DB), accountId),
           accountWorkspaceExplainerBytes(env.DB, env.WORKSPACE_STORE, accountId),
         ]);
         return storageLimitGb[plan] * 1_000_000_000 - copies;

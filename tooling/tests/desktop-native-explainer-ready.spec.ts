@@ -168,7 +168,6 @@ test.describe("native Desktop ready Explainer @desktop-native", () => {
       serviceOrigin: service.origin.origin,
       env: {
         SIGO_STATE_DIR: stateDir,
-        SIGO_MANAGE_HOST_DAEMON: "0",
         ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
       },
     });

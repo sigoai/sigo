@@ -1,5 +1,7 @@
 import type { PaneChromeSliceVm, PaneChromeVm, PaneSummarySnapshot } from "sigo-native";
 
+import { timeAgo } from "../../ui/time-ago.ts";
+
 export type PaneFocusSurface = "surface-pane" | "surface-pane-dim";
 
 export interface PaneTransferNotice {
@@ -17,15 +19,7 @@ export interface PaneTransferNotice {
 /** `This is how it looked 12 minutes ago.` for a pane whose computer went offline. */
 export function offlineLook(seenAtMs: number, nowMs = Date.now()): string {
   if (seenAtMs <= 0) return "What you see may be old.";
-  const minutes = Math.floor(Math.max(0, nowMs - seenAtMs) / 60_000);
-  if (minutes < 1) return "This is how it looked a moment ago.";
-  const [count, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 1440
-        ? [Math.floor(minutes / 60), "hour"]
-        : [Math.floor(minutes / 1440), "day"];
-  return `This is how it looked ${count} ${unit}${count === 1 ? "" : "s"} ago.`;
+  return `This is how it looked ${timeAgo(seenAtMs, nowMs)}.`;
 }
 
 export const MIN_PANE_FONT_SIZE_PX = 10;

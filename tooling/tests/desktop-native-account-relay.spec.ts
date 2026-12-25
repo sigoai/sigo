@@ -111,7 +111,6 @@ test.describe("native NSH desktop account relay link & My computers management @
       session = await launchNativeDesktop(root, {
         serviceOrigin: site.service.origin.origin,
         env: {
-          SIGO_MANAGE_HOST_DAEMON: "0",
           ...(mode === "dev" &&
             desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" })),
         },
@@ -162,8 +161,8 @@ test.describe("native NSH desktop account relay link & My computers management @
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       coreSocket,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
         SIGO_COMPUTER_NAME: "Studio MacBook",
       },
     });

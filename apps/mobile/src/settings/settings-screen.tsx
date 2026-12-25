@@ -8,7 +8,7 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { computerStatus } from "../account/computer-status.ts";
 import { isOfficial } from "../account/service-choice.ts";
 import type { Computer } from "../account/use-computers.ts";
-import { systemDictationAvailable } from "../bots/voice-dictation.ts";
+import { systemDictationAvailable } from "../dictation/voice-dictation.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";

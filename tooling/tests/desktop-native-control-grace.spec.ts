@@ -109,7 +109,6 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     app = await launchNativeDesktop(root, {
       coreSocket,
       ...(serviceOrigin && { serviceOrigin }),
-      env: { SIGO_MANAGE_HOST_DAEMON: "0" },
     });
     return app;
   }
@@ -254,7 +253,7 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
     mkdirSync(env.SIGO_STATE_DIR, { mode: 0o700 });
     daemon = runHostDaemon(env, 20_000);
     await daemon.origin;
-    app = await launchNativeDesktop(root, { coreSocket, env: { SIGO_MANAGE_HOST_DAEMON: "0" } });
+    app = await launchNativeDesktop(root, { coreSocket });
     await expect
       .poll(async () => (await paneControl())?.controlState, { timeout: 20_000 })
       .toBe("Controlled");

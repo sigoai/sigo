@@ -102,7 +102,7 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
 
     match status {
         Ok(status) => {
-            let mut human = status.state.human_message().to_owned();
+            let mut human = status.state.human_message().into_owned();
             if action == DaemonServiceAction::Install {
                 if !removed_legacy.is_empty() {
                     let _ = write!(

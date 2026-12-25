@@ -5,7 +5,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { enterSpace, front, openComputerPage, panes, tabs } from "./web-space-page.ts";
 import { splitSpace, storedSpaces, writeSpaces, type StoredNode } from "./web-spaces.ts";
@@ -88,7 +87,7 @@ test("Desktop and the browser follow each other's changes @desktop-native", asyn
   mkdirSync(home, { mode: 0o700 });
   desktop = await launchNativeDesktop(home, {
     coreSocket: core.socketPath,
-    env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
+    daemon: true,
   });
   const { client } = desktop;
   await expect

@@ -942,6 +942,40 @@ fn a_finished_turn_that_was_seen_is_idle_at_once() {
 }
 
 #[test]
+fn a_seen_turn_stays_idle_while_its_agent_still_reports_done() {
+    let projection = projection_with_tabs();
+    let target = TerminalTarget {
+        environment_id: String::from("env-1"),
+        core_id: String::from("core-1"),
+        terminal_id: String::from("term-a"),
+    };
+    // What the Host sends: the group applies `herdr.seen`, the state is what the agent reported.
+    let shown = |reported: &str, group: &str| {
+        let entry = make_inbox_entry("env-1", "core-1", "term-a", reported, group, "", 1);
+        projection.set_inbox_snapshot(
+            "env-1",
+            InboxSnapshotInfo {
+                entries: vec![entry],
+                ..Default::default()
+            },
+        );
+        let row = projection.sidebar_inbox().entries[0].clone();
+        let tab = projection.tab_bar().tabs[0].agent_state.clone();
+        assert_eq!(tab.as_deref(), Some(row.state.as_str()));
+        (row.group, row.state)
+    };
+    let both = |label: &str| (label.to_owned(), label.to_owned());
+    assert_eq!(shown("Done", "Idle"), both("Idle"));
+    assert_eq!(shown("Idle", "Done"), both("Done"));
+
+    // The Host matches a mark by the reported state, so showing `Idle` must not change it.
+    assert_eq!(shown("Done", "Done"), both("Done"));
+    projection.mark_inbox_entry(&target, 1, InboxMarkActionKind::Read);
+    assert_eq!(projection.sidebar_inbox().entries[0].state, "Idle");
+    assert_eq!(projection.inbox_entry(&target).unwrap().state, "Done");
+}
+
+#[test]
 fn an_agent_named_after_its_program_shows_its_live_title() {
     let projection = projection_with_tabs();
     projection.set_active_scene(

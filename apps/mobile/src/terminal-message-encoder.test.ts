@@ -40,9 +40,6 @@ describe("encodeTerminalMessage: modes", () => {
     expect(encodeTerminalMessage("a\nb", { bracketedPaste: true, enter: false })).toEqual([
       bytes("\x1b[200~a\rb\x1b[201~"),
     ]);
-    expect(encodeTerminalMessage("a\nb", { bracketedPaste: false, enter: false })).toEqual([
-      bytes("a\rb"),
-    ]);
   });
 
   test("an empty draft encodes to nothing", () => {
@@ -55,8 +52,8 @@ describe("encodeTerminalMessage: modes", () => {
     ).toEqual([bytes("\x1b[200~a\rrm -rf x\x1b[201~\r")]);
     // Removing one marker must not leave a marker formed from its neighbors.
     expect(
-      encodeTerminalMessage("x\x1b[20\x1b[201~1~\ny", { bracketedPaste: true, enter: false }),
-    ).toEqual([bytes("\x1b[200~x\ry\x1b[201~")]);
+      encodeTerminalMessage("x\x1b[20\x1b[201~1~\ny", { bracketedPaste: true, enter: true }),
+    ).toEqual([bytes("\x1b[200~x\ry\x1b[201~\r")]);
     expect(encodeTerminalMessage("\x1b[201~", { bracketedPaste: true, enter: true })).toEqual([]);
   });
 });

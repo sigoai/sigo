@@ -32,8 +32,7 @@ export interface ScenarioContext {
 }
 
 export const computerSnapshotSchema = z.object({
-  servicePhase: z.string(),
-  daemonHolder: z.string(),
+  service: z.object({ kind: z.string() }),
   daemonPid: z.number(),
   transportBannerVisible: z.boolean(),
   corePhase: z.string(),

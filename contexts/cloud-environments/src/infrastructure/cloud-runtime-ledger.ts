@@ -5,18 +5,14 @@ import {
   type CloudEnvironmentSummary,
   type CloudUsageSummary,
 } from "../contract.ts";
-import { getOrInitAccountPlan, type AccountPlanRecord } from "./cloud-account-plan.ts";
+import { readAccountPlan, type AccountPlanRecord } from "./cloud-account-plan.ts";
 import type { CloudEnvironmentsDatabase } from "./cloud-database.ts";
 import { listAccountCloudEnvironments } from "./cloud-environment-records.ts";
 import { bucketId, currentDayKey, nextDayResetIso } from "./cloud-time.ts";
 import { cloudRuntimeBuckets, cloudRuntimeLedger } from "./schema.ts";
 
 export type { CloudEnvironmentsDatabase } from "./cloud-database.ts";
-export {
-  getOrInitAccountPlan,
-  setAccountPlan,
-  type AccountPlanRecord,
-} from "./cloud-account-plan.ts";
+export { readAccountPlan, setAccountPlan, type AccountPlanRecord } from "./cloud-account-plan.ts";
 export {
   findCloudEnvironment,
   listAccountCloudEnvironments,
@@ -63,7 +59,7 @@ export async function getCloudUsage(
   accountId: string,
   nowMs: number = Date.now(),
 ): Promise<CloudUsageSummary> {
-  const plan = await getOrInitAccountPlan(db, accountId, nowMs);
+  const plan = await readAccountPlan(db, accountId);
   const day = currentDayKey(nowMs);
   const id = bucketId(accountId, day);
 
@@ -107,7 +103,7 @@ export async function recordRuntimeUsage(
 ): Promise<RecordRuntimeUsageResult> {
   const nowMs = input.nowMs ?? Date.now();
   const safeSeconds = Math.max(0, Math.floor(input.seconds));
-  const plan = await getOrInitAccountPlan(db, input.accountId, nowMs);
+  const plan = await readAccountPlan(db, input.accountId);
   const day = currentDayKey(nowMs);
   const id = bucketId(input.accountId, day);
   const nowDate = new Date(nowMs);

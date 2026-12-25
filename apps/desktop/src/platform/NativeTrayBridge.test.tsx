@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 
 import {
   createNativeTrayPresenter,
+  type NativeTrayCommit,
   type TrayMenuHandlers,
   type TrayProjection,
   parseTrayProjection,
@@ -10,10 +11,16 @@ import {
 function onlineProjection(overrides: Partial<TrayProjection> = {}): TrayProjection {
   return {
     status: "Online",
+    dimmed: false,
     items: [
       { id: "status", label: "Online", enabled: false, action: "none" },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
-      { id: "go-offline", label: "Go offline", enabled: true, action: "go-offline" },
+      {
+        id: "turn-off",
+        label: "Turn off on this computer",
+        enabled: true,
+        action: "turn-off",
+      },
       { id: "separator", label: "---", enabled: false, action: "none" },
       { id: "quit-sigo", label: "Quit Sigo", enabled: true, action: "quit" },
     ],
@@ -26,11 +33,17 @@ function updateProjection(action: "update-download" | "update-install"): TrayPro
     action === "update-download" ? "Download Update (v0.2.0)" : "Restart to Update (v0.2.0)";
   return {
     status: "Online",
+    dimmed: false,
     items: [
       { id: "status", label: "Online", enabled: false, action: "none" },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
       { id: "desktop-update-action", label, enabled: true, action },
-      { id: "go-offline", label: "Go offline", enabled: true, action: "go-offline" },
+      {
+        id: "turn-off",
+        label: "Turn off on this computer",
+        enabled: true,
+        action: "turn-off",
+      },
       { id: "separator", label: "---", enabled: false, action: "none" },
       { id: "quit-sigo", label: "Quit Sigo", enabled: true, action: "quit" },
     ],
@@ -40,7 +53,8 @@ function updateProjection(action: "update-download" | "update-install"): TrayPro
 function recordingHandlers(events: string[]): TrayMenuHandlers {
   return {
     onOpenWindow: () => events.push("open-window"),
-    onOpenSettings: () => events.push("open-settings"),
+    onNewAgent: () => events.push("new-agent"),
+    onSignIn: () => events.push("sign-in"),
     onOpenUpdates: () => events.push("open-updates"),
     onClickItem: (itemId) => events.push(`click:${itemId}`),
     onUpdateAction: (action) => events.push(`update:${action}`),
@@ -55,23 +69,38 @@ test("parseTrayProjection requires typed actions and drops diagnostic-only field
     clickedIds: ["open-sigo"],
   });
   const parsed = parseTrayProjection(raw);
-  expect(parsed?.items[2]?.action).toBe("go-offline");
-  expect(parseTrayProjection(JSON.stringify({ status: "Online", items: [] }))?.items).toEqual([]);
+  expect(parsed?.items[2]?.action).toBe("turn-off");
+  expect(
+    parseTrayProjection(JSON.stringify({ status: "Online", dimmed: false, items: [] }))?.items,
+  ).toEqual([]);
   expect(
     parseTrayProjection(
       JSON.stringify({
         status: "Online",
-        items: [{ id: "go-offline", label: "Go offline", enabled: true, action: "unknown" }],
+        dimmed: false,
+        items: [
+          { id: "turn-off", label: "Turn off on this computer", enabled: true, action: "unknown" },
+        ],
       }),
     ),
   ).toBe(null);
-  expect(parseTrayProjection(JSON.stringify({ status: 7, items: [] }))).toBe(null);
-  expect(parseTrayProjection(JSON.stringify({ status: "Online", items: "nope" }))).toBe(null);
+  for (const bad of [{ status: 7 }, { items: "nope" }, { dimmed: "no" }]) {
+    const value = { status: "Online", dimmed: false, items: [], ...bad };
+    expect(parseTrayProjection(JSON.stringify(value))).toBe(null);
+  }
   expect(
     parseTrayProjection(
       JSON.stringify({
         status: "Online",
-        items: [{ id: "go-offline", label: "Go offline", enabled: "yes", action: "go-offline" }],
+        dimmed: false,
+        items: [
+          {
+            id: "turn-off",
+            label: "Turn off on this computer",
+            enabled: "yes",
+            action: "turn-off",
+          },
+        ],
       }),
     ),
   ).toBe(null);
@@ -92,18 +121,24 @@ test("equal tray projections commit once and diagnostic revisions commit zero ti
   expect(present(onlineProjection())).toBe(false);
   // Diagnostics that are not part of the typed projection.
   const withDiagnostics = parseTrayProjection(
-    JSON.stringify({ ...projection, revision: 7, clickedIds: ["go-offline"] }),
+    JSON.stringify({ ...projection, revision: 7, clickedIds: ["turn-off"] }),
   );
   expect(withDiagnostics).not.toBe(null);
   expect(present(withDiagnostics!)).toBe(false);
   expect(commits.length).toBe(1);
 
   const offline = onlineProjection({
-    status: "Offline",
+    status: "Sigo is turned off on this computer",
+    dimmed: true,
     items: [
-      { id: "status", label: "Offline", enabled: false, action: "none" },
+      {
+        id: "status",
+        label: "Sigo is turned off on this computer",
+        enabled: false,
+        action: "none",
+      },
       { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
-      { id: "go-online", label: "Go online", enabled: true, action: "go-online" },
+      { id: "turn-on", label: "Turn on", enabled: true, action: "turn-on" },
       { id: "separator", label: "---", enabled: false, action: "none" },
       { id: "quit-sigo", label: "Quit Sigo", enabled: true, action: "quit" },
     ],
@@ -153,9 +188,9 @@ test("menu actions dispatch from the displayed projection while the menu updates
     label?: string;
     onSelect?: () => void;
   }>;
-  const goOffline = displayedOnline.find((item) => item.label === "Go offline");
-  goOffline?.onSelect?.();
-  expect(events[events.length - 1]).toBe("click:go-offline");
+  const turnOff = displayedOnline.find((item) => item.label === "Turn off on this computer");
+  turnOff?.onSelect?.();
+  expect(events[events.length - 1]).toBe("click:turn-off");
 });
 
 test("equal labels with a changed typed action still commit the displayed menu", () => {
@@ -174,4 +209,27 @@ test("equal labels with a changed typed action still commit the displayed menu",
   expect(present(sameLabelDifferentAction)).toBe(true);
   expect(commits).toHaveLength(2);
   expect(commits[0]).not.toBe(commits[1]);
+});
+
+test("New agent and Sign in bring the window, and the icon dims while terminals are off", () => {
+  const events: string[] = [];
+  const commits: NativeTrayCommit[] = [];
+  const present = createNativeTrayPresenter(recordingHandlers(events), (commit) => {
+    commits.push(commit);
+  });
+  present(
+    onlineProjection({
+      items: [
+        { id: "sign-in", label: "Sign in…", enabled: true, action: "sign-in" },
+        { id: "new-agent", label: "New agent", enabled: true, action: "new-agent" },
+        { id: "turn-off", label: "Turn off", enabled: true, action: "turn-off" },
+      ],
+    }),
+  );
+  present(onlineProjection({ dimmed: true }));
+  for (const item of commits[0]?.menu ?? []) if ("onSelect" in item) item.onSelect?.();
+  expect(events).toEqual(
+    ["open-window", "sign-in", "open-window", "new-agent"].concat("click:turn-off"),
+  );
+  expect(commits.map(({ dimmed }) => dimmed)).toEqual([false, true]);
 });

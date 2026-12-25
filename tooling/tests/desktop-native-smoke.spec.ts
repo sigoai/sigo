@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import { startCore, waitForProcessesExit } from "./core-fixture.ts";
 import {
   AutomationRpcError,
+  ensureAutomationAppBinary,
   ensureReleaseAppBinary,
   launchNativeDesktop,
   type NativeDesktopSession,
@@ -68,7 +69,6 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
           "test.externalUrls",
           "test.deepLink",
           "test.loginItem",
-          "test.quitDialog",
           "test.tray",
           "test.motion",
           "app.quit",
@@ -109,22 +109,15 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       expect(await session.client.keychainDelete("account-bearer")).toBe(true);
       expect(await session.client.keychainGet("account-bearer")).toBeNull();
 
-      // Login-item, tray probe, reduced motion, and quit dialog hooks.
+      // Login-item, tray probe, and reduced motion hooks.
       expect(await session.client.loginItem()).toBe(false);
       expect(await session.client.setLoginItem(true)).toBe(true);
       expect(await session.client.setReducedMotion(false)).toBe(false);
 
       const tray = await session.client.traySnapshot();
-      expect(tray.labels).toEqual(["Open Sigo", "Quit Sigo"]);
+      expect(tray.labels).toEqual(["Open Sigo", "New agent", "Quit Sigo"]);
       const afterTray = await session.client.clickTray("open-sigo");
       expect(afterTray.statusLabel).toBe("Tray action: open-sigo");
-
-      await session.client.dispatchIntent({ type: "requestQuit", reason: "Active agents running" });
-      const dialogs = await session.client.quitDialogs();
-      expect(dialogs).toHaveLength(1);
-      expect(dialogs[0]?.answer).toBeNull();
-      await session.client.answerQuitDialog("cancel");
-      expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
       // Pane grid returns a structured error for an unmounted pane, while the demand-allocated
       // Web surface stays cold until first open and then evaluates JS via the automation seam.
@@ -153,6 +146,21 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     } finally {
       if (core) await core.stop();
     }
+  });
+
+  test("a build without a state directory of its own refuses the one of the installed Sigo", () => {
+    root = mkdtempSync(join(tmpdir(), "sigo-native-refusal-"));
+    const run = spawnSync(ensureAutomationAppBinary(), [], {
+      cwd: root,
+      env: { HOME: root, PATH: process.env.PATH ?? "", SIGO_AUTOMATION_HEADLESS: "1" },
+      encoding: "utf8",
+      timeout: 10_000,
+      killSignal: "SIGKILL",
+    });
+    expect(run.status, run.stderr).toBe(1);
+    expect(run.stderr).toContain("ERROR This is a development build of Sigo.");
+    expect(run.stderr).toContain("SIGO_STATE_DIR");
+    expect(existsSync(join(root, ".sigo-host"))).toBe(false);
   });
 
   test("release packaged app strips the automation endpoint symbols and ignores SIGO_AUTOMATION_SOCKET", async () => {

@@ -25,8 +25,8 @@ use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTr
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
 use crate::transport::{
-    CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    RpcResponseStreamPort,
+    ActivityStreamPort, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -320,6 +320,16 @@ impl EnvironmentClient {
         crate::metrics::record_status_call();
         self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.status(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Watches the Host daemon activity, so a client learns that it became idle without polling.
+    pub async fn watch_activity(
+        &self,
+    ) -> Result<Box<dyn ActivityStreamPort>, EnvironmentClientError> {
+        self.call(Replay::Safe, |conn, _options| {
+            Box::pin(async move { conn.watch_activity().await })
         })
         .await
     }
@@ -1156,6 +1166,7 @@ mod tests {
                     trusted_devices: 0,
                     workbench_origin: String::new(),
                     degraded: vec![],
+                    activity: None,
                 })
             })
         }
@@ -1707,6 +1718,7 @@ mod tests {
                         trusted_devices: 1,
                         workbench_origin: String::new(),
                         degraded: vec![],
+                        activity: None,
                     })
                 })
             }

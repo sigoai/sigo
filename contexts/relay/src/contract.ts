@@ -314,7 +314,7 @@ export type EnvironmentLinkRequest = z.infer<typeof environmentLinkRequestSchema
  * `publicKey` is the registered environment public key: devices use it to verify the environment signature in the end-to-end handshake (implicitly trusting the linked Service).
  * `channelKeyCertificate` is the latest published static channel key certificate, when available.
  * `generation` identifies the persisted link instance; `DELETE` sends it as `If-Match` to remove that computer (absent from older Services).
- * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one.
+ * `origin` is what the environment is on its computer (ADR-0100); absent until a link from before origins reports one, except that a cloud computer always has it.
  * `duplicateOf` marks a second link of the same computer: the id of the environment that has its place.
  * Linking either one again with `replaces` set to the generation of the other keeps only that one. The mark stays while
  * that is unfinished, and the same request continues it.

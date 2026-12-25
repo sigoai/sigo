@@ -39,7 +39,7 @@ pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/l
 pub const OFFICIAL_UPDATE_PUBLIC_KEY: Option<&str> = option_env!("SIGO_DESKTOP_UPDATE_PUBLIC_KEY");
 
 // The packaging script uses the same version for the macOS bundle and updater.
-const APP_VERSION: &str = match option_env!("SIGO_DESKTOP_RELEASE_VERSION") {
+pub(crate) const APP_VERSION: &str = match option_env!("SIGO_DESKTOP_RELEASE_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };
@@ -2150,12 +2150,8 @@ mod tests {
 
         // Menu status sync preserves the updater action and publishes only the status change.
         let menu = crate::menu_bar::MenuBarController::new(shell);
-        menu.sync_tray(
-            sigo_environment_client::DaemonHolder::DesktopManaged { pid: 10 },
-            sigo_environment_client::ComputerServicePhase::Running,
-            true,
-        )
-        .unwrap();
+        menu.sync_tray(&crate::host_service::HostService::Running, true, false)
+            .unwrap();
         assert!(rx.has_changed().unwrap());
         let online = rx.borrow_and_update().clone();
         assert_eq!(online.status, "Online");
@@ -2166,12 +2162,8 @@ mod tests {
             .expect("preserved update item");
         assert_eq!(update_item.label, "Download Update (v0.2.0)");
         assert_eq!(update_item.action, "update-download");
-        menu.sync_tray(
-            sigo_environment_client::DaemonHolder::DesktopManaged { pid: 10 },
-            sigo_environment_client::ComputerServicePhase::Running,
-            true,
-        )
-        .unwrap();
+        menu.sync_tray(&crate::host_service::HostService::Running, true, false)
+            .unwrap();
         assert!(!rx.has_changed().unwrap());
 
         // Revision and dismissal diagnostics do not change the displayed menu projection.

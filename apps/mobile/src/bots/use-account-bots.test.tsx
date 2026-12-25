@@ -1,0 +1,119 @@
+import type { BotSummary } from "@sigo/bots/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, useEffect } from "react";
+import { createRoot } from "test-renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { useAccountBots, type AccountBotsSnapshot } from "./use-account-bots.ts";
+
+const NOVA = { id: "bot_nova00000001", name: "Nova", status: "active" } as BotSummary;
+
+const readPresence = vi.fn();
+const nova = (environmentId: string) => ({
+  queuedCount: 0,
+  quotaExhausted: false,
+  plaintext: { environmentId, environmentName: "Studio", bots: [NOVA] },
+});
+
+vi.mock("expo-crypto", () => ({ randomUUID: () => "11111111-1111-4111-8111-111111111111" }));
+vi.mock("./cloud-snapshots.ts", () => ({
+  mobileCloudOptions: async () => ({
+    serviceOrigin: "https://bots.example.test",
+    bearerToken: "token",
+  }),
+}));
+vi.mock("./mobile-bot-target.ts", () => ({
+  mobileBotTarget: (_service: URL, environmentId: string) => ({
+    environmentKey: environmentId,
+    environmentId,
+    snapshots: {
+      readPresence: () => readPresence(environmentId),
+    },
+  }),
+}));
+
+const service = new URL("https://bots.example.test");
+const computers = [{ id: "studio", name: "Studio", online: true }];
+const retryComputers = vi.fn();
+let snapshot: AccountBotsSnapshot | undefined;
+
+function Probe({ failed }: { readonly failed: boolean }) {
+  const bots = useAccountBots(
+    service,
+    { computers: failed ? undefined : computers, failed, retry: retryComputers },
+    true,
+  );
+  useEffect(() => {
+    snapshot = bots;
+  });
+  return null;
+}
+
+function renderProbe(failed = false) {
+  const root = createRoot();
+  act(() =>
+    root.render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Probe failed={failed} />
+      </QueryClientProvider>,
+    ),
+  );
+  return () => act(() => root.unmount());
+}
+
+const settle = (check: () => void) =>
+  act(async () => {
+    await vi.waitFor(check);
+  });
+
+beforeEach(() => {
+  snapshot = undefined;
+  readPresence.mockImplementation(async (environmentId: string) => nova(environmentId));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ["has not answered", () => new Promise<Response>(() => undefined)],
+  ["fails", async () => Response.json({ error: "internal_error" }, { status: 500 })],
+  ["cannot be reached", () => Promise.reject(new TypeError("Network request failed"))],
+])("lists the Bots while the cloud usage %s", async (_name, usage) => {
+  vi.stubGlobal("fetch", vi.fn(usage));
+  const unmount = renderProbe();
+  await settle(() => expect(snapshot?.entries.map(({ bot }) => bot.name)).toEqual(["Nova"]));
+  expect(snapshot?.status).toBe("ready");
+  unmount();
+});
+
+it("tells Bots that could not be read from Bots that are not there, and reads them again", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => undefined)),
+  );
+  readPresence.mockRejectedValue(new Error("500"));
+  const unmount = renderProbe();
+  expect(snapshot?.status).toBe("loading");
+  await settle(() => expect(snapshot?.status).toBe("failed"));
+
+  readPresence.mockResolvedValue({ queuedCount: 0, quotaExhausted: false, plaintext: null });
+  act(() => snapshot?.retry());
+  await settle(() => expect(snapshot?.status).toBe("locked"));
+
+  readPresence.mockResolvedValue(null);
+  act(() => snapshot?.retry());
+  await settle(() => expect(snapshot?.status).toBe("ready"));
+  expect(snapshot?.entries).toEqual([]);
+  unmount();
+});
+
+it("fails when the computers could not be loaded, and loads those again", () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => undefined)),
+  );
+  const unmount = renderProbe(true);
+  expect(snapshot?.status).toBe("failed");
+  snapshot?.retry();
+  expect(retryComputers).toHaveBeenCalledOnce();
+  unmount();
+});

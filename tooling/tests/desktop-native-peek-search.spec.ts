@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Presses real NSEvents: the terminal below the Peek, the Peek and its search field compete for
 // AppKit's first responder, which `pane.search` and the layout intents never touch.
@@ -46,7 +45,6 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
 
   test("searches the peeked terminal without taking control, and Escape closes the search first", async () => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
-    const sigoBin = compiledSigo();
     test.setTimeout(90_000);
 
     root = mkdtempSync("/tmp/sigo-peek-search-");
@@ -75,7 +73,7 @@ test.describe("native Desktop Terminal Peek search @desktop-native", () => {
     });
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     const ux = new NativeTerminalInteractions(client);

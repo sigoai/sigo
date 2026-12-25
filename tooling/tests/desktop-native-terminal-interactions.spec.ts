@@ -131,7 +131,7 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const ux = new NativeTerminalInteractions(session.client);
 
@@ -359,7 +359,7 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const ux = new NativeTerminalInteractions(session.client);
 
@@ -680,7 +680,7 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
 
     const readWinches = () => {

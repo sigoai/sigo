@@ -3,6 +3,7 @@
 //! Native macOS views (`sigo.pane`, `sigo.input`, `sigo.webview`) register here. Only modules
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
+pub(crate) mod alert;
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
 #[cfg(feature = "automation")]

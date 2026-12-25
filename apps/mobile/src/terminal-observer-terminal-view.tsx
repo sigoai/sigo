@@ -1,7 +1,9 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
 // Terminal observer native frame: the mounted libghostty view, flow reading layer, pinch preview, and frame states.
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 
+import { keyboardLift } from "./terminal-keyboard-fit.ts";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
@@ -48,21 +50,21 @@ export function TerminalObserverTerminalView({
     status,
     controlling,
     reconnectingWithFrame,
-    directTyping,
-    handoff,
+    terminalTakesKeys,
+    modifierKeys,
+    sendKeys,
     keysDuringReconnect,
     lastFrameAt,
     active,
     visible,
-    sendKeys,
-    observeScreen,
     latestModes: latestModesRef,
     setTerminalModes,
     setFrameHeight,
     setScreenText,
   } = session;
   const { sendDisabled, bannerVisible, showCenteredLoading, loadingLabel } = controls;
-  const { keyboardInput = false, onTerminalModes } = props;
+  const { onTerminalModes } = props;
+  const [contentRows, setContentRows] = useState<number>();
 
   return (
     /* Fixed key: conditional sibling banners/alerts must not cause React to remount the native terminal and lose the last frame. */
@@ -94,22 +96,26 @@ export function TerminalObserverTerminalView({
                 style={{
                   width: viewport.width * fontScale,
                   height: viewport.height * fontScale,
-                  // Keyboard up (decision 0128 section 7): bottom-align so the cursor row and the last lines stay
-                  // visible above the input rows.
                   ...(bottomAligned && {
-                    marginTop: Math.min(0, frameHeight - viewport.height * fontScale),
+                    marginTop: -keyboardLift({
+                      height: viewport.height * fontScale,
+                      frameHeight,
+                      contentHeight:
+                        contentRows !== undefined && observedGrid
+                          ? contentRows * observedGrid.cellHeight * fontScale
+                          : undefined,
+                    }),
                   }),
                 }}
               >
                 <NativeTerminal
                   // Hardware keys may queue while the current terminal stream reconnects.
-                  readOnly={
-                    !(keyboardInput || directTyping || handoff) ||
-                    (sendDisabled && !keysDuringReconnect)
-                  }
+                  readOnly={!terminalTakesKeys || (sendDisabled && !keysDuringReconnect)}
                   // Core answers terminal queries on behalf of mobile clients.
                   allowTerminalReplies={false}
                   onInput={({ nativeEvent }) => sendKeys(nativeEvent.data)}
+                  modifiers={modifierKeys.modifiers}
+                  onModifiersUsed={modifierKeys.release}
                   // Terminal palette follows the device-local terminal scheme (or active appearance when set to "theme").
                   theme={{
                     background: terminalColors.background,
@@ -140,14 +146,13 @@ export function TerminalObserverTerminalView({
                     measureGrid();
                     setReady(true);
                   }}
+                  onContentRows={({ nativeEvent }) => setContentRows(nativeEvent.rows)}
                   onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
                   onTerminalModes={({ nativeEvent }) => {
                     const modes = decodeTerminalModes(nativeEvent);
                     if (!modes) return;
                     latestModesRef.current = modes;
                     setTerminalModes(modes);
-                    // Full-screen programs switch the pane to Direct typing (SIGO-719).
-                    observeScreen(modes.alternateScreen);
                     onTerminalModes?.(modes);
                   }}
                 />
@@ -171,10 +176,10 @@ export function TerminalObserverTerminalView({
                 clipboardRef.current?.cancel();
                 setScreenText(text);
               }}
-              {...((keyboardInput || directTyping) &&
+              {...(terminalTakesKeys &&
                 !sendDisabled && {
                   onFocusInput: () => {
-                    void terminal.current?.focusObservedInput?.().catch(() => undefined);
+                    void terminal.current?.focusObservedInput().catch(() => undefined);
                   },
                 })}
             />

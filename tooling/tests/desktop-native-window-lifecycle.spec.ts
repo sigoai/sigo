@@ -88,10 +88,7 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -202,10 +199,7 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })

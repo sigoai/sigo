@@ -1,43 +1,24 @@
-import { terminalImageNotice } from "@sigo/terminals/client";
 import {
   act,
   createElement,
   Fragment,
   useImperativeHandle,
-  useRef,
   useState,
   type ReactNode,
   type Ref,
 } from "react";
-import { type Root, type TestInstance } from "test-renderer";
+import { type Root } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
-import { openTerminalChannel, type ChannelControl } from "./terminal-channel.ts";
-import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
+import { openTerminalChannel } from "./terminal-channel.ts";
 import { terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
+import { terminalMessageBoxes } from "./terminal-message-box-state.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
+import { TERMINAL_KEY_PAGES } from "./ui/patterns/terminal-key-bar/terminalKeys.ts";
 import type { TerminalModes } from "./ui/patterns/terminal-key-bar/terminalModes.ts";
 
 const mounts = vi.hoisted(() => ({ count: 0 }));
-/** A hardware keyboard the tests attach and detach. */
-const hardwareKeyboard = vi.hoisted(() => {
-  const listeners = new Set<(event: unknown) => void>();
-  const state = { connected: false };
-  return {
-    native: {
-      isConnected: () => state.connected,
-      addListener: (_name: "onChange", listener: (event: unknown) => void) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      },
-    },
-    set(connected: boolean) {
-      state.connected = connected;
-      for (const listener of listeners) listener({ connected });
-    },
-  };
-});
 const tools = vi.hoisted(() => ({ open: vi.fn() }));
 /** System keyboard events (`Keyboard.addListener`): `emit("keyboardWillShow")` plays one event to every listener. */
 const keyboard = vi.hoisted(() => {
@@ -71,6 +52,11 @@ vi.mock("react-native-reanimated", async () => {
   return createReanimatedMock();
 });
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+vi.mock("expo-image-picker", () => ({}));
+
 vi.mock("react-native-gesture-handler", () => ({
   usePinchGesture: (gesture: unknown) => gesture,
   GestureDetector: "GestureDetector",
@@ -80,15 +66,6 @@ vi.mock("react-native-quick-base64", () => ({
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
   fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
 }));
-vi.mock("./hardware-keyboard.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./hardware-keyboard.ts")>();
-  const signal = actual.createHardwareKeyboardSignal(hardwareKeyboard.native);
-  return {
-    ...actual,
-    hardwareKeyboard: signal,
-    useHardwareKeyboard: () => actual.useHardwareKeyboard(signal),
-  };
-});
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 
 vi.mock("expo", async () => {
@@ -105,6 +82,8 @@ vi.mock("expo", async () => {
             write: writeTerminal,
             viewportText: async () => "",
             readObserverSnapshot,
+            focusObservedInput: async () => true,
+            blurObservedInput: async () => undefined,
           }),
           [],
         );
@@ -191,18 +170,23 @@ vi.mock("./ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { DEFAULT_TERMINAL_MODES, decodeTerminalModes } =
     await import("./ui/patterns/terminal-key-bar/terminalModes.ts");
+  const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
+    ...keys,
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
-    ChatComposer: ({
+    TerminalMessageBox: ({
       header,
-      leadingAction,
-      footer,
+      paste,
       ...props
-    }: { header?: ReactNode; leadingAction?: ReactNode; footer?: ReactNode } & Record<
-      string,
-      unknown
-    >) => createElement("ChatComposer", props, header, leadingAction, footer),
+    }: { header?: ReactNode; paste?: ReactNode } & Record<string, unknown>) =>
+      createElement(
+        "TerminalMessageBox",
+        { testID: "terminal-message-box", ...props },
+        header,
+        paste,
+      ),
+    TerminalArrowPad: "TerminalArrowPad",
     DEFAULT_TERMINAL_MODES,
     decodeTerminalModes,
     Divider: "Divider",
@@ -210,11 +194,6 @@ vi.mock("./ui/index.ts", async () => {
     StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
-    TERMINAL_KEY_PAGES: [
-      { id: "common", keys: [] },
-      { id: "control", keys: [] },
-      { id: "symbols", keys: [] },
-    ],
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
       createElement("Text", { testID }, children),
   };
@@ -234,7 +213,6 @@ import {
   openWith,
   resizeEvent,
   TerminalStream,
-  textOf,
 } from "./test/terminal-observer-harness.tsx";
 
 describe("terminal modes reported by the native view", () => {
@@ -331,147 +309,27 @@ describe("terminal modes reported by the native view", () => {
     act(() => renderer.unmount());
   });
 
-  it("hands the native input modes to the key bar", async () => {
-    const { renderer, stream, report } = await observe();
-    const keyBar = () => {
-      const matches = renderer.container.queryAll((node) => node.type === "TerminalKeyBar");
-      expect(matches).toHaveLength(1);
-      return matches[0] as TestInstance;
-    };
-    expect(keyBar().props.modes).toEqual(primary);
-
-    report({ ...primary, applicationCursorKeys: true, kittyKeyboardFlags: 1 });
-    expect(keyBar().props.modes).toEqual({
-      ...primary,
-      applicationCursorKeys: true,
-      kittyKeyboardFlags: 1,
-    });
-    act(() => stream.end());
-    await flush();
-    act(() => renderer.unmount());
-  });
-
-  it.each([
-    ["the native view reports it", true, true],
-    ["only the output stream enables it", false, false],
-  ])("wraps a pasted image in bracketed paste only when %s", async (_name, native, bracketed) => {
+  it("encodes key bar keys with the native input modes", async () => {
     channel.take.mockReset().mockResolvedValue({ owner: "self", epoch: 2, viewers: [] });
-    channel.pasteImage.mockReset().mockResolvedValue("done");
+    channel.input.mockReset().mockResolvedValue(undefined);
     const { renderer, stream, report } = await observe();
-    act(() => stream.push({ kind: "data", data: new TextEncoder().encode("\u001b[?2004h") }));
-    await flush();
-    if (native) report({ ...primary, bracketedPaste: true });
-
-    const paste = renderer.container.queryAll((node) => node.type === "TerminalSystemPaste")[0];
-    const operation: TerminalClipboardOperation | undefined = paste?.props.onStart();
-    if (!operation) throw new Error("The terminal did not offer paste.");
-    const receipt = operation.complete({ kind: "image", type: "image/png", data: "AAEC" });
-    await flush();
-    await act(async () => {
-      await receipt.catch(() => undefined);
-    });
-    expect(channel.pasteImage).toHaveBeenCalledTimes(1);
-    expect(channel.pasteImage.mock.calls[0]?.[1]).toMatchObject({ bracketed });
+    const pressHome = async () => {
+      const [bar] = renderer.container.queryAll((node) => node.type === "TerminalKeyBar");
+      const home = TERMINAL_KEY_PAGES.flatMap((page) => page.keys).find(({ id }) => id === "home");
+      act(() => bar?.props.onKey(home));
+      await flush();
+      await flush();
+    };
+    await pressHome();
+    report({ ...primary, applicationCursorKeys: true });
+    await pressHome();
+    expect(
+      channel.input.mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes as Uint8Array)),
+    ).toEqual(["\x1b[H", "\x1bOH"]);
     act(() => stream.end());
     await flush();
     act(() => renderer.unmount());
   });
-});
-
-function operationGate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-describe("图片粘贴的观察生命周期", () => {
-  it.each(["接管回执前断线", "发出图片记录后断线", "发出图片记录后退后台"] as const)(
-    "%s根据实际发送阶段保留反馈",
-    async (scenario) => {
-      const first = new TerminalStream();
-      const resumed = new TerminalStream();
-      vi.mocked(openTerminalChannel)
-        .mockReset()
-        .mockImplementationOnce(openWith(() => first.events()))
-        .mockImplementationOnce(openWith(() => resumed.events()));
-      const renderer = createRoot({ textComponentTypes: ["Text"] });
-      const probe = operationGate();
-      const server = operationGate();
-      const taken: ChannelControl = { owner: "self", epoch: 2, viewers: [] };
-      channel.take.mockReset().mockImplementation(async () => {
-        if (scenario === "接管回执前断线") await server.promise;
-        return taken;
-      });
-      channel.pasteImage.mockReset().mockImplementation(async () => {
-        await server.promise;
-        throw new Error("连接已关闭");
-      });
-      const env = { ...environment(), join: vi.fn(() => probe.promise) };
-      const onAccessRequired = vi.fn();
-      const render = (active: boolean) => {
-        act(() =>
-          renderer.render(
-            <Harness active={active} environment={env} onAccessRequired={onAccessRequired} />,
-          ),
-        );
-      };
-      const startStream = async (stream: TerminalStream) => {
-        await openTerminal(renderer);
-        layoutTerminal(renderer);
-        act(() => {
-          stream.push(controlEvent("other"));
-          stream.push(resizeEvent);
-          stream.push(dataEvent);
-        });
-        await flush();
-      };
-
-      render(true);
-      await startStream(first);
-      const paste = renderer.container.queryAll((node) => node.type === "TerminalSystemPaste")[0];
-      const operation: TerminalClipboardOperation | undefined = paste?.props.onStart();
-      if (!operation) throw new Error("终端没有打开粘贴入口。");
-      const receipt = operation.complete({ kind: "image", type: "image/png", data: "AAEC" });
-      await flush();
-      expect(channel.take).toHaveBeenCalledTimes(1);
-      const notices = () =>
-        renderer.container.queryAll((element) => element.props.testID === "terminal-paste-notice");
-
-      const background = scenario === "发出图片记录后退后台";
-      const expected = scenario === "接管回执前断线" ? [] : [terminalImageNotice.unknown];
-      // Send image records only after take-control receipt, carrying the epoch from the receipt.
-      expect(channel.pasteImage.mock.calls.map(([epoch]) => epoch)).toEqual(
-        scenario === "接管回执前断线" ? [] : [2],
-      );
-      if (background) {
-        render(false);
-        await flush();
-        render(true);
-        await startStream(resumed);
-      } else {
-        act(() => first.end());
-        await flush();
-      }
-      expect(env.join).toHaveBeenCalledTimes(background ? 0 : 1);
-      expect(operation.signal.aborted).toBe(true);
-      expect(notices().map(textOf)).toEqual(expected);
-
-      await act(async () => {
-        server.resolve();
-        probe.resolve();
-        await receipt;
-      });
-      expect(channel.pasteImage).toHaveBeenCalledTimes(scenario === "接管回执前断线" ? 0 : 1);
-      expect(notices().map(textOf)).toEqual(expected);
-      act(() => {
-        first.end();
-        resumed.end();
-      });
-      render(false);
-    },
-  );
 });
 
 describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
@@ -500,7 +358,6 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
 
     function StoredObserver({ link }: { link: typeof firstLink }) {
       const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
-      const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
       const [pasteNotice, setPasteNotice] = useState("");
       return (
         <TerminalObserver
@@ -512,10 +369,6 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
           clipboardFeedback={{
             pasteNotice,
             setPasteNotice,
-            isCurrentPaste: (paste) => latestPaste.current === paste,
-            rememberPaste: (paste) => {
-              latestPaste.current = paste;
-            },
           }}
           onAccessRequired={vi.fn()}
           onRetry={() => undefined}
@@ -552,14 +405,16 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
       // Seed an independent Chat draft on the same terminal.
       const firstTarget = terminalDraftTargetFromLink(firstLink);
       terminalDrafts.set(firstTarget, "chat", "chat draft stays separate");
+      for (const link of [firstLink, secondLink])
+        terminalMessageBoxes.setOpen(terminalDraftTargetFromLink(link), true);
 
       // Mount first terminal, type a Terminal view draft, then unmount.
       const firstRenderer = createRoot({ textComponentTypes: ["Text"] });
       act(() => firstRenderer.render(<StoredObserver link={firstLink} />));
       await openReady(firstRenderer, streams[0] as TerminalStream);
-      expect(byTestID(firstRenderer, "terminal-composer").props.value).toBe("");
-      act(() => byTestID(firstRenderer, "terminal-composer").props.onChangeText("pnpm test"));
-      expect(byTestID(firstRenderer, "terminal-composer").props.value).toBe("pnpm test");
+      expect(byTestID(firstRenderer, "terminal-message-box").props.value).toBe("");
+      act(() => byTestID(firstRenderer, "terminal-message-box").props.onChangeText("pnpm test"));
+      expect(byTestID(firstRenderer, "terminal-message-box").props.value).toBe("pnpm test");
       act(() => {
         (streams[0] as TerminalStream).end();
         firstRenderer.unmount();
@@ -569,8 +424,8 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
       const secondRenderer = createRoot({ textComponentTypes: ["Text"] });
       act(() => secondRenderer.render(<StoredObserver link={secondLink} />));
       await openReady(secondRenderer, streams[1] as TerminalStream);
-      expect(byTestID(secondRenderer, "terminal-composer").props.value).toBe("");
-      act(() => byTestID(secondRenderer, "terminal-composer").props.onChangeText("git diff"));
+      expect(byTestID(secondRenderer, "terminal-message-box").props.value).toBe("");
+      act(() => byTestID(secondRenderer, "terminal-message-box").props.onChangeText("git diff"));
       act(() => {
         (streams[1] as TerminalStream).end();
         secondRenderer.unmount();
@@ -580,22 +435,23 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
       const remounted = createRoot({ textComponentTypes: ["Text"] });
       act(() => remounted.render(<StoredObserver link={firstLink} />));
       await openReady(remounted, streams[2] as TerminalStream);
-      expect(byTestID(remounted, "terminal-composer").props.value).toBe("pnpm test");
+      expect(byTestID(remounted, "terminal-message-box").props.value).toBe("pnpm test");
       expect(terminalDrafts.get(firstTarget, "chat")).toBe("chat draft stays separate");
 
       // Confirmed send clears the Terminal draft while leaving Chat draft intact.
-      act(() => byTestID(remounted, "terminal-composer").props.onSend());
+      act(() => byTestID(remounted, "terminal-message-box").props.onSend());
       await flush();
       expect(channel.input).toHaveBeenCalledTimes(1);
-      expect(byTestID(remounted, "terminal-composer").props.value).toBe("");
+      act(() => terminalMessageBoxes.setOpen(firstTarget, true));
+      expect(byTestID(remounted, "terminal-message-box").props.value).toBe("");
       expect(terminalDrafts.get(firstTarget, "terminal")).toBe("");
       expect(terminalDrafts.get(firstTarget, "chat")).toBe("chat draft stays separate");
 
       // Type another draft, then abort the environment access signal -> cleared immediately.
-      act(() => byTestID(remounted, "terminal-composer").props.onChangeText("secret command"));
-      expect(byTestID(remounted, "terminal-composer").props.value).toBe("secret command");
+      act(() => byTestID(remounted, "terminal-message-box").props.onChangeText("secret command"));
+      expect(byTestID(remounted, "terminal-message-box").props.value).toBe("secret command");
       act(() => controller.abort());
-      expect(byTestID(remounted, "terminal-composer").props.value).toBe("");
+      expect(byTestID(remounted, "terminal-message-box").props.value).toBe("");
       act(() => {
         (streams[2] as TerminalStream).end();
         remounted.unmount();
@@ -622,6 +478,7 @@ describe("TerminalObserver message box draft and history on the device (SIGO-716
       href: "sigo://remote?environment=env&core=core&terminal=t9",
     };
     const target = terminalDraftTargetFromLink(link);
+    terminalMessageBoxes.setOpen(target, true);
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel)
       .mockReset()
@@ -652,8 +509,6 @@ describe("TerminalObserver message box draft and history on the device (SIGO-716
             clipboardFeedback={{
               pasteNotice: "",
               setPasteNotice: () => undefined,
-              isCurrentPaste: () => false,
-              rememberPaste: () => undefined,
             }}
             onAccessRequired={vi.fn()}
             onRetry={() => undefined}
@@ -668,24 +523,25 @@ describe("TerminalObserver message box draft and history on the device (SIGO-716
         stream.push(dataEvent);
       });
       await flush();
-      expect(byTestID(renderer, "terminal-composer").props.value).toBe("half-written prompt");
+      expect(byTestID(renderer, "terminal-message-box").props.value).toBe("half-written prompt");
       expect(historyKeys().props.enabled).toBe(false);
 
-      act(() => byTestID(renderer, "terminal-composer").props.onSend());
+      act(() => byTestID(renderer, "terminal-message-box").props.onSend());
       await flush();
       expect(channel.input).toHaveBeenCalledTimes(1);
-      expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
+      act(() => terminalMessageBoxes.setOpen(target, true));
+      expect(byTestID(renderer, "terminal-message-box").props.value).toBe("");
       terminalDrafts.clearAll();
       expect(terminalDrafts.get(target, "terminal")).toBe("");
 
       // Up in the empty box recalls the send; typing over it stops the recall.
       expect(historyKeys().props.enabled).toBe(true);
       act(() => (historyKeys().props.onKey as (direction: string) => void)("previous"));
-      expect(byTestID(renderer, "terminal-composer").props.value).toBe("half-written prompt");
+      expect(byTestID(renderer, "terminal-message-box").props.value).toBe("half-written prompt");
       expect(historyKeys().props.enabled).toBe(true);
       act(() => (historyKeys().props.onKey as (direction: string) => void)("next"));
-      expect(byTestID(renderer, "terminal-composer").props.value).toBe("");
-      act(() => byTestID(renderer, "terminal-composer").props.onChangeText("new"));
+      expect(byTestID(renderer, "terminal-message-box").props.value).toBe("");
+      act(() => byTestID(renderer, "terminal-message-box").props.onChangeText("new"));
       expect(historyKeys().props.enabled).toBe(false);
     } finally {
       act(() => {

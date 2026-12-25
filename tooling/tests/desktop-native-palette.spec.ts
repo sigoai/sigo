@@ -167,10 +167,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -365,10 +362,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
 
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: {
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
+      daemon: true,
     });
 
     await expect
@@ -626,7 +620,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
 
     session = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
-      env: { SIGO_HOST_DAEMON_BIN: sigoBin!, SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     await expect

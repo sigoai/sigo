@@ -55,6 +55,17 @@ pub fn signal_process_group(group: u32, signal: Signal) -> io::Result<()> {
     send(-group, signal.number())
 }
 
+/// Moves this process into a process group of its own, so a signal to the caller's group does not
+/// reach it. Fails for a session leader, which already leads its group.
+pub fn lead_own_process_group() -> io::Result<()> {
+    // SAFETY: `setpgid` takes plain integers and accesses no memory of this process.
+    if unsafe { libc::setpgid(0, 0) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Reports whether `pid` exists, including zombies and processes of other users.
 pub fn is_process_alive(pid: u32) -> bool {
     let Ok(pid) = positive_pid(pid) else {
@@ -69,6 +80,11 @@ pub fn is_process_alive(pid: u32) -> bool {
 /// Reads the identity of a live process. Zombies and unreadable processes return `None`.
 pub fn inspect_process(pid: u32) -> Option<ProcessIdentity> {
     inspect::inspect(positive_pid(pid).ok()?)
+}
+
+/// The file that a live process runs, or `None` when the kernel no longer knows a path for it.
+pub fn executable_path(pid: u32) -> Option<PathBuf> {
+    inspect::executable_path(positive_pid(pid).ok()?).filter(|path| path.is_file())
 }
 
 /// Rejects the zero and negative values that `kill` treats as wildcards.
@@ -94,9 +110,21 @@ fn send(target: libc::pid_t, signal: libc::c_int) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 mod inspect {
+    use std::ffi::OsString;
     use std::mem::{MaybeUninit, size_of};
+    use std::os::unix::ffi::OsStringExt;
+    use std::path::PathBuf;
 
     use super::ProcessIdentity;
+
+    pub(super) fn executable_path(pid: libc::pid_t) -> Option<PathBuf> {
+        let mut path = vec![0_u8; usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?];
+        let size = u32::try_from(path.len()).ok()?;
+        // SAFETY: `path` is a writable buffer of exactly `size` bytes.
+        let written = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), size) };
+        path.truncate(usize::try_from(written).ok().filter(|&length| length > 0)?);
+        Some(OsString::from_vec(path).into())
+    }
 
     pub(super) fn inspect(pid: libc::pid_t) -> Option<ProcessIdentity> {
         let mut info = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
@@ -144,9 +172,14 @@ mod inspect {
 mod inspect {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
+    use std::path::PathBuf;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use super::ProcessIdentity;
+
+    pub(super) fn executable_path(pid: libc::pid_t) -> Option<PathBuf> {
+        fs::read_link(format!("/proc/{pid}/exe")).ok()
+    }
 
     pub(super) fn inspect(pid: libc::pid_t) -> Option<ProcessIdentity> {
         let proc_dir = format!("/proc/{pid}");

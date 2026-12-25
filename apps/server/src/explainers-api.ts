@@ -6,7 +6,7 @@ import {
   type AccountServiceConfig,
   type RateLimitRule,
 } from "@sigo/accounts/server";
-import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
+import { readAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_AVAILABILITY_PATH,
   EXPLAINER_SEARCH_PATH,
@@ -226,7 +226,7 @@ export async function handleExplainersApi(
     boundedRequest = new Request(request, { method: "POST", body: body || null });
   }
   async function historyDays(id: string): Promise<ExplainerHistoryDays> {
-    const { plan } = await getOrInitAccountPlan(db, id);
+    const { plan } = await readAccountPlan(db, id);
     return plan === "max" ? null : plan === "pro" ? 90 : 7;
   }
   return respond(

@@ -7,8 +7,9 @@ import {
 } from "./storage/terminal-input-storage.ts";
 import { createTerminalDraftStore, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { createTerminalHistoryStore } from "./terminal-history.ts";
-import { createTerminalInputWayStore } from "./terminal-input-way.ts";
+import { createTerminalMessageBoxStore } from "./terminal-message-box-state.ts";
 import { forgetClosedPanes } from "./terminal-pane-input.ts";
+import { createTerminalPictureStore } from "./terminal-pictures.ts";
 
 function memoryKv(): TerminalInputKvStorage {
   const map = new Map<string, string>();
@@ -58,12 +59,20 @@ function setup() {
   const storage = createTerminalInputStorage(memoryKv());
   const drafts = createTerminalDraftStore({ persistence: storage });
   const history = createTerminalHistoryStore(storage);
-  const inputWays = createTerminalInputWayStore();
+  const messageBoxes = createTerminalMessageBoxStore();
+  const pictures = createTerminalPictureStore();
   for (const pane of [target("core-1", "t1"), target("core-1", "t2"), target("core-2", "t1")]) {
     drafts.set(pane, "terminal", `draft ${pane.reference.terminalId}`);
     history.record(pane, `sent ${pane.reference.terminalId}`);
   }
-  return { storage, drafts, history, inputWays, stores: { storage, drafts, history, inputWays } };
+  return {
+    storage,
+    drafts,
+    history,
+    messageBoxes,
+    pictures,
+    stores: { storage, drafts, history, messageBoxes, pictures },
+  };
 }
 
 describe("forgetClosedPanes", () => {
@@ -104,28 +113,38 @@ describe("forgetClosedPanes", () => {
     expect(drafts.get(target("core-2", "t1"), "terminal")).toBe("draft t1");
   });
 
-  it("resets a closed pane's way of typing, also when it has no stored draft or history", () => {
-    const { inputWays, stores } = setup();
-    inputWays.choose(target("core-1", "t2"), "directTyping");
-    inputWays.choose(target("core-1", "t3"), "directTyping");
-    inputWays.choose(target("core-1", "t1"), "directTyping");
+  it("closes a closed pane's message box, also when it has no stored draft or history", () => {
+    const { messageBoxes, stores } = setup();
+    messageBoxes.setOpen(target("core-1", "t2"), true);
+    messageBoxes.setOpen(target("core-1", "t3"), true);
+    messageBoxes.setOpen(target("core-1", "t1"), true);
 
     forgetClosedPanes(scope, directory([{ coreId: "core-1", addresses: ["t1"] }]), stores);
 
-    expect(inputWays.get(target("core-1", "t2"))).toBe("messageBox");
-    expect(inputWays.get(target("core-1", "t3"))).toBe("messageBox");
-    expect(inputWays.get(target("core-1", "t1"))).toBe("directTyping");
+    expect(messageBoxes.isOpen(target("core-1", "t2"))).toBe(false);
+    expect(messageBoxes.isOpen(target("core-1", "t3"))).toBe(false);
+    expect(messageBoxes.isOpen(target("core-1", "t1"))).toBe(true);
   });
 
-  it("forgets a closed pane's way of typing when the scope names its Service in another form, with nothing stored", () => {
-    const { inputWays, stores } = setup();
+  it("drops the pictures of a closed pane, and keeps those of a live one", () => {
+    const { pictures, stores } = setup();
+    const picture = { uri: "file:///a.jpg", type: "image/jpeg", data: "AAEC" } as const;
+    pictures.add(target("core-1", "t1"), picture);
+    pictures.add(target("core-1", "t3"), picture);
+    forgetClosedPanes(scope, directory([{ coreId: "core-1", addresses: ["t1"] }]), stores);
+    expect(pictures.get(target("core-1", "t1"))).toHaveLength(1);
+    expect(pictures.get(target("core-1", "t3"))).toEqual([]);
+  });
+
+  it("forgets a closed pane's message box when the scope names its Service in another form, with nothing stored", () => {
+    const { messageBoxes, stores } = setup();
     const written = " https://A.test/ ";
     const closed: TerminalDraftTarget = {
       serviceOrigin: written,
       environmentId: scope.environmentId,
       reference: { environmentId: scope.environmentId, coreId: "core-1", terminalId: "t3" },
     };
-    inputWays.choose(closed, "directTyping");
+    messageBoxes.setOpen(closed, true);
 
     forgetClosedPanes(
       { origin: written, environmentId: scope.environmentId },
@@ -133,7 +152,7 @@ describe("forgetClosedPanes", () => {
       stores,
     );
 
-    expect(inputWays.get(closed)).toBe("messageBox");
-    expect(inputWays.get(target("core-1", "t3"))).toBe("messageBox");
+    expect(messageBoxes.isOpen(closed)).toBe(false);
+    expect(messageBoxes.isOpen(target("core-1", "t3"))).toBe(false);
   });
 });

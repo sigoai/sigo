@@ -416,10 +416,12 @@ async fn sim_updater_activation_failures_rollback_current_handoff_health_and_pre
                 candidate,
                 rolled_back_to,
                 detail,
+                previous_serves,
             } => {
                 assert_eq!(candidate, "1.1.0", "{label}");
                 assert_eq!(rolled_back_to.as_deref(), Some("1.0.0"), "{label}");
                 assert_eq!(detail, reason, "{label}");
+                assert!(previous_serves, "{label}");
             }
             other => panic!("{label}: unexpected error {other:?}"),
         }

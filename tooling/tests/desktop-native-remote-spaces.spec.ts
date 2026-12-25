@@ -7,7 +7,6 @@ import { z } from "zod";
 import { cleanUp, coreRpc, linkCoreMachine, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { clickView, expectViewVisible, messageText, openMenuFrom } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { hc, readSpaces, space, writeSpaces } from "./worktree-entry-fixture.ts";
 
 // The sidebar lists the Spaces of this computer and of its Remote machines side by side
@@ -52,9 +51,8 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
 
     app = await launchNativeDesktop(join(root, "desktop"), {
       coreSocket: socket,
+      daemon: true,
       env: {
-        SIGO_HOST_DAEMON_BIN: compiledSigo(),
-        SIGO_MANAGE_HOST_DAEMON: "1",
         SIGO_DISABLE_AUTO_UPDATE: "1",
       },
     });

@@ -4,6 +4,9 @@ import { StyleSheet } from "react-native";
 export const terminalObserverStyles = StyleSheet.create({
   observer: { flex: 1 },
   /** Terminal canvas fills remaining height between header, notice, and input bar; oversized terminals scroll internally without pushing the input bar off-screen. */
+  terminalColumn: { flex: 1 },
+  /** What opens over the end of the terminal: the notice about another device and the message box. */
+  terminalOverlay: { position: "absolute", left: 0, right: 0, bottom: 0 },
   terminalFrame: { flex: 1 },
   terminalPane: { flex: 1 },
   zoomOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },

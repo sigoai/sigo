@@ -5,7 +5,6 @@ import { expect, test } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { TOGGLE_SCRATCH_KEY } from "./scratch-chord.ts";
 import { readCoreScreen } from "./scratch-terminal-fixture.ts";
@@ -51,7 +50,8 @@ test.describe("Scratch on Web and Desktop @desktop-native", () => {
 
       app = await launchNativeDesktop(join(root, "desktop"), {
         coreSocket: core.socketPath,
-        env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_DISABLE_AUTO_UPDATE: "1" },
+        daemon: true,
+        env: { SIGO_DISABLE_AUTO_UPDATE: "1" },
       });
       const { client } = app;
       await expect

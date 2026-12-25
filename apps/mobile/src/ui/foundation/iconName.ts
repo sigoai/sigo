@@ -26,6 +26,7 @@ export const ICON_SF_SYMBOLS = {
   "arrow-down": "arrow.down",
   "arrow-down-outline": "arrow.down",
   "arrow-forward": "arrow.forward",
+  attach: "paperclip",
   "arrow-undo-outline": "arrow.uturn.backward",
   "arrow-up": "arrow.up",
   "arrow-up-outline": "arrow.up",
@@ -40,6 +41,8 @@ export const ICON_SF_SYMBOLS = {
   "checkmark-circle-outline": "checkmark.circle",
   "chevron-back": "chevron.backward",
   "chevron-down": "chevron.down",
+  // Ionicons has no keyboard-with-chevron; Android shows a chevron in a circle for "Hide keyboard".
+  "chevron-down-circle-outline": "keyboard.chevron.compact.down",
   "chevron-expand": "chevron.up.chevron.down",
   "chevron-forward": "chevron.forward",
   "chevron-up": "chevron.up",
@@ -109,6 +112,7 @@ export const ICON_SF_SYMBOLS = {
   refresh: "arrow.clockwise",
   "remove-circle-outline": "minus.circle",
   "return-down-back": "arrow.turn.down.left",
+  "return-up-back": "return",
   "rocket-outline": "paperplane",
   search: "magnifyingglass",
   "scan-outline": "viewfinder",
@@ -127,8 +131,6 @@ export const ICON_SF_SYMBOLS = {
   "swap-horizontal-outline": "arrow.left.arrow.right",
   "swap-vertical": "arrow.up.arrow.down",
   "terminal-outline": "terminal",
-  // Same "T" glyph as `text-outline` on Android; iOS shows a text cursor for the key bar's "Use message box" switch.
-  text: "character.cursor.ibeam",
   "text-outline": "textformat",
   "time-outline": "clock",
   "timer-outline": "timer",

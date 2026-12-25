@@ -6,7 +6,7 @@ import {
 } from "sigo-native";
 
 import { SettingsButton, SettingsNotice, SettingsRow, SettingsSwitch } from "../ui/index.ts";
-import { describeReach, describeServiceProblem, LOGIN_ITEM_NOTES } from "./computer-format.ts";
+import { describeReach, describeService, LOGIN_ITEM_NOTES } from "./computer-format.ts";
 import { createServiceActions } from "./service-actions.ts";
 
 export interface ComputerServiceCardProps {
@@ -14,11 +14,14 @@ export interface ComputerServiceCardProps {
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
-/** This computer (`DeskComputerService.dc.html`): two switches, and a tinted block when it fails. */
+/** This computer (`DeskComputerService.dc.html`): two switches, and what needs you first. */
 export function ComputerServiceCard(props: ComputerServiceCardProps) {
   const actions = createServiceActions(props.snapshot, props.updaterSnapshot);
-  const problem = () => describeServiceProblem(props.snapshot(), props.updaterSnapshot?.());
-  const reach = () => describeReach(props.snapshot());
+  const problem = () => {
+    const found = describeService(props.snapshot().service, props.updaterSnapshot?.());
+    return found?.note ? found : undefined;
+  };
+  const reach = () => describeReach(props.snapshot().service);
   const loginNote = () => LOGIN_ITEM_NOTES[props.snapshot().loginItemIssue];
 
   return (
@@ -30,7 +33,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
           <SettingsNotice
             testID="desktop-computer-problem"
             title={found.title}
-            description={found.why}
+            description={found.note}
           >
             {details ? (
               <SettingsButton
@@ -64,9 +67,9 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
           <SettingsSwitch
             testID="desktop-computer-reach"
             checked={reach().on}
-            disabled={reach().locked || actions.busy()}
+            disabled={actions.busy()}
             accessibilityLabel="Available to your other devices"
-            onChange={(on) => void actions.run(on ? "goOnline" : "goOffline")}
+            onChange={(on) => void actions.run(on ? "turnOn" : "turnOff")}
           />
         </SettingsRow>
         <SettingsRow
@@ -80,7 +83,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
                 testID="desktop-login-item-settings"
                 variant="fix"
                 label="Open Login Items"
-                onPress={() => void actions.openLoginItems()}
+                onPress={() => void actions.run("openLoginItems")}
               />
             ) : null
           }

@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_host_core::{
-    LinkEnd, LocalClientError, LocalDaemonClient, ServiceState, SocketPermissionError,
-    StartupHealth, daemon_registration, degraded_code_str, inspect_native_socket,
-    query_service_status, query_systemd_linger, read_startup_health,
+    LinkEnd, LocalClientError, LocalDaemonClient, ServiceError as DaemonServiceError, ServiceState,
+    SocketPermissionError, StartupHealth, daemon_registration, degraded_code_str,
+    inspect_native_socket, query_service_status, query_systemd_linger, read_startup_health,
 };
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
@@ -23,8 +23,8 @@ use crate::local_state::{
     cli_state_dir, format_iso_utc_ms, read_environment_id_if_exists, read_local_account_link,
 };
 use crate::output::OutputWriter;
+use crate::update::current_app_version;
 
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const NATIVE_TIMEOUT: Duration = Duration::from_millis(1_500);
 const ACCOUNT_TIMEOUT: Duration = Duration::from_millis(1_800);
 
@@ -234,6 +234,18 @@ fn registration_check(state_dir: &Path) -> DoctorCheck {
             "The registered user service is stopping. Wait for it to stop before starting it again.",
             START_CMD,
         ),
+        ServiceState::TurnedOff => DoctorCheck::fail(
+            id,
+            "service_turned_off",
+            "The registered user service is turned off.",
+            START_CMD,
+        ),
+        ServiceState::Blocked => DoctorCheck::fail(
+            id,
+            "service_blocked",
+            DaemonServiceError::Blocked.to_string(),
+            DaemonServiceError::Blocked.next(),
+        ),
         ServiceState::Stopped | ServiceState::NotInstalled => DoctorCheck::fail(
             id,
             "service_stopped",
@@ -414,7 +426,9 @@ fn native_checks(
     Vec<DoctorCheck>,
 ) {
     let start_cmd = match registration.code.as_str() {
-        "service_stopped" => START_CMD,
+        "service_stopped" | "service_turned_off" => START_CMD,
+        // macOS refuses a start, so only the step of the registration helps.
+        "service_blocked" => registration.next.as_deref().unwrap_or(START_CMD),
         "registered_running" => "sigo daemon restart",
         "service_failed" => LOGS_CMD,
         _ => INSTALL_CMD,
@@ -476,7 +490,7 @@ fn native_checks(
         let client = LocalDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
         let hello = client
             .hello(
-                APP_VERSION,
+                &current_app_version(),
                 vec!["diagnostics".to_owned(), "status".to_owned()],
                 NATIVE_TIMEOUT,
             )
@@ -499,7 +513,7 @@ fn native_checks(
                 .map(|d| d.app_version.as_str())
                 .filter(|v| !v.is_empty())
                 .unwrap_or(hello.app_version.as_str());
-            let version = if daemon_version == APP_VERSION {
+            let version = if daemon_version == current_app_version() {
                 DoctorCheck::pass(
                     "version",
                     "compatible",
@@ -1073,4 +1087,26 @@ fn linger_check() -> Option<DoctorCheck> {
             format!("loginctl show-user {uid} --property=Linger"),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blocked_service_points_every_check_to_login_items() {
+        let state_dir = std::env::temp_dir().join(format!("sigo-doctor-{}", std::process::id()));
+        let next = DaemonServiceError::Blocked.next().to_owned();
+        let registration = DoctorCheck::fail(
+            "registration",
+            "service_blocked",
+            DaemonServiceError::Blocked.to_string(),
+            next.clone(),
+        );
+        let (daemon, version, permissions, core, relay, _) =
+            native_checks(&state_dir, &registration);
+        for check in [daemon, version, permissions, core, relay] {
+            assert_eq!(check.next.as_ref(), Some(&next), "{}", check.id);
+        }
+    }
 }

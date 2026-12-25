@@ -276,7 +276,7 @@ test("Rust signed update enforces signature/expiry/downgrade/symlink rejection a
       rustBin,
     );
     expect(boot.code, boot.output).toBe(0);
-    expect(JSON.parse(boot.stdout)).toMatchObject({
+    expect(JSON.parse(boot.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({
       type: "runtime_update",
       version: "1.0.0",
       changed: true,

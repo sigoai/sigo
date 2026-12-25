@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Presses real NSEvents: the search field takes its keys from NSH's key monitor and the terminal
 // takes them as AppKit's first responder, and neither may leak one to the program.
@@ -81,7 +80,7 @@ test.describe("native Desktop terminal search keys @desktop-native", () => {
     });
     session = await launchNativeDesktop(root, {
       coreSocket,
-      env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
+      daemon: true,
     });
     const { client } = session;
     await expect.poll(async () => (await client.layoutSnapshot()).focusedPaneId).toBe(PANE);

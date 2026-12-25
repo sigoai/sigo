@@ -10,8 +10,8 @@
 
 extern crate alloc;
 
+pub mod convergence;
 pub mod core_health;
-pub mod daemon;
 pub mod login_item;
 
 use alloc::string::String;
@@ -20,14 +20,12 @@ use core::time::Duration;
 
 use sigo_types::time::UnixMs;
 
+pub use crate::convergence::{
+    Convergence, HostActivity, HostDaemonObservation, ServingDaemon, decide_convergence,
+};
 pub use crate::core_health::{
     CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthKind,
     CoreHealthMachine, CoreHealthPhase, CorePowerPhase, DirectorySyncState,
-};
-pub use crate::daemon::{
-    ComputerServicePhase, DaemonAction, DaemonEvent, DaemonHolder, ManagedDaemonMachine,
-    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
-    project_tray_status,
 };
 pub use crate::login_item::{LoginItemMachine, LoginItemPolicy};
 
