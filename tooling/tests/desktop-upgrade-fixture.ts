@@ -134,6 +134,8 @@ export function loadGateRuntimes(): GateRuntimes {
 export interface RunningUpgrade {
   /** Ends when the updater ended. The app keeps running, so there this resolves at once. */
   readonly finished: Promise<unknown>;
+  /** Whether the upgrade found this newer daemon. A driver that never ran also changes nothing. */
+  foundNewerDaemon(pid: number): boolean;
   /** Quits Desktop, or takes away the process group that started the updater. */
   quit(): Promise<void>;
 }
@@ -231,11 +233,17 @@ export async function startOlderComputer(runtimes: GateRuntimes) {
         // An unsigned updater changes a service only on request, and never the one of the account.
         env: { ...env, SIGO_BOOTSTRAP_SERVICE: "1" },
         detached: true,
-        stdio: ["ignore", "inherit", "inherit"],
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        output += chunk;
+        process.stdout.write(chunk);
       });
       const finished = new Promise((resolve) => child.once("close", resolve));
       return {
         finished,
+        foundNewerDaemon: () => output.includes('"service":"newer_daemon"'),
         async quit() {
           if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
           await finished;
@@ -308,6 +316,20 @@ function isCheckingData(home: string): boolean {
     .some((line) => line.includes("--internal-rehearse-migrations") && line.includes(home));
 }
 
+/** Whether a live process has a Unix socket connection to another one. */
+export function isConnectedTo(client: number, server: number): boolean {
+  const sockets = (pid: number, field: string) =>
+    spawnSync("/usr/sbin/lsof", ["-nP", "-a", "-U", "-p", String(pid), "-F", field], {
+      encoding: "utf8",
+    })
+      .stdout.split("\n")
+      .filter((line) => line.startsWith(field))
+      .map((line) => line.slice(1));
+  // `lsof` names the other end of a connection by the address that its owner shows as the device.
+  const ends = new Set(sockets(server, "d").map((device) => `->${device}`));
+  return sockets(client, "n").some((name) => ends.has(name));
+}
+
 /** Asks one app process to quit, as the Dock does. It needs no Automation permission. */
 function quitApp(pid: number) {
   const script = [
@@ -324,6 +346,7 @@ function launchApp(app: string, env: NodeJS.ProcessEnv, started: number[]): Runn
   started.push(pid);
   return {
     finished: Promise.resolve(),
+    foundNewerDaemon: (daemon) => isConnectedTo(pid, daemon),
     async quit() {
       quitApp(pid);
       await waitForProcessesExit([pid], "Sigo Desktop");
