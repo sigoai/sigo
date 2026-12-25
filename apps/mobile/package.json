@@ -26,6 +26,7 @@
     "@shopify/flash-list": "2.3.2",
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
+    "@sigo/agent-icons": "workspace:*",
     "@sigo/bots": "workspace:*",
     "@sigo/brand": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",

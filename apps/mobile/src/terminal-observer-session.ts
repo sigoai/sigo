@@ -80,7 +80,7 @@ export function useObserverSession(props: TerminalObserverProps) {
   useEffect(() => {
     if (!visible) clipboardRef.current?.cancel();
   }, [visible, clipboardRef]);
-  // Leaving the terminal (system back, swipe-back, Back to Spaces) cancels a pending paste.
+  // Leaving the terminal (system back, swipe-back, Back to Computers) cancels a pending paste.
   useEffect(() => () => clipboardRef.current?.cancel(), [clipboardRef]);
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);

@@ -1,5 +1,5 @@
 // Agent brand icons ported from herdr-app (defaults/icons and defaults/programs.json).
-// See apps/web/licenses/agent-icons/LICENSES.md for third-party icon attributions and licenses.
+// See packages/agent-icons/licenses/LICENSES.md for third-party icon attributions and licenses.
 // React-free module so icon lookup and geometry stay pure and testable.
 
 import { AGENT_ICON_CATALOG_A } from "./catalog-entries-a.ts";

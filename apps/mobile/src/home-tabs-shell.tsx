@@ -3,16 +3,17 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ComponentProps, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
-import type { IndexedSpace } from "./account/spaces-home.tsx";
-import { SpacesPage } from "./account/spaces-page.tsx";
+import { AddComputerSheet } from "./account/add-computer-sheet.tsx";
+import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
+import type { IndexedSpace } from "./account/computers-home.tsx";
+import { ComputersPage } from "./account/computers-page.tsx";
 import type { BackAction } from "./page-header/page-header.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { SplitSidebar } from "./split/split-sidebar.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
-import { HomeTabBar, type TabBarItem } from "./ui/index.ts";
+import { HomeTabBar, useSheet, type TabBarItem } from "./ui/index.ts";
 
-export type HomeTabKey = "inbox" | "bots" | "spaces";
+export type HomeTabKey = "inbox" | "bots" | "computers";
 
 function tabItems(attention: number): TabBarItem<HomeTabKey>[] {
   return [
@@ -28,7 +29,7 @@ function tabItems(attention: number): TabBarItem<HomeTabKey>[] {
       label: "Bots",
       icon: { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    { key: "computers", label: "Computers", icon: { sf: "laptopcomputer", md: "computer" } },
   ];
 }
 
@@ -49,12 +50,12 @@ export interface HomeTabsShellProps {
   readonly onTab: (tab: HomeTabKey) => void;
   readonly inbox: ReactNode;
   readonly botsTab: ReactNode;
-  readonly spaces: ReactNode;
-  readonly spacesTabNode: ReactNode;
+  readonly computersNode: ReactNode;
+  readonly computersTabNode: ReactNode;
   readonly indexedSpaces: readonly IndexedSpace[] | undefined;
-  readonly spacesOpen: boolean;
-  readonly onSpacesOpen: (open: boolean) => void;
-  readonly spacesBack: BackAction | undefined;
+  readonly computersOpen: boolean;
+  readonly onComputersOpen: (open: boolean) => void;
+  readonly computersBack: BackAction | undefined;
   readonly openSpace: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly openTerminal: (
     reference: TerminalReference,
@@ -95,17 +96,17 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
             inbox={props.inbox}
             // Every tab root is a single-item native stack (decision 0126); Bots and Spaces host their own.
             bots={props.botsTab}
-            spaces={props.spacesTabNode}
+            computers={props.computersTabNode}
           />
         ) : (
           <SplitSidebar
             inboxes={props.inboxes}
             indexedSpaces={props.indexedSpaces}
             inbox={props.inbox}
-            spaces={props.spaces}
-            spacesOpen={props.spacesOpen}
-            onSpacesOpen={props.onSpacesOpen}
-            spacesBack={props.spacesBack}
+            computersNode={props.computersNode}
+            computersOpen={props.computersOpen}
+            onComputersOpen={props.onComputersOpen}
+            computersBack={props.computersBack}
             onOpenSpace={props.openSpace}
             onOpenTerminal={props.openTerminal}
             onOpenComputer={props.onOpenComputer}
@@ -116,38 +117,47 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
   );
 }
 
-/** Phone Spaces tab: the Spaces page with its settings entry and in-tab back action. */
-export function HomeSpacesTab({
+/** Phone Computers tab: the page with its add action and in-tab back action. */
+export function HomeComputersTab({
   inboxes,
   indexedSpaces,
-  onSettings,
+  accountName,
+  onConfirmDevice,
   openSpace,
   openTerminal,
   onOpenComputer,
-  spacesBack,
-  spaces,
+  computersBack,
+  computersNode,
 }: {
-  readonly inboxes: ComponentProps<typeof SpacesPage>["inboxes"];
-  readonly indexedSpaces: ComponentProps<typeof SpacesPage>["indexedSpaces"];
-  readonly onSettings: () => void;
-  readonly openSpace: ComponentProps<typeof SpacesPage>["onOpenSpace"];
-  readonly openTerminal: ComponentProps<typeof SpacesPage>["onOpenTerminal"];
-  readonly onOpenComputer: ComponentProps<typeof SpacesPage>["onOpenComputer"];
-  readonly spacesBack: ComponentProps<typeof SpacesPage>["back"];
-  readonly spaces: ReactNode;
+  readonly inboxes: ComponentProps<typeof ComputersPage>["inboxes"];
+  readonly indexedSpaces: ComponentProps<typeof ComputersPage>["indexedSpaces"];
+  readonly accountName: string;
+  readonly onConfirmDevice: () => void;
+  readonly openSpace: ComponentProps<typeof ComputersPage>["onOpenSpace"];
+  readonly openTerminal: ComponentProps<typeof ComputersPage>["onOpenTerminal"];
+  readonly onOpenComputer: ComponentProps<typeof ComputersPage>["onOpenComputer"];
+  readonly computersBack: ComponentProps<typeof ComputersPage>["back"];
+  readonly computersNode: ReactNode;
 }) {
+  const addComputer = useSheet();
   return (
-    <SpacesPage
+    <ComputersPage
       inboxes={inboxes}
       indexedSpaces={indexedSpaces}
-      onSettings={onSettings}
+      // While a device code is confirmed, the page is that step.
+      onAddComputer={computersBack ? undefined : () => void addComputer.present()}
       onOpenSpace={openSpace}
       onOpenTerminal={openTerminal}
       onOpenComputer={onOpenComputer}
-      back={spacesBack}
+      back={computersBack}
     >
-      {spaces}
-    </SpacesPage>
+      {computersNode}
+      <AddComputerSheet
+        controller={addComputer}
+        accountName={accountName}
+        onConfirmDevice={onConfirmDevice}
+      />
+    </ComputersPage>
   );
 }
 

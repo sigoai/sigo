@@ -12,7 +12,8 @@ import {
   type PaneStatusLookup,
 } from "./pane-geometry.ts";
 
-// Shared split-geometry renderers for IOSSpaces mini-maps and IOSSpaceDetail live pane thumbnails (decision 0061).
+// Split-geometry renderers: the mini-map of a tab in the terminal switcher, and the live pane thumbnails of
+// IOSSpaceDetail (decision 0061).
 
 const MAX_MINI_TABS = 3;
 
@@ -84,7 +85,7 @@ function MiniNode({
 }
 
 /**
- * IOSSpaces inline tab mini-map: draws up to 3 tabs at 30x22 pt in their real split geometry,
+ * Inline tab mini-map: draws up to 3 tabs at 30x22 pt in their real split geometry,
  * coloring each pane cell by its live agent status (`Needs you`, `In progress`, `Done`, or neutral `Idle`).
  */
 export function TabMiniMap({
@@ -232,12 +233,8 @@ function PaneCard({
       accessibilityState={{ selected: current }}
       testID={`space-pane-${reference.terminalId}`}
       onPress={() => onOpenTerminal(reference, pane.title, pane.place)}
-      style={({ pressed }) => [
-        styles.paneCard,
-        borderStyle,
-        { flex, backgroundColor: colors.surfaceTerminal },
-        pressed && styles.panePressed,
-      ]}
+      className="active:opacity-70"
+      style={[styles.paneCard, borderStyle, { flex, backgroundColor: colors.surfaceTerminal }]}
     >
       {content}
     </Pressable>
@@ -382,7 +379,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     flexDirection: "column",
   },
-  panePressed: { opacity: 0.72 },
   paneHeader: {
     flexDirection: "row",
     alignItems: "center",

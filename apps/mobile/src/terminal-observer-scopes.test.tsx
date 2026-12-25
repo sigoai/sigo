@@ -566,7 +566,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );
@@ -604,7 +604,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );
@@ -614,10 +614,10 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
       "Remote machine identity changed",
     );
     expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+      "Back to Computers",
     );
     const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
-    expect(mismatchNotice).toContain("return to Spaces");
+    expect(mismatchNotice).toContain("return to Computers");
     expect(mismatchNotice).not.toContain("Unsent");
     const mismatchComposer = byTestID(renderer, "terminal-message-box");
     expect(mismatchComposer.props.readOnly).toBe(true);
@@ -659,7 +659,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
             },
           )}
           onAccessRequired={vi.fn()}
-          onSpaces={vi.fn()}
+          onComputers={vi.fn()}
         />,
       ),
     );

@@ -7,7 +7,7 @@ import { reconnectMobileEnvironment } from "../environment/relay.ts";
 import { Callout } from "../ui/index.ts";
 import { refusalMessages } from "./computer-screen.tsx";
 
-/** Why a computer in Spaces refuses this phone, and one checked reconnect after its owner restored access. */
+/** Why a computer in Computers refuses this phone, and one checked reconnect after its owner restored access. */
 export function ComputerRefused({
   service,
   environmentId,

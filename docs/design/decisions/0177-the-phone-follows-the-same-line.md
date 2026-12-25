@@ -9,7 +9,7 @@ date: 2026-12-23
 
 > Amended by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): an agent at work is `Working` with moving amber dots on the phone too; done keeps its time and its bold name there. The desktop has no Home any more; the phone keeps its own.
 
-> 2026-12-23. The owner asked for the boards to be improved as one system, without regard for what is already built. This is the largest change of that pass. The boards are drawn; the owner has not confirmed them yet, and no code follows them so far.
+> 2026-12-23. The owner asked for the boards to be improved as one system, without regard for what is already built. This is the largest change of that pass. The boards are drawn; the owner has not confirmed them yet, except the Computers page, which is built ([0201](./0201-the-phone-computers-page.md)).
 
 ## Background
 

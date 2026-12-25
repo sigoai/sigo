@@ -27,7 +27,6 @@ vi.mock("../ui/index.ts", () => ({
   MIN_HIT_TARGET: 44,
   PullRefreshControl: "PullRefreshControl",
   SkeletonList: "SkeletonList",
-  statusColor: () => "statusAttention",
 }));
 vi.mock("./account-api.ts", async () => {
   const client = await import("@sigo/accounts/client");
@@ -67,10 +66,14 @@ vi.mock("./computer-screen.tsx", () => ({
   refusalMessages: {},
 }));
 vi.mock("./no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));
-vi.mock("./space-list.tsx", () => ({ SpaceListSectionContent: "SpaceListSectionContent" }));
-vi.mock("./spaces-scroll.tsx", () => ({ SpacesScrollView: "SpacesScrollView" }));
+vi.mock("./computer-directory-note.tsx", () => ({
+  DirectoryNote: "DirectoryNote",
+  DirectoryShape: "DirectoryShape",
+}));
+vi.mock("./computer-tree-section.tsx", () => ({ ComputerTreeSection: "ComputerTreeSection" }));
+vi.mock("./computers-scroll.tsx", () => ({ ComputersScrollView: "ComputersScrollView" }));
 
-import { SpacesHome } from "./spaces-home.tsx";
+import { ComputersHome } from "./computers-home.tsx";
 
 const props = {
   service: new URL("https://api.sigo.sh"),
@@ -81,7 +84,7 @@ const props = {
   onOpenSpace: vi.fn(),
   onOpenTerminal: vi.fn(),
   onExpired: vi.fn(),
-} satisfies ComponentProps<typeof SpacesHome>;
+} satisfies ComponentProps<typeof ComputersHome>;
 
 const BODY = "It leaves your account. Everything on it stays, and signing in there adds it again.";
 const FAILED = "It was not removed. Check your network, then try again.";
@@ -146,15 +149,15 @@ async function mount() {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <SpacesHome {...props} />
+        <ComputersHome {...props} />
       </QueryClientProvider>,
     ),
   );
   unmount = () => act(() => root.unmount());
   const byId = (testID: string) =>
     root.container.queryAll((node) => node.props.testID === testID)[0];
-  await eventually(() => expect(byId("spaces-computer-env-mac")).toBeDefined());
-  return { byId, menu: () => byId("spaces-computer-header-env-vps-more") };
+  await eventually(() => expect(byId("computer-section-env-mac")).toBeDefined());
+  return { byId, menu: () => byId("computer-header-env-vps-more") };
 }
 
 type AlertButton = { text: string; style?: string; onPress?: () => void };
@@ -178,14 +181,14 @@ it("offers Remove on an offline computer and not on an online one", async () => 
     accessibilityLabel: "More for vps-tokyo",
     actions: [{ label: "Remove\u2026", tone: "destructive" }],
   });
-  expect(byId("spaces-computer-header-env-mac-more")).toBeUndefined();
+  expect(byId("computer-header-env-mac-more")).toBeUndefined();
 });
 
 it("offers Remove on an offline computer that still shows its last known Spaces", async () => {
   mocks.access = { kind: "ready", directory: { cores: [] } };
   const { byId, menu } = await mount();
   expect(menu()).toBeDefined();
-  expect(byId("spaces-computer-header-env-mac-more")).toBeUndefined();
+  expect(byId("computer-header-env-mac-more")).toBeUndefined();
 });
 
 it("removes the computer from the page once the alert is confirmed", async () => {
@@ -199,14 +202,14 @@ it("removes the computer from the page once the alert is confirmed", async () =>
   expect(deletes).toEqual([]);
 
   await lastAlert().press("Remove");
-  await eventually(() => expect(byId("spaces-computer-env-vps")).toBeUndefined());
+  await eventually(() => expect(byId("computer-section-env-vps")).toBeUndefined());
   expect(deletes).toEqual([
     {
       path: "/v1/account/environments/env-vps?when=offline",
       ifMatch: '"2f1c3a52-6a0e-4f53-9d0b-0c8f3f7f1a11"',
     },
   ]);
-  expect(byId("spaces-computer-env-mac")).toBeDefined();
+  expect(byId("computer-section-env-mac")).toBeDefined();
   expect(Alert.alert).toHaveBeenCalledTimes(1);
 });
 
@@ -223,7 +226,7 @@ it("keeps a computer that came back online while the alert was open", async () =
     labels: ["Close"],
   });
   await eventually(() => expect(menu()).toBeUndefined());
-  expect(byId("spaces-computer-env-vps")).toBeDefined();
+  expect(byId("computer-section-env-vps")).toBeDefined();
 });
 
 it("keeps a computer whose link changed at the Service", async () => {
@@ -236,7 +239,7 @@ it("keeps a computer whose link changed at the Service", async () => {
     message: "vps-tokyo came back online just now, so it was not removed.",
     labels: ["Close"],
   });
-  expect(byId("spaces-computer-env-vps")).toBeDefined();
+  expect(byId("computer-section-env-vps")).toBeDefined();
 });
 
 it("explains a pending disconnect and removes on the next try", async () => {
@@ -253,7 +256,7 @@ it("explains a pending disconnect and removes on the next try", async () => {
   });
   answer = succeed;
   await lastAlert().press("Remove");
-  await eventually(() => expect(byId("spaces-computer-env-vps")).toBeUndefined());
+  await eventually(() => expect(byId("computer-section-env-vps")).toBeUndefined());
 });
 
 it("explains a network failure and offers another try", async () => {
@@ -266,5 +269,5 @@ it("explains a network failure and offers another try", async () => {
     message: `${BODY}\n\n${FAILED}`,
     labels: ["Cancel", "Remove"],
   });
-  expect(byId("spaces-computer-env-vps")).toBeDefined();
+  expect(byId("computer-section-env-vps")).toBeDefined();
 });

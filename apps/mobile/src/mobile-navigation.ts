@@ -1,10 +1,10 @@
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import type { OpenedSpaceTarget } from "./account/computer-tree-section.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
-// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
+// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Computers) with
 // pushed Bot, Space, terminal, and Changes detail screens.
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
@@ -235,7 +235,7 @@ export function openSpaceFromHome(
   target: OpenedSpaceTarget,
 ): MobileNavigationState {
   return {
-    tab: "spaces",
+    tab: "computers",
     stack: [spaceEntry(singleSpaceDetail(state), target)],
   };
 }
@@ -360,7 +360,7 @@ export function openBotFromPush(
   };
 }
 
-/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
+/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Computers", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
   tab: HomeTab,
@@ -412,7 +412,7 @@ export function clearMobileNavigationEnvironment(
 const ROOT_TITLE: Record<HomeTab, string> = {
   inbox: "Inbox",
   bots: "Bots",
-  spaces: "Spaces",
+  computers: "Computers",
 };
 
 /** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */
