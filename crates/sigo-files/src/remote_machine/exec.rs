@@ -1,6 +1,6 @@
 //! Hardened remote exec and core file-read helpers.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -8,12 +8,15 @@ use herdr_client::error::CoreError;
 use herdr_client::session::CoreRpcCallOptions;
 use herdr_client::types::CoreErrorKind;
 use serde_json::{Value, json};
+use sigo_host_core::git_support::{
+    CONFIG_LISTING_ARGS, UNSCOPED_CONFIG_LISTING_ARGS, build_hardened_readonly_git_args,
+    reads_file_content, repository_command_overrides,
+};
 use tokio::sync::watch;
 
 use super::{
     ConnectedRemoteMachine, CoreFileReadFailure, DecodedExecResult, RemoteFileReadResult,
-    WireExecResult, build_hardened_readonly_git_args, check_cancelled,
-    is_machine_unavailable_core_error,
+    WireExecResult, check_cancelled, is_machine_unavailable_core_error,
 };
 use crate::error::FilesError;
 
@@ -87,6 +90,8 @@ pub(crate) async fn exec_on_machine(
     })
 }
 
+/// Runs a hardened read-only Git command on a Remote machine. Commands and filters that the
+/// repository config names do not run (ADR-0009).
 pub(crate) async fn exec_hardened_remote_git(
     machine: &ConnectedRemoteMachine,
     args: &[&str],
@@ -95,9 +100,59 @@ pub(crate) async fn exec_hardened_remote_git(
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<DecodedExecResult, FilesError> {
-    let hardened = build_hardened_readonly_git_args(args)?;
-    let mut argv = Vec::with_capacity(hardened.len().saturating_add(1));
-    argv.push("git".to_owned());
+    if !reads_file_content(args) {
+        return exec_remote_git(machine, &[], args, cwd, stdin_bytes, timeout_secs, cancel).await;
+    }
+    let started = Instant::now();
+    let overrides = remote_command_overrides(machine, cwd, timeout_secs, cancel).await?;
+    let spent = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
+    let remaining = timeout_secs.saturating_sub(spent);
+    exec_remote_git(
+        machine,
+        &overrides,
+        args,
+        cwd,
+        stdin_bytes,
+        remaining,
+        cancel,
+    )
+    .await
+}
+
+async fn remote_command_overrides(
+    machine: &ConnectedRemoteMachine,
+    cwd: &str,
+    timeout_secs: u32,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<Vec<String>, FilesError> {
+    for (args, scoped) in [
+        (CONFIG_LISTING_ARGS, true),
+        (UNSCOPED_CONFIG_LISTING_ARGS, false),
+    ] {
+        let listing = exec_remote_git(machine, &[], args, cwd, None, timeout_secs, cancel).await?;
+        if listing.code == Some(0) {
+            return repository_command_overrides(&listing.stdout, scoped)
+                .map_err(|err| FilesError::unavailable(err.to_string()));
+        }
+    }
+    Err(FilesError::unavailable(
+        "Could not read the remote Git configuration.",
+    ))
+}
+
+async fn exec_remote_git(
+    machine: &ConnectedRemoteMachine,
+    overrides: &[String],
+    args: &[&str],
+    cwd: &str,
+    stdin_bytes: Option<&[u8]>,
+    timeout_secs: u32,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<DecodedExecResult, FilesError> {
+    let hardened = build_hardened_readonly_git_args(args)
+        .map_err(|err| FilesError::internal_error(err.to_string()))?;
+    let mut argv = vec!["git".to_owned()];
+    argv.extend_from_slice(overrides);
     argv.extend(hardened);
 
     let result = exec_on_machine(
@@ -180,5 +235,130 @@ pub(crate) async fn read_core_file_on_machine(
         Err(_) => Err(CoreFileReadFailure::Error(FilesError::unavailable(
             "Could not read remote file.",
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use herdr_client::session::{CoreSession, CoreSessionOptions};
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::UnixListener;
+
+    use super::super::compute_remote_working_tree_changes;
+    use super::*;
+
+    /// Answers `machine.exec` by running the command here. With `old_git` it knows no config
+    /// scopes, as Git before 2.26.
+    async fn serve_machine(listener: UnixListener, old_git: bool) {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (reader, mut writer) = stream.into_split();
+        let mut lines = BufReader::new(reader).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let result = if request["method"] == "machine.exec" {
+                let params = &request["params"];
+                let argv: Vec<&str> = params["argv"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|arg| arg.as_str().unwrap())
+                    .collect();
+                if old_git && argv.contains(&"--show-scope") {
+                    json!({ "code": 129, "stdout": "", "stderr": "" })
+                } else {
+                    let out = std::process::Command::new(argv[0])
+                        .args(&argv[1..])
+                        .current_dir(params["cwd"].as_str().unwrap())
+                        .output()
+                        .unwrap();
+                    json!({
+                        "code": out.status.code(),
+                        "stdout": BASE64_STD.encode(&out.stdout),
+                        "stderr": BASE64_STD.encode(&out.stderr),
+                    })
+                }
+            } else {
+                json!({ "generation": 1, "core": { "id": "core-1" }, "framed": false })
+            };
+            let mut reply =
+                json!({ "jsonrpc": "2.0", "id": request["id"], "result": result }).to_string();
+            reply.push('\n');
+            writer.write_all(reply.as_bytes()).await.unwrap();
+        }
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=Sigo Test", "-c", "user.email=test@sigo.sh"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    /// Reading the changes of a repository on a Remote machine never runs a command its config
+    /// names, whichever Git the machine has (SIGO-1260).
+    #[tokio::test]
+    async fn remote_changes_do_not_run_repository_commands() {
+        for old_git in [false, true] {
+            let base =
+                std::env::temp_dir().join(format!("sigo-rg-{}", uuid::Uuid::new_v4().simple()));
+            let repo = base.join("repo");
+            fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "-q"]);
+            fs::write(repo.join("app.txt"), "one\n").unwrap();
+            fs::write(repo.join(".gitattributes"), "*.txt filter=trap\n").unwrap();
+            git(&repo, &["add", "."]);
+            git(&repo, &["commit", "-q", "-m", "init"]);
+            let marker = |name: &str| base.join(format!("ran-{name}"));
+            for (key, name, then) in [
+                ("filter.trap.clean", "clean", "cat"),
+                ("core.fsmonitor", "fsmonitor", "false"),
+            ] {
+                let command = format!("touch '{}'; {then}", marker(name).display());
+                git(&repo, &["config", key, &command]);
+            }
+            fs::write(repo.join("app.txt"), "two\n").unwrap();
+
+            let socket = base.join("core.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let read = async {
+                let options = CoreSessionOptions {
+                    framed: false,
+                    ..CoreSessionOptions::default()
+                };
+                let machine = ConnectedRemoteMachine {
+                    session: CoreSession::connect(&socket, options).await.unwrap(),
+                    machine_name: "box".to_owned(),
+                };
+                let (_keep_open, mut cancel) = watch::channel(false);
+                compute_remote_working_tree_changes(
+                    &machine,
+                    "h1",
+                    repo.to_str().unwrap(),
+                    20,
+                    &mut cancel,
+                )
+                .await
+                .unwrap()
+            };
+            let changes = tokio::select! {
+                changes = read => changes,
+                () = serve_machine(listener, old_git) => panic!("the core went away"),
+            };
+            let mut ran = ["clean", "fsmonitor"].to_vec();
+            ran.retain(|name| marker(name).exists());
+            assert!(
+                ran.is_empty(),
+                "commands ran with old_git {old_git}: {ran:?}"
+            );
+            let paths: Vec<&str> = changes.entries.iter().map(|e| e.path.as_str()).collect();
+            assert_eq!(paths, ["app.txt"]);
+            fs::remove_dir_all(&base).unwrap();
+        }
     }
 }

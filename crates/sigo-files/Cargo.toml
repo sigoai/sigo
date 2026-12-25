@@ -19,14 +19,14 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
-tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 sigo-channel.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 sigo-platform = { workspace = true, features = ["test-support"] }
 
 [lints]

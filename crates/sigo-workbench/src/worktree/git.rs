@@ -1,8 +1,9 @@
 use super::{
     BranchIntent, Command, Duration, GIT_ADD_TIMEOUT, GIT_HARDENING, GIT_READ_TIMEOUT, GitCatalog,
-    GitWorktreeEntry, HashSet, Path, PathKind, Stdio, WorktreeLocation, canonicalize_path,
-    local_path_kind, short_sha,
+    GitWorktreeEntry, Path, PathKind, Stdio, WorktreeLocation, canonicalize_path, local_path_kind,
+    short_sha,
 };
+use sigo_host_core::git_support::repository_overrides;
 
 // ---------------------------------------------------------------------------
 // Hardened Git primitives
@@ -270,57 +271,9 @@ pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-pub(super) fn untrusted_filter_overrides(listing: &str) -> Option<Vec<String>> {
-    let mut drivers = HashSet::new();
-    let fields: Vec<&str> = listing.split('\0').collect();
-    for &[scope, raw_key] in fields.as_chunks::<2>().0 {
-        let key = raw_key.split('\n').next().unwrap_or("");
-        if matches!(scope, "system" | "global" | "command") {
-            continue;
-        }
-        let lower = key.to_ascii_lowercase();
-        if !lower.starts_with("filter.") {
-            continue;
-        }
-        let Some(dot) = key.rfind('.') else {
-            continue;
-        };
-        if dot <= "filter".len() {
-            continue;
-        }
-        let driver = &key["filter.".len()..dot];
-        if driver.contains('=') {
-            return None;
-        }
-        drivers.insert(driver.to_owned());
-    }
-    let mut out = Vec::with_capacity(drivers.len() * 8);
-    let mut sorted: Vec<String> = drivers.into_iter().collect();
-    sorted.sort();
-    for driver in sorted {
-        out.push("-c".to_owned());
-        out.push(format!("filter.{driver}.smudge="));
-        out.push("-c".to_owned());
-        out.push(format!("filter.{driver}.clean="));
-        out.push("-c".to_owned());
-        out.push(format!("filter.{driver}.process="));
-        out.push("-c".to_owned());
-        out.push(format!("filter.{driver}.required=false"));
-    }
-    Some(out)
-}
-
-/// Git options that keep the filters a repository brings along from running.
+/// Git options that keep the filters and hooks a repository's config brings along from running.
 pub(super) async fn repository_filter_overrides(cwd: &str) -> Option<Vec<String>> {
-    let listing = run_hardened_git(
-        &["config", "--show-scope", "--list", "-z"],
-        cwd,
-        GIT_READ_TIMEOUT,
-    )
-    .await
-    .ok()
-    .filter(|out| out.ok)?;
-    untrusted_filter_overrides(&listing.stdout)
+    repository_overrides(Path::new(cwd), GIT_READ_TIMEOUT).await
 }
 
 pub(super) async fn checkout_worktree(

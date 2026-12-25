@@ -37,17 +37,6 @@ pub(crate) const DEFAULT_REMOTE_EXEC_TIMEOUT_SECS: u32 = 10;
 const SNIFF_BYTES: usize = 8 * 1024;
 const OVERSIZED_PREVIEW_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-const GIT_HARDENING: &[&str] = &[
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "diff.external=",
-    "-c",
-    "core.pager=cat",
-];
-
 const POSIX_CANONICALIZE_DIR_SH: &str = "CDPATH= cd -P -- \"$1\" 2>/dev/null && pwd -P";
 
 const POSIX_CANONICALIZE_FILE_SH: &str = concat!(
@@ -222,103 +211,6 @@ fn has_image_extension(path: &str) -> bool {
             .iter()
             .any(|known| ext.eq_ignore_ascii_case(known))
     })
-}
-
-/// Validates read-only git subcommands and prepends ADR-0009 hardening `-c` overrides.
-pub(crate) fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, FilesError> {
-    let mut leading: Vec<&str> = Vec::new();
-    let mut after_leading = args;
-    while let ["--no-optional-locks", tail @ ..] = after_leading {
-        leading.push("--no-optional-locks");
-        after_leading = tail;
-    }
-    let Some((&subcommand, rest)) = after_leading.split_first() else {
-        return Err(FilesError::internal_error("Missing git subcommand."));
-    };
-    let allowed = matches!(
-        subcommand,
-        "rev-parse"
-            | "rev-list"
-            | "status"
-            | "diff"
-            | "ls-files"
-            | "ls-tree"
-            | "cat-file"
-            | "config"
-            | "check-ignore"
-            | "check-ref-format"
-            | "symbolic-ref"
-            | "show-ref"
-            | "worktree"
-    );
-    if subcommand.starts_with('-') || !allowed {
-        return Err(FilesError::internal_error(format!(
-            "Disallowed git subcommand: {subcommand}"
-        )));
-    }
-    let mut out: Vec<String> = Vec::with_capacity(
-        GIT_HARDENING
-            .len()
-            .saturating_add(args.len())
-            .saturating_add(3),
-    );
-    for h in GIT_HARDENING {
-        out.push((*h).to_owned());
-    }
-    for l in leading {
-        out.push(l.to_owned());
-    }
-    out.push(subcommand.to_owned());
-
-    if subcommand == "diff" {
-        let mut has_no_ext_diff = false;
-        let mut has_no_textconv = false;
-        for &arg in rest {
-            if arg == "--" {
-                break;
-            }
-            if arg == "--ext-diff"
-                || arg == "--textconv"
-                || arg == "--output"
-                || arg.starts_with("--output=")
-            {
-                return Err(FilesError::internal_error("Disallowed git diff flag."));
-            }
-            if arg == "--no-ext-diff" {
-                has_no_ext_diff = true;
-            }
-            if arg == "--no-textconv" {
-                has_no_textconv = true;
-            }
-        }
-        if !has_no_ext_diff {
-            out.push("--no-ext-diff".to_owned());
-        }
-        if !has_no_textconv {
-            out.push("--no-textconv".to_owned());
-        }
-    } else if subcommand == "cat-file" && !matches!(rest, ["-s", _]) {
-        return Err(FilesError::internal_error(
-            "Disallowed git cat-file action.",
-        ));
-    } else if subcommand == "config"
-        && !matches!(
-            rest,
-            ["--local", "--no-includes", "--get", _]
-                | ["--local", "--no-includes", "--null", "--get-regexp", _]
-        )
-    {
-        return Err(FilesError::internal_error("Disallowed git config action."));
-    } else if subcommand == "worktree" && rest.first().copied() != Some("list") {
-        return Err(FilesError::internal_error(
-            "Disallowed git worktree action.",
-        ));
-    }
-
-    for &arg in rest {
-        out.push(arg.to_owned());
-    }
-    Ok(out)
 }
 
 async fn canonicalize_remote_posix_root(
@@ -947,20 +839,18 @@ pub(crate) async fn list_remote_dir(
 
 #[cfg(test)]
 mod tests {
+    use sigo_host_core::git_support::build_hardened_readonly_git_args;
+
     use super::*;
 
-    /// Short and empty path or argument lists never index past their end (SIGO-1173).
+    /// Short and empty paths never index past their end (SIGO-1173).
     #[test]
-    fn short_remote_paths_and_git_args_are_handled() {
+    fn short_remote_paths_are_handled() {
         for path in ["", "C", "C:", "\\", "1:/"] {
             assert!(!is_windows_remote_path(path), "{path}");
         }
         assert_eq!(normalize_remote_root(""), "");
         assert_eq!(normalize_remote_root("C:/"), "C:/");
-        assert!(build_hardened_readonly_git_args(&[]).is_err());
-        assert!(build_hardened_readonly_git_args(&["--no-optional-locks"]).is_err());
-        let args = build_hardened_readonly_git_args(&["--no-optional-locks", "status"]).unwrap();
-        assert_eq!(args.last().map(String::as_str), Some("status"));
     }
 
     #[test]
@@ -988,7 +878,7 @@ mod tests {
     fn hardens_readonly_git_args_and_blocks_unsafe_flags() {
         let rev = build_hardened_readonly_git_args(&["rev-parse", "--show-toplevel"]).unwrap();
         assert_eq!(&rev[0..2], &["-c", "core.fsmonitor=false"]);
-        assert_eq!(&rev[8..], &["rev-parse", "--show-toplevel"]);
+        assert_eq!(&rev[10..], &["rev-parse", "--show-toplevel"]);
 
         let diff = build_hardened_readonly_git_args(&["diff", "HEAD", "--", "a.rs"]).unwrap();
         assert!(diff.contains(&"--no-ext-diff".to_owned()));
@@ -996,6 +886,8 @@ mod tests {
 
         assert!(build_hardened_readonly_git_args(&["diff", "--ext-diff", "HEAD"]).is_err());
         assert!(build_hardened_readonly_git_args(&["diff", "--output=/tmp/x", "HEAD"]).is_err());
+        assert!(build_hardened_readonly_git_args(&[]).is_err());
+        assert!(build_hardened_readonly_git_args(&["--no-optional-locks"]).is_err());
         assert!(build_hardened_readonly_git_args(&["commit", "-m", "nope"]).is_err());
         assert!(build_hardened_readonly_git_args(&["-c", "foo=bar", "status"]).is_err());
     }

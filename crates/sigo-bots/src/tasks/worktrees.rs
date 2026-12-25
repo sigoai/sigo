@@ -1,20 +1,22 @@
 //! Hardened per-run Git worktree isolation and cleanup for Bot Run supervision
 //! (parity with `apps/host-daemon/src/bot-run-worktrees.ts`).
 //!
-//! Uses `tokio::process::Command::new("git")` with `GIT_TERMINAL_PROMPT=0` and a 15 s timeout
-//! (zero external Git library crates).
+//! Uses the shared hardened Git runner with a 15 s timeout, so no hook or filter of the repository
+//! runs (ADR-0008).
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use std::{fs, io};
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
-use tokio::process::Command;
+use tokio::sync::watch;
 
 const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(15);
+const REV_PARSE_MAX_BYTES: usize = 64 * 1024;
 
 /// Active isolated Git worktree entry tracked for a Bot run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -57,18 +59,6 @@ pub(crate) fn run_terminal_key(core_id: &str, address: &str) -> String {
     format!("{core_id}\0{address}")
 }
 
-/// Failure of one bounded `git` invocation.
-#[derive(Debug, Error)]
-enum GitCommandError {
-    #[error("git command timed out")]
-    Timeout,
-    #[error("failed to spawn git: {0}")]
-    Spawn(#[source] io::Error),
-    /// Git exited with a failure status; carries its trimmed stderr.
-    #[error("{0}")]
-    Failed(String),
-}
-
 /// Reason a worktree path is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 enum WorktreePathError {
@@ -78,21 +68,25 @@ enum WorktreePathError {
     OutsideRoot,
 }
 
-async fn run_git_command(cwd: &Path, args: &[&str]) -> Result<String, GitCommandError> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(cwd)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0");
-    let output = tokio::time::timeout(GIT_WORKTREE_TIMEOUT, cmd.output())
-        .await
-        .map_err(|_| GitCommandError::Timeout)?
-        .map_err(GitCommandError::Spawn)?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(GitCommandError::Failed(stderr.trim().to_owned()));
+/// Trimmed output of `git rev-parse` with `args`, or `None` when it fails.
+async fn rev_parse(cwd: &Path, args: &[&str]) -> Option<String> {
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let args = [&["rev-parse"], args].concat();
+    match run_readonly_git_full(
+        &args,
+        cwd,
+        None,
+        REV_PARSE_MAX_BYTES,
+        GIT_WORKTREE_TIMEOUT,
+        &mut cancel,
+    )
+    .await
+    {
+        GitRunOutcome::Success { stdout, .. } => {
+            Some(String::from_utf8_lossy(&stdout).trim().to_owned())
+        }
+        _ => None,
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Validates that `candidate` stays strictly beneath `<state_dir>/bot-worktrees`.
@@ -121,8 +115,8 @@ pub(crate) async fn prepare_isolated_worktree(
     cwd: &Path,
     branch: Option<&str>,
 ) -> PreparedWorktree {
-    let repo_root_raw = match run_git_command(cwd, &["rev-parse", "--show-toplevel"]).await {
-        Ok(root) if !root.is_empty() => root,
+    let repo_root_raw = match rev_parse(cwd, &["--show-toplevel"]).await {
+        Some(root) if !root.is_empty() => root,
         _ => {
             return PreparedWorktree {
                 run_cwd: cwd.to_path_buf(),
@@ -131,10 +125,7 @@ pub(crate) async fn prepare_isolated_worktree(
         }
     };
     let repo_root = PathBuf::from(&repo_root_raw);
-    if run_git_command(&repo_root, &["rev-parse", "--verify", "HEAD"])
-        .await
-        .is_err()
-    {
+    if rev_parse(&repo_root, &["--verify", "HEAD"]).await.is_none() {
         return PreparedWorktree {
             run_cwd: cwd.to_path_buf(),
             entry: None,
@@ -164,21 +155,21 @@ pub(crate) async fn prepare_isolated_worktree(
     let mut git_ref = "HEAD".to_owned();
     if let Some(requested_branch) = branch.map(str::trim).filter(|s| !s.is_empty())
         && !requested_branch.starts_with('-')
-        && run_git_command(&repo_root, &["rev-parse", "--verify", requested_branch])
+        && rev_parse(&repo_root, &["--verify", requested_branch])
             .await
-            .is_ok()
+            .is_some()
     {
         git_ref = requested_branch.to_owned();
     }
 
     let wt_str = worktree_path.to_string_lossy().into_owned();
-    if run_git_command(
+    let added = run_worktree_git(
+        &["add", "--detach", &wt_str, &git_ref],
         &repo_root,
-        &["worktree", "add", "--detach", &wt_str, &git_ref],
+        GIT_WORKTREE_TIMEOUT,
     )
-    .await
-    .is_err()
-    {
+    .await;
+    if !matches!(added, GitRunOutcome::Success { .. }) {
         let _ = fs::remove_dir_all(&worktree_path);
         return PreparedWorktree {
             run_cwd: cwd.to_path_buf(),
@@ -207,9 +198,10 @@ pub(crate) async fn prepare_isolated_worktree(
 /// Force-removes an isolated Git worktree and its directory (best-effort, never panics).
 pub(crate) async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
     let wt_str = entry.worktree_path.to_string_lossy().into_owned();
-    let _ = run_git_command(
+    let _ = run_worktree_git(
+        &["remove", "--force", &wt_str],
         &entry.repo_root,
-        &["worktree", "remove", "--force", &wt_str],
+        GIT_WORKTREE_TIMEOUT,
     )
     .await;
     let _ = fs::remove_dir_all(&entry.worktree_path);
@@ -286,8 +278,24 @@ impl BotWorktreeRegistry {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
     use uuid::Uuid;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=Sigo Test", "-c", "user.email=test@sigo.sh"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 
     #[test]
     fn sanitize_path_segment_prevents_traversal() {
@@ -311,18 +319,10 @@ mod tests {
         fs::create_dir_all(&state).unwrap();
 
         // Initialize a real git repository with one commit.
-        let _ = run_git_command(&repo, &["init"]).await.unwrap();
-        let _ = run_git_command(&repo, &["config", "user.email", "test@sigo.sh"])
-            .await
-            .unwrap();
-        let _ = run_git_command(&repo, &["config", "user.name", "Sigo Test"])
-            .await
-            .unwrap();
+        git(&repo, &["init", "-q"]);
         fs::write(sub.join("hello.txt"), "hello\n").unwrap();
-        let _ = run_git_command(&repo, &["add", "."]).await.unwrap();
-        let _ = run_git_command(&repo, &["commit", "-m", "initial"])
-            .await
-            .unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "initial"]);
 
         let registry = BotWorktreeRegistry::new(state.clone());
         let prepared = registry.prepare("bot_abc", "run_001", &sub, None).await;
@@ -343,5 +343,51 @@ mod tests {
         assert_eq!(plain.run_cwd, non_git);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Preparing and removing a Bot worktree runs no hook or filter of the repository, and the
+    /// checked out files keep their committed content (ADR-0008, SIGO-1260).
+    #[tokio::test]
+    async fn worktree_checkout_does_not_run_repository_hooks_or_filters() {
+        let base = std::env::temp_dir().join(format!("sigo-wt-hostile-{}", Uuid::new_v4()));
+        let repo = base.join("repo");
+        let state = base.join("state");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&state).unwrap();
+        git(&repo, &["init", "-q"]);
+        fs::write(repo.join("app.txt"), "one\n").unwrap();
+        fs::write(repo.join(".gitattributes"), "*.txt filter=trap\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let marker = |name: &str| base.join(format!("ran-{name}"));
+        for (key, name) in [
+            ("filter.trap.smudge", "smudge"),
+            ("filter.trap.clean", "clean"),
+        ] {
+            let command = format!("touch '{}'; cat", marker(name).display());
+            git(&repo, &["config", key, &command]);
+        }
+        git(&repo, &["config", "filter.trap.required", "true"]);
+        let hook = repo.join(".git/hooks/post-checkout");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(
+            &hook,
+            format!("#!/bin/sh\ntouch '{}'\n", marker("hook").display()),
+        )
+        .unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let prepared = prepare_isolated_worktree(&state, "bot_abc", "run_001", &repo, None).await;
+        let entry = prepared.entry.expect("isolated worktree created");
+        assert_eq!(
+            fs::read_to_string(entry.worktree_path.join("app.txt")).unwrap(),
+            "one\n"
+        );
+        remove_isolated_worktree(&entry).await;
+        assert!(!entry.worktree_path.exists());
+        let mut ran = ["smudge", "clean", "hook"].to_vec();
+        ran.retain(|name| marker(name).exists());
+        assert!(ran.is_empty(), "commands ran: {ran:?}");
+        fs::remove_dir_all(&base).unwrap();
     }
 }
