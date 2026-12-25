@@ -81,6 +81,22 @@ async fn codexs_own_commands_come_from_the_table_and_run_as_commands() {
 }
 
 #[tokio::test]
+async fn a_command_that_takes_words_says_which() {
+    let answer = recorded("codex/0.179.0/skills_list_response.json");
+    let agent = FakeAgent::new("codex", QUESTIONS, &answer);
+    let list = service(&agent, &Folder::new()).read_commands().await;
+    for (name, hint) in [
+        ("/goal", "[<objective>|clear|edit|pause|resume]"),
+        ("/rename", "[name]"),
+        ("/raw", "[on|off]"),
+        ("/diff", ""),
+        ("/status", ""),
+    ] {
+        assert_eq!(find(&list, name).hint, hint, "{name}");
+    }
+}
+
+#[tokio::test]
 async fn a_skill_that_is_turned_off_is_not_listed_and_a_name_is_listed_once() {
     let agent = FakeAgent::new(
         "codex",
@@ -120,7 +136,7 @@ async fn codex_is_asked_about_the_terminals_folder_without_side_effects() {
     assert_eq!(agent.noted("cwd").trim(), folder);
     assert_eq!(agent.noted("args").trim(), "app-server");
     let env = agent.noted("env");
-    let home = format!("CODEX_HOME={}", service.home.join("codex").display());
+    let home = format!("CODEX_HOME={}", service.home.join(".codex").display());
     assert!(env.lines().any(|line| line == home));
     // It would fetch the person's plugin marketplaces at every start.
     assert!(env.lines().any(|line| line == "GIT_ALLOW_PROTOCOL=none"));

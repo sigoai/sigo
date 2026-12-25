@@ -127,7 +127,7 @@ async fn a_new_a_changed_and_a_deleted_skill_or_command_is_seen_at_the_next_read
         project.join("apps/web"),
     )));
     service.read_commands().await;
-    let changes: [&dyn Fn(); 7] = [
+    let changes: [&dyn Fn(); 6] = [
         &|| write_skill(&project, "draw", "# Draw\n"),
         &|| write_skill(&project, "draw", "# Dr4w\n"),
         &|| fs::remove_dir_all(project.join(".claude/skills/draw")).unwrap(),
@@ -135,7 +135,7 @@ async fn a_new_a_changed_and_a_deleted_skill_or_command_is_seen_at_the_next_read
             fs::create_dir_all(project.join("apps/web/.claude/commands/team")).unwrap();
             fs::write(project.join("apps/web/.claude/commands/team/go.md"), "Go").unwrap();
         },
-        // The person's own, a plugin, and a folder that Antigravity's own list names.
+        // The person's own, and a plugin.
         &|| {
             fs::create_dir_all(service.home.join("claude/skills/mine")).unwrap();
             fs::write(service.home.join("claude/skills/mine/SKILL.md"), "Mine").unwrap();
@@ -145,16 +145,6 @@ async fn a_new_a_changed_and_a_deleted_skill_or_command_is_seen_at_the_next_read
             fs::write(
                 service.home.join("claude/plugins/installed_plugins.json"),
                 "{}",
-            )
-            .unwrap();
-        },
-        &|| {
-            fs::create_dir_all(project.join("tools/skills/deep")).unwrap();
-            fs::write(project.join("tools/skills/deep/SKILL.md"), "Deep").unwrap();
-            fs::create_dir_all(project.join(".agents")).unwrap();
-            fs::write(
-                project.join(".agents/skills.json"),
-                r#"{"entries":[{"path":"tools/skills"}]}"#,
             )
             .unwrap();
         },
@@ -169,11 +159,16 @@ async fn a_new_a_changed_and_a_deleted_skill_or_command_is_seen_at_the_next_read
         }
         assert_eq!(agent.runs(), at + 2, "change {at}");
     }
-    // Files that belong to a skill, and the project itself, are not in the list.
-    fs::write(project.join("tools/skills/deep/notes.md"), "Notes").unwrap();
+    // Files that belong to a skill, the skills of another agent, and the project itself are not in the list.
+    write_skill(&project, "deep", "# Deep\n");
+    agent.answers(&reports(&["deep"]));
+    service.read_commands().await;
+    fs::write(project.join(".claude/skills/deep/notes.md"), "Notes").unwrap();
+    fs::create_dir_all(project.join(".agents/skills/other")).unwrap();
+    fs::write(project.join(".agents/skills/other/SKILL.md"), "Other").unwrap();
     fs::write(project.join("README.md"), "Read me").unwrap();
     service.read_commands().await;
-    assert_eq!(agent.runs(), changes.len() + 1);
+    assert_eq!(agent.runs(), changes.len() + 2);
 }
 
 #[tokio::test]
@@ -233,5 +228,33 @@ async fn a_list_that_cannot_be_read_again_stays_and_without_one_the_next_reading
 
     agent.answers(&reports(&["ship", "draw"]));
     assert!(has(&service.read_commands().await, "/draw"));
+    assert_eq!(agent.runs(), 4);
+}
+
+#[tokio::test]
+async fn codex_is_asked_again_when_a_shared_skill_of_the_project_or_the_person_is_new() {
+    let answer = "{\"id\":2,\"result\":{\"data\":[{\"skills\":[]}]}}\n";
+    let agent = FakeAgent::new("codex", 3, answer);
+    let project = Folder::new();
+    let service = Service::new(Some(terminal(CODEX_APP, agent.path(), project.join(""))));
+    service.read_commands().await;
+    for (at, folder) in [
+        project.join(".agents/skills/one"),
+        service.home.join(".agents/skills/two"),
+        service.home.join(".codex/skills/three"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("SKILL.md"), "Words").unwrap();
+        service.read_commands().await;
+        service.read_commands().await;
+        assert_eq!(agent.runs(), at + 2, "{}", folder.display());
+    }
+    // Codex has no command files.
+    fs::create_dir_all(service.home.join(".codex/commands")).unwrap();
+    fs::write(service.home.join(".codex/commands/go.md"), "Go").unwrap();
+    service.read_commands().await;
     assert_eq!(agent.runs(), 4);
 }

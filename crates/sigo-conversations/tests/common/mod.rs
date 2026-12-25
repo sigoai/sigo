@@ -312,7 +312,7 @@ impl Service {
         let home = Folder::new();
         let paths = AdapterPaths {
             claude_home: home.join("claude"),
-            codex_home: home.join("codex"),
+            codex_home: home.join(".codex"),
             agy_home: home.join(".gemini/antigravity-cli"),
             reports: home.join("reports"),
         };

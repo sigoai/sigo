@@ -1,18 +1,21 @@
 //! The commands and skills of Antigravity: a table of its own ones, and the skills it finds in its folders (ADR-0099).
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
-use super::skills::skills;
+use super::skills::{self, skills};
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::commands::{Listed, built_in, entry, without_doubles};
+use crate::commands::{Listed, also_named, built_in, entry, without_doubles};
 use crate::query::Queries;
 
 /// The commands of its `/` menu (1.6.1).
 const COMMANDS: &[(&str, &str)] = &[
+    ("add-dir", "Add a directory to the workspace"),
     ("agents", "Inspect subagents and list custom agents"),
     ("artifact", "View and review artifacts"),
+    ("btw", "Ask a side question without interrupting the task"),
     ("changelog", "Show release notes and changes"),
     ("clear", "Clear the conversation and start a new one"),
     (
@@ -38,11 +41,13 @@ const COMMANDS: &[(&str, &str)] = &[
     ("logout", "Log out"),
     ("mcp", "Manage MCP servers"),
     ("model", "Set the model"),
+    ("open", "Open a file"),
     ("permissions", "Manage tool permissions"),
     ("plugin", "Manage plugins"),
     ("projects", "Create and edit projects"),
     ("record", "Dictate a message with the microphone"),
     ("remote-control", "Turn on remote control for this session"),
+    ("rename", "Rename this conversation"),
     ("resume", "Browse and resume past conversations"),
     ("rewind", "Go back to an earlier message"),
     ("skills", "List the skills"),
@@ -56,16 +61,26 @@ const COMMANDS: &[(&str, &str)] = &[
     ("voice", "Talk with the agent by voice"),
 ];
 
-/// Its commands that only answer with an error when nothing follows them.
-const TAKE_WORDS: &[(&str, &str, &str)] = &[
-    ("add-dir", "Add a directory to the workspace", "<directory>"),
-    (
-        "btw",
-        "Ask a side question without interrupting the task",
-        "<question>",
-    ),
-    ("open", "Open a file", "<file>"),
-    ("rename", "Rename this conversation", "<name>"),
+/// What those take that take words, from its own usage lines and release notes (1.6.4).
+const HINTS: &[(&str, &str)] = &[
+    ("add-dir", "<directory>"),
+    ("btw", "<question>"),
+    ("compact", "[message]"),
+    ("copy", "[n|btw]"),
+    ("effort", "[level]"),
+    ("fork", "[project]"),
+    ("model", "[model] [prompt]"),
+    ("open", "<file>"),
+    ("plugin", "[list|install|uninstall|enable|disable]"),
+    ("remote-control", "[on|off|pair|status|unpair <number>]"),
+    ("rename", "<name>"),
+    ("resume", "[id]"),
+    ("skills", "[reload]"),
+    ("statusline", "[<command>|on|off|delete]"),
+    ("theme", "[scheme]"),
+    ("thinking", "[on|off]"),
+    ("title", "[on|off]"),
+    ("voice", "[speaker|speed|volume|duplex]"),
 ];
 
 /// Its commands that are prompts for the model, so words follow them as they follow a skill.
@@ -81,9 +96,16 @@ const PROMPTS: &[(&str, &str)] = &[
     ("schedule", "Run a task later or again and again"),
 ];
 
-/// Other names of its commands. They are no entries, but a skill with such a name is not in its menu either.
-const ALIASES: &[&str] = &[
-    "branch", "new", "quit", "quota", "settings", "switch", "undo",
+/// Other names of its commands, and what they are names of. They are no entries, and a skill with such a name is not in
+/// its menu either.
+const ALIASES: &[(&str, &str)] = &[
+    ("branch", "fork"),
+    ("new", "clear"),
+    ("quit", "exit"),
+    ("quota", "usage"),
+    ("settings", "config"),
+    ("switch", "resume"),
+    ("undo", "rewind"),
 ];
 
 /// The skills it ships with that are in its menu. Its folder of them has more, and a skill of the person or of the
@@ -107,14 +129,20 @@ const SHIPPED_SKILLS: &[(&str, &str)] = &[
     ),
 ];
 
+pub(super) fn places(folder: &Path, paths: &AdapterPaths) -> Vec<PathBuf> {
+    skills::places(folder, &paths.agy_home)
+}
+
 #[expect(clippy::unnecessary_wraps, reason = "every agent has the same lister")]
 pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, _: &Queries) -> Listed {
-    use ChatCommandKind::{Command, Skill};
+    use ChatCommandKind::Skill;
     use ChatCommandSource::{Builtin, System};
-    let mut list = built_in(COMMANDS);
-    list.extend(TAKE_WORDS.iter().filter_map(|(name, description, hint)| {
-        entry(format!("/{name}"), description, hint, Command, Builtin)
-    }));
+    let mut list = built_in(COMMANDS, HINTS);
+    for command in &mut list {
+        let name = command.name.trim_start_matches('/').to_owned();
+        let others = ALIASES.iter().filter(|(_, of)| *of == name);
+        also_named(command, others.map(|(alias, _)| *alias));
+    }
     let prompt = |source| {
         move |(name, description): &(&str, &str)| {
             entry(format!("/{name}"), description, "", Skill, source)
@@ -125,7 +153,7 @@ pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, _: &Queries) 
     let mut taken: HashSet<String> = list
         .iter()
         .map(|command: &ChatCommand| command.name.clone())
-        .chain(ALIASES.iter().map(|name| format!("/{name}")))
+        .chain(ALIASES.iter().map(|(name, _)| format!("/{name}")))
         .collect();
     for skill in skills(&terminal.cwd, &paths.agy_home) {
         let name = format!("/{}", skill.name);
@@ -147,4 +175,16 @@ pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, _: &Queries) 
             .filter_map(prompt(System)),
     );
     Ok(without_doubles(list))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::assert_all_in;
+
+    #[test]
+    fn every_hint_and_every_other_name_belongs_to_a_command() {
+        assert_all_in(HINTS.iter().map(|(name, _)| *name), COMMANDS);
+        assert_all_in(ALIASES.iter().map(|(_, name)| *name), COMMANDS);
+    }
 }

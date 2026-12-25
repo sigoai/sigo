@@ -17,6 +17,11 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_INHERITS: usize = 4;
 /// The folders of a project, the winner first.
 const PROJECT_FOLDERS: &[&str] = &[".agent", ".agents", "_agent", "_agents"];
+/// What is in each of them, and the lists of more folders beside those.
+const KINDS: &[&str] = &["skills", "plugins"];
+const LISTS: &[&str] = &["skills.json", "plugins.json"];
+/// In the person's home.
+const PERSONS_SKILLS: &str = ".agents/skills";
 /// What the first character of a YAML value without quotes cannot be.
 const NOT_PLAIN: &[char] = &[
     '[', ']', '{', '}', '"', '\'', '*', '&', '!', '%', '@', '`', '|', '>', '#', ',',
@@ -61,11 +66,89 @@ pub(super) fn skills(cwd: &Path, agy_home: &Path) -> Vec<Skill> {
     );
     if let Some(person) = &homes.person {
         add(
-            folders_in(&person.join(".agents/skills")),
+            folders_in(&person.join(PERSONS_SKILLS)),
             ChatCommandSource::Personal,
         );
     }
     found
+}
+
+/// Every file and folder that [`skills`] looks into, also those that are not there yet.
+pub(super) fn places(cwd: &Path, agy_home: &Path) -> Vec<PathBuf> {
+    let homes = Homes::of(agy_home);
+    let project = Project::of(cwd, homes.person.as_deref());
+    let mut places = Vec::new();
+    for (level, folder) in project.folders() {
+        let relative = project.bases(level);
+        let bases = Bases {
+            person: homes.person.as_deref(),
+            relative: &relative,
+        };
+        places.extend(LISTS.iter().flat_map(|list| {
+            let list = folder.join(list);
+            places_of_list(list, &bases, MAX_INHERITS)
+        }));
+        places.extend(KINDS.iter().map(|kind| folder.join(kind)));
+    }
+    for home in &homes.all {
+        places.extend(KINDS.iter().map(|kind| home.join(kind)));
+    }
+    if let Some(config) = &homes.config {
+        let bases = Bases {
+            person: homes.person.as_deref(),
+            relative: &[config],
+        };
+        places.extend(
+            LISTS
+                .iter()
+                .flat_map(|list| places_of_list(config.join(list), &bases, MAX_INHERITS)),
+        );
+        places.push(config.join("config.json"));
+    }
+    places.extend(homes.person.as_ref().map(|home| home.join(PERSONS_SKILLS)));
+    // A plugin can name folders outside its own.
+    for (folders, _) in plugin_folders(&project, &homes) {
+        for plugin in folders {
+            let bases = Bases {
+                person: None,
+                relative: &[&plugin],
+            };
+            places.extend(places_of_list(
+                plugin.join("skills.json"),
+                &bases,
+                MAX_INHERITS,
+            ));
+            if let Some(manifest) = read_plugin(&plugin) {
+                places.extend(named_skills(&plugin, &manifest));
+            }
+        }
+    }
+    places
+}
+
+/// The list itself, and all it and those it inherits from can lead to.
+fn places_of_list(list: PathBuf, bases: &Bases<'_>, inherits: usize) -> Vec<PathBuf> {
+    let read = read_json(&list);
+    let mut places = vec![list];
+    let Some(read) = read else {
+        return places;
+    };
+    let paths = |key: &str| {
+        let entries = read.get(key).and_then(Value::as_array);
+        entries
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.get("path")?.as_str())
+            .flat_map(|path| bases.candidates(path))
+            .collect::<Vec<_>>()
+    };
+    places.extend(paths("entries"));
+    if let Some(inherits) = inherits.checked_sub(1) {
+        for list in paths("inherits") {
+            places.extend(places_of_list(list, bases, inherits));
+        }
+    }
+    places
 }
 
 /// Where the person keeps skills and plugins for every project.
@@ -167,8 +250,7 @@ impl Project {
     fn declared(&self, list: &str, homes: &Homes, is_one: fn(&Path) -> bool) -> Vec<PathBuf> {
         self.folders()
             .flat_map(|(level, folder)| {
-                let mut relative = vec![level.as_path()];
-                relative.extend(self.levels.first().map(PathBuf::as_path));
+                let relative = self.bases(level);
                 let bases = Bases {
                     person: homes.person.as_deref(),
                     relative: &relative,
@@ -177,6 +259,13 @@ impl Project {
             })
             .filter(|folder| self.holds(folder))
             .collect()
+    }
+
+    /// A relative path in a list of `level` starts there, or at the topmost level.
+    fn bases<'a>(&'a self, level: &'a Path) -> Vec<&'a Path> {
+        let mut bases = vec![level];
+        bases.extend(self.levels.first().map(PathBuf::as_path));
+        bases
     }
 
     fn holds(&self, folder: &Path) -> bool {
@@ -188,17 +277,22 @@ impl Project {
     }
 }
 
-/// A plugin is known by the name of its folder: the first with a name hides the others, also when it is turned off.
-fn plugin_skills(project: &Project, homes: &Homes) -> Vec<Skill> {
-    let mut seen = HashSet::<OsString>::new();
-    let mut skills = Vec::new();
-    // Antigravity puts the plugin's name before a skill only when it found the plugin itself.
-    for (folders, named) in [
+/// The folders of plugins, the winner first, and whether Antigravity found them itself: then it puts the plugin's name
+/// before a skill.
+fn plugin_folders(project: &Project, homes: &Homes) -> [(Vec<PathBuf>, bool); 4] {
+    [
         (project.found("plugins"), true),
         (project.declared("plugins.json", homes, is_plugin), false),
         (homes.found("plugins"), true),
         (homes.declared("plugins.json", is_plugin), false),
-    ] {
+    ]
+}
+
+/// A plugin is known by the name of its folder: the first with a name hides the others, also when it is turned off.
+fn plugin_skills(project: &Project, homes: &Homes) -> Vec<Skill> {
+    let mut seen = HashSet::<OsString>::new();
+    let mut skills = Vec::new();
+    for (folders, named) in plugin_folders(project, homes) {
         for folder in folders {
             let Some((manifest, name)) = read_plugin(&folder).zip(folder.file_name()) else {
                 continue;
@@ -230,13 +324,8 @@ fn plugin_skills(project: &Project, homes: &Homes) -> Vec<Skill> {
 
 fn skill_folders(plugin: &Path, manifest: &Value) -> Vec<PathBuf> {
     let mut folders = folders_in(&plugin.join("skills"));
-    let listed = match manifest.get("skills") {
-        Some(Value::Array(paths)) => paths.iter().collect(),
-        Some(path) => vec![path],
-        None => Vec::new(),
-    };
-    for path in listed.into_iter().filter_map(Value::as_str) {
-        folders.extend(one_or_all_in(plugin.join(path), is_skill));
+    for path in named_skills(plugin, manifest) {
+        folders.extend(one_or_all_in(path, is_skill));
     }
     let bases = Bases {
         person: None,
@@ -249,6 +338,17 @@ fn skill_folders(plugin: &Path, manifest: &Value) -> Vec<PathBuf> {
         MAX_INHERITS,
     ));
     folders
+}
+
+/// The paths in the manifest itself.
+fn named_skills(plugin: &Path, manifest: &Value) -> Vec<PathBuf> {
+    let named = match manifest.get("skills") {
+        Some(Value::Array(paths)) => paths.iter().collect(),
+        Some(path) => vec![path],
+        None => Vec::new(),
+    };
+    let paths = named.into_iter().filter_map(Value::as_str);
+    paths.map(|path| plugin.join(path)).collect()
 }
 
 /// What stands between the names of a plugin and its skill: nothing for `skills/<skill>`, `..:more:` for
@@ -296,14 +396,20 @@ struct Bases<'a> {
 
 impl Bases<'_> {
     fn resolve(&self, path: &str) -> Option<PathBuf> {
+        self.candidates(path).into_iter().find(|path| path.exists())
+    }
+
+    /// Where `path` can be, the winner first.
+    fn candidates(&self, path: &str) -> Vec<PathBuf> {
         if let Some(path) = path.strip_prefix("~/") {
-            return Some(self.person?.join(path));
+            return self
+                .person
+                .map(|home| home.join(path))
+                .into_iter()
+                .collect();
         }
         // An absolute path stays as it is.
-        self.relative
-            .iter()
-            .map(|base| base.join(path))
-            .find(|path| path.exists())
+        self.relative.iter().map(|base| base.join(path)).collect()
     }
 }
 

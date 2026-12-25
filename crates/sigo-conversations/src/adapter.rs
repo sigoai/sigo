@@ -28,6 +28,9 @@ pub(crate) struct Adapter {
     pub find: fn(&TerminalFacts, &AdapterPaths) -> Found,
     /// What its `/` lists in the terminal's folder; blocks. Call it through `Host::read_commands`.
     pub commands: fn(&TerminalFacts, &AdapterPaths, &Queries) -> Listed,
+    /// Files and folders that the list comes from: when one changes, it is read again. A list kept for a while finds
+    /// what is not among them.
+    pub places: fn(&Path, &AdapterPaths) -> Vec<PathBuf>,
     pub settings: fn(&TerminalFacts, &AdapterPaths) -> Box<dyn Settings>,
     /// The newest limits that any of its sessions on this computer reported, with the transcript of
     /// this one; blocks.

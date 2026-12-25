@@ -52,6 +52,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     find,
     commands: commands::list,
+    places: commands::places,
     settings: |terminal, paths| {
         Box::new(AgySettings {
             file: paths.agy_home.join("settings.json"),

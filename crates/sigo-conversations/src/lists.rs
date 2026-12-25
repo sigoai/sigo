@@ -78,8 +78,10 @@ impl Host {
             homes: self.paths.clone(),
         };
         let host = Arc::clone(self);
+        let (folder, homes) = (key.folder.clone(), key.homes.clone());
+        let places = move || (adapter.places)(&folder, &homes);
         let query = move || (adapter.commands)(&facts, &host.paths, &host.queries);
-        self.lists.read(key, Arc::new(query)).await
+        self.lists.read(key, places, Arc::new(query)).await
     }
 }
 
@@ -118,14 +120,14 @@ struct Slot {
 
 struct Kept {
     commands: Commands,
-    /// [`mark`] from before it was read.
-    mark: u64,
+    /// [`fingerprint`] from before it was read.
+    print: u64,
     read_at: Instant,
 }
 
 #[derive(Clone)]
 struct Run {
-    mark: u64,
+    print: u64,
     started: Instant,
     result: watch::Receiver<Option<Result<Commands, QueryFailed>>>,
 }
@@ -146,14 +148,18 @@ impl Lists {
 
     /// The kept list while the files it came from are unchanged, else a new one. When that cannot be read, the kept one
     /// is better than none.
-    async fn read(&self, key: Key, query: Query) -> Listed {
+    async fn read(
+        &self,
+        key: Key,
+        places: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
+        query: Query,
+    ) -> Listed {
         let came = Instant::now();
-        let places = key.clone();
-        let mark = spawn_blocking(move || mark(&places.folder, &places.homes))
+        let print = spawn_blocking(move || fingerprint(places()))
             .await
             .unwrap_or_default();
         loop {
-            let mut run = match self.next(&key, mark, &query) {
+            let mut run = match self.next(&key, print, &query) {
                 Next::Here(commands) => return Ok(commands.to_vec()),
                 Next::Wait(run) => run,
             };
@@ -162,7 +168,7 @@ impl Lists {
                 Err(_) => None,
             };
             // One that began before the files changed does not have the change.
-            if run.mark == mark || run.started >= came {
+            if run.print == print || run.started >= came {
                 return result
                     .unwrap_or(Err(QueryFailed::NoAnswer))
                     .map(|commands| commands.to_vec());
@@ -170,7 +176,7 @@ impl Lists {
         }
     }
 
-    fn next(&self, key: &Key, mark: u64, query: &Query) -> Next {
+    fn next(&self, key: &Key, print: u64, query: &Query) -> Next {
         let mut slots = self.slots.lock_unpoisoned();
         if !slots.contains_key(key) {
             make_room(&mut slots);
@@ -181,23 +187,23 @@ impl Lists {
             used: Instant::now(),
         });
         slot.used = Instant::now();
-        let same = slot.kept.as_ref().filter(|kept| kept.mark == mark);
+        let same = slot.kept.as_ref().filter(|kept| kept.print == print);
         let here = same.map(|kept| Arc::clone(&kept.commands));
         let rests = same.is_some_and(|kept| kept.read_at.elapsed() < self.fresh_for);
         if let Some(commands) = here {
             if !rests && slot.running.is_none() {
-                slot.running = Some(self.start(key.clone(), mark, query));
+                slot.running = Some(self.start(key.clone(), print, query));
             }
             return Next::Here(commands);
         }
         let run = slot
             .running
-            .get_or_insert_with(|| self.start(key.clone(), mark, query));
+            .get_or_insert_with(|| self.start(key.clone(), print, query));
         Next::Wait(run.clone())
     }
 
     /// It goes on when the device that asked goes away.
-    fn start(&self, key: Key, mark: u64, query: &Query) -> Run {
+    fn start(&self, key: Key, print: u64, query: &Query) -> Run {
         let started = Instant::now();
         let (done, result) = watch::channel(None);
         let (query, slots) = (Arc::clone(query), Arc::clone(&self.slots));
@@ -212,7 +218,7 @@ impl Lists {
                     (Ok(commands), _) => {
                         slot.kept = Some(Kept {
                             commands: Arc::clone(commands),
-                            mark,
+                            print,
                             read_at: Instant::now(),
                         });
                     }
@@ -223,7 +229,7 @@ impl Lists {
             done.send_replace(Some(listed));
         });
         Run {
-            mark,
+            print,
             started,
             result,
         }
@@ -244,101 +250,15 @@ fn make_room(slots: &mut HashMap<Key, Slot>) {
     }
 }
 
-/// Where an agent looks at every level from the working folder up to the repository, for all agents alike: a change that
-/// only another agent reads costs one query.
-const OF_A_PROJECT: &[&str] = &[
-    ".claude/skills",
-    ".claude/commands",
-    ".claude/settings.json",
-    ".claude/settings.local.json",
-    ".codex/skills",
-    ".codex/commands",
-    ".codex/config.toml",
-];
-/// Codex reads the second one, Antigravity all.
-const SHARED: &[&str] = &[".agent", ".agents", "_agent", "_agents"];
-/// Antigravity's lists of more folders.
-const DECLARED: &[&str] = &["skills.json", "plugins.json"];
-
-fn places(folder: &Path, homes: &AdapterPaths) -> Vec<PathBuf> {
-    let mut places = Vec::new();
-    for level in folder.ancestors() {
-        places.extend(OF_A_PROJECT.iter().map(|place| level.join(place)));
-        for shared in SHARED {
-            places.extend(of_antigravity(&level.join(shared), level));
-        }
-        if level.join(".git").exists() {
-            break;
-        }
-    }
-    for (home, inside) in [
-        (
-            Some(homes.claude_home.as_path()),
-            [
-                "skills",
-                "commands",
-                "settings.json",
-                "plugins/installed_plugins.json",
-            ]
-            .as_slice(),
-        ),
-        (
-            Some(&homes.codex_home),
-            &["skills", "commands", "config.toml"],
-        ),
-        (Some(&homes.agy_home), &["skills", "plugins"]),
-        // `~/.gemini` and the person's home.
-        (
-            homes.agy_home.parent(),
-            &["skills", "plugins", "config/config.json"],
-        ),
-        (
-            homes.agy_home.parent().and_then(Path::parent),
-            &[".agents/skills"],
-        ),
-    ] {
-        places.extend(
-            home.into_iter()
-                .flat_map(|home| inside.iter().map(|place| home.join(place))),
-        );
-    }
-    if let Some(config) = homes.agy_home.parent().map(|home| home.join("config")) {
-        places.extend(of_antigravity(&config, &config));
-    }
-    places
-}
-
-/// What Antigravity reads in one of its folders; the paths in its lists start at `base`.
-fn of_antigravity(folder: &Path, base: &Path) -> Vec<PathBuf> {
-    let mut places = vec![folder.join("skills"), folder.join("plugins")];
-    for list in DECLARED {
-        let list = folder.join(list);
-        places.extend(declared(&list, base));
-        places.push(list);
-    }
-    places
-}
-
-fn declared(list: &Path, base: &Path) -> Vec<PathBuf> {
-    let read = || {
-        let raw = fs::read_to_string(list).ok()?;
-        let declared: serde_json::Value = serde_json::from_str(&raw).ok()?;
-        let entries = declared.get("entries")?.as_array()?.iter();
-        let paths = entries.filter_map(|entry| Some(base.join(entry.get("path")?.as_str()?)));
-        Some(paths.collect())
-    };
-    read().unwrap_or_default()
-}
-
 /// Folders inside folders: Codex keeps some skills one level deeper, and Claude Code groups commands by folder.
 const DEEPEST: usize = 4;
 /// It bounds the work in a folder that is not what it seems.
 const MOST_FILES: usize = 5000;
 
 /// Another number when a file that a list comes from is new, changed or gone. It reads folders, so it blocks.
-fn mark(folder: &Path, homes: &AdapterPaths) -> u64 {
+fn fingerprint(places: Vec<PathBuf>) -> u64 {
     let mut seen = Vec::new();
-    for place in places(folder, homes) {
+    for place in places {
         note(&place, DEEPEST, &mut seen);
     }
     seen.sort_unstable();
@@ -434,6 +354,8 @@ mod tests {
         /// The one command says how many queries there were with its own; `fails` are those without an answer.
         async fn read(&self, key: Key, fails: &'static [usize]) -> Result<String, QueryFailed> {
             let times = Arc::clone(&self.times);
+            let skills = key.homes.claude_home.join("skills");
+            let places = move || vec![skills];
             let query = move || {
                 std::thread::sleep(Duration::from_millis(100));
                 let time = times.fetch_add(1, Ordering::Relaxed) + 1;
@@ -445,7 +367,7 @@ mod tests {
                     .into_iter()
                     .collect())
             };
-            let list = self.lists.read(key, Arc::new(query)).await?;
+            let list = self.lists.read(key, places, Arc::new(query)).await?;
             Ok(list[0].name.clone())
         }
     }

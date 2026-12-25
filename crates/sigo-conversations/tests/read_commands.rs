@@ -127,6 +127,28 @@ async fn sigo_adds_what_claude_code_does_not_report_and_hides_its_plumbing() {
 }
 
 #[tokio::test]
+async fn the_other_names_of_a_command_come_with_it() {
+    let agent = FakeAgent::new("claude", 1, &recorded(CLAUDE_ANSWER));
+    let project = Folder::new();
+    let list = Service::new(Some(terminal(
+        CLAUDE_CODE_APP,
+        agent.path(),
+        project.join(""),
+    )))
+    .read_commands()
+    .await;
+    for (name, aliases) in [
+        ("/usage", ["/cost", "/stats"].as_slice()),
+        ("/config", &["/settings"]),
+        ("/code-review", &["/review"]),
+        ("/sigofx:hello", &["/hello"]),
+        ("/compact", &[]),
+    ] {
+        assert_eq!(find(&list, name).aliases, aliases, "{name}");
+    }
+}
+
+#[tokio::test]
 async fn what_claude_code_reports_wins_over_what_sigo_adds() {
     let agent = FakeAgent::new(
         "claude",

@@ -1,13 +1,13 @@
 //! The commands and skills of Codex: its skills as it reports them itself (ADR-0099), its commands from a table.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{Value, json};
 use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::commands::{Listed, built_in, entry, without_doubles};
+use crate::commands::{Listed, built_in, entry, levels, without_doubles};
 use crate::query::{self, ANSWERS_WITHIN, Queries, QueryFailed};
 
 /// The commands of its interface (0.179.0). It reports none of them, and it has no commands of the person's own.
@@ -72,13 +72,32 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("stop", "Stop all background terminals"),
 ];
 
+/// What those take that take words, from the usage lines of its interface (0.179.0).
+const HINTS: &[(&str, &str)] = &[
+    ("model", "[model] [--reasoning=<level>]"),
+    ("permissions", "[profile]"),
+    ("resume", "[session]"),
+    ("mcp", "[verbose|login <name>]"),
+    ("ide", "[on|off|status]"),
+    ("keymap", "[debug]"),
+    ("review", "[instructions]"),
+    ("rename", "[name]"),
+    ("plan", "[prompt]"),
+    ("voice", "[settings|mute|stop]"),
+    ("goal", "[<objective>|clear|edit|pause|resume]"),
+    ("side", "[prompt]"),
+    ("raw", "[on|off]"),
+    ("cd", "[directory]"),
+    ("usage", "[daily|weekly|cumulative]"),
+];
+
 /// The number of the question about skills.
 const SKILLS: u64 = 2;
 
 /// Asks a process of its own. It starts no thread, so there is no conversation, no hook, no MCP server and no model.
 pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, queries: &Queries) -> Listed {
     let program = queries
-        .find_program(&terminal.argv, &["codex"])
+        .find_program(terminal, &["codex"])
         .ok_or(QueryFailed::DidNotStart)?;
     let mut command = query::command(&program, &terminal.cwd);
     command
@@ -89,14 +108,31 @@ pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, queries: &Que
     let mut list = queries
         .ask(command, &questions(&terminal.cwd), ANSWERS_WITHIN, answer)?
         .ok_or(QueryFailed::NoAnswer)?;
-    list.extend(built_in(BUILT_IN));
+    list.extend(built_in(BUILT_IN, HINTS));
     Ok(without_doubles(list))
 }
 
-/// Set only when it is not the default: Codex refuses a folder that is named and not there.
+pub(super) fn places(folder: &Path, paths: &AdapterPaths) -> Vec<PathBuf> {
+    let of_a_level = [".agents/skills", ".codex/skills", ".codex/config.toml"];
+    let home = &paths.codex_home;
+    // `~/.agents` is the person's, wherever Codex keeps its own files.
+    let person = if home.ends_with(".codex") {
+        home.parent().map(Path::to_owned)
+    } else {
+        std::env::var_os("HOME").map(PathBuf::from)
+    };
+    levels(folder)
+        .flat_map(|level| of_a_level.map(|place| level.join(place)))
+        .chain(["skills", "config.toml"].map(|place| home.join(place)))
+        .chain(person.map(|person| person.join(".agents/skills")))
+        .collect()
+}
+
+/// Set only when it is not the default: Codex refuses a folder that is named and not there. A relative one would be a
+/// folder in the project.
 fn use_home(command: &mut Command, paths: &AdapterPaths) {
     let default = std::env::var_os("HOME").map(|home| Path::new(&home).join(".codex"));
-    if default.as_ref() != Some(&paths.codex_home) {
+    if paths.codex_home.is_absolute() && default.as_ref() != Some(&paths.codex_home) {
         command.env("CODEX_HOME", &paths.codex_home);
     }
 }
@@ -156,4 +192,31 @@ fn skill(reported: &Value) -> Option<ChatCommand> {
         ChatCommandKind::Skill,
         source,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::assert_all_in;
+
+    #[test]
+    fn a_home_that_is_not_absolute_is_not_passed_on() {
+        for (home, passed) in [(".codex", false), ("/somewhere/codex", true)] {
+            let paths = AdapterPaths {
+                claude_home: home.into(),
+                codex_home: home.into(),
+                agy_home: PathBuf::new(),
+                reports: PathBuf::new(),
+            };
+            let mut command = Command::new("codex");
+            use_home(&mut command, &paths);
+            let named = command.get_envs().any(|(name, _)| name == "CODEX_HOME");
+            assert_eq!(named, passed, "{home}");
+        }
+    }
+
+    #[test]
+    fn every_hint_belongs_to_a_command() {
+        assert_all_in(HINTS.iter().map(|(name, _)| *name), BUILT_IN);
+    }
 }

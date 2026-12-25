@@ -53,6 +53,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     find,
     commands: commands::list,
+    places: commands::places,
     settings: |_, paths| {
         Box::new(CodexSettings {
             catalog: paths.codex_home.join("models_cache.json"),

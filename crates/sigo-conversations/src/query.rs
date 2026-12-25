@@ -3,9 +3,10 @@
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use sigo_platform::process::{Signal, signal_process_group};
+use sigo_platform::host::current_user;
+use sigo_platform::process::{Signal, executable_path, signal_process_group};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
@@ -13,9 +14,11 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::adapter::TerminalFacts;
+
 /// Well below the 20 seconds a client waits, together with [`FINDS_WITHIN`].
 pub(crate) const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
-/// How long the person's login shell may take to say where a program is.
+/// How long the person's shells may take together to say where a program is.
 const FINDS_WITHIN: Duration = Duration::from_secs(5);
 /// How long a process may take to end by itself once it is told to.
 const ENDS_WITHIN: Duration = Duration::from_secs(4);
@@ -127,54 +130,102 @@ async fn end(mut child: Child) {
     let _ = child.wait().await;
 }
 
+/// Programs that run an agent which is a script.
+const INTERPRETERS: &[&str] = &[
+    "node", "nodejs", "bun", "deno", "python", "python3", "env", "sh", "bash", "dash", "zsh",
+    "fish",
+];
+
 impl Queries {
-    /// The agent's program: the one of the terminal when its arguments name it by its path, else the one the daemon or a new
-    /// terminal of the person finds.
-    pub(crate) fn find_program(&self, argv: &[String], names: &[&str]) -> Option<PathBuf> {
-        // Sigo starts an agent through the login shell, with its command line as one argument.
-        let launched = argv
-            .iter()
-            .position(|arg| arg == "sigo-agent")
-            .and_then(|at| argv.get(at + 1))
-            .and_then(|line| line.split_whitespace().next())
-            .map(|word| word.trim_matches(['\'', '"']));
-        let named = argv.first().map(String::as_str).into_iter().chain(launched);
-        for path in named.map(Path::new) {
-            if path.is_absolute() && names.iter().any(|name| path.ends_with(name)) && path.is_file()
-            {
-                return Some(path.to_owned());
-            }
-        }
-        path_folders()
-            .iter()
-            .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
-            .find(|path| path.is_file())
-            .or_else(|| self.ask_login_shell(names))
+    /// The agent's program: the one that runs in the terminal, else the first one that the daemon or a new terminal of
+    /// the person finds. It reads files and may start a shell, so it blocks.
+    pub(crate) fn find_program(&self, terminal: &TerminalFacts, names: &[&str]) -> Option<PathBuf> {
+        running_program(terminal, names)
+            .or_else(|| {
+                path_folders()
+                    .iter()
+                    .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+                    .find(|path| path.is_file())
+            })
+            .or_else(|| self.ask_shell(&login_shell(), None, names))
     }
 
-    /// The Host daemon runs as a service, without the `PATH` of the person's terminals.
-    fn ask_login_shell(&self, names: &[&str]) -> Option<PathBuf> {
+    /// The Host daemon runs as a service, without the `PATH` of the person's terminals. A login shell is asked first, as
+    /// for the discovery of agents (ADR-0057), then one that is interactive too: a `PATH` from `.zshrc` is only in that.
+    fn ask_shell(&self, shell: &Path, home: Option<&Path>, names: &[&str]) -> Option<PathBuf> {
         const MARK: &str = "sigo-program:";
-        let shell = std::env::var_os("SHELL")
-            .filter(|shell| Path::new(shell).is_absolute())
-            .unwrap_or_else(|| "/bin/sh".into());
         let look: Vec<String> = names
             .iter()
             .map(|name| format!("command -v {name}"))
             .collect();
-        let mut command = Command::new(shell);
-        command.args([
-            "-l",
-            "-c",
-            &format!("printf '{MARK}%s\\n' \"$({})\"", look.join(" || ")),
-        ]);
-        self.ask(command, "", FINDS_WITHIN, |line| {
-            let path = PathBuf::from(line.trim().split_once(MARK)?.1);
-            Some((path.is_absolute() && path.is_file()).then_some(path))
-        })
-        .ok()
-        .flatten()
+        // Another shell looks, because an interactive one may have an alias with the agent's name.
+        let look = format!(
+            "exec /bin/sh -c 'printf \"{MARK}%s\\n\" \"$({})\"'",
+            look.join(" || ")
+        );
+        let until = Instant::now() + FINDS_WITHIN;
+        [["-l"].as_slice(), &["-l", "-i"]]
+            .into_iter()
+            .find_map(|kind| {
+                let mut command = Command::new(shell);
+                command.args(kind).args(["-c", &look]);
+                if let Some(home) = home {
+                    command.env("HOME", home).env_remove("ZDOTDIR");
+                }
+                let left = until.saturating_duration_since(Instant::now());
+                self.ask(command, "", left, |line| {
+                    let path = PathBuf::from(line.trim().split_once(MARK)?.1);
+                    Some((path.is_absolute() && path.is_file()).then_some(path))
+                })
+                .ok()
+                .flatten()
+            })
     }
+}
+
+/// The program that runs in the terminal, when that is one of `names`.
+fn running_program(terminal: &TerminalFacts, names: &[&str]) -> Option<PathBuf> {
+    let argv = &terminal.argv;
+    let is_one = |path: &Path, of: &[&str]| {
+        path.file_name()
+            .is_some_and(|name| of.iter().any(|one| name == *one))
+    };
+    let first = argv.first().map(Path::new);
+    let own = terminal.pid.and_then(executable_path).filter(|path| {
+        // The file can have another name than the command: Claude Code's is its version.
+        let called = first.is_some_and(|first| is_one(first, names));
+        is_one(path, names) || (called && !is_one(path, INTERPRETERS))
+    });
+    let script = argv
+        .iter()
+        .skip(1)
+        .find(|arg| !arg.starts_with('-'))
+        .filter(|_| first.is_some_and(|first| is_one(first, INTERPRETERS)))
+        .map(Path::new);
+    // Sigo starts an agent through the login shell, with its command line as one argument.
+    let launched = argv
+        .iter()
+        .position(|arg| arg == "sigo-agent")
+        .and_then(|at| argv.get(at + 1))
+        .and_then(|line| line.split_whitespace().next())
+        .map(|word| Path::new(word.trim_matches(['\'', '"'])));
+    own.or_else(|| {
+        [first, script, launched]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_absolute() && is_one(path, names) && path.is_file())
+            .map(Path::to_owned)
+    })
+}
+
+/// The person's shell, as for the discovery of agents.
+fn login_shell() -> PathBuf {
+    let of_the_account = current_user().ok().flatten().map(|user| user.shell);
+    of_the_account
+        .into_iter()
+        .chain(std::env::var_os("SHELL").map(PathBuf::from))
+        .find(|shell| shell.is_absolute())
+        .unwrap_or_else(|| "/bin/sh".into())
 }
 
 fn path_folders() -> Vec<PathBuf> {
@@ -197,7 +248,7 @@ pub(crate) fn command(program: &Path, folder: &Path) -> Command {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
     use sigo_platform::process::is_process_alive;
@@ -292,24 +343,99 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn finds_the_program_the_terminal_runs_also_behind_the_login_shell() {
-        let dir = crate::log::tests::TestDir::new();
-        let program = dir.join("claude");
-        std::fs::write(&program, "").unwrap();
-        let path = program.to_str().unwrap().to_owned();
-        let launched = format!("'{path}' --continue");
-        for args in [
-            vec![path.as_str(), "--continue"],
-            vec!["/bin/sh", "-c", "exec", "sigo-agent", launched.as_str()],
-        ] {
-            let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
-            let found = queries(move |queries| queries.find_program(&args, &["claude"])).await;
-            assert_eq!(found.as_ref(), Some(&program));
+    fn running(argv: &[&str], pid: Option<u32>) -> TerminalFacts {
+        TerminalFacts {
+            argv: argv.iter().map(|&arg| arg.to_owned()).collect(),
+            pid,
+            ..TerminalFacts::default()
         }
-        // Another program, though its path is absolute.
-        let found =
-            queries(move |queries| queries.find_program(&[path], &["surely-not-installed"])).await;
-        assert_eq!(found, None);
+    }
+
+    async fn found(terminal: TerminalFacts, name: &'static str) -> Option<PathBuf> {
+        queries(move |queries| queries.find_program(&terminal, &[name])).await
+    }
+
+    /// A name that no machine has, so nothing but the terminal can lead to it.
+    const AGENT: &str = "sigo-test-agent";
+
+    #[tokio::test]
+    async fn finds_the_program_the_terminal_runs_also_as_a_script_and_behind_the_login_shell() {
+        let dir = crate::log::tests::TestDir::new();
+        let program = dir.join(AGENT);
+        std::fs::write(&program, "").unwrap();
+        let path = program.to_str().unwrap();
+        let launched = format!("'{path}' --continue");
+        for argv in [
+            [path, "--continue"].as_slice(),
+            &["node", path, "--continue"],
+            &["/usr/bin/node", "--no-warnings", path],
+            &["/bin/sh", "-c", "exec", "sigo-agent", &launched],
+        ] {
+            let found = found(running(argv, None), AGENT).await;
+            assert_eq!(found.as_ref(), Some(&program), "{argv:?}");
+        }
+        for argv in [
+            // Another program, though its path is absolute.
+            [path].as_slice(),
+            &["node", path],
+            // A file that the agent was given is not its program.
+            &["vim", path],
+        ] {
+            let name = if argv.contains(&"vim") {
+                AGENT
+            } else {
+                "sigo-test-other"
+            };
+            assert_eq!(found(running(argv, None), name).await, None, "{argv:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_started_by_its_bare_name_is_the_file_that_its_process_runs() {
+        // This test stands in for the agent: its file has another name than the command, as Claude Code's has.
+        let own = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let pid = Some(std::process::id());
+        let program = found(running(&[AGENT, "--continue"], pid), AGENT).await;
+        assert_eq!(program.unwrap().canonicalize().unwrap(), own);
+        // Something else runs in the terminal.
+        assert_eq!(found(running(&["vim"], pid), AGENT).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_interpreter_of_an_agent_is_not_the_agent() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "read word"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Some agents that are scripts give their process their own name.
+        let program = found(running(&[AGENT], Some(child.id())), AGENT).await;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(program, None);
+    }
+
+    #[tokio::test]
+    async fn a_new_terminal_of_the_person_finds_it_also_with_a_path_from_zshrc() {
+        let zsh = Path::new("/bin/zsh");
+        if !zsh.exists() {
+            return;
+        }
+        for settings in [".zprofile", ".zshrc"] {
+            let home = crate::log::tests::TestDir::new();
+            let program = home.join("tools").join(AGENT);
+            std::fs::create_dir_all(home.join("tools")).unwrap();
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // An alias with its name, and what such a file likes to print.
+            let words = format!(
+                "echo Welcome; printf 'no line end'; alias {AGENT}='{AGENT} --more'\nexport PATH=\"$HOME/tools:$PATH\"\n"
+            );
+            std::fs::write(home.join(settings), words).unwrap();
+            let folder = home.join("");
+            let found =
+                queries(move |queries| queries.ask_shell(zsh, Some(&folder), &[AGENT])).await;
+            assert_eq!(found.as_ref(), Some(&program), "{settings}");
+        }
     }
 }

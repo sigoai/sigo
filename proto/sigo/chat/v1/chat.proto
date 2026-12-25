@@ -548,6 +548,8 @@ message ChatCommand {
   // Unspecified from a Host daemon from before these fields: such an entry goes into the draft and does not run at once.
   ChatCommandKind kind = 4;
   ChatCommandSource source = 5;
+  // Other names it answers to, with their mark: "/cost" of "/usage". They find it and are no entries of their own.
+  repeated string aliases = 6;
 }
 
 enum ChatCommandKind {

@@ -1,13 +1,14 @@
 //! The commands and skills of Claude Code, as it reports them itself (ADR-0099).
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::commands::{Listed, built_in, entry, without_doubles};
+use crate::commands::{Listed, also_named, built_in, entry, levels, without_doubles};
 use crate::query::{self, ANSWERS_WITHIN, Queries, QueryFailed};
 
 /// Commands of its interface that its report leaves out (2.1.358). What it reports wins.
@@ -39,7 +40,7 @@ const ASK: &str = "{\"type\":\"control_request\",\"request_id\":\"sigo\",\"reque
 /// Asks a process of its own. It runs no hook, connects to no MCP server, calls no model and saves no session.
 pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, queries: &Queries) -> Listed {
     let program = queries
-        .find_program(&terminal.argv, &["claude"])
+        .find_program(terminal, &["claude"])
         .ok_or(QueryFailed::DidNotStart)?;
     let mut command = query::command(&program, &terminal.cwd);
     command
@@ -55,17 +56,37 @@ pub(super) fn list(terminal: &TerminalFacts, paths: &AdapterPaths, queries: &Que
         .ok_or(QueryFailed::NoAnswer)?;
     let mut list = reported.commands;
     list.extend(
-        built_in(NOT_REPORTED)
+        built_in(NOT_REPORTED, &[])
             .into_iter()
             .filter(|command| !reported.names.contains(&command.name)),
     );
     Ok(without_doubles(list))
 }
 
-/// Set only when it is not the default, because Claude Code keeps another sign-in for each value.
+pub(super) fn places(folder: &Path, paths: &AdapterPaths) -> Vec<PathBuf> {
+    let of_a_level = [
+        ".claude/skills",
+        ".claude/commands",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+    ];
+    let of_the_person = [
+        "skills",
+        "commands",
+        "settings.json",
+        "plugins/installed_plugins.json",
+    ];
+    levels(folder)
+        .flat_map(|level| of_a_level.map(|place| level.join(place)))
+        .chain(of_the_person.map(|place| paths.claude_home.join(place)))
+        .collect()
+}
+
+/// Set only when it is not the default, because Claude Code keeps another sign-in for each value. A relative one would
+/// be a folder in the project.
 fn use_home(command: &mut Command, paths: &AdapterPaths) {
-    let default = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude"));
-    if default.as_ref() != Some(&paths.claude_home) {
+    let default = std::env::var_os("HOME").map(|home| Path::new(&home).join(".claude"));
+    if paths.claude_home.is_absolute() && default.as_ref() != Some(&paths.claude_home) {
         command.env("CLAUDE_CONFIG_DIR", &paths.claude_home);
     }
 }
@@ -150,11 +171,40 @@ fn command(reported: &Value) -> Option<ChatCommand> {
     } else {
         for_people
     };
-    entry(
+    let mut command = entry(
         format!("/{name}"),
         described,
         text("argumentHint"),
         kind,
         source,
-    )
+    )?;
+    let aliases = reported.get("aliases").and_then(Value::as_array);
+    also_named(
+        &mut command,
+        aliases.into_iter().flatten().filter_map(Value::as_str),
+    );
+    Some(command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_home_that_is_not_absolute_is_not_passed_on() {
+        for (home, passed) in [(".claude", false), ("/somewhere/claude", true)] {
+            let paths = AdapterPaths {
+                claude_home: home.into(),
+                codex_home: home.into(),
+                agy_home: PathBuf::new(),
+                reports: PathBuf::new(),
+            };
+            let mut command = Command::new("claude");
+            use_home(&mut command, &paths);
+            let named = command
+                .get_envs()
+                .any(|(name, _)| name == "CLAUDE_CONFIG_DIR");
+            assert_eq!(named, passed, "{home}");
+        }
+    }
 }

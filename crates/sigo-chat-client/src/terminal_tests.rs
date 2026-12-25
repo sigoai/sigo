@@ -439,6 +439,7 @@ async fn the_command_list_comes_with_what_each_entry_is_or_why_there_is_none() {
                 name: "/design".to_owned(),
                 kind: pb::ChatCommandKind::Skill as i32,
                 source: pb::ChatCommandSource::Project as i32,
+                aliases: vec!["/draw".to_owned()],
                 ..pb::ChatCommand::default()
             },
             // As an older Host daemon sends it.
@@ -453,8 +454,8 @@ async fn the_command_list_comes_with_what_each_entry_is_or_why_there_is_none() {
         read().await,
         json!({
             "commands": [
-                {"name": "/design", "description": "", "hint": "", "kind": 2, "source": 1},
-                {"name": "/model", "description": "", "hint": "", "kind": 0, "source": 0},
+                {"name": "/design", "description": "", "hint": "", "kind": 2, "source": 1, "aliases": ["/draw"]},
+                {"name": "/model", "description": "", "hint": "", "kind": 0, "source": 0, "aliases": []},
             ],
             "problem": null,
         })

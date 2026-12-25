@@ -93,11 +93,30 @@ async fn its_own_commands_are_those_of_its_menu() {
     let listed: BTreeSet<&str> = list.commands.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(listed, in_menu);
 
+    // The menu writes the other name of a command behind it: `/clear (new)`.
+    for line in recorded.lines() {
+        let mut words = line.split_whitespace();
+        let (name, other) = (words.next().unwrap(), words.next().unwrap_or_default());
+        if !in_menu.contains(name) {
+            continue;
+        }
+        let other = other
+            .strip_prefix('(')
+            .and_then(|other| other.strip_suffix(')'))
+            .map(|other| format!("/{other}"));
+        let aliases: Vec<String> = other.into_iter().collect();
+        assert_eq!(find(&list, name).aliases, aliases, "{name}");
+    }
+
     let shown = |name| {
         let command = find(&list, name);
         (command.kind(), command.source(), command.hint.as_str())
     };
     assert_eq!(shown("/usage"), (Kind::Command, Source::Builtin, ""));
+    assert_eq!(
+        shown("/model"),
+        (Kind::Command, Source::Builtin, "[model] [prompt]")
+    );
     assert_eq!(shown("/rename"), (Kind::Command, Source::Builtin, "<name>"));
     // Prompts for the model: they must not run at once.
     assert_eq!(shown("/goal"), (Kind::Skill, Source::Builtin, ""));
@@ -424,4 +443,47 @@ async fn a_change_in_any_of_its_folders_is_in_the_next_list() {
         r#"{"plugins":{"mine":{"enabled":false}}}"#,
     );
     assert!(!has(&setup.list().await, "/mine:four"));
+}
+
+#[tokio::test]
+async fn a_change_is_seen_at_the_next_reading_wherever_the_skill_is() {
+    let setup = Setup::new("app/web");
+    let home = &setup.service.home;
+    let entries = |path: &str| format!(r#"{{"entries":[{{"path":"{path}"}}]}}"#);
+    // In the project's lists: a folder of the person is outside the project, so only the person's list may name it.
+    setup.write(
+        "app/web/.agents/skills.json",
+        r#"{"entries":[{"path":"tools/top"}],"inherits":[{"path":"tools/more.json"}]}"#,
+    );
+    setup.write("tools/more.json", &entries("tools/inherited"));
+    write(home, ".gemini/config/skills.json", &entries("~/shared"));
+    setup.write(".agents/plugins/kit/plugin.json", "{}");
+    let outside = Folder::new();
+    setup.write(
+        ".agents/plugins/kit/skills.json",
+        &entries(outside.join("skills").to_str().unwrap()),
+    );
+    write(home, ".gemini/config/plugins.json", &entries("~/plugins"));
+    setup.list().await;
+    let changes: [(&str, &str, &Folder, &str); 7] = [
+        ("top", "/top", &setup.project, "tools/top"),
+        ("inherited", "/inherited", &setup.project, "tools/inherited"),
+        ("shared", "/shared", home, "shared"),
+        ("person", "/person", home, ".agents/skills"),
+        ("old", "/old", home, ".gemini/skills"),
+        ("plugged", "/plugged", home, "plugins/one/skills"),
+        ("weak", "/weak", &setup.project, "_agent/skills"),
+    ];
+    write(home, "plugins/one/plugin.json", "{}");
+    setup.list().await;
+    for (name, listed, folder, place) in changes {
+        skill(folder, place, name);
+        assert!(has(&setup.list().await, listed), "{name}");
+        fs::remove_dir_all(folder.join(place).join(name)).unwrap();
+        assert!(!has(&setup.list().await, listed), "{name} is gone");
+    }
+    // A list that is written later, and one that inherits from it.
+    setup.write("tools/more.json", &entries("tools/other"));
+    setup.skill("tools/other", "other");
+    assert!(has(&setup.list().await, "/other"));
 }
