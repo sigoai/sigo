@@ -48,10 +48,10 @@ function assertValidPolicy(policy: AccountCredentialPolicy | undefined, label: s
         seen.add(cls);
       }
       if (policy.kind === "account" && policy.appSessionOnly) {
-        assert.deepEqual(
-          policy.allow,
-          ["session"],
-          `${label} with appSessionOnly must only allow session`,
+        // No personal access token, nor a JWT it minted, can prove an app session.
+        assert.ok(
+          policy.allow.every((cls) => cls === "session" || cls === "account_jwt"),
+          `${label} with appSessionOnly must only allow a session or an Account JWT`,
         );
       }
       return;
@@ -159,15 +159,17 @@ describe("API_ROUTE_POLICIES declarations and dispatch table guardrails", () => 
       allows(envPolicy.routes["DELETE /v1/account/environments/:id"]).includes("account_jwt"),
     );
 
-    // Explainers sub-router: read-receipts stays appSessionOnly; public-link actions accept session or desktop account_jwt (DP-131, ADR-0087 §5).
+    // Explainers sub-router: read-receipts stays appSessionOnly; public-link approval accepts an app session or the account_jwt it minted for Desktop (DP-131, ADR-0087 §5, SIGO-1313).
     const explainersPolicy = API_ROUTE_POLICIES.explainers.policy;
     assert.equal(explainersPolicy.kind, "sub_router");
     const receipts = explainersPolicy.routes["GET /v1/explainers/:id/read-receipts"];
     assert.equal(receipts?.kind, "account");
     assert.equal(receipts.appSessionOnly, true);
+    assert.ok(!allows(receipts).includes("account_jwt"));
     const publicApprove =
       explainersPolicy.routes["POST /v1/explainers/:id/public-link (review|approve|decline)"];
     assert.equal(publicApprove?.kind, "account");
+    assert.equal(publicApprove.appSessionOnly, true);
     assert.ok(allows(publicApprove).includes("session"));
     assert.ok(allows(publicApprove).includes("account_jwt"));
     assert.ok(!allows(publicApprove).includes("personal_access_token"));

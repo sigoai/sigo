@@ -170,7 +170,7 @@ it("treats an Account JWT without a known source as minted from a personal acces
   const { credential_source: source, ...unmarked } = decodeJwt(
     await exchange(account.sessionToken),
   );
-  expect(source).toBe("session");
+  expect(source).toBe("app_session");
 
   for (const claims of [unmarked, { ...unmarked, credential_source: "future" }]) {
     const jwt = await signWithTestKey(claims, "JWT");

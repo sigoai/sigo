@@ -15,6 +15,19 @@ export type AccountCredentialClass =
   | "account_jwt"
   | "personal_access_token_jwt";
 
+/** `appSession` is the provenance of the session that minted the JWT, so exchanging a session never raises what it may do. */
+export type AccountJwtCredential =
+  | {
+      readonly accountId: string;
+      readonly credentialClass: "account_jwt";
+      readonly appSession: boolean;
+    }
+  | {
+      readonly accountId: string;
+      readonly credentialClass: "personal_access_token_jwt";
+      readonly appSession: false;
+    };
+
 export type AuthenticatedAccount =
   | {
       readonly accountId: string;
@@ -27,11 +40,7 @@ export type AuthenticatedAccount =
       readonly credentialClass: "personal_access_token";
       readonly appSession: false;
     }
-  | {
-      readonly accountId: string;
-      readonly credentialClass: "account_jwt" | "personal_access_token_jwt";
-      readonly appSession: false;
-    };
+  | AccountJwtCredential;
 
 export type NonAccountAuthMechanism =
   | "environment_signature"
