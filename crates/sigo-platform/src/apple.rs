@@ -78,10 +78,10 @@ impl Library {
     }
 }
 
-/// The CoreFoundation functions that both Keychain and FSEvents need.
+/// The CoreFoundation functions that more than one module needs.
 pub(crate) struct CoreFoundation {
     pub(crate) library: Library,
-    #[cfg(any(feature = "fs-watch", feature = "keychain"))]
+    #[cfg(any(feature = "fs-watch", feature = "keychain", feature = "service"))]
     string_create: unsafe extern "C" fn(CFTypeRef, *const u8, CFIndex, u32, u8) -> CFTypeRef,
     release: unsafe extern "C" fn(CFTypeRef),
 }
@@ -98,13 +98,13 @@ impl CoreFoundation {
             .get_or_init(|| {
                 let library = Library::open(CORE_FOUNDATION)?;
                 // SAFETY: the field type matches the signature in CFString.h.
-                #[cfg(any(feature = "fs-watch", feature = "keychain"))]
+                #[cfg(any(feature = "fs-watch", feature = "keychain", feature = "service"))]
                 let string_create = unsafe { library.function(c"CFStringCreateWithBytes")? };
                 // SAFETY: the field type matches the signature in CFBase.h.
                 let release = unsafe { library.function(c"CFRelease")? };
                 Ok(Self {
                     library,
-                    #[cfg(any(feature = "fs-watch", feature = "keychain"))]
+                    #[cfg(any(feature = "fs-watch", feature = "keychain", feature = "service"))]
                     string_create,
                     release,
                 })
@@ -132,7 +132,7 @@ impl CoreFoundation {
         })
     }
 
-    #[cfg(any(feature = "fs-watch", feature = "keychain"))]
+    #[cfg(any(feature = "fs-watch", feature = "keychain", feature = "service"))]
     pub(crate) fn string(&self, value: &str) -> Result<CfObject, AppleError> {
         // SAFETY: `value` is UTF-8 of the length passed and is copied; a null allocator selects the
         // default one.

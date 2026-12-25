@@ -197,7 +197,7 @@ fn os_service_facade_drives_fake_service_manager_end_to_end() {
 
     controller.restart().unwrap();
     let stopped = controller.stop().unwrap();
-    assert_eq!(stopped.state, ServiceState::Stopped);
+    assert_eq!(stopped.state, ServiceState::TurnedOff);
     let started = controller.start().unwrap();
     assert_eq!(started.state, ServiceState::Running);
 

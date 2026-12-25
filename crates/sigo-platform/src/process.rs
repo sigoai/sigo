@@ -55,6 +55,17 @@ pub fn signal_process_group(group: u32, signal: Signal) -> io::Result<()> {
     send(-group, signal.number())
 }
 
+/// Moves this process into a process group of its own, so a signal to the caller's group does not
+/// reach it. Fails for a session leader, which already leads its group.
+pub fn lead_own_process_group() -> io::Result<()> {
+    // SAFETY: `setpgid` takes plain integers and accesses no memory of this process.
+    if unsafe { libc::setpgid(0, 0) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Reports whether `pid` exists, including zombies and processes of other users.
 pub fn is_process_alive(pid: u32) -> bool {
     let Ok(pid) = positive_pid(pid) else {
