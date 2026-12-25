@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 // An isolated real core with stand-ins for Claude Code, for the specs of the Web workbench's Chat.
@@ -108,6 +115,24 @@ while True:
     draw()
 `;
 
+/** The `claude` that the Host daemon asks for its commands and skills (ADR-0099): it answers the first line it reads. */
+const CLAUDE = `#!/bin/sh
+read -r question
+echo '${JSON.stringify({
+  type: "control_response",
+  response: {
+    response: {
+      commands: [
+        { name: "compact", description: "Free up context", argumentHint: "[words]", builtin: true },
+        { name: "context", description: "Show current context usage", builtin: true },
+        { name: "design", description: "Draw a screen", source: "project" },
+      ],
+    },
+  },
+})}'
+cat > /dev/null
+`;
+
 type Json = Readonly<Record<string, unknown>>;
 
 export interface WebChatAgent {
@@ -193,11 +218,17 @@ export function startWebChatCore(root: string, hc: string) {
   core("server", "start");
   mkdirSync(join(root, "agents"));
   writeFileSync(join(root, "agents", "agent.py"), AGENT);
+  const programs = join(root, "bin");
+  mkdirSync(programs);
+  writeFileSync(join(programs, "claude"), CLAUDE);
+  chmodSync(join(programs, "claude"), 0o755);
   let started = 0;
   let asks = 0;
 
   return {
     socketPath: env.HC_SOCKET,
+    /** For the Host daemon, so that it finds this `claude` and not one of the machine. */
+    hostEnv: { PATH: `${programs}:${process.env["PATH"] ?? ""}` },
     /** Starts an agent whose conversation begins with `history`, with these extra arguments for `hc run`. */
     agent(history: readonly Json[], ...runArgs: string[]): WebChatAgent {
       started += 1;

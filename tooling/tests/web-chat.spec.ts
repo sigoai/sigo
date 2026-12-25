@@ -35,7 +35,12 @@ const pages: Page[] = [];
 test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-chat-");
   core = startWebChatCore(root, hc!);
-  linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
+  linked = await startLinkedEnvironment({
+    browser,
+    root,
+    coreSocket: core.socketPath,
+    env: core.hostEnv,
+  });
 });
 
 test.afterEach(async () => {
@@ -198,18 +203,18 @@ test.describe("across a lost connection", () => {
     const agent = core.agent([agentRecord("a1", "Ready.")]);
     const { page, relay } = await openThroughProxy(browser, agent);
     try {
-      await field(page).fill("/compact");
-      await expect(page.getByRole("option", { name: /compact/ })).toBeVisible();
+      await field(page).fill("/context");
+      await expect(page.getByRole("option", { name: /context/ })).toBeVisible();
       relay.loseReplies();
       await field(page).press("Enter");
-      await expect.poll(() => agent.messages()).toEqual(["/compact"]);
+      await expect.poll(() => agent.messages()).toEqual(["/context"]);
       relay.drop();
       relay.restore();
-      await expect(conversation(page).getByText("/compact")).toBeVisible({ timeout: 40_000 });
+      await expect(conversation(page).getByText("/context")).toBeVisible({ timeout: 40_000 });
       await page.waitForTimeout(GIVEN_BACK_MS);
       await expect(page.getByText(NO_REPLY)).toHaveCount(0);
       await expect(field(page)).toHaveValue("");
-      expect(agent.messages()).toEqual(["/compact"]);
+      expect(agent.messages()).toEqual(["/context"]);
     } finally {
       await relay.close();
     }
@@ -279,6 +284,24 @@ test.describe("across a lost connection", () => {
       await relay.close();
     }
   });
+});
+
+test("a skill of the project goes into the message, and one of the agent's own commands runs", async ({
+  browser,
+}) => {
+  const agent = core.agent([agentRecord("a1", "Ready.")]);
+  const page = await openChat(browser, agent);
+  await field(page).fill("/de");
+  await expect(page.getByRole("option", { name: /design/ })).toBeVisible();
+  await field(page).press("Enter");
+  await expect(field(page)).toHaveValue("/design ");
+  await field(page).pressSequentially("the menu");
+  await field(page).press("Enter");
+  await expect.poll(() => agent.messages()).toEqual(["/design the menu"]);
+  await field(page).fill("/con");
+  await expect(page.getByRole("option", { name: /context/ })).toBeVisible();
+  await field(page).press("Enter");
+  await expect.poll(() => agent.messages()).toEqual(["/design the menu", "/context"]);
 });
 
 test("answers a permission request and a question with options, once each", async ({ browser }) => {
