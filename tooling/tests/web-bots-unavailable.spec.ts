@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
@@ -25,6 +26,7 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
   let env: BrowserBotEnvironment | undefined;
   const migrationName = (from: string, to: string) => {
     using database = new DatabaseSync(join(root, "state", "bots.sqlite"));
+    database.exec("PRAGMA busy_timeout = 5000");
     const changed = database
       .prepare("UPDATE schema_migrations SET name = ? WHERE namespace = 'bots' AND name = ?")
       .run(to, from);
@@ -37,7 +39,7 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
         "SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version LIMIT 1",
       )
       .get();
-    return String(row?.name);
+    return z.object({ name: z.string() }).parse(row).name;
   };
   try {
     const terminals = core.start();
@@ -52,7 +54,11 @@ test("a Bots database that does not fit says Bots unavailable in the browser whi
     await page.goto(env.href, { waitUntil: "domcontentloaded" });
     await expect(sidebar.locator('[data-slot="bots-empty-new"]')).toBeVisible({ timeout: 20_000 });
     await expect(notice).toHaveCount(0);
-    const migration = firstMigration();
+    let migration = "";
+    // The group can stand before the Host daemon has migrated the database.
+    await expect(() => {
+      migration = firstMigration();
+    }).toPass({ timeout: 20_000 });
     migrationName(migration, "from_another_build");
     await env.linked.restartHostDaemon();
 
