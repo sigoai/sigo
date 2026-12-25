@@ -57,7 +57,7 @@ A daemon that is older but still compatible is worse: Desktop connects to it and
 ### Only the installed app does this (P4)
 
 - Convergence needs a signed release build and the default state directory of [ADR-0100](./0100-one-installed-environment-per-computer.md).
-- Development, automation and preview builds only attach to a daemon that their tooling started in another state directory. A preview build refuses the default state directory, so trying a build cannot replace the runtime of the daily one.
+- Development, automation and preview builds only attach to a daemon that their tooling started in another state directory. They refuse the default state directory, so trying or testing a build cannot replace the runtime of the daily one.
 
 ### NSH
 

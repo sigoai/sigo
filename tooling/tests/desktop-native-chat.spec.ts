@@ -608,14 +608,15 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toContain("codex permission confirmed choice 1");
 
-    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it and Chat automatically reopens
+    // 10. DP-079: Kill the Host daemon; the service starts it again and Chat automatically reopens
     //     over a fresh channel and receives post-restart appended replies.
     const statusBefore = await session.client.daemonStatus();
     const beforePid = statusBefore.daemon?.pid ?? 0;
     expect(beforePid).toBeGreaterThan(0);
 
     process.kill(beforePid, "SIGKILL");
-    await waitForProcessesExit([beforePid], "managed host daemon SIGKILL");
+    await waitForProcessesExit([beforePid], "host daemon SIGKILL");
+    await session.startDaemon();
 
     await expect
       .poll(

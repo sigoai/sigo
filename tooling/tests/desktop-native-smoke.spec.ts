@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import { startCore, waitForProcessesExit } from "./core-fixture.ts";
 import {
   AutomationRpcError,
+  ensureAutomationAppBinary,
   ensureReleaseAppBinary,
   launchNativeDesktop,
   type NativeDesktopSession,
@@ -145,6 +146,21 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     } finally {
       if (core) await core.stop();
     }
+  });
+
+  test("a build without a state directory of its own refuses the one of the installed Sigo", () => {
+    root = mkdtempSync(join(tmpdir(), "sigo-native-refusal-"));
+    const run = spawnSync(ensureAutomationAppBinary(), [], {
+      cwd: root,
+      env: { HOME: root, PATH: process.env.PATH ?? "", SIGO_AUTOMATION_HEADLESS: "1" },
+      encoding: "utf8",
+      timeout: 10_000,
+      killSignal: "SIGKILL",
+    });
+    expect(run.status, run.stderr).toBe(1);
+    expect(run.stderr).toContain("ERROR This is a development build of Sigo.");
+    expect(run.stderr).toContain("SIGO_STATE_DIR");
+    expect(existsSync(join(root, ".sigo-host"))).toBe(false);
   });
 
   test("release packaged app strips the automation endpoint symbols and ignores SIGO_AUTOMATION_SOCKET", async () => {

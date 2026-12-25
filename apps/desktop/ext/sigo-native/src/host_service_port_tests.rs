@@ -84,13 +84,10 @@ fn only_a_release_in_the_installed_directory_changes_the_service() {
         decide_role(Build::Release, true),
         ServiceRole::Converge(_)
     ));
-    assert_eq!(decide_role(Build::Preview, true), ServiceRole::Refuse);
-    for (build, installed) in [
-        (Build::Development, true),
-        (Build::Development, false),
-        (Build::Preview, false),
-        (Build::Release, false),
-    ] {
-        assert_eq!(decide_role(build, installed), ServiceRole::Attach);
+    for build in [Build::Preview, Build::Development] {
+        assert_eq!(decide_role(build, true), ServiceRole::Refuse);
+    }
+    for build in [Build::Release, Build::Preview, Build::Development] {
+        assert_eq!(decide_role(build, false), ServiceRole::Attach);
     }
 }

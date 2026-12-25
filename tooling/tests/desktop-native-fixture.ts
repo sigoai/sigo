@@ -783,6 +783,8 @@ export interface NativeDesktopSession {
   readonly idleSecondsFile: string;
   readonly client: NativeDesktopClient;
   readonly logs: () => string;
+  /** Starts another Host daemon for this app, as launchd does after the first one died. */
+  startDaemon(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -860,7 +862,7 @@ export async function launchNativeDesktop(
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 
-  const daemon = options.daemon
+  let daemon = options.daemon
     ? await startDesktopDaemon(
         isolatedEnv,
         typeof options.daemon === "string" ? options.daemon : undefined,
@@ -923,6 +925,10 @@ export async function launchNativeDesktop(
     idleSecondsFile,
     client,
     logs: () => output,
+    async startDaemon() {
+      await daemon?.stop();
+      daemon = await startDesktopDaemon(isolatedEnv);
+    },
     async close() {
       if (closed) return;
       closed = true;

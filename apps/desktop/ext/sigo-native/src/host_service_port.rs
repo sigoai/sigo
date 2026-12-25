@@ -41,7 +41,7 @@ enum ServiceRole {
     Converge(SemVer),
     /// Tooling owns the daemon, in a state directory of its own.
     Attach,
-    /// A preview build in the installed state directory. It must not run at all.
+    /// Any other build in the installed state directory. It must not run at all.
     Refuse,
 }
 
@@ -51,8 +51,8 @@ fn decide_role(build: Build, installed_directory: bool) -> ServiceRole {
         (Build::Release, true) => {
             SemVer::parse(APP_VERSION).map_or(ServiceRole::Attach, ServiceRole::Converge)
         }
-        (Build::Preview, true) => ServiceRole::Refuse,
-        _ => ServiceRole::Attach,
+        (Build::Preview | Build::Development, true) => ServiceRole::Refuse,
+        (_, false) => ServiceRole::Attach,
     }
 }
 
@@ -61,16 +61,23 @@ fn service_role(state_dir: &std::path::Path) -> ServiceRole {
     decide_role(BUILD, real(state_dir) == real(&installed_state_dir()))
 }
 
-/// Stops a preview build that would open the state of the installed Sigo. It has to run before
-/// anything reads or writes that directory.
+/// Stops a build that would open the state of the installed Sigo: a preview, a development app or a
+/// component test that got no directory of its own. It has to run before anything reads or writes
+/// that directory.
 #[cfg(target_os = "macos")]
 pub(crate) fn refuse_installed_state() {
     if service_role(&sigo_environment_client::default_local_state_dir()) != ServiceRole::Refuse {
         return;
     }
-    let title = "This is a preview build of Sigo";
     let next = "It does not open the data of the installed Sigo. Open Sigo from Applications, or \
                 start this build from a terminal with SIGO_STATE_DIR set to another folder.";
+    // Tools start a development build and read its output, so an alert would only make them wait.
+    if BUILD == Build::Development {
+        crate::agent_output::fail(format_args!(
+            "ERROR This is a development build of Sigo. {next}"
+        ));
+    }
+    let title = "This is a preview build of Sigo";
     crate::agent_output::fail_after(format_args!("ERROR {title}. {next}"), || {
         crate::appkit::alert::show(title, next, "Quit");
     });
