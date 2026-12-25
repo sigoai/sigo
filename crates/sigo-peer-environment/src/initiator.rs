@@ -174,7 +174,7 @@ where
                     },
                     Err(err) => {
                         let code = map_remote_call_rpc_error(&err);
-                        self.pool.evict(ready.scope, ready.peer).await;
+                        self.pool.call_failed(&ready, &err).await;
                         ListRemoteDevicesResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,
                             current_device_id: String::new(),
@@ -252,7 +252,7 @@ where
                         },
                         Err(err) => {
                             let code = map_remote_call_rpc_error(&err);
-                            self.pool.evict(ready.scope, ready.peer).await;
+                            self.pool.call_failed(&ready, &err).await;
                             CallRemoteWorkbenchResponse {
                                 outcome: PeerEnvironmentOutcome::Error as i32,
                                 catalog: None,
@@ -318,7 +318,7 @@ where
                             }
                             Err(err) => {
                                 let code = map_remote_call_rpc_error(&err);
-                                self.pool.evict(ready.scope, ready.peer).await;
+                                self.pool.call_failed(&ready, &err).await;
                                 CallRemoteWorkbenchResponse {
                                     outcome: PeerEnvironmentOutcome::Error as i32,
                                     catalog: None,
@@ -385,7 +385,7 @@ where
                     },
                     Err(err) => {
                         let code = map_remote_call_rpc_error(&err);
-                        self.pool.evict(ready.scope, ready.peer).await;
+                        self.pool.call_failed(&ready, &err).await;
                         ListRemoteAgentsResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,
                             entries: Vec::new(),
@@ -496,7 +496,7 @@ where
                 Ok(stream) => stream,
                 Err(err) => {
                     let code = map_remote_call_rpc_error(&err);
-                    self.pool.evict(ready.scope, ready.peer).await;
+                    self.pool.call_failed(&ready, &err).await;
                     let _ = responses
                         .send(&WaitRemoteAgentResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,
@@ -542,7 +542,6 @@ where
                     }
                 }
                 Ok(None) => {
-                    self.pool.evict(ready.scope, ready.peer).await;
                     let _ = responses
                         .send(&WaitRemoteAgentResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,
@@ -558,7 +557,7 @@ where
                 }
                 Err(err) => {
                     let code = map_remote_call_rpc_error(&err);
-                    self.pool.evict(ready.scope, ready.peer).await;
+                    self.pool.call_failed(&ready, &err).await;
                     let _ = responses
                         .send(&WaitRemoteAgentResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,

@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::environment::v1::PeerEnvironmentTarget;
+use sigo_rpc::RpcError;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::{Actor, PoolCommand};
 use crate::config::Config;
-use crate::peer::{CachedRemotePeer, PeerScopeKey, PrepareOutcome};
+use crate::peer::{PrepareOutcome, ReadyRemotePeer};
 use crate::ports::PeerIdentityPort;
-use crate::prepare::check_protocol;
+use crate::prepare::{check_protocol, refuses_trust};
 
 /// Cloneable handle to the daemon-owned `PeerEnvironmentPool` actor.
 ///
@@ -69,8 +70,20 @@ impl PeerEnvironmentPool {
         reply_rx.await.unwrap_or(PrepareOutcome::Error("failed"))
     }
 
-    pub(crate) async fn evict(&self, scope: PeerScopeKey, peer: Arc<CachedRemotePeer>) {
-        let _ = self.tx.send(PoolCommand::CacheEvict { scope, peer }).await;
+    /// Takes the error of a call that failed on `ready`. The Secure channel is shared with every
+    /// attached terminal, so only a refusal of trust closes it at once; after a call without an
+    /// answer the actor looks whether the channel itself is dead (ADR-0095).
+    pub(crate) async fn call_failed(&self, ready: &ReadyRemotePeer, err: &RpcError) {
+        let scope = ready.scope.clone();
+        let peer = Arc::clone(&ready.peer);
+        let command = if refuses_trust(err) {
+            PoolCommand::CacheEvict { scope, peer }
+        } else if matches!(err, RpcError::DeadlineExceeded) {
+            PoolCommand::CheckAlive { scope, peer }
+        } else {
+            return;
+        };
+        let _ = self.tx.send(command).await;
     }
 
     /// Closes every cached outbound peer session and waits for the actor to finish.
@@ -86,3 +99,6 @@ impl PeerEnvironmentPool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

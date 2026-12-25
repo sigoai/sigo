@@ -28,7 +28,7 @@ url.workspace = true
 [dev-dependencies]
 sigo-platform = { workspace = true, features = ["peer-auth", "test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [lints]
