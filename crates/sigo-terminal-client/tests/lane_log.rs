@@ -185,7 +185,7 @@ async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
     };
     let pane = session
         .mount_pane(
-            TerminalPaneConfig::new("pane-0", address, GridSize::new(80, 24)),
+            TerminalPaneConfig::new("pane-0", address, Some(GridSize::new(80, 24))),
             TerminalStreamPriority::Interactive,
         )
         .unwrap();
