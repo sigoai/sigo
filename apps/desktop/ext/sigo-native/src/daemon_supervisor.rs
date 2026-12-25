@@ -1526,6 +1526,8 @@ impl StreamRetry {
         let generation = connection.borrow().generation;
         let moved = connection.wait_for(|now| !now.connected || now.generation != generation);
         tokio::select! {
+            // A cancel wins over a connection that is away at the same time.
+            biased;
             () = cancel.cancelled() => false,
             () = shutdown.cancelled() => false,
             moved = moved => {
