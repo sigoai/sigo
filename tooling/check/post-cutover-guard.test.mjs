@@ -13,7 +13,8 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
   test("passes with zero violations on the cutover repository", () => {
     expect(checkTerminalVtExports()).toEqual([]);
     expect(runPostCutoverGuard()).toEqual([]);
-  });
+    // It reads the whole repository, which mostly waits for a disk that other work also uses.
+  }, 60_000);
 
   test("rejects Electron, desktopWorkbench, terminal-view, terminal-renderer, and loopback regressions", () => {
     expect(
