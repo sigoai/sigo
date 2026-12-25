@@ -39,6 +39,8 @@ pub fn read_runtime_state(state_dir: &Path) -> io::Result<Option<RuntimeStateSna
 /// Atomically writes the snapshot as an owner-only (`0600`) file, or removes it when it has no
 /// content at all so an unconfigured Computer carries no runtime-state file.
 ///
+/// A running Bot turn is not written: it ends with the Runtime process, and the file outlives that.
+///
 /// `as_of` becomes the modification time of the file. A caller that computed the snapshot from
 /// other files passes their modification time from before it read them, so that a reader comparing
 /// the times sees a later change to those files. `None` keeps the time of this write.
@@ -47,6 +49,10 @@ pub fn write_runtime_state(
     snapshot: &RuntimeStateSnapshot,
     as_of: Option<SystemTime>,
 ) -> io::Result<()> {
+    let snapshot = &RuntimeStateSnapshot {
+        bot_turn_running: false,
+        ..snapshot.clone()
+    };
     if snapshot_is_empty(snapshot) {
         return remove_runtime_state(state_dir);
     }
@@ -155,6 +161,7 @@ pub fn diff_runtime_state(
             degraded_connectors: Some(RuntimeConnectorDegradationList {
                 items: next.degraded_connectors.clone(),
             }),
+            bot_turn_running: Some(next.bot_turn_running),
         };
     };
     let mut update = WatchRuntimeStateResponse {
@@ -193,6 +200,9 @@ pub fn diff_runtime_state(
             items: next.degraded_connectors.clone(),
         });
     }
+    if previous.bot_turn_running != next.bot_turn_running {
+        update.bot_turn_running = Some(next.bot_turn_running);
+    }
     update
 }
 
@@ -226,6 +236,9 @@ pub fn apply_runtime_state_update(
     }
     if let Some(list) = &update.degraded_connectors {
         next.degraded_connectors.clone_from(&list.items);
+    }
+    if let Some(value) = update.bot_turn_running {
+        next.bot_turn_running = value;
     }
     next
 }

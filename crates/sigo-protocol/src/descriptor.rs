@@ -1230,7 +1230,7 @@ mod tests {
     use super::*;
     use crate::environment::v1::{
         CoreDiagnostics, CoreHealthState, CoreSourceKind, DaemonDescriptor, DiagnosticsResponse,
-        RelayHealthState, StatusResponse,
+        HostActivity, RelayHealthState, StatusResponse,
     };
     use crate::rpc::v1::{StatusCode, Trailer};
     use crate::terminals::v1::{
@@ -1304,6 +1304,7 @@ mod tests {
             trusted_devices: 3,
             workbench_origin: "http://127.0.0.1:41234".to_owned(),
             degraded: vec![],
+            activity: Some(HostActivity::Idle as i32),
         };
         let status_json = reg
             .decode_proto_to_json(

@@ -1070,6 +1070,7 @@ mod tests {
                         trusted_devices: 1,
                         workbench_origin: String::new(),
                         degraded: vec![],
+                        activity: None,
                     })
                 })
             }
